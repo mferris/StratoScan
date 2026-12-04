@@ -5545,6 +5545,8 @@ function showGhostPanel(g) {
 // aircraft data still arriving?) is recomputed every frame from local state,
 // costing nothing. The settings panel refreshes this on open regardless, so
 // anyone actually looking at network settings sees current values.
+// The pill also takes every answer the setup screen's five-second poll gets
+// (noteOnboard, #110), so this slow poll is only its fallback.
 const NET_STATUS_POLL_MS = 3 * 60 * 1000;
 let netInfo = null;        // last /onboard payload, or null if unreachable
 let netInfoReachable = false;
@@ -7419,6 +7421,16 @@ let deviceClaimCode = null;   // the screen's setup code while the radar is uncl
 // Every /onboard answer says whether the radar is claimed, and its code if not.
 function noteOnboard(d) {
   if (d && typeof d === 'object' && 'claimed' in d) deviceClaimCode = (!d.claimed && d.claimCode) || null;
+  // Every answer is the network pill's too (#110, 2026-12-04). The setup
+  // screen's poll asks every five seconds, but the pill only took its own
+  // three-minute answers, so a panel that came up seconds before the WiFi
+  // did said NO NETWORK for up to three minutes after a cold boot. Taking
+  // the answers already being fetched costs the radar nothing more.
+  if (d && typeof d === 'object' && d.network && typeof d.network === 'object') {
+    netInfo = d;
+    netInfoReachable = true;
+    renderNetStatus();
+  }
   return d;
 }
 // Every call has a limit (#86, 2026-10-26), set past the listener's own for
