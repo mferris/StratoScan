@@ -104,6 +104,11 @@
     <p class="note">Where the antenna physically is. Used to centre the radar.
       Kept on the device; if you later publish a public page, the position it
       shows is rounded to about half a mile.</p>
+    <!-- What is saved now, with the address it was picked from when there is
+         one (#108, 2026-12-04). The address is shown in settings only: here,
+         the radar's own gear page and the app, never on the map or the
+         public page. -->
+    <div class="note" id="locNow"></div>
     <!-- Hemisphere pickers rather than a typed minus sign. iOS's decimal
          keypad has no minus key, which is why this used to guess the sign --
          it forced longitude negative and latitude positive, on the assumption
@@ -121,7 +126,8 @@
       <input id="addr" placeholder="street, town, country" autocapitalize="words">
       <div class="note">Looked up via OpenStreetMap. The address is sent to
         their geocoder and nowhere else; the position it returns stays on the
-        device. Prefer not to? <a href="#" id="toCoords">Enter coordinates instead</a>.</div>
+        device, and so does the address you pick, which only these settings
+        show. Prefer not to? <a href="#" id="toCoords">Enter coordinates instead</a>.</div>
       <button id="addrBtn">Find address</button>
       <select id="addrSel" size="5" class="hide"></select>
     </div>
@@ -143,6 +149,13 @@
 
     <button id="locBtn">Save location</button>
     <div class="msg" id="locMsg"></div>
+    <!-- After a move, the home airport is kept or a switch is offered, never
+         made without asking (#107, 2026-12-04). -->
+    <div id="airAsk" class="hide">
+      <p class="note" id="airAskText"></p>
+      <div id="airAskBtns"></div>
+      <div class="msg" id="airAskMsg"></div>
+    </div>
   </div>
 
   <!-- airport -->
@@ -183,6 +196,16 @@
       radio setting and only takes effect after the device restarts.</div>
     <div class="note" id="localeNow"></div>
     <button id="localeBtn">Save time zone and region</button>
+    <!-- The script has offered this restart since 2026-09-09 but the page
+         never had it, so the script stopped at its first line about it and
+         nothing after that ran: the address search, updates, pairing and the
+         rest (2026-12-04). -->
+    <div id="rebootPrompt" class="hide">
+      <p class="note">The new WiFi region is saved. The radio keeps to the old one
+        until the radar restarts; nothing else waits on it, so restart now or
+        whenever suits you.</p>
+      <button class="sec" id="rebootNowBtn">Restart now</button>
+    </div>
     <div class="msg" id="localeMsg"></div>
   </div>
 
@@ -441,8 +464,9 @@ async function refresh() {
   try {
     const s = await api('status');
     if (s.steps && s.steps.wifi) $('tickWifi').classList.remove('hide');
-    if (s.location) { $('lat').value = s.location.lat; $('lon').value = s.location.lon;
+    if (s.location) { setCoords(s.location.lat, s.location.lon, s.location.address);
                       $('tickLoc').classList.remove('hide'); }
+    locNowRender(s.location || null);
     if (s.airport) $('tickAir').classList.remove('hide');
     if (s.steps && s.steps.remote) $('tickRem').classList.remove('hide');
     $('radarName').value = s.nameIsOwn ? (s.name || '') : '';
@@ -520,8 +544,42 @@ function syncHemi(inputId, selId, negLetter) {
 ['lat', 'lon'].forEach(id => {
   const neg = id === 'lat' ? 'S' : 'W';
   document.getElementById(id).addEventListener('input',
-    () => syncHemi(id, id + 'Hemi', neg));
+    () => { addrPicked = null; syncHemi(id, id + 'Hemi', neg); });
+  document.getElementById(id + 'Hemi').addEventListener('change', () => { addrPicked = null; });
 });
+
+// The address search result whose position is in the coordinate fields, or
+// the saved location's own address, sent with the numbers so the settings can
+// say where they came from (#108, 2026-12-04). Typing over a number or
+// changing a hemisphere makes the numbers the person's own, and the address
+// goes, as it does for a position the fields no longer show.
+let addrPicked = null;
+function addressFor(lat, lon) {
+  const p = addrPicked;
+  if (!p || !p.label || Math.abs(p.lat - lat) > 1e-5 || Math.abs(p.lon - lon) > 1e-5) return null;
+  return p.label;
+}
+
+const fmtCoords = (lat, lon) =>
+  `${Math.abs(lat).toFixed(4)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}°${lon < 0 ? 'W' : 'E'}`;
+
+// The fields hold a number without its sign and the pickers the hemisphere;
+// a signed number in the field with the picker left on W turned a saved
+// eastern longitude west the next time it was saved.
+function setCoords(lat, lon, address) {
+  $('lat').value = String(Math.abs(lat)); $('latHemi').value = lat < 0 ? 'S' : 'N';
+  $('lon').value = String(Math.abs(lon)); $('lonHemi').value = lon < 0 ? 'W' : 'E';
+  addrPicked = address ? { lat, lon, label: address } : null;
+}
+
+// The saved location beside its address, as text: an address comes from
+// OpenStreetMap and is never markup (#108, 2026-12-04).
+function locNowRender(loc) {
+  const el = $('locNow');
+  el.textContent = loc && typeof loc.lat === 'number' && typeof loc.lon === 'number'
+    ? 'Saved: ' + fmtCoords(loc.lat, loc.lon) + (loc.address ? ' · ' + loc.address : '')
+    : '';
+}
 
 function normaliseCoords() {
   const num = id => parseFloat(String(document.getElementById(id).value)
@@ -545,12 +603,21 @@ $('locBtn').onclick = async () => {
   if (lat === 0 && lon === 0) {
     return show($('locMsg'), 'err', '0, 0 is in the Gulf of Guinea — check the numbers.');
   }
+  $('airAsk').classList.add('hide');
+  // Left out, the server drops any address it kept for the place before.
+  const body = { lat, lon };
+  const address = addressFor(lat, lon);
+  if (address) body.address = address;
   try {
     const r = await api('location', { timeoutMs: API_SLOW_MS, method: 'POST',
-      body: JSON.stringify({ lat, lon }) });
-    show($('locMsg'), 'ok', 'Saved. Receiver restarted.' +
-      ` (${Math.abs(lat).toFixed(4)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}°${lon < 0 ? 'W' : 'E'})`);
+      body: JSON.stringify(body) });
+    const res = r.result || {};
+    const at = typeof res.lat === 'number' && typeof res.lon === 'number' ? res : { lat, lon };
+    show($('locMsg'), 'ok', 'Saved. Receiver restarted. (' + fmtCoords(at.lat, at.lon) + ')');
+    addrPicked = res.address ? { lat, lon, label: res.address } : null;
+    locNowRender({ lat: at.lat, lon: at.lon, address: res.address || null });
     $('tickLoc').classList.remove('hide');
+    airportAsk(r);
     if (r.nearestAirports && r.nearestAirports.length) {
       const sel = $('airSel'); sel.textContent = '';
       r.nearestAirports.forEach(a => {
@@ -566,6 +633,82 @@ $('locBtn').onclick = async () => {
     }
   } catch (e) { show($('locMsg'), 'err', e.message); }
 };
+
+const fmtNm = d => (d < 10 ? d.toFixed(1) : String(Math.round(d)));
+
+// After a move (#107, 2026-12-04). A home airport more than 75 nm from the
+// new place is likely the old home's, but the radar asks rather than
+// switching on its own: switch to the nearest, to one of the next two, or
+// keep it. Nearer than that it stays, with the three nearest a tap away.
+// With none set, the server has already picked the nearest.
+function airportAsk(r) {
+  const box = $('airAsk'), text = $('airAskText'), btns = $('airAskBtns');
+  const near = (r.nearestAirports || []).slice(0, 3);
+  const home = r.homeAirport || null;
+  hide($('airAskMsg'));
+  btns.textContent = ''; text.textContent = '';
+  box.classList.toggle('hide', !near.length);
+  if (!near.length) return;
+  const made = [];
+  const choice = (label, primary, onTap) => {
+    const b = document.createElement('button');
+    if (!primary) b.className = 'sec';
+    b.textContent = label;
+    b.onclick = async () => {
+      made.forEach(x => { x.disabled = true; });
+      if (await onTap()) { btns.textContent = ''; text.textContent = ''; }
+      else made.forEach(x => { x.disabled = !!x.isHome; });
+    };
+    made.push(b);
+    btns.appendChild(b);
+    return b;
+  };
+  const switchTo = a => () => saveAirport(a.code, a.country, $('airAskMsg'));
+  const named = a => a.code + (a.name ? ', ' + a.name : '');
+  // Stale, and something nearer to offer: when the home airport is itself the
+  // nearest there is nothing to switch to.
+  if (r.airportStale && home && near[0].code !== home.code) {
+    const first = near[0];
+    text.textContent = `Your home airport ${home.code} is ${fmtNm(home.distanceNm)} nm away. ` +
+      `Switch to ${named(first)} (${fmtNm(first.distanceNm)} nm)?`;
+    choice(`Switch to ${first.code} (${fmtNm(first.distanceNm)} nm)`, true, switchTo(first));
+    near.slice(1).forEach(a => {
+      if (a.code !== home.code) choice(`${named(a)} (${fmtNm(a.distanceNm)} nm)`, false, switchTo(a));
+    });
+    choice(`Keep ${home.code}`, false, () => {
+      show($('airAskMsg'), 'ok', `Home airport stays ${home.code}.`);
+      return true;
+    });
+    return;
+  }
+  const far = home && typeof home.distanceNm === 'number' ? ` (${fmtNm(home.distanceNm)} nm away)` : '';
+  text.textContent = !home ? 'No home airport is set. The nearest:'
+    : r.airport ? `Home airport set to ${home.code}, the nearest${far}. Or pick another:`
+    : `Home airport stays ${home.code}${far}. The nearest, if you want to change it:`;
+  near.forEach(a => {
+    const mine = !!home && a.code === home.code;
+    const b = choice(`${named(a)} (${fmtNm(a.distanceNm)} nm)` + (mine ? ', home airport' : ''),
+                     false, switchTo(a));
+    b.isHome = mine;
+    b.disabled = mine;
+  });
+}
+
+// The one way the page sets the home airport, from the list below or from a
+// choice after a move. True when it was set.
+async function saveAirport(code, country, msg) {
+  hide(msg);
+  try {
+    await api('airport', { timeoutMs: API_SLOW_MS, method: 'POST',
+      body: JSON.stringify({ code }) });
+    show(msg, 'ok', 'Home airport set to ' + code + '.');
+    // Seed the time-zone step from where that airport actually is.
+    if (country) loadLocale(country);
+    $('tickAir').classList.remove('hide');
+    refresh();   // the suggested name follows the airport
+    return true;
+  } catch (e) { show(msg, 'err', e.message); return false; }
+}
 
 let qTimer;
 $('airQ').oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(searchAirports, 250); };
@@ -588,18 +731,10 @@ $('airBtn').onclick = async () => {
   hide($('airMsg'));
   const code = $('airSel').value;
   if (!code) return show($('airMsg'), 'err', 'Pick an airport from the list first.');
-  try {
-    await api('airport', { timeoutMs: API_SLOW_MS, method: 'POST',
-      body: JSON.stringify({ code }) });
-    show($('airMsg'), 'ok', 'Home airport set to ' + code + '.');
-    // Seed the time-zone step from where that airport actually is.
-    const opt = $('airSel').selectedOptions[0];
-    const picked = ((opt && opt.textContent) || '');
-    const cc = (picked.match(/,\s*([A-Z]{2})\)\s*$/) || [])[1];
-    if (cc) loadLocale(cc);
-    $('tickAir').classList.remove('hide');
-    refresh();   // the suggested name follows the airport
-  } catch (e) { show($('airMsg'), 'err', e.message); }
+  const opt = $('airSel').selectedOptions[0];
+  const picked = ((opt && opt.textContent) || '');
+  const cc = (picked.match(/,\s*([A-Z]{2})\)\s*$/) || [])[1];
+  await saveAirport(code, cc, $('airMsg'));
 };
 
 function fleetRender(f) {
@@ -794,7 +929,6 @@ $('toCoords').onclick = (e) => { e.preventDefault();
 $('toAddr').onclick = (e) => { e.preventDefault();
   $('coordMode').classList.add('hide'); $('addrMode').classList.remove('hide'); };
 
-let addrPicked = null;
 $('addrBtn').onclick = async () => {
   hide($('locMsg'));
   const q = $('addr').value.trim();

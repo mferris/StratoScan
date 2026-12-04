@@ -51,6 +51,69 @@ final class RadarSetup: ObservableObject {
         case failed(String)
     }
 
+    /// An airport as the radar's answer to a new location names it (#107,
+    /// 2026-12-04): its code, its name, and how far it is from the radar.
+    struct AirportChoice: Decodable, Equatable, Identifiable {
+        let code: String
+        let name: String?
+        let distanceNm: Double?
+        var id: String { code }
+        /// "CLT, 12 nm": short enough for a button.
+        var short: String {
+            distanceNm.map { "\(code), \(Int($0.rounded())) nm" } ?? code
+        }
+    }
+
+    /// The radar's answer to a new location (#107, 2026-12-04): the three
+    /// nearest airports, the home airport with its distance from the new
+    /// place, whether that is too far (over 75 nm), and the airport the
+    /// radar picked itself because it had none. The radar never switches on
+    /// its own when its airport is too far, so the owner is asked.
+    struct Located: Decodable {
+        let nearestAirports: [AirportChoice]?
+        let homeAirport: AirportChoice?
+        let airportStale: Bool?
+        let airport: AirportChoice?
+    }
+
+    /// What the name screen puts to the owner after the radar's new location
+    /// (#107, 2026-12-04), as the radar's screen and its setup page do. Over
+    /// 75 nm (stale): switch to the nearest airport, to one of the next two,
+    /// or keep the one it has. Nearer: it stays, with the nearest a tap away
+    /// (picked says the radar had none and chose the nearest itself).
+    struct AirportQuestion: Equatable {
+        let home: AirportChoice
+        let nearest: [AirportChoice]
+        let stale: Bool
+        let picked: Bool
+    }
+
+    /// The question for a radar's answer, or nil when there is nothing to
+    /// offer: no home airport (none could be picked), or none of the nearest
+    /// three is another airport.
+    nonisolated static func airportQuestion(_ a: Located) -> AirportQuestion? {
+        guard let home = a.homeAirport else { return nil }
+        let others = (a.nearestAirports ?? []).filter { $0.code != home.code }
+        guard !others.isEmpty else { return nil }
+        let stale = a.airportStale == true
+        return AirportQuestion(home: home, nearest: Array(others.prefix(3)), stale: stale,
+                               picked: !stale && a.airport?.code == home.code)
+    }
+
+    /// The radar's place as its owner's settings show it (#108,
+    /// 2026-12-04): the coordinates, the address they were picked from when
+    /// they came from an address search (on the radar's own screen or its
+    /// setup page; this app sets a location only from the phone's position),
+    /// and the home airport. Read with the setup session, kept only in
+    /// memory for the Done step, and never logged or sent anywhere else.
+    struct SettingsPlace: Equatable {
+        let lat: Double
+        let lon: Double
+        let address: String?
+        let airport: String?
+        var coordinates: String { String(format: "%.4f, %.4f", lat, lon) }
+    }
+
     struct Network: Decodable, Identifiable, Hashable {
         let ssid: String
         let signal: Int?
@@ -79,6 +142,15 @@ final class RadarSetup: ObservableObject {
     /// with the switch off, the permission refused, no fix in time or the
     /// request failed: the Done step then says where to set it (2026-11-15).
     @Published private(set) var radarLocated = false
+    /// Put on the name screen after the new location (#107, 2026-12-04):
+    /// a question when the home airport is over 75 nm away, the nearest
+    /// as one-tap choices otherwise; answered with
+    /// answerAirport(_:), and the setup goes on only then, while the radar is
+    /// still reachable to take the answer.
+    @Published private(set) var airportQuestion: AirportQuestion?
+    /// The radar's location, address and airport for the Done step (#108,
+    /// 2026-12-04), read before the radar leaves the setup network.
+    @Published private(set) var settingsPlace: SettingsPlace?
     /// Whether the radar just set up is told where this phone is, for the
     /// Done step's switch. Read from the pairing once it is recorded: a
     /// radar new to the phone starts off, one already paired keeps its choice.
@@ -248,6 +320,8 @@ final class RadarSetup: ObservableObject {
         networks = []; ssid = ""; psk = ""; name = ""
         usePhoneLocation = false
         radarLocated = false
+        airportQuestion = nil
+        settingsPlace = nil
         sharingWithRadar = false
         work?.cancel()
         run += 1
@@ -258,6 +332,8 @@ final class RadarSetup: ObservableObject {
         run += 1
         work?.cancel()
         work = nil
+        airportQuestion = nil
+        settingsPlace = nil
         if let s = link?.ssid { NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: s) }
         link = nil
     }
@@ -328,11 +404,20 @@ final class RadarSetup: ObservableObject {
         _ = try? await apiRaw("POST", "locale", locale)
     }
 
-    /// The radar's location and home airport, from this phone's position.
-    /// Only from saveName(), and only when the owner turned it on there
-    /// (SR-06): iOS isn't asked for the position before that either. True
-    /// when the radar took the location; the Done step tells the owner when
-    /// it didn't (2026-11-15), where this used to fail without a word.
+    /// The radar's location, from this phone's position. Only from
+    /// saveName(), and only when the owner turned it on there (SR-06): iOS
+    /// isn't asked for the position before that either. True when the radar
+    /// took it; the Done step tells the owner when it didn't (2026-11-15),
+    /// where this used to fail without a word.
+    ///
+    /// No address goes with it: a position from GPS has none, and sending
+    /// none drops any address the radar kept for its old place (#108,
+    /// 2026-12-04). Nor is an airport set here any more (#107, 2026-12-04):
+    /// this used to send the nearest straight after, which switched a radar
+    /// that had a home airport without asking. A radar with none picks the
+    /// nearest itself, and the owner is told so; one whose airport is now
+    /// over 75 nm away gets a question, and a nearer one keeps it with the
+    /// nearest offered, set here for saveName() to wait on (airportQuestion).
     private func sendPhoneLocation(stillWanted: () -> Bool) async -> Bool {
         detail = "Getting this phone's location…"
         defer { if stillWanted() { detail = "" } }
@@ -342,19 +427,13 @@ final class RadarSetup: ObservableObject {
         guard stillWanted() else { return false }
         guard let data = try? await apiRaw("POST", "location", ["lat": loc.latitude, "lon": loc.longitude]) else { return false }
         guard stillWanted() else { return false }
-        struct Located: Decodable {
-            struct Airport: Decodable { let code: String }
-            let nearestAirports: [Airport]?
-        }
-        if let code = (try? JSONDecoder().decode(Located.self, from: data))?.nearestAirports?.first?.code {
-            _ = try? await apiRaw("POST", "airport", ["code": code])
-        }
+        airportQuestion = (try? JSONDecoder().decode(Located.self, from: data)).flatMap(Self.airportQuestion)
         return true
     }
 
     /// 3, the name, then on to the WiFi (or straight to pairing).
     func saveName() async {
-        guard let l = link else { return }
+        guard link != nil, airportQuestion == nil else { return }
         let mine = run
         busy = true
         defer { if mine == run { busy = false } }
@@ -366,7 +445,33 @@ final class RadarSetup: ObservableObject {
             let located = await sendPhoneLocation(stillWanted: { [weak self] in self?.run == mine })
             guard mine == run else { return }
             radarLocated = located
+            guard airportQuestion == nil else { return }    // answerAirport(_:) carries on
         }
+        await afterName(mine)
+    }
+
+    /// The owner's answer to airportQuestion: an airport's code to switch
+    /// to, or nil to keep the one the radar has (#107, 2026-12-04). Not
+    /// async, so a dialog that closes on a button both calls this and is
+    /// dismissed without asking twice: the first answer wins.
+    func answerAirport(_ code: String?) {
+        guard airportQuestion != nil else { return }
+        airportQuestion = nil
+        let mine = run
+        busy = true
+        work = Task {
+            defer { if mine == run { busy = false } }
+            if let c = code { _ = try? await apiRaw("POST", "airport", ["code": c]) }
+            guard mine == run, !Task.isCancelled else { return }
+            await afterName(mine)
+        }
+    }
+
+    /// The rest of the name step, once any airport question is answered.
+    private func afterName(_ mine: Int) async {
+        guard let l = link else { return }
+        await readPlace()
+        guard mine == run else { return }
         let h = try? await hello(l.base)
         guard mine == run else { return }
         if let n = h?.name { name = n }
@@ -378,6 +483,26 @@ final class RadarSetup: ObservableObject {
             work = t
             await t.value
         }
+    }
+
+    /// The radar's location, its address and its airport, for the Done step
+    /// (#108, 2026-12-04). Read now, with the setup session, since once the
+    /// radar has left its setup network the phone can no longer ask it.
+    private func readPlace() async {
+        struct Status: Decodable {
+            struct Location: Decodable { let lat: Double; let lon: Double; let address: String? }
+            struct Airport: Decodable { let code: String? }
+            let location: Location?
+            let airport: Airport?
+        }
+        guard let s: Status = try? await api("GET", "status", [:]), let loc = s.location else {
+            settingsPlace = nil
+            return
+        }
+        let address = loc.address?.trimmingCharacters(in: .whitespacesAndNewlines)
+        settingsPlace = SettingsPlace(lat: loc.lat, lon: loc.lon,
+                                address: address?.isEmpty == false ? address : nil,
+                                airport: s.airport?.code)
     }
 
     /// The Done step's switch: whether the radar just set up is told where
@@ -589,7 +714,8 @@ final class RadarSetup: ObservableObject {
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let t = token { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        // a GET carries no body: URLSession refuses one (status, #108)
+        if method != "GET" { req.httpBody = try JSONSerialization.data(withJSONObject: body) }
         let (data, resp) = try await session.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {

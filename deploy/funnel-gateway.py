@@ -76,6 +76,11 @@ TAR1090_PUBLIC_FILES = frozenset({"/tar1090/data/aircraft.json", "/tar1090/data/
                                   "/tar1090/data/status.json"})
 PUBLIC_RECEIVER_FLAGS = {"binCraft": False, "zstd": False, "outlineJson": False, "history": 0}
 COORD_PRECISION = 2  # decimal places -- ~0.7mi at this latitude
+# The address a location was set from stays in setupd's own files and the
+# owner's settings (#108, 2026-12-04); nothing the gateway passes holds it.
+# Refused here as well, so a receiver.json that ever carried one still
+# leaves the house without it.
+PUBLIC_RECEIVER_REFUSED = ("address",)
 
 # Paths refused for public (Funnel) traffic. /wake physically powers the
 # kiosk's display on; harmless in isolation, but it is an unauthenticated
@@ -251,6 +256,8 @@ def round_receiver(data):
         for key in ("lat", "lon"):
             if isinstance(data.get(key), (int, float)):
                 data[key] = round(data[key], COORD_PRECISION)
+        for key in PUBLIC_RECEIVER_REFUSED:
+            data.pop(key, None)
         data.update(PUBLIC_RECEIVER_FLAGS)
     return data
 

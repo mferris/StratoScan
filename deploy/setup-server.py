@@ -40,6 +40,8 @@ STATE_DIR = "/var/lib/stratoscan-setup"
 STATE_FILE = os.path.join(STATE_DIR, "setup.json")
 CLAIM_FILE = "/run/stratoscan/claim-code"
 AIRPORTS_JSON = "/opt/stratoscan/airports.json"
+READSB_DEFAULT = "/etc/default/readsb"
+CONFIG_JSON = "/var/www/html/config.json"
 UI_FILE = "/opt/stratoscan/setup-ui.html"
 
 MAX_BODY = 64 * 1024
@@ -853,28 +855,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(202, {"result": {"state": "joining", "ssid": ssid}})
 
     def _location(self, st):
-        b = self._body() or {}
-        r = call_setupd("set_location", {"lat": b.get("lat"), "lon": b.get("lon")})
-        if not r.get("ok"):
-            return self._err(400, r.get("code", "failed"),
-                             friendly(r.get("code", ""), r.get("detail", "")))
-        st.setdefault("steps", {})["location"] = True
-        st["location"] = r["result"]
-        nearest = nearest_airports(r["result"]["lat"], r["result"]["lon"])
-        # The nearest airport is the home airport until the owner picks
-        # another, as the app's setup does (RadarSetup.sendDetails). Without
-        # one the radar ran on the page's RDU defaults, heatmap and all,
-        # whenever the airport step was skipped (2026-10-23).
-        auto = None
-        if nearest and not actual_airport():
-            a = call_setupd("set_airport", {"code": nearest[0]["code"]})
-            if a.get("ok"):
-                auto = a["result"]
-                st["steps"]["airport"] = True
-                st["airport"] = auto
-        save_state(st)
-        return self._send(200, {"result": r["result"], "nearestAirports": nearest,
-                                "airport": auto})
+        code, obj = set_location(self._body() or {})
+        if code != 200:
+            return self._err(code, obj["error"]["code"], obj["error"]["message"])
+        return self._send(200, obj)
 
     def _airport(self, st):
         b = self._body() or {}
@@ -944,7 +928,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(200, {
             "claimed": bool(st.get("claimed")),
             "steps": st.get("steps", {}),
-            "location": actual_location() or st.get("location"),
+            "location": owner_location(st),
             "airport": actual_airport() or st.get("airport"),
             "name": radar_name(st),
             "nameIsOwn": "name" in st,
@@ -1007,20 +991,122 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self._send(200, {"airports": rows[:60], "total": len(rows)})
 
 
-def nearest_airports(lat, lon, n=6):
+# ---- a location change, from any surface (#107, #108, 2026-12-04) ---------
+# The setup page, the app (both /setup/api/location) and the panel
+# (/onboard/location) all come through set_location() below, so they move
+# the receiver, keep or drop the address, and judge the home airport alike.
+#
+# The home airport drives the landing highlight, the approach heatmap, the
+# radar's suggested name and the time zone offered. A radar moved about
+# 2,000 nm kept its old one (#107). Past AIRPORT_STALE_NM it no longer
+# describes the place, but the radar only says so (airportStale) and never
+# switches by itself: the owner decided the surfaces ask, naming the nearest
+# with its distance and the next two, or keeping the old one. Closer than
+# that it stays, with the nearest NEAREST_OFFERED a tap away, since an owner
+# may well pick a bigger field a short drive off. With none set at all, the
+# nearest becomes it, as first setup always did (2026-10-23).
+AIRPORT_STALE_NM = 75
+NEAREST_OFFERED = 3
+EARTH_RADIUS_NM = 3440.065
+
+
+def distance_nm(lat1, lon1, lat2, lon2):
+    """Great-circle distance. The flat sum used before had no idea the
+    longitude wraps, so a radar just west of 180 degrees found nothing near."""
     import math
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * EARTH_RADIUS_NM * math.asin(min(1.0, math.sqrt(h)))
+
+
+def airport_rows():
     try:
         with open(AIRPORTS_JSON) as f:
-            rows = json.load(f)["airports"]
+            return json.load(f)["airports"]
     except Exception:
         return []
-    out = []
-    for a in rows:
-        dy = (a["lat"] - lat) * 60.0
-        dx = (a["lon"] - lon) * 60.0 * math.cos(math.radians(lat))
-        out.append((math.hypot(dx, dy), a))
-    out.sort(key=lambda t: t[0])
+
+
+def nearest_airports(lat, lon, n=NEAREST_OFFERED):
+    out = sorted(((distance_nm(lat, lon, a["lat"], a["lon"]), a) for a in airport_rows()),
+                 key=lambda t: t[0])
     return [dict(a, distanceNm=round(d, 1)) for d, a in out[:n]]
+
+
+def home_airport_from(lat, lon, home):
+    """The home airport `home` (config.json's, as actual_airport() gives it)
+    as an answer row: the table's fields, and its distance from lat/lon.
+    None when no airport is set."""
+    if not isinstance(home, dict) or not home.get("code"):
+        return None
+    row = next((a for a in airport_rows() if a.get("code") == home["code"]), {})
+    out = dict(row, **{k: home[k] for k in ("code", "lat", "lon") if k in home})
+    out.setdefault("name", None)
+    try:
+        out["distanceNm"] = round(distance_nm(lat, lon, float(out["lat"]), float(out["lon"])), 1)
+    except (KeyError, TypeError, ValueError):
+        out["distanceNm"] = None
+    return out
+
+
+def set_location(body):
+    """One location change: (HTTP status, answer).
+
+    The answer: {"result": {lat, lon, address, ...}, "nearestAirports": [the
+    NEAREST_OFFERED nearest, each with distanceNm], "homeAirport": the home
+    airport now, with its distanceNm, or null, "airportStale": whether that
+    is more than AIRPORT_STALE_NM away, "airport": the airport just picked
+    because there was none, or null}. A failure: {"error": {code, message}}.
+
+    `address` is the label of the address search result the place was
+    picked from (#108); without one, any address kept before is dropped.
+    setupd keeps it, never this tier's state file, which only records the
+    coordinates and the step.
+    """
+    if not isinstance(body, dict):
+        body = {}
+    r = call_setupd("set_location", {"lat": body.get("lat"), "lon": body.get("lon"),
+                                     "address": body.get("address")}, timeout=90)
+    if not r.get("ok"):
+        return 400, {"error": {"code": r.get("code", "failed"),
+                               "message": friendly(r.get("code", ""), r.get("detail", ""))}}
+    res = r["result"]
+    lat, lon = res["lat"], res["lon"]
+    nearest = nearest_airports(lat, lon, NEAREST_OFFERED)
+    home, auto = actual_airport(), None
+    if nearest and not home:
+        a = call_setupd("set_airport", {"code": nearest[0]["code"]})
+        if a.get("ok"):
+            home = auto = a["result"]
+    # The state file is read only now, after setupd has answered: the
+    # receiver's restart can take most of a minute, and a copy read before it
+    # would write back over a claim, a password or a name saved meanwhile
+    # from the setup page or the app (#107, 2026-12-04).
+    st = load_state()
+    st.setdefault("steps", {})["location"] = True
+    st["location"] = {"lat": lat, "lon": lon}
+    if auto:
+        st["steps"]["airport"] = True
+        st["airport"] = auto
+    save_state(st)
+    row = home_airport_from(lat, lon, home)
+    stale = bool(row and row["distanceNm"] is not None and row["distanceNm"] > AIRPORT_STALE_NM)
+    return 200, {"result": res, "nearestAirports": nearest, "homeAirport": row,
+                 "airportStale": stale, "airport": auto}
+
+
+def owner_location(st):
+    """The receiver's location for the owner's settings: {lat, lon, address}
+    or None. The address only comes from setupd, and only here: the setup
+    page's status (signed in) and the panel's own /onboard (#108)."""
+    loc = actual_location() or st.get("location")
+    if not isinstance(loc, dict) or "lat" not in loc or "lon" not in loc:
+        return None
+    a = call_setupd("location_address", {}, timeout=10)
+    address = (a.get("result") or {}).get("address") if a.get("ok") else None
+    return {"lat": loc["lat"], "lon": loc["lon"],
+            "address": address if isinstance(address, str) else None}
 
 
 FRIENDLY = {
@@ -1046,6 +1132,7 @@ FRIENDLY = {
     "bad_atc_mount": "That does not look like a LiveATC feed name.",
     "bad_lat": "That latitude is not a number.",
     "bad_lon": "That longitude is not a number.",
+    "bad_address": "That address could not be kept. Pick it again, or enter coordinates.",
     "readsb_unsafe_token": "The receiver's configuration file looks unsafe to edit; not changed.",
     "already_claimed": "This device has already been set up.",
     "timeout": "That took too long and was stopped.",
@@ -1448,8 +1535,9 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                 call_setupd("wifi_confirm")
             return self._relay(r)
         if path == "/onboard/location":
-            return self._verb("set_location", {"lat": body.get("lat"),
-                                               "lon": body.get("lon")}, timeout=90)
+            # The same change, and the same answer, as the setup page's (#107).
+            code, obj = set_location(body)
+            return self._json(code, obj)
         if path == "/onboard/ota":
             verb = {"check": "ota_check",
                     "apply": "ota_apply"}.get(body.get("action"))
@@ -1648,7 +1736,7 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             "hotspot": hs.get("result") if hs.get("ok") else None,
             "addresses": lan_addresses(),
             "steps": st.get("steps", {}),
-            "location": actual_location() or st.get("location"),
+            "location": owner_location(st),
             "airport": actual_airport() or st.get("airport"),
             "name": radar_name(st),
             "nameIsOwn": "name" in st,
@@ -1722,7 +1810,7 @@ def actual_location():
     would invite the owner to re-enter something that was never wrong.
     """
     try:
-        with open("/etc/default/readsb") as f:
+        with open(READSB_DEFAULT) as f:
             body = f.read()
     except Exception:
         return None
@@ -1825,7 +1913,7 @@ def boot_info():
 def actual_airport():
     """Whatever the web app is actually rendering, from its own config."""
     try:
-        with open("/var/www/html/config.json") as f:
+        with open(CONFIG_JSON) as f:
             return (json.load(f) or {}).get("airport")
     except Exception:
         return None

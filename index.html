@@ -4640,9 +4640,21 @@ const RELOAD_WAIT_MAX_MS = 60 * 1000;
 let reloadWantedAt = 0;
 function markSoundBusy(ms) { soundBusyUntil = Math.max(soundBusyUntil, performance.now() + ms); }
 function alertQuiet() { return speechInFlight === 0 && performance.now() >= soundBusyUntil; }
+// A question on the settings panel that a reload would take away from under
+// the owner's finger can hold it too (#107, 2026-12-04): reloadHold is a
+// function, set where the question lives, and while it answers true the
+// reload waits, for at most RELOAD_HOLD_MAX_MS. The question itself is also
+// kept across a reload, so a reload that comes anyway loses nothing.
+let reloadHold = null;
+const RELOAD_HOLD_MAX_MS = 5 * 60 * 1000;
+function reloadHeld(waited) {
+  if (!reloadHold || waited > RELOAD_HOLD_MAX_MS) return false;
+  try { return !!reloadHold(); } catch (e) { return false; }
+}
 function reloadWhenQuiet() {
   if (!reloadWantedAt) reloadWantedAt = performance.now();
-  if (alertQuiet() || performance.now() - reloadWantedAt > RELOAD_WAIT_MAX_MS) {
+  const waited = performance.now() - reloadWantedAt;
+  if (!reloadHeld(waited) && (alertQuiet() || waited > RELOAD_WAIT_MAX_MS)) {
     carryAlerts();
     location.reload();
     return;
@@ -6044,6 +6056,32 @@ function recheckHome() {
     }
   })().finally(() => { homeRecheck = null; });
   return homeRecheck;
+}
+
+// An airport chosen elsewhere after a move (#107, 2026-12-04). The setup page
+// and the app ask about the home airport once the location has changed, and
+// an answer there rewrites config.json and empties the approach store, but
+// the move's own reload above has usually come and gone by then, so the page
+// kept the old field's landing chime and heatmap until its next restart.
+// config.json is read on the same minute's beat, and a different code is
+// loaded with its new, empty heatmap, as a choice on the panel itself is.
+let airportRecheck = null;    // the check in flight, if any
+function recheckAirport() {
+  if (airportRecheck) return airportRecheck;
+  airportRecheck = (async () => {
+    try {
+      const res = await fetch('/config.json', { cache: 'no-store', signal: timeLimit(LOCAL_TIMEOUT_MS) });
+      if (!res.ok) { drain(res); return; }
+      const cfg = await res.json();
+      const code = cfg && cfg.airport && cfg.airport.code;
+      if (typeof code !== 'string' || code === AIRPORT.code) return;
+      await loadAirportConfig();
+      if (AIRPORT.code === code) loadApproachPoints();
+    } catch (e) {
+      // asked again next minute
+    }
+  })().finally(() => { airportRecheck = null; });
+  return airportRecheck;
 }
 // ---- end of the location re-check
 
@@ -8298,6 +8336,131 @@ function startOtaPolling() {
   }, 4000);
 }
 
+// ---- The home airport after a location change (#107, 2026-12-04) ------------
+// A radar moved a long way kept its old home airport: its landing chime,
+// approach heatmap and name all went on following an airport it could no
+// longer hear. The radar never switches on its own (the owner may live
+// between two airports, or want the far one); the answer to a location change
+// says how far the home airport now is (airportStale past 75 nm), and the
+// panel asks. Past 75 nm: switch to the nearest, either of the next two, or
+// keep it. Under: the airport stays, with the three nearest offered as one
+// tap each. With none set, the radar picked the nearest itself, and says so.
+// The question is kept in sessionStorage until it is answered, so the reload
+// that follows a move (recheckHome, #105) brings it back up rather than
+// losing it, and while it is on screen that reload waits (reloadHold).
+// Airports and distances only: the address never goes into it (#108).
+const LOCATION_OFFER_KEY = 'stratoscan_location_offer_v1';
+const LOCATION_OFFER_MAX_AGE_MS = 15 * 60 * 1000;
+let locationOffer = null;   // { stale, picked, home, nearest, at, open }
+
+function airportOfferFrom(r) {
+  if (!r || typeof r !== 'object') return null;
+  const row = a => (a && typeof a === 'object' && typeof a.code === 'string' && a.code)
+    ? { code: a.code, name: typeof a.name === 'string' ? a.name : '',
+        city: typeof a.city === 'string' ? a.city : '',
+        distanceNm: Number.isFinite(a.distanceNm) ? a.distanceNm : null }
+    : null;
+  const nearest = (Array.isArray(r.nearestAirports) ? r.nearestAirports : []).map(row).filter(Boolean).slice(0, 3);
+  const home = row(r.homeAirport);
+  if (!nearest.length && !home) return null;
+  // Past 75 nm, but nothing nearer to offer (the home airport is itself the
+  // nearest there is): nothing to ask.
+  const stale = !!r.airportStale && !!home && !!nearest.length && nearest[0].code !== home.code;
+  const picked = !!(home && r.airport && r.airport.code === home.code);
+  return { stale, picked, home, nearest, at: Date.now(), open: true };
+}
+
+function nmText(d) {
+  if (!Number.isFinite(d)) return '';
+  return d < 10 ? `${d.toFixed(1)} nm` : `${Math.round(d)} nm`;
+}
+
+function pendingLocationOffer() {
+  const o = locationOffer;
+  if (!o) return null;
+  // Too old to mean anything, or the airport was changed some other way
+  // (the setup page, the app) since it was asked. The radar's own word on
+  // the airport, not AIRPORT, which stays RDU when config.json is slow.
+  const cur = deviceStatus && deviceStatus.airport && deviceStatus.airport.code;
+  if (!(Date.now() - o.at < LOCATION_OFFER_MAX_AGE_MS)
+      || (o.home && cur && cur !== o.home.code)) {
+    dropLocationOffer();
+    return null;
+  }
+  return o;
+}
+
+function saveLocationOffer() {
+  try {
+    if (locationOffer) sessionStorage.setItem(LOCATION_OFFER_KEY, JSON.stringify(locationOffer));
+    else sessionStorage.removeItem(LOCATION_OFFER_KEY);
+  } catch (e) { /* storage unavailable: a reload loses the question, as before */ }
+}
+
+function setLocationOffer(o) { locationOffer = o; saveLocationOffer(); }
+function dropLocationOffer() { setLocationOffer(null); }
+
+function locationQuestionShown() {
+  return !!locationOffer && settingsPanelEl.classList.contains('show')
+    && settingsSection === 'device' && deviceView === 'locationOffer';
+}
+
+// Whether it was on screen is noted as the page goes, so a reloaded page
+// opens the panel at it only if the owner was looking at it.
+function carryLocationOffer() {
+  if (!locationOffer) return;
+  locationOffer.open = locationQuestionShown();
+  saveLocationOffer();
+}
+
+function restoreLocationOffer() {
+  try {
+    const o = JSON.parse(sessionStorage.getItem(LOCATION_OFFER_KEY) || 'null');
+    if (!o || typeof o !== 'object' || !Array.isArray(o.nearest)) { sessionStorage.removeItem(LOCATION_OFFER_KEY); return null; }
+    locationOffer = o;
+  } catch (e) { return null; }
+  return pendingLocationOffer();
+}
+
+function renderLocationOffer(o) {
+  const home = o.home;
+  const choice = (a, label) => `
+    <div class="sp-menu-row" data-airport="${esc(a.code)}">
+      <div><div class="sp-label">${esc(label)}</div>
+           <div class="sp-sub">${esc([nmText(a.distanceNm) && `${nmText(a.distanceNm)} from the radar`, a.city].filter(Boolean).join(' · '))}</div></div>
+      <div class="sp-chevron">&#8250;</div></div>`;
+  const keep = (label, sub) => `
+    <div class="sp-menu-row" data-act="offer-keep">
+      <div><div class="sp-label">${esc(label)}</div>
+           <div class="sp-sub">${esc(sub)}</div></div>
+      <div class="sp-chevron">&#8250;</div></div>`;
+  const named = a => `${a.code}${a.name ? ' — ' + a.name : ''}`;
+  const others = home ? o.nearest.filter(a => a.code !== home.code) : o.nearest;
+  const say = html => `<div class="sp-sub" style="padding:10px 0;line-height:1.7;color:var(--text)">${html}</div>`;
+  if (o.stale) {
+    const best = others[0];
+    return say(`Your home airport <b>${esc(home.code)}</b> is ${esc(nmText(home.distanceNm) || 'a long way')} away.
+        Switch to <b>${esc(best.code)}</b> ${esc(best.name)}${best.distanceNm !== null ? ` (${esc(nmText(best.distanceNm))})` : ''}?`)
+      + choice(best, `Switch to ${named(best)}`)
+      + others.slice(1).map(a => choice(a, `Or ${named(a)}`)).join('')
+      + keep(`Keep ${home.code}`, 'Its landing chime and heatmap stay as they are');
+  }
+  if (!home) {
+    return say('Choose a home airport for the landing chime and approach heatmap.')
+      + o.nearest.map(a => choice(a, named(a))).join('')
+      + keep('Choose later', 'From Home airport in Device setup');
+  }
+  const lead = o.picked
+    ? `No home airport was set, so the nearest, <b>${esc(home.code)}</b> ${esc(home.name)}${home.distanceNm !== null ? ` (${esc(nmText(home.distanceNm))})` : ''}, was chosen.`
+    : `Your home airport stays <b>${esc(home.code)}</b>${home.distanceNm !== null ? `, ${esc(nmText(home.distanceNm))} away` : ''}.`;
+  return say(lead + (others.length ? ' Or pick one of the nearest:' : ''))
+    + others.map(a => choice(a, named(a))).join('')
+    + keep(`Keep ${home.code}`, 'Done');
+}
+window.addEventListener('pagehide', carryLocationOffer);
+reloadHold = locationQuestionShown;
+// ---- end of the airport question
+
 function renderDeviceSetup() {
   const msg = deviceMsg
     ? `<div class="sp-sub" style="padding:8px 0;color:var(--text)">${esc(deviceMsg)}</div>` : '';
@@ -8329,6 +8492,13 @@ function renderDeviceSetup() {
       </div>`).join('')
       || '<div class="sp-sub" style="padding:10px 0">Nothing found.</div>';
     return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Pick your address</div>${busy}${msg}${list}`;
+  }
+  // While a question about the home airport is unanswered, Device setup
+  // opens on it; once answered, dropped or out of date, on the menu (#107).
+  if (!deviceView && locationOffer) deviceView = 'locationOffer';
+  if (deviceView === 'locationOffer' && !pendingLocationOffer()) deviceView = null;
+  if (deviceView === 'locationOffer') {
+    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Home airport</div>${busy}${msg}${renderLocationOffer(locationOffer)}`;
   }
   if (deviceView === 'timezone') {
     const list = (tzRows.length ? tzRows : []).map(z => `
@@ -8439,6 +8609,11 @@ function renderDeviceSetup() {
   const locNow = d.location
     ? `${Number(d.location.lat).toFixed(4)}, ${Number(d.location.lon).toFixed(4)}`
     : 'Not set';
+  // The address the location was picked from, shown above its coordinates
+  // here and nowhere else on the panel: not on the map's top line
+  // (formatLoc), which visitors read (#108, 2026-12-04). Only /onboard, which
+  // answers the radar's own screen, carries it.
+  const locAddr = d.location && typeof d.location.address === 'string' ? d.location.address.trim() : '';
   const airNow = d.airport
     ? d.airport.code
     : 'Not set';
@@ -8474,10 +8649,11 @@ function renderDeviceSetup() {
            <div class="sp-sub">The region is stored but the radio still follows the old one</div></div>
       <div class="sp-chevron">&#8250;</div></div>` : ''}
     <div class="sp-menu-row" data-act="set-address"><div><div class="sp-label">Receiver location</div>
+      <div class="sp-sub" data-locnow>${locAddr ? `${esc(locAddr)}<br>` : ''}${esc(locNow)}</div>
       <div class="sp-sub">Look up an address</div></div>
       <div class="sp-chevron">&#8250;</div></div>
     <div class="sp-menu-row" data-act="set-location"><div><div class="sp-label">…or enter coordinates</div>
-      <div class="sp-sub">${esc(locNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
+      <div class="sp-sub">Latitude and longitude, typed in</div></div><div class="sp-chevron">&#8250;</div></div>
     <div class="sp-menu-row" data-dev="airport"><div><div class="sp-label">Home airport</div>
       <div class="sp-sub">${esc(airNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
     ${radiosRows()}
@@ -8556,6 +8732,21 @@ async function adminProof(label = 'ADMIN PASSWORD  (to confirm this change)') {
   return pw === null ? null : { adminPassword: pw };
 }
 
+// What a location change answers (#107, 2026-12-04): an airport the radar
+// picked itself is loaded at once, as a choice from the list is, and the
+// question about the home airport goes up in place of the setup menu. The
+// menu is read again so its Location row shows the new place, and the
+// address with it when there is one (#108).
+async function afterLocationChange(r) {
+  if (r && r.airport && r.airport.code) {
+    await loadAirportConfig();
+    loadApproachPoints();
+  }
+  setLocationOffer(airportOfferFrom(r));
+  deviceView = locationOffer ? 'locationOffer' : null;
+  await loadDeviceStatus();
+}
+
 async function handleDeviceTap(row) {
   const { dev, act, wifi, airport, tz, addr } = row.dataset;
   deviceMsg = '';
@@ -8565,10 +8756,13 @@ async function handleDeviceTap(row) {
     if (!m) return;
     deviceBusy = true; renderSettingsPanel();
     try {
-      await deviceApi('/onboard/location', { timeoutMs: DEVICE_API_SLOW_MS, method: 'POST',
-        body: JSON.stringify({ lat: m.lat, lon: m.lon }) });
+      // The result's label goes with it, kept for the settings to show
+      // beside the coordinates (#108, 2026-12-04).
+      const r = await deviceApi('/onboard/location', { timeoutMs: DEVICE_API_SLOW_MS, method: 'POST',
+        body: JSON.stringify({ lat: m.lat, lon: m.lon,
+                               address: typeof m.label === 'string' ? m.label : undefined }) });
       deviceMsg = `Location set to ${m.lat.toFixed(4)}, ${m.lon.toFixed(4)}.`;
-      deviceView = null;
+      await afterLocationChange(r);
     } catch (e) { deviceMsg = e.message; }
     deviceBusy = false; return renderSettingsPanel();
   }
@@ -8742,9 +8936,11 @@ async function handleDeviceTap(row) {
     }
     deviceBusy = true; renderSettingsPanel();
     try {
-      await deviceApi('/onboard/location', { timeoutMs: DEVICE_API_SLOW_MS, method: 'POST',
+      // No address: typed numbers clear the one kept before (#108).
+      const r = await deviceApi('/onboard/location', { timeoutMs: DEVICE_API_SLOW_MS, method: 'POST',
         body: JSON.stringify({ lat, lon }) });
       deviceMsg = `Location set to ${lat.toFixed(4)}, ${lon.toFixed(4)}.`;
+      await afterLocationChange(r);
     } catch (e) { deviceMsg = e.message; }
     deviceBusy = false; return renderSettingsPanel();
   }
@@ -8770,8 +8966,21 @@ async function handleDeviceTap(row) {
       loadApproachPoints();                // a new airport's heatmap starts empty (setupd.clear_approach_store)
       deviceMsg = `Home airport set to ${airport}.`;
       airportRows = [];
+      dropLocationOffer();                 // any choice answers the question after a move (#107)
+      if (deviceView === 'locationOffer') {
+        deviceView = null;
+        await loadDeviceStatus();
+      }
     } catch (e) { deviceMsg = e.message; }
     deviceBusy = false; return renderSettingsPanel();
+  }
+
+  if (act === 'offer-keep') {
+    const o = locationOffer;
+    dropLocationOffer();
+    deviceView = null;
+    deviceMsg = o && o.home ? `Home airport stays ${o.home.code}.` : '';
+    return renderSettingsPanel();
   }
 
   if (act === 'radio-1090' || act === 'radio-978') {
@@ -9085,6 +9294,7 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
 
   if (e.target.closest('.sp-back')) {
     if (settingsSection === 'device' && deviceView) {
+      if (deviceView === 'locationOffer') dropLocationOffer();   // backing out keeps the airport (#107)
       deviceView = null; deviceMsg = '';   // step back within device setup
     } else if (settingsSection === 'stats' && statsView) {
       statsView = null;                    // step back within statistics
@@ -9559,6 +9769,12 @@ async function start() {
   // logic runs, so a relocated unit never briefly uses RDU's coordinates --
   // unless the radar is too slow to say, when RDU stands until it does.
   await withinTime(loadAirportConfig(), START_WAIT_MS).catch(() => {});
+  // The question about the home airport, if a reload came before it was
+  // answered: back on screen if the owner was looking at it (#107).
+  if (ON_DEVICE && restoreLocationOffer() && locationOffer.open) {
+    showSettingsPanel();
+    enterDeviceSetup(false);
+  }
   discoverDatabaseFolder().then(loadTypeCodeTable); // non-blocking; type labels fill in once ready
   loadApproachPoints(); // non-blocking; heatmap fills in once ready (or once initApproachLayer adds the source, whichever comes second)
   loadSightingCounts(); // non-blocking; counts fill in once ready, same reasoning
@@ -9594,6 +9810,7 @@ async function start() {
   }
   // and once there is a live home, notice when it moves (#105)
   if (!HOME_OVERRIDE) setInterval(recheckHome, HOME_RECHECK_MS);
+  setInterval(recheckAirport, HOME_RECHECK_MS);   // an airport chosen on the setup page or in the app (#107)
   fetchAircraft();
   setInterval(fetchAircraft, FETCH_INTERVAL_MS);
   setInterval(refreshStorms, RAINVIEWER_REFRESH_MS);

@@ -120,7 +120,22 @@ calls.clear(); req = FakeRequest({"lat": 35.2, "lon": -80.9}); st = {"schema": 1
 ss.Handler._location(req, st)
 check("a location with no home airport yet makes the nearest one it",
       ("set_airport", {"code": "CLT"}) in calls and req.sent[1]["airport"] == {"code": "CLT"}
-      and st["steps"].get("airport") is True)
+      and ss.load_state()["steps"].get("airport") is True)
+# The state file is read after setupd answers, not before, so what the
+# setup page or the app saved during the receiver's restart stays (#107,
+# 2026-12-04).
+def saved_meanwhile(verb, params=None, timeout=None):
+    if verb == "set_location":
+        st = ss.load_state(); st["name"] = "Saved meanwhile"; ss.save_state(st)
+    return fake_setupd(verb, params, timeout)
+
+
+ss.call_setupd = saved_meanwhile
+ss.Handler._location(FakeRequest({"lat": 35.2, "lon": -80.9}), ss.load_state())
+check("a name saved while the receiver restarts is not written over",
+      ss.load_state().get("name") == "Saved meanwhile" and ss.load_state()["steps"].get("location") is True)
+ss.call_setupd = fake_setupd
+st = ss.load_state(); st.pop("name", None); ss.save_state(st)
 ss.actual_airport = lambda: {"code": "RDU"}
 calls.clear(); req = FakeRequest({"lat": 35.2, "lon": -80.9}); st = {"schema": 1}
 ss.Handler._location(req, st)
@@ -439,10 +454,23 @@ hosts("H-LANPUBLIC", nil, "8.8.8.8")
         check("and a certificate doesn't let a link name a host on the internet: %s" % out.get("INTERNET"),
               out.get("INTERNET") == ["nolink"])
 
-cancelled = rs.split("func saveName() async {")[1].split("\n    }\n")[0] if "func saveName() async {" in rs else ""
+def fn(start):
+    return rs.split(start)[1].split("\n    }\n")[0] if start in rs else ""
+
+
+# The name step runs on through afterName(_:), straight from saveName() or
+# once the owner has answered the airport question (answerAirport, #107,
+# 2026-12-04), so the guards are counted across all three.
+cancelled = fn("func saveName() async {")
+answered = fn("func answerAirport(_ code: String?) {")
+rest = fn("private func afterName(_ mine: Int) async {")
 check("a name step still waiting when its setup is cancelled does nothing more: no location sent, the next setup not moved on",
-      "let mine = run" in cancelled and cancelled.count("guard mine == run else { return }") >= 3
+      "let mine = run" in cancelled and cancelled.count("guard mine == run else { return }") >= 1
       and "sendPhoneLocation(stillWanted:" in cancelled and "guard stillWanted() else { return false }" in rs
+      and "await afterName(mine)" in cancelled
+      and "let mine = run" in answered and "guard mine == run, !Task.isCancelled else { return }" in answered
+      and "await afterName(mine)" in answered
+      and rest.count("guard mine == run else { return }") >= 2
       and "func cancel() {\n        run += 1" in rs)
 print(f"{checks - len(failures)}/{checks} app setup checks passed")
 for f in failures:

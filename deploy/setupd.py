@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 SOCK_PATH = "/run/stratoscan/setupd.sock"
 RUN_DIR = "/run/stratoscan"
@@ -58,6 +59,10 @@ READSB_DEFAULT = "/etc/default/readsb"
 READSB_ORIG = os.path.join(PRIVATE_DIR, "readsb.default.orig")
 READSB_BACKUP = os.path.join(PRIVATE_DIR, "readsb.fr-backup")
 HOTSPOT_PSK = os.path.join(PRIVATE_DIR, "hotspot-psk")
+# The address a location was set from, with the coordinates it belongs to
+# (#108, 2026-12-04). It is the owner's home, so it lives here, root's alone,
+# and reaches only the owner's settings, through the location_address verb.
+LOCATION_ADDRESS = os.path.join(PRIVATE_DIR, "location-address.json")
 CONFIG_JSON = "/var/www/html/config.json"
 OFFLINE_MAP_DIR = "/var/www/html/offline-map"
 OFFLINE_MAP = "/opt/stratoscan/offline-map.py"
@@ -224,6 +229,37 @@ def v_lon(v):
     if not (LON_MIN <= v <= LON_MAX):
         raise Err("lon_out_of_range", f"{v} is not a longitude")
     return float(v)
+
+
+# Long enough for any geocode label (geocode() keeps 180 characters of one).
+ADDRESS_MAX = 200
+
+
+def is_control(c):
+    """Control and format characters, and the line and paragraph breaks."""
+    cat = unicodedata.category(c)
+    return cat[0] == "C" or cat in ("Zl", "Zp")
+
+
+def v_address(v):
+    """The address search result's label a location is being set from, or
+    None when it is set from bare numbers (#108, 2026-12-04).
+
+    Never quoted in an error: the detail of one can reach the setup page and
+    a log, and this is the owner's home.
+    """
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise Err("bad_address", "not text")
+    v = v.strip()
+    if not v:
+        return None
+    if len(v) > ADDRESS_MAX:
+        raise Err("bad_address", f"longer than {ADDRESS_MAX} characters")
+    if any(is_control(c) for c in v):
+        raise Err("bad_address", "has control characters")
+    return v
 
 
 def v_ssid(v):
@@ -1220,8 +1256,11 @@ def geocode(query):
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             continue
         cc = ((row.get("address") or {}).get("country_code") or "").upper()
+        # No control characters, so a label sent back with the location it
+        # was picked for passes v_address (#108, 2026-12-04).
+        label = "".join(c for c in str(row.get("display_name", "")) if not is_control(c))
         out.append({
-            "label": str(row.get("display_name", ""))[:180],
+            "label": label.strip()[:180],
             "lat": round(lat, 6), "lon": round(lon, 6),
             "country": cc,
         })
@@ -1531,16 +1570,79 @@ def set_feeding(flightaware):
     return feeding_status()
 
 
-def set_location(lat, lon):
+def set_location(lat, lon, address=None):
+    """Move the receiver. `address` is the label of the address search
+    result the position was picked from, kept for the owner's settings
+    (#108, 2026-12-04); without one, any address kept before is dropped,
+    since it named somewhere else."""
     # Null Island. A real receiver is never at exactly 0,0, and accepting it
     # silently centres the radar in the Gulf of Guinea with no clue why.
     if v_lat(lat) == 0.0 and v_lon(lon) == 0.0:
         raise Err("lat_out_of_range", "0,0 looks like an unset location")
     lat, lon = v_lat(lat), v_lon(lon)
+    address = v_address(address)        # refused before anything changes
     previous = rewrite_readsb_location(lat, lon)
     restart_readsb_or_rollback(previous)
-    return {"lat": round(lat, 5), "lon": round(lon, 5), "readsbRestarted": True,
+    # The move has happened; a file that cannot be written only loses the
+    # label. The old one stays tied to the old coordinates, so it is not
+    # shown for the new place (location_address).
+    try:
+        save_location_address(lat, lon, address)
+    except OSError:
+        address = None
+    return {"lat": round(lat, 5), "lon": round(lon, 5), "address": address,
+            "readsbRestarted": True,
             "offlineMap": start_offline_map_build(lat, lon)}
+
+
+def save_location_address(lat, lon, address):
+    if address is None:
+        forget_location_address()
+        return
+    atomic_write(LOCATION_ADDRESS, json.dumps(
+        {"lat": round(lat, 5), "lon": round(lon, 5), "address": address}) + "\n", mode=0o600)
+
+
+def forget_location_address():
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(LOCATION_ADDRESS)
+
+
+def readsb_location():
+    """(lat, lon) from /etc/default/readsb's options, or None. Read as
+    setup-server's actual_location reads it, so both name the same place."""
+    try:
+        with open(READSB_DEFAULT) as f:
+            body = f.read()
+    except OSError:
+        return None
+    lat = re.search(r"--lat[= ]([-\d.]+)", body)
+    lon = re.search(r"--lon[= ]([-\d.]+)", body)
+    try:
+        return (float(lat.group(1)), float(lon.group(1))) if lat and lon else None
+    except ValueError:
+        return None
+
+
+def location_address():
+    """The address the receiver's location was set from, for the owner's
+    settings only (#108, 2026-12-04): {"address": text or None}.
+
+    Only while readsb is still at the coordinates it was kept with: a
+    location changed some other way (by hand, or a reset putting back the
+    original options) no longer belongs to it.
+    """
+    none = {"address": None}
+    try:
+        with open(LOCATION_ADDRESS) as f:
+            rec = json.load(f)
+        lat, lon, address = float(rec["lat"]), float(rec["lon"]), v_address(rec["address"])
+    except (OSError, ValueError, KeyError, TypeError, Err):
+        return none
+    here = readsb_location()
+    if here is None or abs(here[0] - lat) > 1e-5 or abs(here[1] - lon) > 1e-5:
+        return none
+    return {"address": address}
 
 
 def start_offline_map_build(lat, lon):
@@ -1869,6 +1971,8 @@ def reset_settings():
     """
     with contextlib.suppress(FileNotFoundError):
         os.unlink(CONFIG_JSON)
+    with contextlib.suppress(OSError):
+        forget_location_address()           # #108, 2026-12-04
     pristine = saved_readsb_original()
     if pristine is not None:
         atomic_write(READSB_DEFAULT, pristine, mode=0o644)
@@ -1888,6 +1992,7 @@ def reset_full():
       * Tailscale state    -- their tailnet identity
       * admin password     -- the new owner must be able to claim it
       * receiver lat/lon   -- their home address, to five decimal places
+      * the address itself -- when the location was set from a search (#108)
       * sighting counts    -- which aircraft have passed over their house
       * approach heatmap   -- accumulated tracks around their home airport
 
@@ -1946,6 +2051,9 @@ def reset_full():
                 original = f.read()
         atomic_write(READSB_DEFAULT, strip_readsb_location(original), mode=0o644)
         os.chown(READSB_DEFAULT, 0, 0)
+    # The address the location was set from, if it was (#108, 2026-12-04).
+    with contextlib.suppress(Exception):
+        forget_location_address()
     # Restarted, not just rewritten: until readsb restarts it keeps
     # publishing the old position in receiver.json -- which the page, the
     # public Funnel and net-watchdog's offline-map check all read.
@@ -2047,7 +2155,10 @@ VERBS = {
     "hotspot_stop": lambda p: hotspot_stop(),
     "hotspot_info": lambda p: hotspot_info(),
     "wifi_retry_saved": lambda p: wifi_retry_saved(bool(p.get("unclaimed"))),
-    "set_location": lambda p: set_location(p.get("lat"), p.get("lon")),
+    "set_location": lambda p: set_location(p.get("lat"), p.get("lon"), p.get("address")),
+    # A read, for the owner's settings only: setup-server alone can reach
+    # this socket, and gives it out only to a signed-in owner and the panel.
+    "location_address": lambda p: location_address(),
     "geocode": lambda p: geocode(p.get("query")),
     "ota_status": lambda p: ota_status(),
     "ota_check": lambda p: ota_check(),

@@ -81,7 +81,7 @@ struct RadarSetupView: View {
                 } label: {
                     HStack { Text("Continue"); if setup.busy { Spacer(); ProgressView() } }
                 }
-                .disabled(setup.busy)
+                .disabled(setup.busy || setup.airportQuestion != nil)
             } footer: {
                 // while iOS asks about location and a position comes (2026-11-15)
                 Text(setup.busy && !setup.detail.isEmpty
@@ -89,6 +89,49 @@ struct RadarSetupView: View {
                      : "Its time zone and region were set from this phone's settings.")
             }
         }
+        // After the new location (#107, 2026-12-04), as the radar's screen
+        // and its setup page do. The home airport over 75 nm away: the radar
+        // doesn't switch on its own, so ask, naming the nearest with its
+        // distance, the next two as alternatives, and keeping it as the other
+        // choice. Nearer: it stays, with the nearest offered a tap away, and
+        // the owner told when the radar had none and chose the nearest. A
+        // dismissal keeps it; the deferred call lets a button's own answer,
+        // which comes first, win.
+        .confirmationDialog(Self.airportTitle(setup.airportQuestion), isPresented: Binding(
+            get: { setup.airportQuestion != nil },
+            set: { if !$0 { DispatchQueue.main.async { setup.answerAirport(nil) } } }),
+                            titleVisibility: .visible, presenting: setup.airportQuestion) { q in
+            if q.stale, let first = q.nearest.first {
+                Button("Switch to \(first.short)") { setup.answerAirport(first.code) }
+            }
+            ForEach(q.stale ? Array(q.nearest.dropFirst()) : q.nearest) { a in
+                Button("Use \(a.short)") { setup.answerAirport(a.code) }
+            }
+            Button("Keep \(q.home.code)", role: .cancel) { setup.answerAirport(nil) }
+        } message: { q in
+            Text(Self.airportMessage(q))
+        }
+    }
+
+    static func airportTitle(_ q: RadarSetup.AirportQuestion?) -> String {
+        q?.stale == false ? "Home airport" : "Change the home airport?"
+    }
+
+    static func airportMessage(_ q: RadarSetup.AirportQuestion) -> String {
+        let named = { (a: RadarSetup.AirportChoice) in a.name.map { "\($0) (\(a.code))" } ?? a.code }
+        let away = { (a: RadarSetup.AirportChoice) in a.distanceNm.map { ", \(Int($0.rounded())) nm away" } ?? "" }
+        guard q.stale else {
+            let lead = q.picked
+                ? "No home airport was set, so the radar chose the nearest, \(named(q.home))\(away(q.home))."
+                : "The home airport stays \(named(q.home))\(away(q.home))."
+            return lead + " Or use one of the nearest."
+        }
+        let far = q.home.distanceNm.map { " is \(Int($0.rounded())) nm from the radar's new location" } ?? " is far from the radar's new location"
+        var text = "\(q.home.code)\(far)."
+        if let n = q.nearest.first {
+            text += " The nearest airport is \(named(n))\(away(n))."
+        }
+        return text
     }
 
     private var wifiStep: some View {
@@ -146,7 +189,22 @@ struct RadarSetupView: View {
                      ? "It's on your WiFi and paired with this phone. Its alerts will come here."
                      : setup.detail)
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                if !setup.radarLocated {
+                // The radar's place as its settings have it (#108, 2026-12-04):
+                // the address it was picked from, when it was, beside the
+                // coordinates. Only here, on the owner's own phone during
+                // setup: never on a public page or through the relay.
+                if let p = setup.settingsPlace {
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("Location", value: p.coordinates)
+                        if let a = p.address {
+                            Text(a).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if let code = p.airport {
+                            LabeledContent("Home airport", value: code)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else if !setup.radarLocated {
                     Text("The radar has no location yet. Set it on the radar's own screen, under Settings.")
                         .multilineTextAlignment(.center)
                 }
