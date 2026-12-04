@@ -440,6 +440,13 @@ def cases(w):
     git("remote", "add", "origin", origin)
     git("push", "-q", "origin", "main")
     os.unlink(os.path.join(w.tmp, "latest"))          # no release yet
+    # A release is named YYYY.MM.DD.N (2026-12-03: one named "12-3-26" had to
+    # be deleted and cut again). A bad name is refused before the key is asked for.
+    for bad in ("12-3-26", "2026.12.3.1", "2026.13.03.1", "2026.02.30.1", "2026.12.03.0", "2026.12.03", "2026.12.03.1x"):
+        r = w.release_sh(bad, "--dry-run")
+        check(r.returncode != 0 and "YYYY.MM.DD.N" in r.stderr and w.prompts() == 0
+              and not os.path.exists(os.path.join(w.repo, "dist", bad)),
+              f"a release named {bad!r} is refused before anything is built or signed")
     r = w.release_sh("2026.01.03.1", "--dry-run")
     out = os.path.join(w.repo, "dist", "2026.01.03.1")
     check(r.returncode == 0 and "self-check: both" in r.stdout, "a release builds and passes its self-check: " + r.stderr[-300:])

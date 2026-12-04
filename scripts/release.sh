@@ -87,6 +87,18 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "${RING:-0}" in 0|1|2|3) ;; *) echo "the ring is 0, 1, 2 or 3, not '$RING'" >&2; exit 1 ;; esac
+# Every release is named YYYY.MM.DD.N, a real date and a count from 1 for that
+# day (2026.12.03.1), so the list reads in order. Units compare serials, not
+# names, so a stray name breaks nothing on them, but it can't be renamed once
+# published: a release named "12-3-26" had to be deleted and cut again.
+if [ "$MODE" = release ] && ! python3 -c '
+import datetime, re, sys
+m = re.fullmatch(r"(\d{4})\.(\d{2})\.(\d{2})\.([1-9]\d*)", sys.argv[1])
+datetime.date(*map(int, m.groups()[:3])) if m else sys.exit(1)
+' "$VERSION" 2>/dev/null; then
+    echo "REFUSED: name a release YYYY.MM.DD.N, a real date then a count from 1 for that day (today's first: $(date +%Y.%m.%d).1), not '$VERSION'" >&2
+    exit 1
+fi
 [ -f "$KEY" ] || { echo "no signing key at $KEY" >&2; exit 1; }
 
 cd "$REPO_ROOT"

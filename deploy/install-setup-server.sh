@@ -916,15 +916,18 @@ echo "== verifying the radar answers only to its own names =="
 # 84-stratoscan-hosts.conf and 88-stratoscan-tar1090.conf, checked as lighttpd
 # runs them (2026-10-26): what it says to its own name, to any other, and to
 # a tar1090 link naming a server for it.
-answers() {   # name, path, the status lighttpd must give
+answers() {   # name, path, the status lighttpd must give (a|b: either)
   code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: $1" "http://127.0.0.1$2")
-  [ "$code" = "$3" ] || { echo "  FAIL: $2 for $1 returned $code, not $3"; fail=1; }
+  case "|$3|" in *"|$code|"*) ;; *) echo "  FAIL: $2 for $1 returned $code, not $3"; fail=1 ;; esac
 }
 answers 127.0.0.1 / 200
 answers example.com / 302
 answers 127.0.0.1 '/tar1090/?aiscatcher_server=x' 403
-# 82-stratoscan-pathinfo.conf: a file only under its own name.
-answers 127.0.0.1 /index.html/x 404
+# 82-stratoscan-pathinfo.conf: a file only under its own name. lighttpd
+# 1.4.79 gives 403 for a file in the web root with a path after it (no module
+# takes it: seen on RDU 2026-12-03) and 404 under an alias; either refuses it.
+answers 127.0.0.1 /index.html/x '403|404'
+answers 127.0.0.1 /tar1090/data/receiver.json/x '403|404'
 # 83-stratoscan-public.conf: what the gateway marks as public is refused the
 # house's backends here too, and still gets the files the public page reads.
 public() {    # path, the status lighttpd must give a request marked public
