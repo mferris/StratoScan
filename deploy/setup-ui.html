@@ -121,6 +121,16 @@
          DEVICE, not in this browser, because during first-time setup this
          phone is joined to the device's own hotspot and has no route out --
          the Pi, however, was put on WiFi in the step above. -->
+    <!-- The phone's own position, offered first where the browser can give
+         one (#109, 2026-12-04): only in a secure context, which is the
+         radar's https setup address, so on plain http and in browsers
+         without geolocation this stays hidden and the address search is the
+         way. Nothing is asked of the phone until the button is tapped, and
+         the fix goes only to the radar, never to a geocoder. -->
+    <div id="phoneLoc" class="hide">
+      <button id="phoneLocBtn">Use this phone's location</button>
+      <div class="note">Stand next to the radar. Or look up its address below.</div>
+    </div>
     <div id="addrMode">
       <label>Address</label>
       <input id="addr" placeholder="street, town, country" autocapitalize="words">
@@ -464,7 +474,7 @@ async function refresh() {
   try {
     const s = await api('status');
     if (s.steps && s.steps.wifi) $('tickWifi').classList.remove('hide');
-    if (s.location) { setCoords(s.location.lat, s.location.lon, s.location.address);
+    if (s.location) { setCoords(s.location.lat, s.location.lon, s.location.address, s.location.source);
                       $('tickLoc').classList.remove('hide'); }
     locNowRender(s.location || null);
     if (s.airport) $('tickAir').classList.remove('hide');
@@ -559,6 +569,12 @@ function addressFor(lat, lon) {
   if (!p || !p.label || Math.abs(p.lat - lat) > 1e-5 || Math.abs(p.lon - lon) > 1e-5) return null;
   return p.label;
 }
+// The same for a position taken from this phone (#109, 2026-12-04): saved
+// again untouched it still says so, and typed over it is the person's own.
+function fromPhone(lat, lon) {
+  const p = addrPicked;
+  return !!p && p.phone === true && Math.abs(p.lat - lat) <= 1e-5 && Math.abs(p.lon - lon) <= 1e-5;
+}
 
 const fmtCoords = (lat, lon) =>
   `${Math.abs(lat).toFixed(4)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}°${lon < 0 ? 'W' : 'E'}`;
@@ -566,18 +582,23 @@ const fmtCoords = (lat, lon) =>
 // The fields hold a number without its sign and the pickers the hemisphere;
 // a signed number in the field with the picker left on W turned a saved
 // eastern longitude west the next time it was saved.
-function setCoords(lat, lon, address) {
+function setCoords(lat, lon, address, source) {
   $('lat').value = String(Math.abs(lat)); $('latHemi').value = lat < 0 ? 'S' : 'N';
   $('lon').value = String(Math.abs(lon)); $('lonHemi').value = lon < 0 ? 'W' : 'E';
-  addrPicked = address ? { lat, lon, label: address } : null;
+  addrPicked = address ? { lat, lon, label: address }
+    : source === 'phone' ? { lat, lon, phone: true } : null;
 }
 
 // The saved location beside its address, as text: an address comes from
-// OpenStreetMap and is never markup (#108, 2026-12-04).
+// OpenStreetMap and is never markup (#108, 2026-12-04). One taken from a
+// phone says so instead; an address wins if both ever came, and any other
+// source shows the coordinates alone (#109, 2026-12-04).
 function locNowRender(loc) {
   const el = $('locNow');
+  const from = !loc ? '' : loc.address ? ' · ' + loc.address
+    : loc.source === 'phone' ? ' · From this phone\'s location' : '';
   el.textContent = loc && typeof loc.lat === 'number' && typeof loc.lon === 'number'
-    ? 'Saved: ' + fmtCoords(loc.lat, loc.lon) + (loc.address ? ' · ' + loc.address : '')
+    ? 'Saved: ' + fmtCoords(loc.lat, loc.lon) + from
     : '';
 }
 
@@ -603,19 +624,30 @@ $('locBtn').onclick = async () => {
   if (lat === 0 && lon === 0) {
     return show($('locMsg'), 'err', '0, 0 is in the Gulf of Guinea — check the numbers.');
   }
-  $('airAsk').classList.add('hide');
-  // Left out, the server drops any address it kept for the place before.
+  // Left out, the server drops any address or source it kept for the place before.
   const body = { lat, lon };
   const address = addressFor(lat, lon);
   if (address) body.address = address;
+  else if (fromPhone(lat, lon)) body.source = 'phone';
+  await saveLocation(body);
+};
+
+// Both ways of setting the location end here, the fields and this phone's
+// position (#109, 2026-12-04), so the airport question (#107), the ticks and
+// the saved row behave the same after either.
+async function saveLocation(body) {
+  const lat = body.lat, lon = body.lon;
+  $('airAsk').classList.add('hide');
   try {
     const r = await api('location', { timeoutMs: API_SLOW_MS, method: 'POST',
       body: JSON.stringify(body) });
     const res = r.result || {};
     const at = typeof res.lat === 'number' && typeof res.lon === 'number' ? res : { lat, lon };
     show($('locMsg'), 'ok', 'Saved. Receiver restarted. (' + fmtCoords(at.lat, at.lon) + ')');
-    addrPicked = res.address ? { lat, lon, label: res.address } : null;
-    locNowRender({ lat: at.lat, lon: at.lon, address: res.address || null });
+    const source = res.source === 'phone' && !res.address ? 'phone' : null;
+    addrPicked = res.address ? { lat, lon, label: res.address }
+      : source ? { lat, lon, phone: true } : null;
+    locNowRender({ lat: at.lat, lon: at.lon, address: res.address || null, source });
     $('tickLoc').classList.remove('hide');
     airportAsk(r);
     if (r.nearestAirports && r.nearestAirports.length) {
@@ -632,7 +664,69 @@ $('locBtn').onclick = async () => {
       show($('airMsg'), 'ok', `Home airport set to ${r.airport.code}, the nearest. Pick another below if you like.`);
     }
   } catch (e) { show($('locMsg'), 'err', e.message); }
+}
+
+// ---- this phone's location (#109, 2026-12-04) ----
+// Browsers give a position only to a secure page, so the button shows on the
+// radar's https setup address and nowhere else. One fix, asked for only on a
+// tap; a fix vaguer than 100 m would put the radar on the wrong street, so it
+// is refused and the address search offered instead. The position goes only
+// to the radar, rounded to the 5 places it keeps (about a metre).
+const PHONE_FIX_MAX_M = 100;
+const canUsePhone = () => !!window.isSecureContext && !!navigator.geolocation &&
+  typeof navigator.geolocation.getCurrentPosition === 'function';
+$('phoneLoc').classList.toggle('hide', !canUsePhone());
+
+function phoneFix() {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject,
+      { enableHighAccuracy: true, timeout: 20 * 1000, maximumAge: 60 * 1000 });
+  });
+}
+
+function phoneFixError(e) {
+  const code = e && typeof e.code === 'number' ? e.code : 0;
+  if (code === 1) return 'This phone did not allow its location to be used. Allow it for this page in the browser\'s settings, or look up the address below.';
+  if (code === 3) return 'This phone took too long to find where it is. Try again by a window or outdoors next to the radar, or look up the address below.';
+  return 'This phone could not find where it is. Check Location Services is on, or look up the address below.';
+}
+
+$('phoneLocBtn').onclick = async () => {
+  hide($('locMsg'));
+  if (!canUsePhone()) return show($('locMsg'), 'err', 'This browser cannot give its location here. Look up the address below.');
+  const btn = $('phoneLocBtn');
+  btn.disabled = true; btn.textContent = 'Finding this phone…';
+  // Held until the save is done: readsb's restart can take a minute or
+  // more, and a second tap would start a second, overlapping save.
+  try { await phoneLocate(); }
+  finally { btn.disabled = false; btn.textContent = 'Use this phone\'s location'; }
 };
+
+async function phoneLocate() {
+  let pos = null;
+  try { pos = await phoneFix(); }
+  catch (e) { show($('locMsg'), 'err', phoneFixError(e)); }
+  if (!pos) return;
+  const c = pos.coords || {};
+  const lat = Math.round(c.latitude * 1e5) / 1e5, lon = Math.round(c.longitude * 1e5) / 1e5;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 ||
+      (lat === 0 && lon === 0)) {
+    return show($('locMsg'), 'err', 'This phone gave a position that cannot be right. Look up the address below.');
+  }
+  if (!(typeof c.accuracy === 'number' && c.accuracy <= PHONE_FIX_MAX_M)) {
+    const m = typeof c.accuracy === 'number' ? ' (to within ' + Math.round(c.accuracy) + ' m)' : '';
+    // A kilometre or more out is what a phone gives with Precise Location
+    // off for the browser, which no window or doorstep fixes (#109, 2026-12-04).
+    const rough = typeof c.accuracy === 'number' && c.accuracy >= 1000;
+    return show($('locMsg'), 'err', 'This phone only knows roughly where it is' + m +
+      ', not close enough to place the radar. ' + (rough
+        ? 'Precise Location may be off for this browser: turn it on in the phone\'s Settings, under Privacy & Security, Location Services, then try again next to the radar'
+        : 'Try again outdoors next to the radar') + ', or look up the address below.');
+  }
+  // In the fields too, so what was saved stays visible and correctable.
+  setCoords(lat, lon, null, 'phone');
+  await saveLocation({ lat, lon, source: 'phone' });
+}
 
 const fmtNm = d => (d < 10 ? d.toFixed(1) : String(Math.round(d)));
 

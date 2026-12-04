@@ -8,7 +8,8 @@ And on the app's side (security review 2026-11-03, SR-06; 2026-11-15): a
 setup link opened from outside the app must name the radar's certificate,
 the flow then speaks only https to that certificate, the question before it
 says the phone will pair, and the phone's position goes to the radar only
-from a switch on the name screen that starts off. These read the app's
+from the owner's choice on the name screen, which starts off (a switch until
+#109, 2026-12-04; now the "Use this phone's location" button). These read the app's
 Swift; where swiftc is installed the link rules are compiled and run.
 
 Later the same day, after review: a certificate that is named but not
@@ -287,18 +288,23 @@ check("after the claim the phone sends the time zone and region, and no position
 check("the position is asked of iOS, and sent, in one place",
       len(re.findall(r'"location"', rs)) == 1 and '"location"' in body(rs, "private func sendPhoneLocation(")
       and "sendPhoneLocation" not in connect)
-check("only with the owner's switch on, from the name screen",
+check("only with the owner's choice made, from the name screen",
       "if usePhoneLocation {" in body(rs, "func saveName()")
       and body(rs, "func saveName()").index("if usePhoneLocation {") < body(rs, "func saveName()").index("await sendPhoneLocation(stillWanted:")
       and len(re.findall(r"sendPhoneLocation\(", rs)) == 2)
-check("the switch starts off, for every setup",
-      "@Published var usePhoneLocation = false" in rs and "usePhoneLocation = false" in body(rs, "func start(")
-      and not re.search(r"usePhoneLocation = true", rs + rv))
+# Since #109 (2026-12-04) the switch is a button, the first choice offered:
+# the choice still starts off for every setup and is made only by the
+# owner's tap (useThisPhone, called only from that button).
+check("the choice starts off, for every setup, and only the owner's tap makes it",
+      "@Published private(set) var usePhoneLocation = false" in rs and "usePhoneLocation = false" in body(rs, "func start(")
+      and len(re.findall(r"usePhoneLocation = true", rs + rv)) == 1
+      and "usePhoneLocation = true" in body(rs, "func useThisPhone()")
+      and len(re.findall(r"useThisPhone\(\)", rv)) == 2 and "$setup.usePhoneLocation" not in rv)
 name_step = body(rv, "private var nameStep")
 check("and is on the name screen, in plain words",
-      'Toggle("Use this phone\'s location", isOn: $setup.usePhoneLocation)' in name_step
-      and "this phone's exact position is sent to the radar" in name_step
-      and "nothing about where this phone is goes to the radar" in name_step)
+      'Text("Use this phone\'s location")' in name_step and 'Text("Stand next to the radar")' in name_step
+      and "Only when you tap it, this phone's exact position is sent once to the radar" in name_step
+      and 'Button("Set it later on the radar\'s screen") { setup.setLocationLater() }' in name_step)
 check("the screen no longer says the location was set from the phone", "Its location, nearest airport" not in rv)
 
 # whether a location reached the radar, and the last screen (2026-11-15)
@@ -308,9 +314,11 @@ check("sending the position says whether the radar took it",
       and "@Published private(set) var radarLocated = false" in rs and "radarLocated = false" in body(rs, "func start("))
 one = body(rs, "private static func oneLocation(")
 check("the time allowed for a position starts after iOS's question is answered",
-      "let status = await PermissionWait().answer()" in one
-      and one.index("PermissionWait().answer()") < one.index("Task.sleep(for: .seconds(timeout))")
-      and "guard status == .authorizedWhenInUse || status == .authorizedAlways else { return nil }" in one
+      "let status = await permission.answer()" in one
+      and one.index("permission.answer()") < one.index("Task.sleep(for: .seconds(timeout))")
+      # and after the Precise Location one, when there is one (#109, 2026-12-04)
+      and one.index("await permission.precise()") < one.index("Task.sleep(for: .seconds(timeout))")
+      and "guard status == .authorizedWhenInUse || status == .authorizedAlways else { return .failure(.notAllowed) }" in one
       and "requestWhenInUseAuthorization" not in one)
 pw = body(rs, "private final class PermissionWait")
 check("and the answer is waited for, however long it takes",

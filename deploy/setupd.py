@@ -62,6 +62,9 @@ HOTSPOT_PSK = os.path.join(PRIVATE_DIR, "hotspot-psk")
 # The address a location was set from, with the coordinates it belongs to
 # (#108, 2026-12-04). It is the owner's home, so it lives here, root's alone,
 # and reaches only the owner's settings, through the location_address verb.
+# A location from the owner's phone keeps "source": "phone" here instead of
+# an address (#109, 2026-12-04): it says the same place is home, so it is
+# kept and cleared exactly as the address is.
 LOCATION_ADDRESS = os.path.join(PRIVATE_DIR, "location-address.json")
 CONFIG_JSON = "/var/www/html/config.json"
 OFFLINE_MAP_DIR = "/var/www/html/offline-map"
@@ -259,6 +262,23 @@ def v_address(v):
         raise Err("bad_address", f"longer than {ADDRESS_MAX} characters")
     if any(is_control(c) for c in v):
         raise Err("bad_address", "has control characters")
+    return v
+
+
+# Where a location came from when it has no address: only "phone", a fix
+# the owner's phone took beside the radar (#109, 2026-12-04). It is never
+# looked up for an address, so the settings can only say where it came from.
+LOCATION_SOURCES = ("phone",)
+
+
+def v_source(v):
+    """None when absent, else one of LOCATION_SOURCES. Anything else is
+    refused rather than dropped, so a surface that sends a new value learns
+    the radar does not know it before the location moves."""
+    if v is None:
+        return None
+    if not isinstance(v, str) or v not in LOCATION_SOURCES:
+        raise Err("bad_source", "not a known location source")
     return v
 
 
@@ -1570,37 +1590,44 @@ def set_feeding(flightaware):
     return feeding_status()
 
 
-def set_location(lat, lon, address=None):
+def set_location(lat, lon, address=None, source=None):
     """Move the receiver. `address` is the label of the address search
     result the position was picked from, kept for the owner's settings
     (#108, 2026-12-04); without one, any address kept before is dropped,
-    since it named somewhere else."""
+    since it named somewhere else. `source` "phone" says the position is the
+    owner's phone's own fix instead (#109, 2026-12-04): kept the same way,
+    in the same file, and never with an address, since one place cannot
+    have come from both."""
     # Null Island. A real receiver is never at exactly 0,0, and accepting it
     # silently centres the radar in the Gulf of Guinea with no clue why.
     if v_lat(lat) == 0.0 and v_lon(lon) == 0.0:
         raise Err("lat_out_of_range", "0,0 looks like an unset location")
     lat, lon = v_lat(lat), v_lon(lon)
     address = v_address(address)        # refused before anything changes
+    source = v_source(source)
+    if address is not None and source is not None:
+        raise Err("address_and_source", "a location has an address or a source, not both")
     previous = rewrite_readsb_location(lat, lon)
     restart_readsb_or_rollback(previous)
     # The move has happened; a file that cannot be written only loses the
     # label. The old one stays tied to the old coordinates, so it is not
     # shown for the new place (location_address).
     try:
-        save_location_address(lat, lon, address)
+        save_location_address(lat, lon, address, source)
     except OSError:
-        address = None
+        address = source = None
     return {"lat": round(lat, 5), "lon": round(lon, 5), "address": address,
-            "readsbRestarted": True,
+            "source": source, "readsbRestarted": True,
             "offlineMap": start_offline_map_build(lat, lon)}
 
 
-def save_location_address(lat, lon, address):
-    if address is None:
+def save_location_address(lat, lon, address, source=None):
+    if address is None and source is None:
         forget_location_address()
         return
     atomic_write(LOCATION_ADDRESS, json.dumps(
-        {"lat": round(lat, 5), "lon": round(lon, 5), "address": address}) + "\n", mode=0o600)
+        {"lat": round(lat, 5), "lon": round(lon, 5), "address": address,
+         "source": source}) + "\n", mode=0o600)
 
 
 def forget_location_address():
@@ -1626,23 +1653,28 @@ def readsb_location():
 
 def location_address():
     """The address the receiver's location was set from, for the owner's
-    settings only (#108, 2026-12-04): {"address": text or None}.
+    settings only (#108, 2026-12-04), and where it came from when it had
+    none (#109, 2026-12-04): {"address": text or None, "source": "phone" or
+    None}, never both.
 
     Only while readsb is still at the coordinates it was kept with: a
     location changed some other way (by hand, or a reset putting back the
     original options) no longer belongs to it.
     """
-    none = {"address": None}
+    none = {"address": None, "source": None}
     try:
         with open(LOCATION_ADDRESS) as f:
             rec = json.load(f)
-        lat, lon, address = float(rec["lat"]), float(rec["lon"]), v_address(rec["address"])
-    except (OSError, ValueError, KeyError, TypeError, Err):
+        lat, lon, address = float(rec["lat"]), float(rec["lon"]), v_address(rec.get("address"))
+        source = v_source(rec.get("source"))    # absent in a #108 file
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, Err):
+        return none
+    if (address is None) == (source is None):
         return none
     here = readsb_location()
     if here is None or abs(here[0] - lat) > 1e-5 or abs(here[1] - lon) > 1e-5:
         return none
-    return {"address": address}
+    return {"address": address, "source": source}
 
 
 def start_offline_map_build(lat, lon):
@@ -1992,7 +2024,8 @@ def reset_full():
       * Tailscale state    -- their tailnet identity
       * admin password     -- the new owner must be able to claim it
       * receiver lat/lon   -- their home address, to five decimal places
-      * the address itself -- when the location was set from a search (#108)
+      * the address itself -- when the location was set from a search (#108),
+                              or that it came from their phone (#109)
       * sighting counts    -- which aircraft have passed over their house
       * approach heatmap   -- accumulated tracks around their home airport
 
@@ -2155,7 +2188,8 @@ VERBS = {
     "hotspot_stop": lambda p: hotspot_stop(),
     "hotspot_info": lambda p: hotspot_info(),
     "wifi_retry_saved": lambda p: wifi_retry_saved(bool(p.get("unclaimed"))),
-    "set_location": lambda p: set_location(p.get("lat"), p.get("lon"), p.get("address")),
+    "set_location": lambda p: set_location(p.get("lat"), p.get("lon"), p.get("address"),
+                                           p.get("source")),
     # A read, for the owner's settings only: setup-server alone can reach
     # this socket, and gives it out only to a signed-in owner and the panel.
     "location_address": lambda p: location_address(),

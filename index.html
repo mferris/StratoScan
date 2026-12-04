@@ -8613,7 +8613,11 @@ function renderDeviceSetup() {
   // here and nowhere else on the panel: not on the map's top line
   // (formatLoc), which visitors read (#108, 2026-12-04). Only /onboard, which
   // answers the radar's own screen, carries it.
-  const locAddr = d.location && typeof d.location.address === 'string' ? d.location.address.trim() : '';
+  // A location from the owner's phone has no address, so the row says where
+  // it came from instead, in the same place (#109, 2026-12-04).
+  const locAddr = d.location && typeof d.location.address === 'string' && d.location.address.trim()
+    ? d.location.address.trim()
+    : d.location && d.location.source === 'phone' ? "From this phone's location" : '';
   const airNow = d.airport
     ? d.airport.code
     : 'Not set';

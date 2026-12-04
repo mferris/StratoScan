@@ -182,7 +182,7 @@ check(code == 200 and r["result"]["address"] == ADDRESS
       "the setup page's location keeps its address and says so")
 check(status_address() == ADDRESS, "the setup page's status has it beside the coordinates")
 loc = panel("GET", "/onboard")[1]["location"]
-check(loc == {"lat": LAT, "lon": LON, "address": ADDRESS}, "and the panel's gear page has it too")
+check(loc == {"lat": LAT, "lon": LON, "address": ADDRESS, "source": None}, "and the panel's gear page has it too")
 mode = stat.S_IMODE(os.stat(d.LOCATION_ADDRESS).st_mode)
 check(mode == 0o600, "it is kept in setupd's own directory, for root only (0600)")
 

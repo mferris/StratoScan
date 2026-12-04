@@ -57,36 +57,60 @@ struct RadarSetupView: View {
             Section {
                 TextField("Name", text: $setup.name)
                     .textInputAutocapitalization(.words)
-                    .submitLabel(.next)
-                    .onSubmit { Task { await setup.saveName() } }
+                    .submitLabel(.done)
             } header: {
                 Text("Name this radar")
             } footer: {
                 Text("Shown on its screen and on phones paired with it, such as \"Raleigh\" or \"Mom's radar\". It isn't shown on its public page. You can change it later on the radar.")
             }
-            // Off until chosen (SR-06, 2026-11-15): the phone's position
-            // goes to the radar being set up only from this switch.
+            // Where the radar is (#109, 2026-12-04): this phone's position is
+            // the first, suggested choice, as the radar is usually right beside
+            // the phone at setup. Still nothing until the owner taps it
+            // (SR-06, 2026-11-15): iOS is asked, and the position sent, only
+            // from that button. The app has no address search of its own, so
+            // the other choice leaves the location to the radar's screen,
+            // which has one.
             Section {
-                Toggle("Use this phone's location", isOn: $setup.usePhoneLocation)
+                if let result = setup.phoneResult {
+                    Label(result, systemImage: "location.fill")
+                    Button {
+                        Task { await setup.saveName() }
+                    } label: {
+                        HStack { Text("Continue").bold(); if setup.busy { Spacer(); ProgressView() } }
+                    }
+                    .disabled(setup.busy || setup.airportQuestion != nil)
+                    Button("Use this phone's location again") { setup.useThisPhone() }
+                        .disabled(setup.busy || setup.airportQuestion != nil)
+                } else {
+                    Button { setup.useThisPhone() } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "location.fill").font(.title3)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Use this phone's location").font(.headline)
+                                Text("Stand next to the radar").font(.subheadline).opacity(0.85)
+                            }
+                            Spacer()
+                            if setup.busy { ProgressView().tint(.white) }
+                        }
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    .disabled(setup.busy || setup.airportQuestion != nil)
+                    Button("Set it later on the radar's screen") { setup.setLocationLater() }
+                        .disabled(setup.busy || setup.airportQuestion != nil)
+                }
             } header: {
                 Text("Where the radar is")
-            } footer: {
-                Text(setup.usePhoneLocation
-                     ? "When you continue, this phone's exact position is sent to the radar once, as the radar's own location, and its nearest airport is chosen from it. Turn this on only next to your own radar."
-                     : "Off: nothing about where this phone is goes to the radar. Set its location and airport later on the radar's own screen.")
-            }
-            Section {
-                Button {
-                    Task { await setup.saveName() }
-                } label: {
-                    HStack { Text("Continue"); if setup.busy { Spacer(); ProgressView() } }
-                }
-                .disabled(setup.busy || setup.airportQuestion != nil)
             } footer: {
                 // while iOS asks about location and a position comes (2026-11-15)
                 Text(setup.busy && !setup.detail.isEmpty
                      ? setup.detail
-                     : "Its time zone and region were set from this phone's settings.")
+                     : setup.locationProblem ?? (setup.phoneResult != nil
+                        ? "The radar's home airport is checked against it next. To change the location later, use its screen, under Settings."
+                        : "Only when you tap it, this phone's exact position is sent once to the radar, over this network, as the radar's own location. Or set it later on the radar's screen, which can search for an address. Its time zone and region were set from this phone's settings."))
+                    .foregroundStyle(setup.locationProblem != nil && !setup.busy ? Color.orange : Color.secondary)
             }
         }
         // After the new location (#107, 2026-12-04), as the radar's screen
@@ -198,6 +222,9 @@ struct RadarSetupView: View {
                         LabeledContent("Location", value: p.coordinates)
                         if let a = p.address {
                             Text(a).font(.footnote).foregroundStyle(.secondary)
+                        } else if p.fromPhone {
+                            // as the radar's own settings say it (#109, 2026-12-04)
+                            Text("From this phone's location").font(.footnote).foregroundStyle(.secondary)
                         }
                         if let code = p.airport {
                             LabeledContent("Home airport", value: code)

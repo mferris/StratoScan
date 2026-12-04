@@ -1053,7 +1053,7 @@ def home_airport_from(lat, lon, home):
 def set_location(body):
     """One location change: (HTTP status, answer).
 
-    The answer: {"result": {lat, lon, address, ...}, "nearestAirports": [the
+    The answer: {"result": {lat, lon, address, source, ...}, "nearestAirports": [the
     NEAREST_OFFERED nearest, each with distanceNm], "homeAirport": the home
     airport now, with its distanceNm, or null, "airportStale": whether that
     is more than AIRPORT_STALE_NM away, "airport": the airport just picked
@@ -1062,12 +1062,16 @@ def set_location(body):
     `address` is the label of the address search result the place was
     picked from (#108); without one, any address kept before is dropped.
     setupd keeps it, never this tier's state file, which only records the
-    coordinates and the step.
+    coordinates and the step. `source` "phone" says the place is the phone's
+    own fix instead (#109, 2026-12-04); setupd keeps it beside, and in place
+    of, the address, refuses any other value (bad_source) and an address
+    with it (address_and_source), so this tier passes both through as sent.
     """
     if not isinstance(body, dict):
         body = {}
     r = call_setupd("set_location", {"lat": body.get("lat"), "lon": body.get("lon"),
-                                     "address": body.get("address")}, timeout=90)
+                                     "address": body.get("address"),
+                                     "source": body.get("source")}, timeout=90)
     if not r.get("ok"):
         return 400, {"error": {"code": r.get("code", "failed"),
                                "message": friendly(r.get("code", ""), r.get("detail", ""))}}
@@ -1097,16 +1101,20 @@ def set_location(body):
 
 
 def owner_location(st):
-    """The receiver's location for the owner's settings: {lat, lon, address}
-    or None. The address only comes from setupd, and only here: the setup
-    page's status (signed in) and the panel's own /onboard (#108)."""
+    """The receiver's location for the owner's settings: {lat, lon, address,
+    source} or None. The address only comes from setupd, and only here: the
+    setup page's status (signed in) and the panel's own /onboard (#108). So
+    does source, "phone" when the place was the phone's own fix, which the
+    settings show where an address would be (#109, 2026-12-04)."""
     loc = actual_location() or st.get("location")
     if not isinstance(loc, dict) or "lat" not in loc or "lon" not in loc:
         return None
     a = call_setupd("location_address", {}, timeout=10)
-    address = (a.get("result") or {}).get("address") if a.get("ok") else None
+    kept = (a.get("result") or {}) if a.get("ok") else {}
+    address, source = kept.get("address"), kept.get("source")
     return {"lat": loc["lat"], "lon": loc["lon"],
-            "address": address if isinstance(address, str) else None}
+            "address": address if isinstance(address, str) else None,
+            "source": "phone" if source == "phone" else None}
 
 
 FRIENDLY = {
@@ -1133,6 +1141,8 @@ FRIENDLY = {
     "bad_lat": "That latitude is not a number.",
     "bad_lon": "That longitude is not a number.",
     "bad_address": "That address could not be kept. Pick it again, or enter coordinates.",
+    "bad_source": "This radar does not know where that location came from. Update the app, then try again.",
+    "address_and_source": "A location comes from an address or from this phone, not both. Try again.",
     "readsb_unsafe_token": "The receiver's configuration file looks unsafe to edit; not changed.",
     "already_claimed": "This device has already been set up.",
     "timeout": "That took too long and was stopped.",

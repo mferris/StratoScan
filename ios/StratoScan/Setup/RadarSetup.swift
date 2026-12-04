@@ -16,10 +16,10 @@ import UIKit
 ///    already on the home network.
 /// 2. Claim it with the code, with an admin password the app makes and keeps
 ///    in the Keychain.
-/// 3. The time zone and region, and a name. The radar's location and nearest
-///    airport come from this phone's position only when the owner turns that
-///    on, on the name screen (2026-11-15); otherwise they are set on the
-///    radar's own screen.
+/// 3. The time zone and region, and a name. Then where the radar is: this
+///    phone's position is the first choice offered, and is asked of iOS and
+///    sent only when the owner taps it (#109, 2026-12-04; SR-06); the other
+///    choice leaves the location and airport to the radar's own screen.
 /// 4. The home WiFi. The radar joins it in the background and confirms once
 ///    it is really online: the setup network goes when it leaves, and the
 ///    phone with it, so the phone can't confirm (deploy/setup-server.py,
@@ -70,6 +70,14 @@ final class RadarSetup: ObservableObject {
     /// radar picked itself because it had none. The radar never switches on
     /// its own when its airport is too far, so the owner is asked.
     struct Located: Decodable {
+        /// The location the radar saved, as it echoes it back (#109,
+        /// 2026-12-04): source is "phone" when it knew where it came from.
+        struct Saved: Decodable {
+            let lat: Double?
+            let lon: Double?
+            let source: String?
+        }
+        let result: Saved?
         let nearestAirports: [AirportChoice]?
         let homeAirport: AirportChoice?
         let airportStale: Bool?
@@ -104,14 +112,69 @@ final class RadarSetup: ObservableObject {
     /// 2026-12-04): the coordinates, the address they were picked from when
     /// they came from an address search (on the radar's own screen or its
     /// setup page; this app sets a location only from the phone's position),
-    /// and the home airport. Read with the setup session, kept only in
-    /// memory for the Done step, and never logged or sent anywhere else.
+    /// whether they came from a phone instead (#109, 2026-12-04), and the
+    /// home airport. Read with the setup session, kept only in memory for
+    /// the Done step, and never logged or sent anywhere else.
     struct SettingsPlace: Equatable {
         let lat: Double
         let lon: Double
         let address: String?
+        let fromPhone: Bool
         let airport: String?
         var coordinates: String { String(format: "%.4f, %.4f", lat, lon) }
+    }
+
+    /// Why a position from this phone was not sent (#109, 2026-12-04). The
+    /// radar's location is only as good as the fix, and a coarse or stale
+    /// one (a cell-tower guess, or where the phone was a while ago) would
+    /// put the radar, its range rings and its airport in the wrong place.
+    enum FixRefusal: Error, Equatable {
+        case notAllowed
+        case noFix
+        case tooCoarse(Int)
+        case tooOld
+        /// Precise Location is off for StratoScan, and stayed off when iOS
+        /// asked (#109, 2026-12-04): every fix is then a kilometre or more
+        /// out, so standing by a window would never help.
+        case notPrecise
+    }
+
+    /// The worst accuracy taken, in metres, and the oldest fix, in seconds.
+    nonisolated static let fixAccuracyLimit = 100.0
+    nonisolated static let fixAgeLimit = 60.0
+
+    /// Whether one fix will do: nil when it will, else why not. A negative
+    /// accuracy is iOS saying the position is not valid.
+    nonisolated static func refusal(accuracy: Double, age: TimeInterval) -> FixRefusal? {
+        guard accuracy.isFinite, accuracy >= 0 else { return .noFix }
+        guard accuracy <= fixAccuracyLimit else { return .tooCoarse(Int(min(accuracy, 100_000).rounded(.up))) }
+        guard age.isFinite, age <= fixAgeLimit else { return .tooOld }
+        return nil
+    }
+
+    /// What the owner is told when no position was sent, with the other
+    /// way to set the location, since the app has no address entry of its
+    /// own: the radar's screen has the address search.
+    nonisolated static func refusalMessage(_ r: FixRefusal) -> String {
+        let later = "or set it later on the radar's screen, under Settings."
+        switch r {
+        case .notAllowed:
+            return "StratoScan isn't allowed to use this phone's location. Allow it in the Settings app, under Privacy & Security › Location Services, then try again, " + later
+        case .noFix, .tooOld:
+            return "This phone didn't get a fresh position in time, so nothing was sent. Try again next to the radar, " + later
+        case .tooCoarse(let m):
+            return "This phone's position was only good to about \(m) m, and the radar needs it within \(Int(fixAccuracyLimit)) m, so nothing was sent. Try again next to the radar, by a window or outside, " + later
+        case .notPrecise:
+            return "Precise Location is off for StratoScan, so this phone only knows roughly where it is, and nothing was sent. Turn on Precise Location in the Settings app, under Privacy & Security › Location Services › StratoScan, then try again, " + later
+        }
+    }
+
+    /// The line shown once the radar has taken this phone's position (#109,
+    /// 2026-12-04): "Set to this phone's location · 35.8776°N 78.7875°W".
+    nonisolated static func phoneResult(lat: Double, lon: Double) -> String {
+        let ns = lat < 0 ? "S" : "N", ew = lon < 0 ? "W" : "E"
+        return "Set to this phone's location · "
+            + String(format: "%.4f°%@ %.4f°%@", abs(lat), ns, abs(lon), ew)
     }
 
     struct Network: Decodable, Identifiable, Hashable {
@@ -134,10 +197,26 @@ final class RadarSetup: ObservableObject {
     @Published private(set) var detail = ""
     @Published var name = ""
     /// The owner's choice on the name screen: send this phone's position to
-    /// the radar as the radar's own. Off until they turn it on, for every
-    /// setup (security review 2026-11-03, SR-06): the flow used to send it
-    /// straight after the claim, to whatever had answered.
-    @Published var usePhoneLocation = false
+    /// the radar as the radar's own. Off until they tap "Use this phone's
+    /// location", for every setup (security review 2026-11-03, SR-06): the
+    /// flow used to send it straight after the claim, to whatever had
+    /// answered. Since #109 (2026-12-04) that button is the first choice
+    /// offered, in place of a switch, and only useThisPhone() sets this.
+    @Published private(set) var usePhoneLocation = false
+    /// The line saying the radar took this phone's position, shown on the
+    /// name screen before the setup moves on (#109, 2026-12-04).
+    @Published private(set) var phoneResult: String?
+    /// Why the phone's position wasn't sent, shown with the way to try
+    /// again or set it later (#109, 2026-12-04).
+    @Published private(set) var locationProblem: String?
+    /// The radar's airport question, held while the owner reads the result
+    /// and put up (airportQuestion) when they go on (#109, 2026-12-04).
+    private var pendingAirport: AirportQuestion?
+    /// "Use this phone's location again" was tapped with a result showing
+    /// (#109, 2026-12-04). The result and its held airport question stay
+    /// until a new fix is taken: the radar keeps the earlier position when
+    /// the new one is refused, so the question about it must still be put.
+    private var retakeFix = false
     /// The radar took a location from this phone during this setup. False
     /// with the switch off, the permission refused, no fix in time or the
     /// request failed: the Done step then says where to set it (2026-11-15).
@@ -319,10 +398,14 @@ final class RadarSetup: ObservableObject {
         token = nil; unit = nil; hostname = nil; secret = nil
         networks = []; ssid = ""; psk = ""; name = ""
         usePhoneLocation = false
+        phoneResult = nil
+        locationProblem = nil
+        pendingAirport = nil
         radarLocated = false
         airportQuestion = nil
         settingsPlace = nil
         sharingWithRadar = false
+        retakeFix = false
         work?.cancel()
         run += 1
         work = Task { await connect() }
@@ -333,6 +416,10 @@ final class RadarSetup: ObservableObject {
         work?.cancel()
         work = nil
         airportQuestion = nil
+        pendingAirport = nil
+        retakeFix = false
+        phoneResult = nil
+        locationProblem = nil
         settingsPlace = nil
         if let s = link?.ssid { NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: s) }
         link = nil
@@ -405,33 +492,87 @@ final class RadarSetup: ObservableObject {
     }
 
     /// The radar's location, from this phone's position. Only from
-    /// saveName(), and only when the owner turned it on there (SR-06): iOS
-    /// isn't asked for the position before that either. True when the radar
-    /// took it; the Done step tells the owner when it didn't (2026-11-15),
-    /// where this used to fail without a word.
+    /// saveName(), and only after the owner tapped "Use this phone's
+    /// location" (SR-06; #109, 2026-12-04): iOS isn't asked for the position
+    /// before that either. True when the radar took it, with phoneResult set
+    /// for the name screen to show; false with locationProblem saying why
+    /// and what to do instead (2026-11-15: this used to fail without a word).
     ///
-    /// No address goes with it: a position from GPS has none, and sending
-    /// none drops any address the radar kept for its old place (#108,
-    /// 2026-12-04). Nor is an airport set here any more (#107, 2026-12-04):
-    /// this used to send the nearest straight after, which switched a radar
-    /// that had a home airport without asking. A radar with none picks the
-    /// nearest itself, and the owner is told so; one whose airport is now
-    /// over 75 nm away gets a question, and a nearer one keeps it with the
-    /// nearest offered, set here for saveName() to wait on (airportQuestion).
+    /// One fix, refused when it is coarser than 100 m or older than a
+    /// minute (refusal(accuracy:age:)). It goes with source "phone" and no
+    /// address: a position from GPS has none, and sending none drops any
+    /// address the radar kept for its old place (#108), while the source
+    /// lets the radar's settings say where the coordinates came from (#109).
+    /// It goes only to the radar on this network, and is never logged.
+    ///
+    /// Nor is an airport set here (#107, 2026-12-04): this used to send the
+    /// nearest straight after, which switched a radar that had a home
+    /// airport without asking. A radar with none picks the nearest itself,
+    /// and the owner is told so; one whose airport is now over 75 nm away
+    /// gets a question, and a nearer one keeps it with the nearest offered,
+    /// held for saveName() to put up once the owner has seen the result.
     private func sendPhoneLocation(stillWanted: () -> Bool) async -> Bool {
         detail = "Getting this phone's location…"
         defer { if stillWanted() { detail = "" } }
-        guard let loc = await Self.oneLocation(timeout: 15) else { return false }
+        let fix = await Self.oneLocation(timeout: 15)
         // the wait can be long: a setup cancelled meanwhile sends nothing, and
         // never to whichever radar a new setup has turned to since
         guard stillWanted() else { return false }
-        guard let data = try? await apiRaw("POST", "location", ["lat": loc.latitude, "lon": loc.longitude]) else { return false }
+        let loc: CLLocationCoordinate2D
+        switch fix {
+        case .success(let c): loc = c
+        case .failure(let why):
+            locationProblem = Self.refusalMessage(why)
+            return false
+        }
+        detail = "Sending it to the radar…"
+        var body: [String: Any] = ["lat": loc.latitude, "lon": loc.longitude]
+        body["source"] = "phone"
+        let data: Data
+        do {
+            data = try await apiRaw("POST", "location", body)
+        } catch {
+            guard stillWanted() else { return false }
+            locationProblem = "The radar didn't take this phone's location: \(error.localizedDescription) Try again, or set it later on the radar's screen, under Settings."
+            return false
+        }
         guard stillWanted() else { return false }
-        airportQuestion = (try? JSONDecoder().decode(Located.self, from: data)).flatMap(Self.airportQuestion)
+        let answer = try? JSONDecoder().decode(Located.self, from: data)
+        pendingAirport = answer.flatMap(Self.airportQuestion)
+        // the radar's own echo of what it saved, else what was sent
+        phoneResult = Self.phoneResult(lat: answer?.result?.lat ?? loc.latitude,
+                                       lon: answer?.result?.lon ?? loc.longitude)
         return true
     }
 
-    /// 3, the name, then on to the WiFi (or straight to pairing).
+    /// "Use this phone's location", the name screen's first choice (#109,
+    /// 2026-12-04). The owner's tap is the only thing that turns it on.
+    /// Tapped again once a result is showing, it takes a new fix.
+    func useThisPhone() {
+        guard link != nil, !busy, airportQuestion == nil else { return }
+        // a result showing is kept until a new fix replaces it (#109,
+        // 2026-12-04): sendPhoneLocation sets both only once the radar has
+        // taken the new position
+        retakeFix = phoneResult != nil
+        locationProblem = nil
+        usePhoneLocation = true
+        Task { await saveName() }
+    }
+
+    /// "Set it later on the radar's screen", the other choice: nothing
+    /// about where this phone is goes to the radar, and the setup goes on.
+    func setLocationLater() {
+        guard link != nil, !busy, airportQuestion == nil, phoneResult == nil else { return }
+        usePhoneLocation = false
+        locationProblem = nil
+        Task { await saveName() }
+    }
+
+    /// 3, the name, then on to the WiFi (or straight to pairing). With the
+    /// phone's location chosen it runs twice (#109, 2026-12-04): first it
+    /// sends the position and stops on the result, so the owner sees where
+    /// the radar was put; Continue runs it again, which puts up the airport
+    /// question, if any, and goes on.
     func saveName() async {
         guard link != nil, airportQuestion == nil else { return }
         let mine = run
@@ -442,9 +583,27 @@ final class RadarSetup: ObservableObject {
         if !t.isEmpty { _ = try? await apiRaw("POST", "name", ["name": t]) }
         guard mine == run else { return }
         if usePhoneLocation {
-            let located = await sendPhoneLocation(stillWanted: { [weak self] in self?.run == mine })
-            guard mine == run else { return }
-            radarLocated = located
+            if phoneResult == nil || retakeFix {
+                let retake = retakeFix
+                retakeFix = false
+                let located = await sendPhoneLocation(stillWanted: { [weak self] in self?.run == mine })
+                guard mine == run else { return }
+                // taken: the result, and Continue; refused: the choices
+                // again, with why. A refused second try leaves the radar where
+                // the first one put it (#109, 2026-12-04), so its result,
+                // Continue and its airport question all stay, and the owner
+                // is told the earlier position is still the radar's.
+                if located {
+                    radarLocated = true
+                } else if retake {
+                    locationProblem = (locationProblem ?? "") + " The radar keeps the position from before; Continue goes on with it."
+                } else {
+                    usePhoneLocation = false
+                }
+                return
+            }
+            airportQuestion = pendingAirport
+            pendingAirport = nil
             guard airportQuestion == nil else { return }    // answerAirport(_:) carries on
         }
         await afterName(mine)
@@ -490,7 +649,7 @@ final class RadarSetup: ObservableObject {
     /// radar has left its setup network the phone can no longer ask it.
     private func readPlace() async {
         struct Status: Decodable {
-            struct Location: Decodable { let lat: Double; let lon: Double; let address: String? }
+            struct Location: Decodable { let lat: Double; let lon: Double; let address: String?; let source: String? }
             struct Airport: Decodable { let code: String? }
             let location: Location?
             let airport: Airport?
@@ -502,6 +661,7 @@ final class RadarSetup: ObservableObject {
         let address = loc.address?.trimmingCharacters(in: .whitespacesAndNewlines)
         settingsPlace = SettingsPlace(lat: loc.lat, lon: loc.lon,
                                 address: address?.isEmpty == false ? address : nil,
+                                fromPhone: loc.source == "phone",
                                 airport: s.airport?.code)
     }
 
@@ -759,6 +919,19 @@ final class RadarSetup: ObservableObject {
             return manager.authorizationStatus
         }
 
+        /// Whether fixes will be precise (#109, 2026-12-04). With Precise
+        /// Location off for the app, iOS gives positions a kilometre or more
+        /// out, so the owner is asked once, for this setup only, through the
+        /// RadarSetup purpose in Info.plist; still off, there's no point
+        /// waiting for a fix.
+        @MainActor func precise() async -> Bool {
+            if manager.accuracyAuthorization == .fullAccuracy { return true }
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "RadarSetup") { _ in c.resume() }
+            }
+            return manager.accuracyAuthorization == .fullAccuracy
+        }
+
         nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
             Task { @MainActor in
                 guard self.manager.authorizationStatus != .notDetermined, let c = self.waiting else { return }
@@ -768,18 +941,29 @@ final class RadarSetup: ObservableObject {
         }
     }
 
-    /// One position, or nil if it isn't allowed or doesn't come in time.
-    /// The time allowed starts once the owner has answered iOS's question
+    /// One position good enough for the radar, or why there is none. The
+    /// time allowed starts once the owner has answered iOS's question
     /// (2026-11-15): it used to run while the question was still on screen,
-    /// so a slow answer gave no position.
-    private static func oneLocation(timeout: TimeInterval) async -> CLLocationCoordinate2D? {
-        let status = await PermissionWait().answer()
-        guard status == .authorizedWhenInUse || status == .authorizedAlways else { return nil }
-        return await withTaskGroup(of: CLLocationCoordinate2D?.self) { group in
+    /// so a slow answer gave no position. The first fix within 100 m and a
+    /// minute old is taken (#109, 2026-12-04); fixes before it (a cached or
+    /// a cell-tower one) are passed over, and if none comes in time the
+    /// last one's fault is the answer.
+    private static func oneLocation(timeout: TimeInterval) async -> Result<CLLocationCoordinate2D, FixRefusal> {
+        let permission = PermissionWait()
+        let status = await permission.answer()
+        guard status == .authorizedWhenInUse || status == .authorizedAlways else { return .failure(.notAllowed) }
+        guard await permission.precise() else { return .failure(.notPrecise) }
+        let last = LastRefusal()
+        let got = await withTaskGroup(of: CLLocationCoordinate2D?.self) { group in
             group.addTask {
                 do {
                     for try await u in CLLocationUpdate.liveUpdates() {
-                        if let l = u.location, l.horizontalAccuracy >= 0, l.horizontalAccuracy < 200 { return l.coordinate }
+                        guard let l = u.location else { continue }
+                        if let why = refusal(accuracy: l.horizontalAccuracy, age: -l.timestamp.timeIntervalSinceNow) {
+                            last.set(why)
+                            continue
+                        }
+                        return l.coordinate
                     }
                 } catch {}
                 return nil
@@ -792,6 +976,15 @@ final class RadarSetup: ObservableObject {
             group.cancelAll()
             return first
         }
+        return got.map { .success($0) } ?? .failure(last.get())
+    }
+
+    /// The fault of the last fix passed over, read once the time is up.
+    private final class LastRefusal: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = FixRefusal.noFix
+        func set(_ v: FixRefusal) { lock.lock(); value = v; lock.unlock() }
+        func get() -> FixRefusal { lock.lock(); defer { lock.unlock() }; return value }
     }
 }
 
