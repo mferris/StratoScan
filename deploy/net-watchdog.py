@@ -26,6 +26,7 @@ periods.
 import errno
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -377,6 +378,90 @@ def retry_known_networks(unclaimed=False):
         return None
     print(f"net-watchdog: none of {res['tried']} saved network(s) answered", flush=True)
     return False
+
+
+# ---- a WiFi chip that has stopped scanning (#111, 2026-12-04) -------------
+# On some starts the onboard WiFi (BCM43455, brcmfmac) fails its first join
+# and then refuses every scan, logging "brcmf_run_escan: error (-52)" about
+# once a second, for as long as nobody resets it. A bench unit did that for
+# seven minutes, through both "reconnecting wlan0" repairs, until raising the
+# setup network reset the chip as a side effect; it was off its home network
+# for 13. The same signature is reported upstream for the Pi 5 with no fix
+# yet, and it never cleared by itself there either. So when the repair step
+# finds those errors in the kernel log since the last check, it has setupd
+# reset the WiFi first (setupd's wifi_reset: the radio off and on, then the
+# driver reloaded if that was not enough), and does not wait for the second
+# failed check, because a chip in this state does not recover on its own.
+# setupd checks the evidence again itself and allows one reset every ten
+# minutes. Only the scan failures are counted: the hotspot's own "vndr ie set
+# error : -52" lines are a different message and must not count.
+WIFI_SCAN_ERROR = re.compile(r"brcmf_(?:run_escan|cfg80211_scan): (?:scan )?error \(-52\)")
+WIFI_WEDGE_WINDOW_S = LOOP_S + 30       # since the last check, with some overlap
+WIFI_WEDGE_MIN_ERRORS = 10              # the bench logged ~2 a second; a healthy chip none
+WIFI_RESET_TIMEOUT_S = 900              # longer than setupd's slowest reset (the test checks)
+SYS_NET = "/sys/class/net"
+# setupd leaves this when it reloads the WiFi driver; it is in this service's
+# directory under /run, so a reboot clears it.
+WIFI_DRIVER_MARK = "/run/stratoscan-net/wifi-driver-reloaded"
+
+
+def wlan0_present():
+    return os.path.exists(os.path.join(SYS_NET, "wlan0"))
+
+
+def wifi_scan_errors(window_s):
+    """Lines in the kernel log, this boot, of the WiFi chip refusing to scan
+    in the last window_s; None when the log could not be read."""
+    out = run(["journalctl", "-k", "--since", f"-{int(window_s)}s", "--no-pager", "-o", "cat"],
+              timeout=30)
+    if out.returncode != 0:
+        return None
+    return sum(1 for line in out.stdout.decode("utf-8", "replace").splitlines()
+               if WIFI_SCAN_ERROR.search(line))
+
+
+def wifi_wedged():
+    """True when the kernel log shows the WiFi chip refusing to scan. A log
+    that cannot be read is no evidence, so it is False."""
+    n = wifi_scan_errors(WIFI_WEDGE_WINDOW_S)
+    return n is not None and n >= WIFI_WEDGE_MIN_ERRORS
+
+
+def reset_wifi():
+    """Have setupd reset a WiFi chip that has stopped scanning. One log line.
+
+    Returns setupd's answer ({"reset": "radio"|"driver"|None, ...}) or None
+    when it could not be asked or was busy with another change.
+    """
+    r = call_setupd("wifi_reset", timeout=WIFI_RESET_TIMEOUT_S)
+    if not r.get("ok"):
+        if r.get("code") == "busy":
+            print("net-watchdog: the WiFi chip is not scanning, and setupd is busy "
+                  "with a change; resetting later", flush=True)
+        else:
+            print(f"net-watchdog: could not reset the WiFi: {r.get('code')}", flush=True)
+        return None
+    res = r.get("result") or {}
+    how = res.get("reset")
+    if how is None:
+        print(f"net-watchdog: the WiFi chip is not scanning; no reset ({res.get('why')})",
+              flush=True)
+    elif how == "load":
+        print("net-watchdog: no WiFi device after an earlier driver reload; loaded the "
+              "driver again, and " + ("wlan0 is back" if res.get("wlan0") else "wlan0 is still gone")
+              + " (#111)", flush=True)
+    elif how == "radio":
+        print(f"net-watchdog: the WiFi chip was not scanning ({res.get('errors')} scan errors); "
+              "reset it by turning the radio off and on (#111)", flush=True)
+    else:
+        after = ("it is scanning again" if res.get("scanning")
+                 else "wlan0 did not come back" if not res.get("wlan0")
+                 else "the radio did not come back on" if res.get("radio") is False
+                 else "it is still not scanning")
+        print(f"net-watchdog: the WiFi chip was not scanning ({res.get('errors')} scan errors) "
+              f"and a radio off/on did not help; reloaded the WiFi driver, and {after} (#111)",
+              flush=True)
+    return res
 
 
 def _uptime():
@@ -1007,10 +1092,29 @@ def main():
         print("net-watchdog: no saved WiFi network to rejoin (lost in a power cut? #80)",
               flush=True)
     elif is_claimed():
-        if fails < REPAIR_AFTER_FAILS:
+        # A WiFi chip that has stopped scanning never recovers on its own
+        # (#111, 2026-12-04), so it is reset at once, at the first failed
+        # check, and the saved networks tried straight after; otherwise the
+        # first failed check still waits. With no wlan0 after a driver
+        # reload this boot (a reload whose load failed logs no scan errors,
+        # as nothing can scan) setupd is asked at every check, past
+        # AP_AFTER_FAILS too, since the setup network can't come up without
+        # it either.
+        gone = os.path.lexists(WIFI_DRIVER_MARK) and not wlan0_present()
+        wedged = gone or (fails < AP_AFTER_FAILS and wifi_wedged())
+        if fails < REPAIR_AFTER_FAILS and not wedged:
             print("net-watchdog: waiting to see if this recovers on its own",
                   flush=True)
             return 0
+        if wedged:
+            res = reset_wifi()
+            if res and res.get("reset") in ("driver", "load") and not wlan0_present():
+                # The driver was reloaded and left no WiFi device: neither a
+                # saved network nor the hotspot can come up, and a restart is
+                # what is left. The reboot brake holds it to one every six
+                # hours; in between, each check has setupd load it again.
+                watchdog_reboot("the WiFi driver did not come back after a reload (#111)")
+                return 0
         if fails < AP_AFTER_FAILS:
             print("net-watchdog: reconnecting wlan0", flush=True)
             if retry_known_networks():

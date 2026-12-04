@@ -855,6 +855,9 @@ def wifi_rollback():
 
 
 def hotspot_start():
+    # An access point can't come up on a radio that is off; a WiFi reset
+    # cut short could have left it so (#111, 2026-12-04).
+    ensure_wifi_radio(always=True)
     run([NMCLI, "connection", "delete", HOTSPOT_PROFILE], timeout=20)
     psk = hotspot_psk()
     run([NMCLI, "device", "wifi", "hotspot", "ifname", "wlan0",
@@ -1073,6 +1076,9 @@ def wifi_retry_saved(unclaimed=False):
     network is tried, which keeps the setup network away for about a minute
     at most, not several.
     """
+    # No saved network can be joined on a radio that is off; a WiFi reset
+    # cut short could have left it so (#111, 2026-12-04).
+    ensure_wifi_radio(always=True)
     profiles = saved_wifi_profiles()
     if not profiles:
         return {"tried": 0, "joined": None,
@@ -1104,6 +1110,259 @@ def wifi_retry_saved(unclaimed=False):
             hotspot_start()
             restored = True
     return {"tried": len(profiles), "joined": None, "hotspot": restored}
+
+
+# Resetting a WiFi chip that has stopped scanning, for net-watchdog (#111,
+# 2026-12-04). The onboard BCM43455 (brcmfmac) can fail its first join and
+# then refuse every scan, "brcmf_run_escan: error (-52)" about once a second,
+# until something resets it: on a bench unit only raising the setup network
+# did, seven minutes in. The same signature is reported upstream for the
+# Pi 5, where reloading the driver cleared it at once. So this does the least
+# that can work first, the radio off and on, and reloads the driver only when
+# the chip still refuses a scan after that. It is a verb anything on this
+# socket can ask for, so it decides for itself whether a reset is due: only
+# with the errors in the kernel log right now, never while the setup network
+# is up (bringing that up resets the chip anyway, and a phone may be on it)
+# or a WiFi change waits to be confirmed, and no more than once every
+# MIN_WIFI_RESET_INTERVAL_S. The markers for that are in net-watchdog's
+# directory under /run, not RUN_DIR, which goes whenever this service
+# restarts; a reboot clears them, which is right.
+WIFI_SCAN_ERROR = re.compile(r"brcmf_(?:run_escan|cfg80211_scan): (?:scan )?error \(-52\)")
+WIFI_WEDGE_WINDOW_S = 180
+WIFI_WEDGE_MIN_ERRORS = 10
+WIFI_STILL_WEDGED_ERRORS = 2        # one failed scan logs two lines
+WIFI_RESET_MARK = "/run/stratoscan-net/wifi-reset"
+# Left by a driver reload, so that a reload whose second half failed (the
+# driver unloaded and never loaded again, no wlan0) is tried again at the
+# next check rather than refused as "not a brcmfmac chip" (#111, 2026-12-04).
+WIFI_DRIVER_MARK = "/run/stratoscan-net/wifi-driver-reloaded"
+MIN_WIFI_RESET_INTERVAL_S = 10 * 60
+WIFI_RADIO_OFF_S = 3
+WIFI_RADIO_TRIES = 3
+WIFI_RADIO_RETRY_S = 2
+WIFI_SETTLE_S = 10                  # time for NetworkManager to take the device back
+WIFI_SCAN_TRIES = 4
+WIFI_SCAN_RETRY_S = 3
+WIFI_IFACE_WAIT_S = 30
+JOURNALCTL = "/usr/bin/journalctl"
+MODPROBE = "/usr/sbin/modprobe"
+SYS_MODULE = "/sys/module"
+SYS_NET = "/sys/class/net"
+RE_BRCMFMAC_VENDOR = re.compile(r"^brcmfmac_[a-z0-9_]{1,32}$")
+# iw's answer to a scan it could not start yet, rather than one the chip
+# refused: busy (a scan of NetworkManager's in flight) or the link not up yet.
+RE_SCAN_NOT_YET = re.compile(r"\((?:-16|-100)\)")
+
+
+def wifi_radio_mark():
+    """Kept while a reset has the radio off (#111, 2026-12-04). It is on
+    disk, not under /run, because NetworkManager keeps the radio's off state
+    across a reboot too: if setupd stops or the power goes in the seconds the
+    radio is off, this is how the next start knows to turn it back on. Only
+    then: an owner who turned the WiFi off by hand is left alone."""
+    return os.path.join(PRIVATE_DIR, "wifi-radio-off")
+
+
+def wifi_scan_errors(window_s):
+    """Lines in this boot's kernel log of the WiFi chip refusing to scan in
+    the last window_s; None when the log could not be read."""
+    try:
+        p = run([JOURNALCTL, "-k", "--since", f"-{max(1, int(window_s))}s",
+                 "--no-pager", "-o", "cat"], timeout=30)
+    except Err:
+        return None
+    if p.returncode != 0:
+        return None
+    return sum(1 for line in p.stdout.decode("utf-8", "replace").splitlines()
+               if WIFI_SCAN_ERROR.search(line))
+
+
+def wifi_radio_enabled():
+    """True when NetworkManager has the WiFi radio on, False when off, None
+    when it did not say."""
+    try:
+        p = run([NMCLI, "radio", "wifi"], timeout=15)
+    except Err:
+        return None
+    if p.returncode != 0:
+        return None
+    state = p.stdout.decode("utf-8", "replace").strip()
+    return True if state == "enabled" else False if state == "disabled" else None
+
+
+def wifi_radio_on():
+    """Turn the WiFi radio on and see that it is on, trying a few times; a
+    radio left off would leave the unit with no WiFi and no setup network,
+    across reboots. True once it is on; the reset's mark is cleared then."""
+    for i in range(WIFI_RADIO_TRIES):
+        with contextlib.suppress(Err):
+            run([NMCLI, "radio", "wifi", "on"], timeout=20)
+        if wifi_radio_enabled():
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(wifi_radio_mark())
+            return True
+        if i < WIFI_RADIO_TRIES - 1:
+            time.sleep(WIFI_RADIO_RETRY_S)
+    return False
+
+
+def ensure_wifi_radio(always=False):
+    """Turn the radio back on if a reset left it off (its mark is still
+    there), or, with `always`, whenever it is off: the setup network and a
+    retry of the saved networks both need it, and nothing in StratoScan
+    turns it off for good (#111, 2026-12-04). Never raises."""
+    with contextlib.suppress(Exception):
+        if os.path.lexists(wifi_radio_mark()) or (always and wifi_radio_enabled() is False):
+            wifi_radio_on()
+
+
+def _scan_accepted():
+    """Ask the chip for a scan directly, so its own answer is the judge: 0
+    when it starts one, the -52 a wedged chip gives back otherwise. Busy or
+    not up yet is asked again a few times; no clear yes is a no."""
+    for i in range(WIFI_SCAN_TRIES):
+        try:
+            p = run([IW, "dev", "wlan0", "scan", "trigger"], timeout=15)
+        except Err:
+            return False
+        if p.returncode == 0:
+            return True
+        said = (p.stdout + p.stderr).decode("utf-8", "replace")
+        if not RE_SCAN_NOT_YET.search(said):
+            return False
+        if i < WIFI_SCAN_TRIES - 1:
+            time.sleep(WIFI_SCAN_RETRY_S)
+    return False
+
+
+def _still_wedged(since):
+    """After a reset finished at `since`, does the chip still refuse to
+    scan? Silence in the kernel log is not enough, since no scan may have
+    reached the driver at all, so the chip must accept a scan asked of it,
+    and nothing it logged after `since` may say otherwise. A log that can't
+    be read counts as still wedged: the next step costs seconds, a chip left
+    wedged costs the network."""
+    time.sleep(WIFI_SETTLE_S)
+    if not _scan_accepted():
+        return True
+    n = wifi_scan_errors(time.time() - since)
+    return n is None or n >= WIFI_STILL_WEDGED_ERRORS
+
+
+def _wlan0_present():
+    return os.path.exists(os.path.join(SYS_NET, "wlan0"))
+
+
+def _wlan0_back():
+    for _ in range(WIFI_IFACE_WAIT_S):
+        if _wlan0_present():
+            return True
+        time.sleep(1)
+    return _wlan0_present()
+
+
+def reload_wifi_driver():
+    """Unload brcmfmac and load it again, which restarts the chip's firmware.
+    True when wlan0 is back afterwards.
+
+    On the 6.18 kernels the Infineon part of the driver is its own module
+    (brcmfmac_cyw), which holds brcmfmac, so it is unloaded first; loading
+    brcmfmac loads it again by itself. Only brcmfmac_* holders are unloaded;
+    with anything else holding the driver the unload fails and nothing is
+    lost. The country comes back from the kernel command line, where
+    set_wifi_country keeps it.
+    """
+    _touch_mark(WIFI_DRIVER_MARK)
+    try:
+        holders = sorted(h for h in os.listdir(os.path.join(SYS_MODULE, "brcmfmac", "holders"))
+                         if RE_BRCMFMAC_VENDOR.match(h))
+    except OSError:
+        holders = []
+    with contextlib.suppress(Err):
+        run([MODPROBE, "-r"] + holders + ["brcmfmac"], timeout=30)
+    with contextlib.suppress(Err):
+        run([MODPROBE, "brcmfmac"], timeout=30)
+    if _wlan0_back():
+        return True
+    with contextlib.suppress(Err):       # once more: a load can race the unload
+        run([MODPROBE, "brcmfmac"], timeout=30)
+    return _wlan0_back()
+
+
+def _last_wifi_reset():
+    try:
+        return os.lstat(WIFI_RESET_MARK).st_mtime
+    except OSError:
+        return None
+
+
+def _touch_mark(path):
+    """A fresh empty file at path, stamped now; never written through a link."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        now = time.time()
+        os.utime(fd, (now, now))
+    finally:
+        os.close(fd)
+
+
+def wifi_reset():
+    """Reset a WiFi chip that has stopped scanning; for net-watchdog, under
+    the change lock. Returns {"reset": None, "why": ...} when no reset was
+    due, else {"reset": "radio"|"driver"|"load", "errors": n, ...}."""
+    if read_pending() is not None:
+        return {"reset": None, "why": "a WiFi change is waiting to be confirmed"}
+    ensure_wifi_radio()
+    if not _wlan0_present() and os.path.lexists(WIFI_DRIVER_MARK):
+        # A reload this boot left no wlan0: load the driver again. It costs
+        # nothing, as there is no WiFi to lose, and it is not held by the
+        # interval, which would otherwise leave the unit with no WiFi and no
+        # setup network until a reboot the brake may hold for hours.
+        back = reload_wifi_driver()
+        return {"reset": "load", "wlan0": back, "radio": wifi_radio_on() if back else None}
+    if not os.path.isdir(os.path.join(SYS_MODULE, "brcmfmac")):
+        return {"reset": None, "why": "the WiFi is not a brcmfmac chip"}
+    up = hotspot_state()
+    if up is not False:
+        return {"reset": None, "why": "the setup network is up" if up
+                else "NetworkManager did not answer"}
+    errors = wifi_scan_errors(WIFI_WEDGE_WINDOW_S)
+    if errors is None or errors < WIFI_WEDGE_MIN_ERRORS:
+        return {"reset": None, "why": "the WiFi chip is scanning" if errors is not None
+                else "the kernel log could not be read"}
+    last = _last_wifi_reset()
+    if last is not None and 0 <= time.time() - last < MIN_WIFI_RESET_INTERVAL_S:
+        return {"reset": None, "errors": errors,
+                "why": f"the last reset was {int(time.time() - last)}s ago"}
+    _touch_mark(WIFI_RESET_MARK)
+    _touch_mark(wifi_radio_mark())
+    with contextlib.suppress(Err):
+        run([NMCLI, "radio", "wifi", "off"], timeout=20)
+    time.sleep(WIFI_RADIO_OFF_S)
+    radio = wifi_radio_on()
+    if radio and not _still_wedged(time.time()):
+        return {"reset": "radio", "errors": errors, "scanning": True, "radio": True}
+    back = reload_wifi_driver()
+    if not radio:
+        radio = wifi_radio_on()
+    # Counted from here, with wlan0 back: scans that failed while the old
+    # driver was going away must not count against the new one.
+    scanning = back and radio and not _still_wedged(time.time())
+    return {"reset": "driver", "errors": errors, "wlan0": back, "scanning": scanning,
+            "radio": radio}
+
+
+def wifi_reset_worst_s():
+    """The longest wifi_reset can take, every command at its timeout."""
+    radio_on = WIFI_RADIO_TRIES * (20 + 15) + (WIFI_RADIO_TRIES - 1) * WIFI_RADIO_RETRY_S
+    still = WIFI_SETTLE_S + WIFI_SCAN_TRIES * 15 + (WIFI_SCAN_TRIES - 1) * WIFI_SCAN_RETRY_S + 30
+    reload_ = 30 + 30 + WIFI_IFACE_WAIT_S + 30 + WIFI_IFACE_WAIT_S
+    return (15 + radio_on + 15 + 30                  # the radio's mark, hotspot_state, the log
+            + 20 + WIFI_RADIO_OFF_S + radio_on + still
+            + reload_ + radio_on + still)
 
 
 # --------------------------------------------------------- location/airport
@@ -2188,6 +2447,8 @@ VERBS = {
     "hotspot_stop": lambda p: hotspot_stop(),
     "hotspot_info": lambda p: hotspot_info(),
     "wifi_retry_saved": lambda p: wifi_retry_saved(bool(p.get("unclaimed"))),
+    # Takes no parameters: it decides from the kernel log itself (#111).
+    "wifi_reset": lambda p: wifi_reset(),
     "set_location": lambda p: set_location(p.get("lat"), p.get("lon"), p.get("address"),
                                            p.get("source")),
     # A read, for the owner's settings only: setup-server alone can reach
@@ -2235,7 +2496,8 @@ VERBS = {
 # power off an appliance that then needs a physical visit to turn back on.
 
 MUTATING = {"wifi_connect", "wifi_confirm", "wifi_rollback", "hotspot_start",
-            "hotspot_stop", "wifi_retry_saved", "set_location", "set_airport", "tailscale_up",
+            "hotspot_stop", "wifi_retry_saved", "wifi_reset", "set_location", "set_airport",
+            "tailscale_up",
             # Only the two that change state. get_locale, list_timezones and
             # geocode are reads, and geocode in particular does up to 20s of
             # network I/O -- holding the state lock across that would block
@@ -2396,6 +2658,11 @@ def main():
         # Not a reason to stay down: this is the recovery path for the network.
         print(f"setupd: could not move its own files out of {STATE_DIR}: {e}", flush=True)
     share_state_dir()
+    # A WiFi reset that this service or the power stopped half-way leaves
+    # the radio off, and NetworkManager keeps it off across a reboot; its
+    # mark says so, and the radio goes back on before anything else (#111,
+    # 2026-12-04).
+    ensure_wifi_radio()
     # The setup network's password is made here if there is none yet, before
     # the socket exists (2026-11-15), so hotspot_info, which no longer
     # writes without the state lock, has one to read from the first request
