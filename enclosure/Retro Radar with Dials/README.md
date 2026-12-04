@@ -202,51 +202,73 @@ control again at r 142.6, 10 to 11 mm between the words and about 3 to
 | 12 mm momentary push button, normally open, metal, flat cap, **no more than 16 mm deep behind the panel, tags included** | 1 | A short-body one: behind the arc's face there is 18 mm to the cover, and 2 mm of that is for the wires to turn off the tags. The common 21 mm button runs into the cover. Not a latching switch: alerts and the idle timer also turn the screen on and off, so a switch that stays down would often point the wrong way. |
 | 5 mm RGB LED, common cathode, diffused | 1 | Diffused looks better behind the lens. |
 | 220 Ω resistors | 3 | One in each colour leg of the LED. |
+| 1 kΩ resistors | 4 | One in each switch wire (encoder A, B and push, SCREEN), so a plug put on wrongly can short nothing ([Wire](#wire)). |
 | M3 x 10 screws | 2 | From inside the case, into the arc's pads. |
 | M3 x 5 heat-set inserts | 2 | The same inserts as the rest of the case. |
 | M2.5 x 8 countersunk self-tapping screws | 2 | They hold the cover. |
 | Thin hook-up wire (26–28 AWG), or an 8-way ribbon, about 30 cm | 1 | Eight wires go through the 7 mm hole. |
-| Female jumper housings for the Pi's header, and heat-shrink | — | To plug onto the GPIO pins. |
+| 2 × 5 female housing, 2.54 mm pitch ("Dupont"), with 8 female crimp terminals, and heat-shrink | 1 | The arc's one plug, on the header's last ten pins ([Wire](#wire)). A straight housing stands about 14 mm off the pins; if that is more than the room above them, use a right-angle 2 × 5 housing. |
 
 ## Wire
 
-Every control switches to ground, using the Pi's internal pull-ups, so no
-other parts are needed apart from the LED's resistors. Use the Pi 5's 40-pin
-header; the numbers are physical pin numbers.
+Every control switches to ground, using the Pi's internal pull-ups. Each of
+the seven signal wires has a resistor in it at the arc's end: 220 Ω in each
+of the lamp's three colours, 1 kΩ in each of the four switch wires (with the
+Pi's roughly 50 kΩ pull-ups a press still reads about 0.07 V, a clean low).
+Only the ground wire has none. All seven signals and
+their ground are on the 40-pin header's last ten pins, physical pins 31 to
+40 at the header's end, so the arc's eight wires end in **one 2 × 5 plug**,
+and every unit is wired the same (2026-11-21; until then the controls used
+pins 9 to 34 and loose jumpers).
 
 | From | To | Pin |
 |---|---|---|
-| Encoder A | GPIO 17 | 11 |
-| Encoder B | GPIO 27 | 13 |
-| Encoder common (C) | Ground | 9 |
-| Encoder push switch | GPIO 22 | 15 |
-| Encoder push switch, other leg | Ground | 14 |
-| SCREEN button | GPIO 23 | 16 |
-| SCREEN button, other leg | Ground | 20 |
-| LED red, through 220 Ω | GPIO 12 | 32 |
-| LED green, through 220 Ω | GPIO 13 | 33 |
-| LED blue, through 220 Ω | GPIO 18 | 12 |
-| LED common cathode | Ground | 34 |
+| Encoder A, through 1 kΩ | GPIO 6 | 31 |
+| Encoder B, through 1 kΩ | GPIO 12 | 32 |
+| LED red, through 220 Ω | GPIO 13 | 33 |
+| Ground: the encoder's common, the push switch's and the SCREEN button's other legs, and the LED's common cathode, joined in the arc | Ground | 34 |
+| LED blue, through 220 Ω | GPIO 19 | 35 |
+| (empty) | GPIO 16 | 36 |
+| SCREEN button, through 1 kΩ | GPIO 26 | 37 |
+| LED green, through 220 Ω | GPIO 20 | 38 |
+| (empty) | Ground | 39 |
+| Encoder push switch, through 1 kΩ | GPIO 21 | 40 |
+
+The plug's end sits flush with pins 39 and 40, the end of the header.
+Mark that end of the housing (a dot of paint) so it goes on the same way
+each time. Put on wrongly, turned round or a pin or two along, it still
+does no harm: every wire but the ground runs through its resistor, so no
+placement joins two pins with less than 220 Ω between them, and no more
+than about 15 mA can flow. It just won't work right. Turned round, for
+example, the ground lands on the SCREEN input and encoder B on a ground, so
+turning the dial switches the screen on and off; turn the plug round.
+`tests/test_controls.py` checks the layout and the resistors.
 
 These pins leave I2C (GPIO 2 and 3) free for the light sensor (roadmap 5.5),
-and the UART (GPIO 14 and 15) free for the presence sensor (5.2).
+and the UART (GPIO 14 and 15) free for the presence sensor (5.2). Sound goes
+over HDMI and the FlyCatcher talks to the Pi over USB, so nothing else in
+the case uses these pins.
 
-**The FlyCatcher sits over the header.** If its board covers the pins you need,
-take them out from beside it with a short ribbon to a breakout. Don't fit a
-2 × 20 stacking header under the FlyCatcher: it lifts the board about 8.5 mm
+**The FlyCatcher sits over the header.** It uses none of the header's pins,
+and newer boards pass all forty through to a header on their top (the
+retailer's listing and buyers' reports, 2026-11-21; early boards were said
+to have a short or partial pass-through). So the plug goes on the
+FlyCatcher's pass-through, at the same pins 31 to 40. Don't fit a 2 × 20
+stacking header under the FlyCatcher: it lifts the board about 8.5 mm
 toward the back plate, and the case leaves the FlyCatcher's switches only
-10.2 mm from the plate (`hat_stack`, measured on the first unit, 2026-10-29),
-so a header would leave 1.7 mm, less than the 2 mm the case needs; that was
-what pushed the shell from 56 to 61 mm deep. Use one only on a unit whose
-switches stand 10.5 mm or more from the plate.
+10.2 mm from the plate (`hat_stack`, measured on the first unit,
+2026-10-29), so a header would leave 1.7 mm, less than the 2 mm the case
+needs; that was what pushed the shell from 56 to 61 mm deep.
 
-**The wiring route is still open (2026-10-30).** The jumpers pushed onto
-the pins under the FlyCatcher, with the back plate off (Assemble, step 6),
-are the route for now. Two things are not settled: how much room there is
-between the Pi's header and the FlyCatcher for jumper housings, which has
-yet to be measured on a built unit, and whether a keyed 8-way connector
-just inside the wall would be better, so the arc's wires unplug in one
-piece and can't go back on the wrong pins. Both wait on that measurement.
+**Measure on the first build:** the room from the top of the pass-through's
+pins to where the back plate will be. A straight crimped housing stands
+about 14 mm off the pins with its wires; a right-angle 2 × 5 housing is
+lower, its wires leaving sideways. Use whichever fits with 2 mm to spare,
+and record it here, so every later unit takes the same plug. Before the
+plug goes on, check with a meter that the pass-through really carries the
+Pi's pins: its pin 34 beeps to a ground, and its pin 33 to the Pi's own pin
+33. If the FlyCatcher has no pass-through, take pins 31 to 40 out from
+beside it with a short 2 × 5 ribbon instead.
 
 ## Assemble
 
@@ -259,21 +281,30 @@ display is in, there is no room for a screwdriver there.
    M3 inserts into the arc's pads from the drum side.
 2. Fit the encoder, the button and the lens through the arc's face. The
    encoder's nut goes on from the front, under the knob.
-3. Solder the wires, with the LED's resistors inline under heat-shrink. Join
-   the four grounds (the encoder's common, the other leg of each switch and
-   the LED's cathode) inside the arc, so eight wires go through: seven
-   signals and one ground, to any of the ground pins in the table. Pass them
-   through the arc's neck and the case wall, and screw the cover on.
+3. Solder the wires, with every resistor inline under heat-shrink: 220 Ω
+   in each LED leg, 1 kΩ in each switch wire ([Wire](#wire)). Join the four
+   grounds (the encoder's common, the other leg of each switch and the
+   LED's cathode) inside the arc, so eight wires go through: seven signals
+   and one ground, which goes to pin 34. Pass them through the arc's neck
+   and the case wall, and screw the cover on. Leave the far ends bare: the
+   2 × 5 housing won't pass the 7 mm hole, so the wires are crimped into it
+   inside the case, in the table's order, once they are through.
 4. Hold the arc against the empty shell and drive the two M3 x 10 screws
    from inside.
 5. Then build the rest of the case as for the retro case: speakers,
    retainer, display and trim, with the wires left hanging inside, clear of
    the speakers.
-6. With the back plate off, plug the wires onto the header, push the knob
-   onto the encoder shaft, and turn the controls on:
-   `sudo sh deploy/install-setup-server.sh` with `CONTROLS=1`, or write
+6. With the back plate off, push the 2 × 5 plug onto pins 31 to 40, its
+   marked end flush with the header's end ([Wire](#wire)), and push the
+   knob onto the encoder shaft. A unit flashed with the factory image has
+   the controls on already. On a unit installed by hand, turn them on with
+   `sudo CONTROLS=1 sh deploy/install-setup-server.sh` (the setting after sudo, so sudo passes it on), or write
    `{"enabled": true}` to `/etc/stratoscan/controls.json` and restart
-   `stratoscan-controls`.
+   `stratoscan-controls`. Then turn the dial clockwise: the radar should
+   zoom out. If it zooms in, this encoder's A and B are the other way round
+   from the table: swap the wires at pins 31 and 32, and if it is the
+   first unit built, correct the table to match, so every later unit is
+   wired the right way from the start.
 
 Work on the back with the case in its stand, or face down on a ring at least
 25 mm tall under the trim. The encoder's shaft alone stands 17 mm proud of

@@ -21,8 +21,26 @@
 
 Off unless /etc/stratoscan/controls.json says {"enabled": true}: a unit
 without the arc has nothing on these pins, and driving outputs on a header
-that something else might use is not a default. Pins can be overridden there
-too. Wiring: enclosure/Retro Radar with Dials/README.md.
+that something else might use is not a default for an install by hand. The
+factory image writes that file, since its units are built with the arc
+(image/build.sh, CONTROLS). Pins can be overridden there too.
+
+The pins (2026-11-21) are all among the header's last ten, physical pins 31
+to 40, so the arc's eight wires end in one 2 x 5 plug pushed onto that end
+of the header (or the FlyCatcher's pass-through), the same on every unit:
+
+    31 GPIO 6   encoder A        32 GPIO 12  encoder B
+    33 GPIO 13  lamp red         34 ground   (the arc's one ground wire)
+    35 GPIO 19  lamp blue        36 GPIO 16  (empty)
+    37 GPIO 26  SCREEN button    38 GPIO 20  lamp green
+    39 ground   (empty)          40 GPIO 21  encoder push
+
+Every wire but the ground has a resistor in it at the arc's end (220 ohms
+in each lamp colour, 1 kohm in each switch wire), so a plug put on wrongly,
+turned round or shifted along the header, joins no two pins with less than
+220 ohms between them; turned round, with this layout, no switch or ground
+wire even lands on a lamp output. tests/test_controls.py checks both. Wiring: enclosure/Retro Radar with
+Dials/README.md.
 """
 import json
 import os
@@ -32,8 +50,8 @@ import time
 import urllib.request
 
 CONFIG = "/etc/stratoscan/controls.json"
-DEFAULT_PINS = {"enc_a": 17, "enc_b": 27, "enc_push": 22, "screen": 23,
-                "led_r": 12, "led_g": 13, "led_b": 18}
+DEFAULT_PINS = {"enc_a": 6, "enc_b": 12, "enc_push": 21, "screen": 26,
+                "led_r": 13, "led_g": 20, "led_b": 19}
 DEFAULTS = {"enabled": False, "pins": DEFAULT_PINS, "clockwise": "range_up",
             "brightness": 0.35, "brightness_screen_off": 0.06}
 # evdev key codes: F13..F16 type nothing and no keyboard layout gives them a

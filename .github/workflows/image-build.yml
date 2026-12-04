@@ -14,6 +14,19 @@ on:
         description: "Publish as a GitHub release (image-<version>)"
         type: boolean
         default: false
+      controls:
+        description: "The case has the control arc (Retro or Kitten with Dials): turn it on"
+        type: boolean
+        default: true
+      ring:
+        description: "Rollout ring the units start in: 1 family, 2 early adopters, 3 everyone"
+        type: choice
+        options: ["3", "2", "1"]
+        default: "3"
+      rtc_rechargeable:
+        description: "Every unit flashed with it has a rechargeable ML-2020 RTC cell: charge it (never with a CR2032)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,6 +37,10 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4, pinned 2026-10-13: a tag can move
+        with:
+          # The whole history: the commit count is the release serial the
+          # image records as its floor (SR-28). A shallow checkout records none.
+          fetch-depth: 0
       - name: Tools and disk space
         run: |
           sudo apt-get update -q
@@ -36,12 +53,20 @@ jobs:
         # into the script, and must look like a date-style version.
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_CONTROLS: ${{ github.event.inputs.controls }}
+          INPUT_RING: ${{ github.event.inputs.ring }}
+          INPUT_RTC: ${{ github.event.inputs.rtc_rechargeable }}
         run: |
           VERSION="$INPUT_VERSION"
           [ -n "$VERSION" ] || VERSION=$(date -u +%Y.%m.%d)
           case "$VERSION" in *[!0-9A-Za-z.-]*) echo "bad version: $VERSION"; exit 1 ;; esac
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          sudo VERSION="$VERSION" OUT="$PWD/image-out" sh image/build.sh
+          CONTROLS=1; [ "$INPUT_CONTROLS" = "false" ] && CONTROLS=0
+          RING="${INPUT_RING:-3}"
+          case "$RING" in 1|2|3) ;; *) echo "bad ring: $RING"; exit 1 ;; esac
+          RTC_RECHARGEABLE=0; [ "$INPUT_RTC" = "true" ] && RTC_RECHARGEABLE=1
+          sudo VERSION="$VERSION" CONTROLS="$CONTROLS" RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" \
+            OUT="$PWD/image-out" sh image/build.sh
       - name: Keep the result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4, pinned 2026-10-13
         with:

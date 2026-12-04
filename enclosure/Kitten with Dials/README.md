@@ -130,8 +130,8 @@ app to confirm.
 ## Buy
 
 The [Retro with Dials' buy list](../Retro%20Radar%20with%20Dials/README.md#buy):
-the encoder, the button, the LED and its resistors, the wire and the
-header housings, the same parts. Only these differ:
+the encoder, the button, the LED, the resistors (220 Ω for the LED, 1 kΩ
+for the switch wires), the wire and the 2 × 5 header plug, the same parts. Only these differ:
 
 - **Screws:** 2 × M3 x 10 countersunk, from behind the flange into the
   collar's columns, with 2 × M3 x 5 heat-set inserts. No M2.5 cover screws:
@@ -148,12 +148,16 @@ header housings, the same parts. Only these differ:
 
 Exactly as the [Retro with Dials](../Retro%20Radar%20with%20Dials/README.md#wire):
 every control switches to ground on the Pi's internal pull-ups, on the same
-pins (encoder A, B and push on GPIO 17, 27 and 22; SCREEN on GPIO 23; the
-LED's red, green and blue on GPIO 12, 13 and 18 through 220 Ω), and the
-same caveat about the FlyCatcher over the header applies. Join the four
-grounds inside the collar, so eight wires go through. Turn the controls on
-the same way: `sudo sh deploy/install-setup-server.sh` with `CONTROLS=1`, or
-write `{"enabled": true}` to `/etc/stratoscan/controls.json` and restart
+pins, the header's last ten (encoder A, B and push on GPIO 6, 12 and 21;
+SCREEN on GPIO 26, each switch wire through 1 kΩ; the LED's red, green and
+blue on GPIO 13, 20 and 19 through 220 Ω; ground on pin 34), in the same
+single 2 × 5 plug on pins 31
+to 40, and the same notes about the FlyCatcher's pass-through apply. Join
+the four grounds inside the collar, so eight wires go through. A unit
+flashed with the factory image has the controls on already; on one
+installed by hand, turn them on the same way:
+`sudo CONTROLS=1 sh deploy/install-setup-server.sh` (the setting after sudo, so sudo passes it on), or write
+`{"enabled": true}` to `/etc/stratoscan/controls.json` and restart
 `stratoscan-controls`.
 
 ## Assemble
@@ -165,8 +169,9 @@ case.
    two M3 inserts into the collar's columns from the back.
 2. Fit the encoder, the button and the lens through the collar's face. The
    encoder's nut goes on from the front, under the knob.
-3. Solder the wires, with the LED's resistors inline under heat-shrink, and
-   join the grounds, so eight wires leave the collar. Leave their far ends
+3. Solder the wires, with every resistor inline under heat-shrink (220 Ω in
+   each of the LED's three legs, 1 kΩ in each of the four switch wires, as
+   in [Wire](#wire)), and join the grounds, so eight wires leave the collar. Leave their far ends
    bare: no header housings yet.
 4. Feed the wires through the flange's channel from the front, lay the
    collar on the flange, and drive the two M3 x 10 countersunk screws from
@@ -175,10 +180,13 @@ case.
 6. Put the trim on, laying the wires into the slot in the shell's front
    edge under the chin, so they drop into the case below the retainer, and
    screw the trim down with its seven screws.
-7. With the back plate off, crimp the female housings onto the wires now
-   that they are through the channel and the slot (a housing won't pass
-   the 3 mm channel), plug them onto the header, push the knob onto the
-   encoder shaft, and turn the controls on (above).
+7. With the back plate off, crimp the eight wires into the one 2 × 5
+   housing, in the Retro with Dials' Wire table's order, now that they are
+   through the channel and the slot (a housing won't pass the 3 mm
+   channel). Push it onto pins 31 to 40, its marked end flush with the
+   header's end, and push the knob onto the encoder shaft. A unit flashed
+   with the factory image has the controls on already; otherwise turn them
+   on (above).
 
 To take the trim off later, pull the knob off first: its skirt stands
 within 9 mm of the trim screw at 315° (lower right), and a driver can't

@@ -193,9 +193,9 @@ ssh-keygen -t ed25519 -f ~/.ssh/stratoscan-fleet-<fleet> -C "stratoscan fleet: <
 Then, on the unit, from the checkout:
 
 ```
-MANAGED=1 MAINTAINER_USER=<the unit's login user> \
-MAINTAINER_PUBKEY="$(cat ~/.ssh/stratoscan-fleet-<fleet>.pub)" \
-sudo sh deploy/install-setup-server.sh
+sudo MANAGED=1 MAINTAINER_USER=<the unit's login user> \
+  MAINTAINER_PUBKEY="$(cat ~/.ssh/stratoscan-fleet-<fleet>.pub)" \
+  sh deploy/install-setup-server.sh
 ```
 
 What that changes, and only that:

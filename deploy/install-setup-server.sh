@@ -352,7 +352,8 @@ for u in stratoscan-setupd.service stratoscan-setup.service stratoscan-funnel-ga
   install -m 0644 "deploy/$u" /etc/systemd/system/
 done
 # The control arc (Retro with Dials, roadmap 5.1): its service runs only once
-# /etc/stratoscan/controls.json exists. CONTROLS=1 says the arc is fitted.
+# /etc/stratoscan/controls.json exists. CONTROLS=1 says the arc is fitted;
+# the factory image passes it unless built with CONTROLS=0 (image/build.sh).
 apt-get install -y -q python3-gpiozero python3-lgpio python3-evdev >/dev/null
 if [ "${CONTROLS:-0}" = "1" ] && [ ! -f /etc/stratoscan/controls.json ]; then
   install -d -m 0755 /etc/stratoscan
@@ -676,7 +677,9 @@ fi
 if [ "${RTC_RECHARGEABLE:-0}" = "1" ]; then
   CFG=/boot/firmware/config.txt
   if ! grep -q '^dtparam=rtc_bbat_vchg=' "$CFG"; then
-    printf '\n# StratoScan: trickle-charge the rechargeable ML-2020 RTC cell\ndtparam=rtc_bbat_vchg=3000000\n' >> "$CFG"
+    # under its own [all], whatever section config.txt ends in, as the fan
+    # steps and the USB current below
+    printf '\n[all]\n# StratoScan: trickle-charge the rechargeable ML-2020 RTC cell\ndtparam=rtc_bbat_vchg=3000000\n' >> "$CFG"
     echo "  RTC charging enabled (takes effect after a reboot)"
   fi
 fi

@@ -12,6 +12,23 @@
 REPO=$(cd "$HERE/.." && pwd)
 VERSION=${VERSION:-$(date -u +%Y.%m.%d)}
 OUT=${OUT:-$REPO/image-out}
+# The control arc (Retro or Kitten with Dials, roadmap 5.1): every unit built
+# from this image has one (2026-11-21), so the image turns it on, by writing
+# /etc/stratoscan/controls.json. CONTROLS=0 builds an image for a case
+# without the arc, whose pins are then left alone.
+CONTROLS=${CONTROLS:-1}
+case "$CONTROLS" in 0|1) ;; *) echo "CONTROLS must be 0 or 1, not $CONTROLS"; exit 1 ;; esac
+# The rollout ring every unit from this image starts in (scripts/release.sh):
+# 1 family, 2 early adopters, 3 everyone (the default). Never 0, the
+# maintainer's own radar. An image unit has no shell, so its ring is fixed
+# here: build a family's units with RING=1.
+RING=${RING:-3}
+case "$RING" in 1|2|3) ;; *) echo "RING must be 1, 2 or 3, not $RING"; exit 1 ;; esac
+# Trickle-charge the RTC cell (dtparam=rtc_bbat_vchg). Only for units fitted
+# with a rechargeable ML-2020: charging an ordinary CR2032 can make it leak
+# or burst. Off by default, and never guessed.
+RTC_RECHARGEABLE=${RTC_RECHARGEABLE:-0}
+case "$RTC_RECHARGEABLE" in 0|1) ;; *) echo "RTC_RECHARGEABLE must be 0 or 1, not $RTC_RECHARGEABLE"; exit 1 ;; esac
 trap unmount_image EXIT
 
 fetch_base
@@ -58,7 +75,7 @@ RESOLV_BACKUP="$WORK/resolv.conf.orig"
 cp -a "$MNT/etc/resolv.conf" "$RESOLV_BACKUP" 2>/dev/null || true
 cp --remove-destination /etc/resolv.conf "$MNT/etc/resolv.conf"
 
-chroot "$MNT" /bin/sh /opt/stratoscan-src/image/customize.sh
+chroot "$MNT" /usr/bin/env CONTROLS="$CONTROLS" RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" /bin/sh /opt/stratoscan-src/image/customize.sh
 
 echo "== checks: the image must be a working unit with no per-unit secrets"
 fail=0
@@ -93,12 +110,18 @@ for f in /var/lib/stratoscan-relay/unit.key /var/lib/stratoscan-setup/setup.json
          /var/lib/stratoscan-relay/events.json /var/lib/stratoscan-relay/heartbeat.json \
          /etc/xdg/autostart/piwiz.desktop /etc/sudoers.d/010_wiz-nopasswd \
          /etc/stratoscan/tls/unit.pem \
-         /etc/stratoscan/controls.json /var/lib/stratoscan-ota/os-update.json \
+         /var/lib/stratoscan-ota/os-update.json \
          /etc/ssh/ssh_host_ed25519_key /etc/ssh/ssh_host_ecdsa_key /etc/ssh/ssh_host_rsa_key; do mustnot "$f"; done
 # Added since the first image (2026-09-28), each checked as it ships:
 # quiet boot (no Raspberry Pi splash, text or desktop; #72), the unused OS
-# services off, speech held to one core (#53), and no control arc unless
-# the unit has one.
+# services off, speech held to one core (#53), and the control arc on only
+# in an image built for it (CONTROLS), with nothing in its settings but that.
+if [ "$CONTROLS" = "1" ]; then
+  [ "$(cat "$MNT/etc/stratoscan/controls.json" 2>/dev/null)" = '{"enabled": true}' ] \
+    || { echo "  control arc: controls.json is not {\"enabled\": true}"; fail=1; }
+else
+  mustnot /etc/stratoscan/controls.json
+fi
 grep -q "console=tty3" "$MNT/boot/firmware/cmdline.txt" || { echo "  quiet boot: cmdline.txt not quiet"; fail=1; }
 # The base's "resize" makes a new card grow its root filesystem to the whole
 # SD card on first boot; quiet boot rewrites the same line and must keep it.
@@ -114,9 +137,30 @@ grep -q "^AllowedCPUs=" "$MNT/etc/systemd/system/stratoscan-tts.service" || { ec
   || { echo "  lighttpd waits for the network"; fail=1; }
 # The setup certificate is made per unit on first boot (tls-cert.sh), never in
 # the image: one baked in would be every unit's, and its key public.
-# Every new unit is in rollout ring 3, everyone, until its owner's install
-# says otherwise (RING=, MANAGED=1 for a gift unit's ring 1).
-[ "$(cat "$MNT/etc/stratoscan/ring" 2>/dev/null)" = "3" ] || { echo "  ring file missing or not 3"; fail=1; }
+# The ring this image was built for (RING, 3 unless asked).
+[ "$(cat "$MNT/etc/stratoscan/ring" 2>/dev/null)" = "$RING" ] || { echo "  ring file missing or not $RING"; fail=1; }
+# config.txt, which no release ever touches again, so what an image unit
+# needs there has to be in it from the start:
+CFGTXT=$MNT/boot/firmware/config.txt
+# the last [section] line before a setting, or "[all]" when there is none;
+# a setting under a [pi4] or [cm5] filter would not apply on a Pi 5.
+section_of() { awk -v k="$1" '/^[[:space:]]*\[/{s=$0} $0 ~ k {print (s==""?"[all]":s); exit}' "$CFGTXT" | tr -d '[:space:]'; }
+# - full USB current (#53): without it the display and both radios brown
+#   out behind the case's regulator;
+[ "$(section_of '^usb_max_current_enable=1')" = "[all]" ] \
+  || { echo "  config.txt: usb_max_current_enable=1 missing or not under [all]"; fail=1; }
+# - the fan's steps (70 C / 77 C);
+for k in fan_temp2=70000 fan_temp3=77000; do
+  [ "$(section_of "^[[:space:]]*dtparam=([^#]*,)?$k")" = "[all]" ] \
+    || { echo "  config.txt: dtparam=$k missing or not under [all]"; fail=1; }
+done
+# - RTC charging exactly when the build asked for it.
+if [ "$RTC_RECHARGEABLE" = "1" ]; then
+  [ "$(section_of '^dtparam=rtc_bbat_vchg=3000000')" = "[all]" ] \
+    || { echo "  config.txt: RTC charging asked for but not under [all]"; fail=1; }
+else
+  ! grep -q '^dtparam=rtc_bbat_vchg=' "$CFGTXT" || { echo "  config.txt charges the RTC cell, unasked"; fail=1; }
+fi
 grep -rq "^autologin-user=stratoscan" "$MNT/etc/lightdm/" || { echo "  autologin is not the kiosk user"; fail=1; }
 # The connection filter (SR-10; IPv6 only, IPv4 is not filtered): there,
 # enabled (above), and the file the unit loads is the one in this tree.
@@ -180,6 +224,9 @@ TAR_GIT=$MNT/usr/local/share/tar1090/git
   echo "tar1090: $(cat "$TAR_GIT/.stratoscan-commit")"
   echo "tar1090-db: $(cat "$TAR_GIT/.stratoscan-db-commit")"
   echo "release signing key: $SIGNERS_FINGERPRINT"
+  [ "$CONTROLS" = "1" ] && echo "control arc: on (Retro or Kitten with Dials)" || echo "control arc: off (no arc)"
+  echo "rollout ring: $RING"
+  [ "$RTC_RECHARGEABLE" = "1" ] && echo "RTC cell charging: on (ML-2020 only)" || echo "RTC cell charging: off"
   echo "dump978: $DUMP978_TAG ($DUMP978_COMMIT)"
   echo "piper-tts: $(chroot "$MNT" /opt/stratoscan/tts/venv/bin/pip show piper-tts | awk '/^Version/{print $2}')"
   echo

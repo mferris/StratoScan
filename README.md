@@ -765,7 +765,8 @@ fix goes out without whatever else has landed since.
 `rollout.json` saying how far it may go: ring 0 is the maintainer's own
 radar, 1 family, 2 early adopters, 3 everyone. A unit's ring is in
 `/etc/stratoscan/ring` (the installer's `RING=`; a managed unit starts in
-ring 1, a unit with no file is in ring 3), and the updater installs a newer
+ring 1, a unit with no file is in ring 3; a factory image is built for one
+ring, 3 unless its workflow's `ring` input says 1 or 2), and the updater installs a newer
 release only when the policy names it, is not paused, and covers the unit's
 ring — otherwise the settings screen says the release is rolling out in
 stages and has not reached this device yet. A new release starts at ring 0;

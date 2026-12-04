@@ -33,7 +33,11 @@ sed -i -E 's/^127\.0\.1\.1\s.*/127.0.1.1\tstratoscan/' /etc/hosts
 echo "== StratoScan itself (installer, chroot mode)"
 apt-get update -q >/dev/null
 cd /opt/stratoscan-src
-STRATOSCAN_CHROOT=1 KIOSK_USER="$KIOSK_USER" sh deploy/install-setup-server.sh
+# From build.sh: CONTROLS (1, the default, turns the control arc on), RING
+# (the rollout ring, 3 unless asked) and RTC_RECHARGEABLE (1 charges an
+# ML-2020 cell; 0, the default, never does).
+STRATOSCAN_CHROOT=1 KIOSK_USER="$KIOSK_USER" CONTROLS="${CONTROLS:-1}" RING="${RING:-3}" \
+  RTC_RECHARGEABLE="${RTC_RECHARGEABLE:-0}" sh deploy/install-setup-server.sh
 
 echo "== first boot finishes the job live"
 install -m 0644 image/stratoscan-firstboot.service /etc/systemd/system/

@@ -1,7 +1,8 @@
 [Unit]
 Description=StratoScan control arc: RANGE dial, SCREEN button, STATUS lamp (roadmap 5.1)
-# Only on a unit with the arc fitted: the installer writes this with CONTROLS=1,
-# or write {"enabled": true} there by hand. Without it the pins are left alone.
+# Only on a unit with the arc fitted: the installer writes this with CONTROLS=1
+# (the factory image does, by default), or write {"enabled": true} there by
+# hand. Without it the pins are left alone.
 ConditionPathExists=/etc/stratoscan/controls.json
 After=readsb.service
 

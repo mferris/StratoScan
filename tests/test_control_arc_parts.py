@@ -22,11 +22,12 @@ KEY_PARTS = [
     ("12 mm momentary push button", "12 mm momentary"),
     ("5 mm RGB LED, common cathode", "5 mm common-cathode RGB LED"),
     ("220 Ω resistors", "220 Ω resistors"),
+    ("1 kΩ resistors", "1 kΩ resistors"),
     ("M3 x 10 screws", "M3 x 10 screws"),
     ("M3 x 5 heat-set inserts", "M3 x 5 inserts"),
     ("M2.5 x 8 countersunk self-tapping screws", "M2.5 x 8 countersunk"),
     ("Thin hook-up wire", "thin wire"),
-    ("Female jumper housings", "header jumpers"),
+    ("2 × 5 female housing", "2 × 5 header plug"),
 ]
 fails = 0
 

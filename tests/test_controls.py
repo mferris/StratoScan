@@ -54,12 +54,39 @@ check(cfg({"enabled": "yes"})["enabled"] is False, "only a real true turns it on
 on = cfg({"enabled": True})
 check(on["enabled"] is True and on["pins"] == c.DEFAULT_PINS, "enabled with the default pins")
 check(cfg({"enabled": True, "pins": {"screen": 24}})["pins"]["screen"] == 24, "a pin can be moved")
-check(cfg({"enabled": True, "pins": {"screen": 17}})["pins"] == c.DEFAULT_PINS, "two controls on one pin: the defaults")
+check(cfg({"enabled": True, "pins": {"screen": c.DEFAULT_PINS["enc_a"]}})["pins"] == c.DEFAULT_PINS, "two controls on one pin: the defaults")
 check(cfg({"enabled": True, "pins": {"screen": 40}})["pins"] == c.DEFAULT_PINS, "a pin that does not exist: the defaults")
 check(cfg({"enabled": True, "clockwise": "range_down"})["clockwise"] == "range_down", "the dial's direction can be reversed")
 check(cfg({"enabled": True, "brightness": 7})["brightness"] == c.DEFAULTS["brightness"], "a brightness out of 0..1 is ignored")
 used = set(c.DEFAULT_PINS.values())
 check(not used & {2, 3, 14, 15}, "the default pins leave I2C (light sensor) and the UART (presence sensor) free")
+# The header's last ten pins, physical 31-40, as BCM GPIO numbers (None: ground).
+LAST_TEN = {31: 6, 32: 12, 33: 13, 34: None, 35: 19, 36: 16, 37: 26, 38: 20, 39: None, 40: 21}
+GPIO_PIN = {g: p for p, g in LAST_TEN.items() if g is not None}
+check(used <= set(GPIO_PIN), "every control is on the header's last ten pins (31-40), so one 2 x 5 plug carries them")
+# The plug: each wire at its pin, and the arc's one ground wire at 34.
+plug = {GPIO_PIN[g]: k for k, g in c.DEFAULT_PINS.items()}
+plug[34] = "ground"
+check(len(plug) == 8 and 36 not in plug and 39 not in plug, "eight wires: seven signals and one ground, at 34; 36 and 39 empty")
+outputs = {GPIO_PIN[c.DEFAULT_PINS[k]] for k in ("led_r", "led_g", "led_b")}
+# Turned round, the wire at pin p lands on pin 71 - p. A ground or switch
+# wire (a switch closes to ground) on a lamp output would short that output
+# when pressed; the lamp's wires each run through a 220 ohm resistor, so
+# they are safe anywhere.
+grounded = [p for p, k in plug.items() if not k.startswith("led_")]
+check(not any(71 - p in outputs for p in grounded),
+      "a plug put on the wrong way round puts no ground or switch wire on a lamp output")
+# The resistors at the arc's end: every wire but the ground has one, so
+# however the plug sits (turned round, shifted, off by a row) any path from
+# one header pin to another passes through at least 220 ohms.
+OHMS = {"led_r": 220, "led_g": 220, "led_b": 220, "enc_a": 1000, "enc_b": 1000, "enc_push": 1000, "screen": 1000, "ground": 0}
+check(set(OHMS) == set(plug.values()) and [k for k, r in OHMS.items() if r == 0] == ["ground"],
+      "every wire but the ground carries a resistor, so no placement of the plug shorts two pins")
+check(3.3 / min(r for r in OHMS.values() if r) < 0.016, "and no more than about 15 mA can flow through any pin")
+check(3.3 * 1000 / (1000 + 50000) < 0.8, "a press through 1 kohm against the Pi's ~50 kohm pull-up still reads low")
+readme_text = (ROOT / "enclosure" / "Retro Radar with Dials" / "README.md").read_text()
+for name in ("Encoder A", "Encoder B", "Encoder push switch", "SCREEN button"):
+    check(re.search(r"\| " + name + r", through 1 kΩ \|", readme_text) is not None, f"the README's table puts 1 kΩ in the {name} wire")
 
 # ---- the status lamp -------------------------------------------------------------
 check(c.lamp_colour(0, False, 0, 5) == "green", "hearing, steady power: green")

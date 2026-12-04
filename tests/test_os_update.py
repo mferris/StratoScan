@@ -216,12 +216,21 @@ pk = shipped["packages"]
 cr = {n: v for n, v in pk.items() if n.startswith("chromium")}
 check(sorted(cr) == ["chromium", "chromium-common", "chromium-l10n", "chromium-sandbox"],
       "the shipped list pins the four Chromium packages, chromium-sandbox among them")
-check(set(cr.values()) == {"1:156.0.8078.79-1~deb13u1+rpt1"}, "all at the same 156 build")
+check(set(cr.values()) == {"1:156.0.8078.114-1~deb13u1+rpt1"}, "all at the same 156 build")
 check(all(osu.package_class(n) == "app" for n in cr), "each is one os-update.py moves as the browser")
-check(pk.get("linux-image-rpi-2712") == "1:6.18.50-1+rpt1" and pk.get("raspi-firmware") == "1:1.20260915-1",
-      "the kernel and firmware pins are as they were: a kernel move is its own trial")
-check("156" in shipped["tested_on"] and "on trial from 2026-11-15" in shipped["tested_on"]
-      and "not passed" in shipped["tested_on"], "its note says 156 is on trial at ring 0, not that it has passed")
+# 2026-12-03: the archive had dropped the 156.0.8078.79, 6.18.50 and Wi-Fi
+# firmware rpt1 builds, so all three move to ring 0 on trial together. Each
+# kernel package sits at one build, the Wi-Fi firmware at one build, and the
+# boot firmware stays where it was.
+kn = {n: v for n, v in pk.items() if n.startswith("linux-")}
+check(len(kn) == 4 and set(kn.values()) == {"1:6.18.65-1+rpt1"}, "the four kernel packages at one 6.18.65 build")
+fw = {n: v for n, v in pk.items() if n.startswith("firmware-")}
+check(len(fw) == 5 and set(fw.values()) == {"1:20260519-1~bpo13+1+rpt3"}, "the five Wi-Fi firmware packages at one build")
+check(pk.get("raspi-firmware") == "1:1.20260915-1", "the boot firmware pin is as it was")
+check("2026-12-03" in shipped["tested_on"] and "6.18.65" in shipped["tested_on"]
+      and "156.0.8078.114" in shipped["tested_on"], "its note says the 12-03 builds are on trial at ring 0")
+check("156" in shipped["tested_on"] and "on trial on 2026-11-15" in shipped["tested_on"]
+      and "passed there on 2026-11-21" in shipped["tested_on"], "its note says 156 passed its trial at ring 0 (2026-11-21)")
 check("chromium-sandbox is pinned" in shipped["tested_on"] and "not listed" not in shipped["tested_on"]
       and "offered none" not in shipped["tested_on"],
       "and that chromium-sandbox is pinned, no longer that the archive had none")
@@ -230,13 +239,20 @@ world = World()
 fresh(world)
 old = "1:154.0.8037.92-1~deb13u1+rpt1"
 steps = osu.plan(osu.wanted_versions(), {"chromium": old, "chromium-common": old, "chromium-l10n": old,
-                                         "chromium-sandbox": old, "linux-image-rpi-2712": "1:6.18.50-1+rpt1"}, {})
+                                         "chromium-sandbox": old, "linux-image-rpi-2712": pk["linux-image-rpi-2712"]}, {})
 check([s[0] for s in steps] == ["chromium", "chromium-common", "chromium-l10n", "chromium-sandbox"]
       and all(s[3] == "app" for s in steps), "on a unit at 154 that has all four, the four move together")
 steps = osu.plan(osu.wanted_versions(), {"chromium": old, "chromium-common": old, "chromium-l10n": old,
-                                         "linux-image-rpi-2712": "1:6.18.50-1+rpt1"}, {})
+                                         "linux-image-rpi-2712": pk["linux-image-rpi-2712"]}, {})
 check([s[0] for s in steps] == ["chromium", "chromium-common", "chromium-l10n"],
       "on a unit without chromium-sandbox (ring 0) three move, and apt is not asked to install a fourth")
+steps = osu.plan(osu.wanted_versions(), {"chromium": "1:156.0.8078.79-1~deb13u1+rpt1",
+                                         "chromium-common": "1:156.0.8078.79-1~deb13u1+rpt1",
+                                         "linux-image-rpi-2712": "1:6.18.50-1+rpt1",
+                                         "firmware-brcm80211": "1:20260519-1~bpo13+1+rpt1"}, {})
+check(sorted((s[0], s[3]) for s in steps) == [("chromium", "app"), ("chromium-common", "app"),
+                                              ("firmware-brcm80211", "boot"), ("linux-image-rpi-2712", "boot")],
+      "on a unit like ring 0 on 2026-12-03, the browser moves and the kernel and Wi-Fi firmware go to a trial boot")
 
 world = World()
 fresh(world)
