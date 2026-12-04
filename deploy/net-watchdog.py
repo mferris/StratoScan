@@ -335,14 +335,48 @@ def saved_wifi_networks():
     return n
 
 
-def retry_known_networks():
-    """Bring the hotspot down and let NetworkManager try the real profiles."""
-    run([NMCLI, "connection", "down", HOTSPOT_PROFILE], timeout=30)
-    run([NMCLI, "device", "disconnect", "wlan0"], timeout=30)
-    time.sleep(2)
-    run([NMCLI, "device", "connect", "wlan0"], timeout=60)
-    time.sleep(12)
-    return have_connectivity()
+# A retry of the saved WiFi networks (#106, 2026-12-04). It used to take the
+# hotspot down here and run `nmcli device connect wlan0`, which lets
+# NetworkManager pick any saved profile for the device; the hotspot's was
+# still saved, and it was picked again every time. A bench unit stayed on its
+# setup network for half an hour after its router came back, until the owner
+# switched the setup network off from the panel. Now setupd does the whole
+# retry as one change, under its change lock: the hotspot's profile goes, each
+# saved network is brought up by its UUID (two profiles can share a name), and
+# the hotspot comes back if none of them works and it was up before. Holding
+# the lock means a change from the panel or a phone is never interleaved with
+# the retry: one already running makes the retry wait five minutes, and one
+# asked for during it is answered busy. Trying four networks can take
+# several minutes when none answers, hence the long wait for the answer.
+RETRY_TIMEOUT_S = 900
+
+
+def retry_known_networks(unclaimed=False):
+    """Have setupd try the saved WiFi networks.
+
+    True: one of them was joined. False: none was, and setupd raised the
+    hotspot again if it had been up. None: nothing was tried and nothing was
+    changed -- no saved network, setupd busy with another change, someone on
+    an unclaimed unit's setup network, or setupd not answering.
+    """
+    r = call_setupd("wifi_retry_saved", {"unclaimed": bool(unclaimed)},
+                    timeout=RETRY_TIMEOUT_S)
+    if not r.get("ok"):
+        if r.get("code") == "busy":
+            print("net-watchdog: setupd is busy with a change; retrying later", flush=True)
+        else:
+            print(f"net-watchdog: could not retry the saved networks: {r.get('code')}",
+                  flush=True)
+        return None
+    res = r.get("result") or {}
+    if res.get("joined"):
+        print(f"net-watchdog: joined saved network {res['joined']!r}", flush=True)
+        return True
+    if not res.get("tried"):
+        print(f"net-watchdog: no saved network tried ({res.get('why')})", flush=True)
+        return None
+    print(f"net-watchdog: none of {res['tried']} saved network(s) answered", flush=True)
+    return False
 
 
 def _uptime():
@@ -948,11 +982,14 @@ def main():
             if os.path.exists(HOTSPOT_SINCE) else AP_PERIOD_S + 1
         if age > AP_PERIOD_S:
             print("net-watchdog: retrying known networks", flush=True)
-            if retry_known_networks():
-                call_setupd("hotspot_stop")
+            # setupd has already taken the hotspot away when a network was
+            # joined, and raised it again when none was (#106, 2026-12-04).
+            # On a unit nobody has claimed someone may be setting it up from
+            # a phone, so setupd leaves the setup network alone while a phone
+            # is on it and otherwise tries only the likeliest network.
+            if retry_known_networks(unclaimed=not is_claimed()):
                 return 0
             touch_runtime(HOTSPOT_SINCE)
-            call_setupd("hotspot_start")
         return 0
 
     # A unit nobody has set up yet has no connection to lose, so it keeps the

@@ -804,6 +804,14 @@ def hotspot_start():
     run([NMCLI, "device", "wifi", "hotspot", "ifname", "wlan0",
          "con-name", HOTSPOT_PROFILE, "ssid", "StratoScan-Setup",
          "password", psk], timeout=45)
+    # Raised only when asked (#106, 2026-12-04): NetworkManager must never
+    # choose the setup network by itself, after a reboot or a failed join,
+    # over a saved home network that has come back. Whoever wants it up --
+    # net-watchdog, wifi_rollback, the panel's switch -- calls this. The
+    # network is up by now, so a slow nmcli here does not fail the start.
+    with contextlib.suppress(Exception):
+        run([NMCLI, "connection", "modify", HOTSPOT_PROFILE,
+             "connection.autoconnect", "no"], timeout=20)
     return {"ssid": "StratoScan-Setup", "psk": psk}
 
 
@@ -905,6 +913,141 @@ def hotspot_stop():
     with contextlib.suppress(Exception):
         nm_delete_profile(HOTSPOT_PROFILE)
     return {"stopped": True}
+
+
+# net-watchdog's retry of the saved WiFi networks (#106, 2026-12-04). It used
+# to take the hotspot down and run `nmcli device connect wlan0`, and
+# NetworkManager chose the hotspot's profile, still saved, every time: a bench
+# unit stayed on its setup network for half an hour after its router came
+# back. Now the hotspot's profile is deleted first, as hotspot_stop does, and
+# each saved network is brought up by UUID, likeliest first. By UUID and not
+# by name because two profiles can share one: wifi_confirm names a network
+# fr-<ssid> and never removes an older profile of that name, so joining the
+# same network again after a router's password changed leaves the old
+# profile, with the old password, beside the new one. The whole retry is one
+# verb under the change lock, so nothing from the panel or a phone runs in
+# the middle of it. RETRY_JOIN_WAIT_S is how long nmcli waits for one network
+# to be joined (a real join took 4 s; a slow router takes longer), and then
+# the gateway is looked for up to RETRY_POLLS times, RETRY_POLL_S apart.
+RETRY_JOIN_WAIT_S = 30
+RETRY_POLLS = 3
+RETRY_POLL_S = 5
+RETRY_MAX_PROFILES = 4      # bounds how long the setup network is away
+IW = "/usr/sbin/iw"
+
+
+def nm_fields(line):
+    """One line of `nmcli -t` split into its fields: nmcli escapes a colon in
+    a value as \\: and a backslash as \\\\."""
+    fields, cur, esc = [], [], False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            fields.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    fields.append("".join(cur))
+    return fields
+
+
+def saved_wifi_profiles():
+    """The WiFi profiles NetworkManager could join, the setup hotspot and an
+    unconfirmed candidate aside, as (uuid, name), in the order NetworkManager
+    itself would try them: highest autoconnect priority first, then the one
+    used most recently. None when nmcli can't be asked."""
+    try:
+        p = run([NMCLI, "-t", "-f", "UUID,TYPE,AUTOCONNECT-PRIORITY,TIMESTAMP,NAME",
+                 "connection", "show"], timeout=20)
+    except Err:
+        return None
+    if p.returncode != 0:
+        return None
+    found = []
+    for line in p.stdout.decode("utf-8", "replace").splitlines():
+        f = nm_fields(line)
+        if len(f) < 5:
+            continue
+        uuid, kind, name = f[0], f[1], ":".join(f[4:])
+        if kind != "802-11-wireless" or name in (HOTSPOT_PROFILE, CANDIDATE_PROFILE) \
+                or not RE_UUID.match(uuid):
+            continue
+        try:
+            rank = (int(f[2]), int(f[3]))
+        except ValueError:
+            rank = (0, 0)
+        found.append((rank, uuid, name))
+    found.sort(key=lambda x: x[0], reverse=True)
+    return [(uuid, name) for _, uuid, name in found]
+
+
+def hotspot_clients():
+    """How many devices are on the setup network; None when iw can't say."""
+    try:
+        p = run([IW, "dev", "wlan0", "station", "dump"], timeout=10)
+    except (Err, OSError):
+        return None
+    if p.returncode != 0:
+        return None
+    return sum(1 for line in p.stdout.decode("utf-8", "replace").splitlines()
+               if line.startswith("Station "))
+
+
+def _gateway_answers():
+    for i in range(RETRY_POLLS):
+        with contextlib.suppress(Err):
+            if connectivity_ok()[0]:
+                return True
+        if i < RETRY_POLLS - 1:
+            time.sleep(RETRY_POLL_S)
+    return False
+
+
+def wifi_retry_saved(unclaimed=False):
+    """Try the saved WiFi networks; for net-watchdog, under the change lock.
+
+    On a unit nobody has claimed (`unclaimed`), someone may be part-way
+    through setting it up from a phone, and that phone loses the setup page
+    whenever the setup network goes away. So while any device is on the
+    setup network nothing is touched, and otherwise only the likeliest
+    network is tried, which keeps the setup network away for about a minute
+    at most, not several.
+    """
+    profiles = saved_wifi_profiles()
+    if not profiles:
+        return {"tried": 0, "joined": None,
+                "why": "no saved network" if profiles == [] else "nmcli did not answer"}
+    was_up = hotspot_state()
+    if unclaimed:
+        if was_up and (hotspot_clients() or 0) > 0:
+            return {"tried": 0, "joined": None, "why": "someone is on the setup network"}
+        profiles = profiles[:1]
+    else:
+        profiles = profiles[:RETRY_MAX_PROFILES]
+    if was_up is not False:
+        # Deleted, not brought down, or NetworkManager may choose it again.
+        with contextlib.suppress(Exception):
+            nm_delete_profile(HOTSPOT_PROFILE)
+    for n, (uuid, name) in enumerate(profiles, 1):
+        try:
+            up = run([NMCLI, "--wait", str(RETRY_JOIN_WAIT_S), "connection", "up", "uuid", uuid],
+                     timeout=RETRY_JOIN_WAIT_S + 15)
+        except Err:
+            continue
+        if up.returncode == 0 and _gateway_answers():
+            return {"tried": n, "joined": name}
+    restored = False
+    if was_up:
+        # It was up and must not stay away. When nmcli could not say whether
+        # it was up, net-watchdog's next look raises it if it is needed.
+        with contextlib.suppress(Exception):
+            hotspot_start()
+            restored = True
+    return {"tried": len(profiles), "joined": None, "hotspot": restored}
 
 
 # --------------------------------------------------------- location/airport
@@ -1903,6 +2046,7 @@ VERBS = {
     "hotspot_start": lambda p: hotspot_start(),
     "hotspot_stop": lambda p: hotspot_stop(),
     "hotspot_info": lambda p: hotspot_info(),
+    "wifi_retry_saved": lambda p: wifi_retry_saved(bool(p.get("unclaimed"))),
     "set_location": lambda p: set_location(p.get("lat"), p.get("lon")),
     "geocode": lambda p: geocode(p.get("query")),
     "ota_status": lambda p: ota_status(),
@@ -1946,7 +2090,7 @@ VERBS = {
 # power off an appliance that then needs a physical visit to turn back on.
 
 MUTATING = {"wifi_connect", "wifi_confirm", "wifi_rollback", "hotspot_start",
-            "hotspot_stop", "set_location", "set_airport", "tailscale_up",
+            "hotspot_stop", "wifi_retry_saved", "set_location", "set_airport", "tailscale_up",
             # Only the two that change state. get_locale, list_timezones and
             # geocode are reads, and geocode in particular does up to 20s of
             # network I/O -- holding the state lock across that would block
