@@ -6013,6 +6013,40 @@ async function loadHome() {
   }
 }
 
+// ---- A location change reaches a running page (#105, 2026-12-04) ------------
+// loadHome() asked the receiver only until it had a live answer, so a location
+// changed from the panel's settings, the setup page or the app (setupd
+// rewrites readsb's --lat/--lon, and receiver.json has the new place within
+// seconds) went unseen until the kiosk restarted. Now the receiver is asked
+// again about once a minute, one request at a time, and a real move (more
+// than the 0.001 degrees loadHome uses for the cache) is remembered and the
+// page reloaded onto it through reloadWhenQuiet, once. A failed, slow or
+// malformed answer changes nothing, so a receiver that is down never reloads
+// the page. The public page's receiver.json is rounded by the gateway, but
+// always to the same two places, so it stays put between checks.
+const HOME_RECHECK_MS = 60 * 1000;
+let homeRecheck = null;       // the check in flight, if any
+let homeMoveReload = false;   // a reload onto a new home has been asked for
+function recheckHome() {
+  if (HOME_OVERRIDE || !home || homeFromCache || homeRecheck || homeMoveReload) return homeRecheck;
+  homeRecheck = (async () => {
+    try {
+      const res = await fetch(RECEIVER_URL, { cache: 'no-store', signal: timeLimit(LOCAL_TIMEOUT_MS) });
+      if (!res.ok) { drain(res); return; }   // a refusal's body let go, as everywhere else (shm leak, 2026-10-15)
+      const data = await res.json();
+      if (!data || !Number.isFinite(data.lat) || !Number.isFinite(data.lon)) return;
+      if (Math.abs(home.lat - data.lat) <= 0.001 && Math.abs(home.lon - data.lon) <= 0.001) return;
+      homeMoveReload = true;
+      rememberHome({ lat: data.lat, lon: data.lon });
+      if (!reloadWantedAt) reloadWhenQuiet();   // a reload already waiting will land on the new home too
+    } catch (e) {
+      // asked again next minute
+    }
+  })().finally(() => { homeRecheck = null; });
+  return homeRecheck;
+}
+// ---- end of the location re-check
+
 function normalizeAircraft(a) {
   // range/bearing: prefer readsb's precomputed r_dst/r_dir, else derive from
   // lat/lon — but never trust r_dst/r_dir when HOME_OVERRIDE is active, since
@@ -9558,6 +9592,8 @@ async function start() {
       if (!homeAsk) homeAsk = loadHome().finally(() => { homeAsk = null; });
     }, FETCH_INTERVAL_MS);
   }
+  // and once there is a live home, notice when it moves (#105)
+  if (!HOME_OVERRIDE) setInterval(recheckHome, HOME_RECHECK_MS);
   fetchAircraft();
   setInterval(fetchAircraft, FETCH_INTERVAL_MS);
   setInterval(refreshStorms, RAINVIEWER_REFRESH_MS);

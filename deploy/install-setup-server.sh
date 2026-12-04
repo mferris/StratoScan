@@ -107,6 +107,54 @@ apt-get install -y -q lighttpd lighttpd-mod-openssl git curl ca-certificates pyt
   python3-qrcode uhubctl unattended-upgrades dpkg-repack javascript-common rtl-sdr nftables >/dev/null
 echo "  ok"
 
+# The browser the kiosk runs (#103, 2026-12-04). Raspberry Pi OS images from
+# 2026-12-04 ship no browser: the desktop only recommends one, picked at first
+# boot, so a unit installed on one finished cleanly and then looped on a
+# missing /usr/bin/chromium. When Chromium is not installed it is put on at
+# exactly the build os-packages.json pins (every chromium and chromium-* key),
+# the build ring 0 tested; if the archive no longer offers that build the
+# install stops, as a radar without a browser shows nothing. A Chromium that
+# is already here is left at whatever version it has: os-update.py alone moves
+# it, through the rings. The daily security updates hold it back (see
+# 52stratoscan-unattended-upgrades), which does not stand in the way of this
+# install. "Installed" is dpkg's second status letter, not the whole "ii": a
+# Chromium an owner has held with apt-mark reads "hi", and taking that for
+# missing would try to replace a working browser and stop the install when
+# the held build is not the pin. rpi-chromium-mods, the Pi's own settings for
+# its Chromium, is not pinned; it is added whenever it is missing.
+echo "== browser: Chromium =="
+pkg_installed() { dpkg-query -W -f '${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^.i'; }
+if ! pkg_installed chromium; then
+  CHROMIUM_PINS=$(python3 -c '
+import fnmatch, json, sys
+pins = json.load(open("deploy/os-packages.json")).get("packages", {})
+print(" ".join(n + "=" + v for n, v in sorted(pins.items()) if n == "chromium" or fnmatch.fnmatch(n, "chromium-*")))
+')
+  case " $CHROMIUM_PINS " in
+    *" chromium="*) ;;
+    *) echo "REFUSING TO FINISH: Chromium is not installed and deploy/os-packages.json pins no build of it"; exit 1 ;;
+  esac
+  # The lists on a card can be older than the pinned build: try again once
+  # after refreshing them.
+  # shellcheck disable=SC2086
+  if ! apt-get install -y -q $CHROMIUM_PINS rpi-chromium-mods >/dev/null 2>&1; then
+    apt-get update -q >/dev/null 2>&1 || true
+    # shellcheck disable=SC2086
+    apt-get install -y -q $CHROMIUM_PINS rpi-chromium-mods >/dev/null \
+      || { echo "REFUSING TO FINISH: Chromium is not installed and apt cannot install the pinned build ($CHROMIUM_PINS)"; exit 1; }
+  fi
+  echo "  installed: $CHROMIUM_PINS"
+else
+  echo "  already installed: chromium $(dpkg-query -W -f '${Version}' chromium 2>/dev/null)"
+  if ! pkg_installed rpi-chromium-mods; then
+    if apt-get install -y -q rpi-chromium-mods >/dev/null; then
+      echo "  rpi-chromium-mods: installed"
+    else
+      echo "  WARNING: rpi-chromium-mods could not be installed; the browser runs without the Pi's own settings"
+    fi
+  fi
+fi
+
 echo "== receiver: readsb $READSB_TAG =="
 if ! command -v readsb >/dev/null 2>&1; then
   # A tag can be moved, a commit can't (SR-35). wiedehopf's installer clones
@@ -842,6 +890,16 @@ timeout 900 python3 /opt/stratoscan/offline-map.py ensure \
   && { [ -f /var/www/html/offline-map/meta.json ] && echo "  offline map: ready" \
          || echo "  offline map: built once a location is set"; } \
   || echo "  offline map: will be built when online"
+
+# The kiosk's browser, checked here so that an image build is refused too
+# (#103, 2026-12-04): its unit runs /usr/bin/chromium, and without it the
+# panel stays on the plain desktop with nothing saying why.
+echo "== verifying the browser =="
+if [ -x /usr/bin/chromium ]; then
+  echo "  /usr/bin/chromium is there"
+else
+  echo "REFUSING TO FINISH: /usr/bin/chromium is missing; the kiosk has no browser to run"; exit 1
+fi
 
 echo "== enabling =="
 if live; then systemctl daemon-reload; fi
