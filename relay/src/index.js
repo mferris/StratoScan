@@ -17,9 +17,11 @@
 // POST /v1/phone/name            what its radars call it
 // POST /v1/phone/test            send this phone a test notification
 // POST /v1/phone/activity        the token of a Live Activity the phone started (to end it later)
+// POST /v1/unit/tailnet          a given-away radar's one-time Tailscale key (#48; tailnet.js)
 // GET  /fleet          the maintainer's view of every unit (HTTP Basic auth)
 // GET  /fleet.json     the same, as JSON
 // POST /fleet/name     name a unit ("Dad's radar")
+// POST /fleet/tailnet/* approve a given radar's public address, forget one, mark a phone yours (tailnet.js)
 // GET  /health         liveness
 //
 // A unit that cannot reach this keeps working exactly as before: the radar
@@ -44,6 +46,7 @@ import {
 import * as apns from './apns.js';
 import { fleetRoutes } from './fleets.js';
 import { netRoutes } from './netcache.js';
+import { tailnetRoutes } from './tailnet.js';
 
 const nowS = () => Math.floor(Date.now() / 1000);
 
@@ -944,6 +947,7 @@ async function nameUnit(request, env) {
 
 const fleets = fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, assess, esc, ago });
 const net = netRoutes({ json, readBody, nowS });
+const tailnet = tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, esc, ago });
 
 // Every response, whatever made it (security and privacy audit, 2026-10-12):
 // HSTS, so a browser that has once reached the relay over https never tries
@@ -1033,12 +1037,14 @@ async function route(request, env, ctx) {
   if (pathname === '/v1/phone/boxkey' && m === 'POST') return phoneBoxKey(request, env);
   if (pathname === '/v1/phone/location' && m === 'POST') return phoneLocation(request, env);
   if (pathname.startsWith('/v1/net/')) return (await net.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
+  const tailnetReply = await tailnet.route(request, env, pathname, m);
+  if (tailnetReply) return tailnetReply;
   const fleetReply = await fleets.route(request, env, pathname, m);
   if (fleetReply) return fleetReply;
   if (pathname === '/fleet' || pathname === '/fleet.json' || pathname === '/fleet/name') {
     const state = maintainer(request, env);
     if (state !== 'ok') return needAuth(state);
-    if (pathname === '/fleet' && m === 'GET') return fleetPage(env, await fleets.fleetsSection(env));
+    if (pathname === '/fleet' && m === 'GET') return fleetPage(env, (await fleets.fleetsSection(env)) + (await tailnet.fleetSection(env)));
     if (pathname === '/fleet.json' && m === 'GET') {
       const now = nowS();
       return json(200, (await listUnits(env)).map(u => ({ ...u, payload: undefined, ...assess(u, now) })));

@@ -1193,6 +1193,14 @@
                      font-size: .9rem; line-height: 1.5; margin: 0 auto 4px; max-width: 30em; }
   #onboard .ob-qr { width: 150px; height: 150px; background: #fff; border-radius: 8px;
                     padding: 6px; flex: none; }
+  /* While the setup network is still starting (#113, 2026-12-05): a turning
+     ring, so a screen with nothing to do yet still shows it is getting on. */
+  #onboard .ob-wait { display: flex; align-items: center; justify-content: center; gap: 14px;
+                      font-size: 1rem; line-height: 1.6; margin: 6px auto 0; max-width: 28em; text-align: left; }
+  #onboard .ob-spin { width: 28px; height: 28px; flex: none; border-radius: 50%;
+                      border: 3px solid rgba(255,255,255,0.18); border-top-color: var(--mid);
+                      animation: obSpin 1s linear infinite; }
+  @keyframes obSpin { to { transform: rotate(360deg); } }
   /* The overlay covers the whole screen, including the gear button, so
      without this the on-screen setup route is unreachable on exactly the
      devices that need it most: a new one, with no phone to hand. */
@@ -3994,6 +4002,17 @@ const ONBOARD_POLL_MS = 5000;
 const ONBOARD_TIMEOUT_MS = 3 * 60 * 1000;
 let onboardAsk = null;     // the request in flight, if any
 let onboardAsking = false;
+// When this screen began waiting for the setup network, and how long that
+// may take before it says so (#113, 2026-12-05): about a minute is normal,
+// the watchdog tries again 20 s after a failed start in the first five
+// minutes after boot and two minutes on after that, so three minutes leaves
+// room for a few early tries before it calls the wait unusual.
+let onboardWaitSince = 0;
+const ONBOARD_WAIT_LONG_S = 180;
+// The waiting block as last written (#113, 2026-12-05). Writing it again on
+// every five-second poll would make a new ring and restart its turn from the
+// top, so the ring would jump; it is written only when its text changes.
+let onboardWaitHtml = '';
 
 function askOnboard() {
   if (!onboardAsk) {
@@ -4028,6 +4047,49 @@ async function refreshOnboarding() {
 
   const hs = d.hotspot || {};
   const addr = (d.addresses || [])[0];
+  // No network and no setup network yet (#113, 2026-12-05). After a power-on
+  // the radar raises its setup network itself within about a minute, but
+  // this screen used to say "Connect this radar to a network, or wait for it
+  // to start its own" with a claim code and no way to do either, then
+  // rebuilt itself around a QR code when the network came up, and the code
+  // seemed to be gone. Now it says what is happening and roughly how long it
+  // takes, with a turning ring, and shows the steps and the code only once
+  // they can be used. Setting it up on this screen needs no network, so that
+  // stays. A radar on a cable has an address and keeps its own steps.
+  if (!(hs.active && hs.ssid) && !addr) {
+    // A WiFi join started on this screen before the radar is set up also
+    // takes the setup network down while it runs (#112), so this is not
+    // always the setup network starting (#113, 2026-12-05): say it is
+    // joining, and keep the join's time off the "taking longer" clock.
+    const joining = !!(d.join && d.join.state === 'joining');
+    if (joining) onboardWaitSince = 0;
+    else if (!onboardWaitSince) onboardWaitSince = Date.now();
+    const waited = joining ? 0 : Math.round((Date.now() - onboardWaitSince) / 1000);
+    const html =
+      `<h2>SET UP THIS RADAR</h2>` +
+      `<div class="ob-wait"><span class="ob-spin"></span>` +
+      (joining
+        ? `<div>Joining your WiFi network&#8230;</div></div>`
+        : `<div>Starting this radar's own WiFi network for setup. This takes about a minute.</div></div>`) +
+      (joining
+        ? `<div class="foot">If it cannot join, the setup network comes back and the steps appear here.</div>`
+        : waited >= ONBOARD_WAIT_LONG_S
+        ? `<div class="foot" style="color:#e3b341">This is taking longer than usual. Plug in a
+           network cable, restart the radar, or set it up on this screen.</div>`
+        : `<div class="foot">The steps and your setup code appear here as soon as it is ready.</div>`) +
+      (d.join && d.join.state === 'failed'
+        ? `<div class="foot" style="color:#e3b341">${esc(joinOutcome(d.join, ''))}</div>` : '') +
+      `<div class="ob-btn" id="obSetupHere">Or set it up on this screen &#8250;</div>` +
+      `<div class="foot">This screen disappears once a password is set.</div>`;
+    if (html !== onboardWaitHtml) {
+      document.getElementById('onboardInner').innerHTML = html;
+      onboardWaitHtml = html;
+    }
+    el.classList.add('show');
+    return;
+  }
+  onboardWaitSince = 0;
+  onboardWaitHtml = '';
   const steps = [];
   // Branch on whether the AP is actually UP, not merely on whether it has a
   // name: if the radar is already on a network, sending someone to look for
@@ -4044,8 +4106,6 @@ async function refreshOnboarding() {
       : 'Open the address shown on your phone once it connects');
   } else if (addr) {
     steps.push(`On a device on the same network, open <b>http://${esc(addr)}/setup</b>`);
-  } else {
-    steps.push('Connect this radar to a network, or wait for it to start its own');
   }
   if (d.claimCode) steps.push('Enter the code below when asked');
 
@@ -8612,6 +8672,18 @@ function renderDeviceSetup() {
   }
   if (deviceView === 'remote') {
     const rem = deviceStatus && deviceStatus.remote || {};
+    // A given radar sets up its own public address (#48, 2026-12-05): what
+    // it is doing, in the radar's words, above whatever else this shows.
+    const ps = deviceStatus && deviceStatus.publicSetup;
+    const auto = ps && ps.message
+      ? `<div class="sp-sub" style="padding:10px 0;line-height:1.8">${esc(ps.message)}</div>` : '';
+    // While it is joining, nothing to start by hand. Otherwise the radar's
+    // owner may still use their own account, below its message: an approval
+    // may never come, or the relay may be off for good (2026-12-05 review).
+    if (auto && rem.state !== 'Running' && !rem.loginUrl && ps.state === 'connecting') {
+      return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
+        ${auto}${busy}${msg}`;
+    }
     if (rem.loginUrl) {
       return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
         <div class="sp-sub" style="padding:10px 0;line-height:1.8">
@@ -8626,6 +8698,7 @@ function renderDeviceSetup() {
     }
     if (rem.state === 'Running') {
       return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
+        ${auto}
         <div class="sp-sub" style="padding:10px 0;line-height:1.8">
           Connected as <b>${esc(rem.magicDnsName || 'this device')}</b>.
           ${rem.publicUrl ? `Public page: <b>${esc(rem.publicUrl)}</b>` : ''}</div>
@@ -8638,6 +8711,7 @@ function renderDeviceSetup() {
           <div class="sp-chevron">&#8250;</div></div>`;
     }
     return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
+      ${auto}
       <div class="sp-sub" style="padding:10px 0;line-height:1.8">
         Optional. Lets you view this radar from anywhere using your own free
         Tailscale account. You will sign in on your phone — nothing long needs
@@ -8710,9 +8784,10 @@ function renderDeviceSetup() {
   // keyboard "restart" can sound scarier than it is.
   const rebootNow = 'Takes about a minute — settings and history are kept';
   const rem = d.remote || {};
+  const remAuto = d.publicSetup && d.publicSetup.message;     // a given radar's (#48)
   const remNow = rem.state === 'Running'
     ? (rem.publicUrl ? `Public page at ${rem.publicUrl}` : `Connected as ${rem.magicDnsName || 'this device'}`)
-    : 'Not connected';
+    : (remAuto || 'Not connected');
 
   const nameNow = d.name
     ? (d.nameIsOwn ? d.name : `${d.name} (from the home airport; tap to choose your own)`)

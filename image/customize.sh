@@ -34,10 +34,11 @@ echo "== StratoScan itself (installer, chroot mode)"
 apt-get update -q >/dev/null
 cd /opt/stratoscan-src
 # From build.sh: CONTROLS (1, the default, turns the control arc on), RING
-# (the rollout ring, 3 unless asked) and RTC_RECHARGEABLE (1 charges an
-# ML-2020 cell; 0, the default, never does).
+# (the rollout ring, 3 unless asked), RTC_RECHARGEABLE (1 charges an
+# ML-2020 cell; 0, the default, never does) and GIVE (1: a radar to give
+# away, which asks the relay for a public address; #48).
 STRATOSCAN_CHROOT=1 KIOSK_USER="$KIOSK_USER" CONTROLS="${CONTROLS:-1}" RING="${RING:-3}" \
-  RTC_RECHARGEABLE="${RTC_RECHARGEABLE:-0}" sh deploy/install-setup-server.sh
+  RTC_RECHARGEABLE="${RTC_RECHARGEABLE:-0}" GIVE="${GIVE:-0}" sh deploy/install-setup-server.sh
 
 echo "== first boot finishes the job live"
 install -m 0644 image/stratoscan-firstboot.service /etc/systemd/system/

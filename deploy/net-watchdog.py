@@ -152,6 +152,19 @@ PUBLIC_DOH = ("https://cloudflare-dns.com/dns-query", "https://dns.google/resolv
 PUBLIC_PATH = "/tar1090/data/receiver.json"    # not a page view: never counted as a visit
 LOOP_S = 120                       # the old timer's OnUnitActiveSec
 BOOT_DELAY_S = 45                  # and its OnBootSec: NetworkManager's chance first
+# A radar nobody has set up, with no saved WiFi and no cable, has nothing for
+# NetworkManager to bring up, so its first check comes at FIRST_SETUP_DELAY_S
+# instead (#113, 2026-12-05). After an erase and a power-on its screen said
+# "wait for it to start its own" network for a minute or more while this
+# loop slept out the 45 s meant for a radar with a network to rejoin. The
+# short wait still lets the WiFi driver and a cable's link come up first. A
+# setup network that fails to start that early is tried again HOTSPOT_RETRY_S
+# later rather than a whole LOOP_S, for the first few minutes only.
+FIRST_SETUP_DELAY_S = 15
+HOTSPOT_RETRY_S = 20
+HOTSPOT_RETRY_UNTIL_S = 300
+ETH_CARRIER = "/sys/class/net/eth0/carrier"
+_next_check = {"in": None}
 
 
 def run(argv, timeout=45):
@@ -1053,6 +1066,27 @@ def maybe_check_public_address(now=None):
     _write_public_state(state)
 
 
+# A given radar's public address (#48, 2026-12-05): setupd's tailnet_enrol
+# does the work and keeps its own schedule (it answers at once when nothing
+# is due), so this only asks, on a radar built for giving that has been set
+# up. Its slowest step is `tailscale up` (90 s) plus the Funnel guard and the
+# relay, so the wait is well past that.
+GIVE_FLAG = "/etc/stratoscan/give"
+ENROL_TIMEOUT_S = 300
+_enrol_last = {"state": None}
+
+
+def maybe_enrol_public_address():
+    if not os.path.exists(GIVE_FLAG) or not is_claimed():
+        return
+    r = call_setupd("tailnet_enrol", timeout=ENROL_TIMEOUT_S)
+    state = (r.get("result") or {}).get("state") if r.get("ok") else r.get("code")
+    # One line per change, not per check (#78).
+    if state != _enrol_last["state"]:
+        _enrol_last["state"] = state
+        print(f"net-watchdog: public address for a given radar: {state}", flush=True)
+
+
 def maybe_send_health_report():
     """Opt-in health report to the maintainer's relay, when one is due.
 
@@ -1116,6 +1150,11 @@ def main():
             maybe_check_public_address()
         except Exception as e:
             print(f"net-watchdog: public address check failed ({type(e).__name__}: {e})",
+                  flush=True)
+        try:
+            maybe_enrol_public_address()
+        except Exception as e:
+            print(f"net-watchdog: public address setup failed ({type(e).__name__}: {e})",
                   flush=True)
         # An UNCLAIMED unit keeps its setup network up even when it has
         # connectivity by some other route. Plugging in an ethernet cable
@@ -1203,21 +1242,69 @@ def main():
         print(f"net-watchdog: hotspot up as {r['result'].get('ssid')}", flush=True)
     else:
         print(f"net-watchdog: could not raise hotspot: {r.get('code')}", flush=True)
+    # Soon after a boot someone is probably at the screen of a radar nobody
+    # has set up, waiting for its setup network (#113, 2026-12-05). setupd
+    # answers ok whatever nmcli did, and a WiFi driver still loading can
+    # leave the network down, so that is checked and tried again shortly.
+    if (not is_claimed() and _booted_lately()
+            and not (r.get("ok") and hotspot_active())):
+        print(f"net-watchdog: setup network not up yet; trying again in {HOTSPOT_RETRY_S} s",
+              flush=True)
+        _next_check["in"] = HOTSPOT_RETRY_S
     return 0
+
+
+def _booted_lately():
+    try:
+        return _uptime() < HOTSPOT_RETRY_UNTIL_S
+    except (OSError, ValueError):
+        return False
+
+
+def eth_carrier():
+    """Is a cable plugged in with a link? A missing or down port reads as no."""
+    try:
+        with open(ETH_CARRIER) as f:
+            return f.read(8).strip() == "1"
+    except OSError:
+        return False
+
+
+def nothing_to_wait_for():
+    """A radar nobody has claimed, with no saved WiFi network and no cable:
+    NetworkManager has nothing to bring up, so the setup network may come at
+    once (#113, 2026-12-05). Any doubt (nmcli not answering) means wait."""
+    return not is_claimed() and not eth_carrier() and saved_wifi_networks() == 0
+
+
+def boot_wait():
+    """Sleep until the first check is due after a boot."""
+    up = _uptime()
+    if up >= BOOT_DELAY_S:
+        return
+    if up < FIRST_SETUP_DELAY_S:
+        sleep(FIRST_SETUP_DELAY_S - up)
+    if nothing_to_wait_for():
+        print("net-watchdog: not set up, no saved WiFi and no cable; "
+              "starting the setup network now", flush=True)
+        return
+    wait = BOOT_DELAY_S - _uptime()
+    if wait > 0:
+        sleep(wait)
 
 
 def loop():
     """Run main() every LOOP_S seconds for good; a failed run is logged, not fatal."""
-    wait = BOOT_DELAY_S - _uptime()
-    if wait > 0:
-        sleep(wait)
+    boot_wait()
     while True:
         started = time.monotonic()
         try:
             main()
         except Exception as e:
             print(f"net-watchdog: run failed ({type(e).__name__}: {e})", flush=True)
-        sleep(max(1.0, LOOP_S - (time.monotonic() - started)))
+        gap = _next_check["in"] or LOOP_S
+        _next_check["in"] = None
+        sleep(max(1.0, gap - (time.monotonic() - started)))
 
 
 if __name__ == "__main__":

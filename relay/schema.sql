@@ -190,3 +190,31 @@ CREATE TABLE IF NOT EXISTS write_budget (
   day  INTEGER NOT NULL,      -- unix days (UTC)
   n    INTEGER NOT NULL
 );
+
+-- A public address for radars the maintainer gives away (#48, 2026-12-05;
+-- src/tailnet.js). One row per radar id that has asked: it is what holds
+-- each id to its one key, so only rows nobody approved are ever swept.
+-- Added to the live database by migrations/2026-12-05-tailnet-grants.sql.
+CREATE TABLE IF NOT EXISTS tailnet_grants (
+  unit         TEXT PRIMARY KEY,
+  hostname     TEXT NOT NULL UNIQUE,   -- stratoscan-<6 hex of a hash of the id>
+  state        TEXT NOT NULL CHECK (state IN ('waiting', 'issued', 'joined', 'erased', 'forgotten')),
+  requested    INTEGER NOT NULL,       -- its first ask
+  last_ask     INTEGER NOT NULL,
+  approved     INTEGER,
+  approved_by  TEXT,                   -- 'phone <first 8 of its id>' or 'fleet'
+  issued       INTEGER,                -- the first key's time
+  issues       INTEGER NOT NULL DEFAULT 0,
+  key_id       TEXT,                   -- Tailscale's id for the last key; never the key
+  joined       INTEGER,
+  joined_name  TEXT,                   -- the name it says it got, if not the one asked for
+  problem      TEXT                    -- the last thing that went wrong, for /fleet
+);
+CREATE INDEX IF NOT EXISTS tailnet_grants_state ON tailnet_grants (state, last_ask);
+
+-- The maintainer's own phones, marked on /fleet: pairing one with a
+-- give-image radar while it is being set up approves its key.
+CREATE TABLE IF NOT EXISTS owner_phones (
+  phone  TEXT PRIMARY KEY,
+  added  INTEGER NOT NULL
+);

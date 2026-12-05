@@ -29,6 +29,13 @@ case "$RING" in 1|2|3) ;; *) echo "RING must be 1, 2 or 3, not $RING"; exit 1 ;;
 # or burst. Off by default, and never guessed.
 RTC_RECHARGEABLE=${RTC_RECHARGEABLE:-0}
 case "$RTC_RECHARGEABLE" in 0|1) ;; *) echo "RTC_RECHARGEABLE must be 0 or 1, not $RTC_RECHARGEABLE"; exit 1 ;; esac
+# For radars the maintainer gives away (#48, 2026-12-05): GIVE=1 writes
+# /etc/stratoscan/give, and a unit with it asks the relay for a public
+# address during first setup. The file holds no secret and only asks: the
+# relay hands a key out only to a radar the maintainer approved, so an image
+# anyone builds with GIVE=1 gets nothing from it.
+GIVE=${GIVE:-0}
+case "$GIVE" in 0|1) ;; *) echo "GIVE must be 0 or 1, not $GIVE"; exit 1 ;; esac
 trap unmount_image EXIT
 
 fetch_base
@@ -75,7 +82,7 @@ RESOLV_BACKUP="$WORK/resolv.conf.orig"
 cp -a "$MNT/etc/resolv.conf" "$RESOLV_BACKUP" 2>/dev/null || true
 cp --remove-destination /etc/resolv.conf "$MNT/etc/resolv.conf"
 
-chroot "$MNT" /usr/bin/env CONTROLS="$CONTROLS" RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" /bin/sh /opt/stratoscan-src/image/customize.sh
+chroot "$MNT" /usr/bin/env CONTROLS="$CONTROLS" RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" GIVE="$GIVE" /bin/sh /opt/stratoscan-src/image/customize.sh
 
 echo "== checks: the image must be a working unit with no per-unit secrets"
 fail=0
@@ -121,6 +128,12 @@ if [ "$CONTROLS" = "1" ]; then
     || { echo "  control arc: controls.json is not {\"enabled\": true}"; fail=1; }
 else
   mustnot /etc/stratoscan/controls.json
+fi
+# A give image has the flag, holding just "1"; any other has none (#48).
+if [ "$GIVE" = "1" ]; then
+  [ "$(cat "$MNT/etc/stratoscan/give" 2>/dev/null)" = "1" ] || { echo "  give: /etc/stratoscan/give is not 1"; fail=1; }
+else
+  mustnot /etc/stratoscan/give
 fi
 grep -q "console=tty3" "$MNT/boot/firmware/cmdline.txt" || { echo "  quiet boot: cmdline.txt not quiet"; fail=1; }
 # The base's "resize" makes a new card grow its root filesystem to the whole
@@ -227,6 +240,7 @@ TAR_GIT=$MNT/usr/local/share/tar1090/git
   [ "$CONTROLS" = "1" ] && echo "control arc: on (Retro or Kitten with Dials)" || echo "control arc: off (no arc)"
   echo "rollout ring: $RING"
   [ "$RTC_RECHARGEABLE" = "1" ] && echo "RTC cell charging: on (ML-2020 only)" || echo "RTC cell charging: off"
+  [ "$GIVE" = "1" ] && echo "given radars: yes (asks the relay for a public address at setup; #48)" || echo "given radars: no"
   echo "dump978: $DUMP978_TAG ($DUMP978_COMMIT)"
   echo "piper-tts: $(chroot "$MNT" /opt/stratoscan/tts/venv/bin/pip show piper-tts | awk '/^Version/{print $2}')"
   echo

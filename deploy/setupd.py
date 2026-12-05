@@ -41,6 +41,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 
@@ -2538,6 +2539,334 @@ def funnel_repair():
     return tailscale_funnel(True)
 
 
+# ------------------------------------------- a given radar's public address
+# A radar built from an image made for giving away (#48, 2026-12-05) gets its
+# public address with nothing typed: once it is set up and online, it asks
+# the relay for a one-time Tailscale key, joins the maintainer's tailnet as
+# tag:stratoscan with it, and turns Funnel on, gateway guard first. The flag
+# file only asks: the relay hands a key out only when the maintainer has
+# approved this radar (their phone paired with it during setup, or /fleet).
+# Nothing secret is on the card before the key arrives, and the key itself
+# goes straight to `tailscale up` through a 0600 file in /run (tailscale_up)
+# and is never written anywhere else, logged, or kept in the state below.
+#
+# net-watchdog asks for this every couple of minutes on a claimed radar
+# with the flag; it returns at once unless something is due.
+GIVE_FLAG = "/etc/stratoscan/give"
+ENROL_STATE = os.path.join(PRIVATE_DIR, "tailnet-enrol.json")
+ENROL_RETRY_S = 120             # while the maintainer is likely setting it up
+ENROL_RETRY_LATE_S = 900        # after ENROL_EARLY_S of asking
+ENROL_EARLY_S = 30 * 60
+# Asking stops after this long without an approval (a gift erased and passed
+# on, a maintainer who never approved it): until the next restart or setup.
+ENROL_GIVE_UP_S = 14 * 86400
+ENROL_REPORT_RETRY_S = 300      # telling the relay it joined, until it hears
+# A radar the relay calls "used" before it ever joined asks again this
+# often, so an Allow again on /fleet reaches it (2026-12-05 review).
+ENROL_USED_RETRY_S = 3600
+# Another change holding the lock when a key arrives: the join waits for it
+# this long (a WiFi join takes up to about 40 s) rather than spending the
+# key on "busy"; the key lasts 10 minutes. With the lock busy before asking,
+# the radar doesn't ask at all, and looks again in ENROL_LOCK_RETRY_S.
+ENROL_LOCK_WAIT_S = 120
+ENROL_LOCK_RETRY_S = 60
+# States after which nothing more is asked of the relay.
+ENROL_DONE = ("on", "own_account", "gave_up")
+# One step at a time (2026-12-05 review). setupd serves each call on its own
+# thread, and net-watchdog gives up on a call after 300 s while the slowest
+# join takes longer, so its next call could otherwise start a second step
+# that asks for a second key in the middle of the first one's join.
+_enrol_step = threading.Lock()
+
+
+def _boot_id():
+    with contextlib.suppress(OSError):
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()[:64]
+    return None
+
+
+def enrol_read():
+    with contextlib.suppress(OSError, ValueError):
+        with open(ENROL_STATE) as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            return d
+    return {}
+
+
+def _enrol_write(st):
+    with contextlib.suppress(OSError):
+        atomic_write(ENROL_STATE, json.dumps(st, sort_keys=True), mode=0o600)
+    return st
+
+
+def _setup_claimed():
+    try:
+        return bool(json.loads(read_shared(os.path.join(STATE_DIR, "setup.json")) or "{}").get("claimed"))
+    except Exception:
+        return False
+
+
+def _enrol_relay(body):
+    """The relay's answer to a signed request, or None when it can't be had."""
+    p = _pairing()
+    if p is None:
+        return None
+    try:
+        r = p._call("POST", "/v1/unit/tailnet", dict(body, v=1))
+    except p.RelayError:
+        return None
+    return r if isinstance(r, dict) else None
+
+
+def _enrol_backoff(st, now, retry=None):
+    early = now - st.get("firstAsk", now) < ENROL_EARLY_S
+    wait = ENROL_RETRY_S if early else ENROL_RETRY_LATE_S
+    if isinstance(retry, int) and 0 < retry <= 86400:
+        wait = max(wait, retry)
+    return now + wait
+
+
+def _first_label(name):
+    label = (name or "").split(".", 1)[0]
+    return label if RE_TS_HOSTNAME.match(label or "-") else None
+
+
+def _enrol_report_joined(st, now):
+    """Tell the relay this radar joined, so it never hands out another key
+    for it; asked again until it hears. The name is the one Tailscale gave,
+    which can differ from the one asked for (an old node of the same name)."""
+    body = {"ask": "joined"}
+    name = _first_label(st.get("dnsName"))
+    if name:
+        body["name"] = name
+    r = _enrol_relay(body)
+    if r is not None and r.get("state") in ("joined", "used"):
+        st["reported"] = True
+        st.pop("next", None)
+    else:
+        st["next"] = now + ENROL_REPORT_RETRY_S
+    return st
+
+
+def _lock_free():
+    """Is the change lock free right now? Taken and let go at once."""
+    try:
+        with state_lock():
+            return True
+    except Err:
+        return False
+
+
+def _take_state_lock(stack, wait_s):
+    """The change lock, entered on `stack`, waiting up to wait_s for another
+    change to finish; False if it is still busy then."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            stack.enter_context(state_lock())
+            return True
+        except Err as e:
+            if e.code != "busy" or time.monotonic() >= deadline:
+                return False
+        time.sleep(2)
+
+
+def tailscale_funnel_by_hand(enabled):
+    """The tailscale_funnel verb: the screen's or the setup page's switch.
+    On a given radar it is recorded, so the step below never turns the
+    public page back on after its owner turned it off, nor keeps retrying
+    one they turned on themselves (2026-12-05 review)."""
+    result = tailscale_funnel(enabled)
+    if os.path.exists(GIVE_FLAG):
+        st = enrol_read()
+        if st.get("joined"):
+            st["byHand"] = True
+            _enrol_write(st)
+    return result
+
+
+def tailnet_enrol(now=None):
+    """One step of a given radar's public address; see above. A step already
+    under way answers with the state as it stands."""
+    if not _enrol_step.acquire(blocking=False):
+        return enrol_read() or {"state": "starting"}
+    try:
+        return _tailnet_enrol(now)
+    finally:
+        _enrol_step.release()
+
+
+def _tailnet_enrol(now=None):
+    now = int(time.time() if now is None else now)
+    if not os.path.exists(GIVE_FLAG):
+        return {"state": "not_given"}
+    if not _setup_claimed():
+        return {"state": "unclaimed"}
+    st = enrol_read()
+    boot = _boot_id()
+    if st.get("state") == "gave_up" and st.get("boot") != boot:
+        # A restart asks again, from the start.
+        st = {"hostname": st.get("hostname")}
+    if st.get("state") in ENROL_DONE and (st.get("reported") or st.get("state") != "on"):
+        return st
+    if now < st.get("next", 0):
+        return st
+
+    ts = tailscale_status()
+    if ts.get("state") == "Running":
+        if not st.get("joined") and st.get("state") != "connecting":
+            # On a tailnet already, by the setup page or the screen: someone's
+            # own account. Never moved.
+            return _enrol_write({"state": "own_account", "at": now})
+        # "connecting" and running: a join this process didn't live to record.
+        st["joined"] = True
+        st["dnsName"] = ts.get("magicDnsName")
+        if ts.get("funnel") or st.get("byHand"):
+            # On, whoever turned it on; or its owner has used the switch
+            # since, either way, and what they chose stands. The step is done
+            # (2026-12-05 review: a page turned on by hand after a failed
+            # Funnel was still called failed, and one turned off again was
+            # turned back on).
+            st["state"] = "on"
+            st.pop("why", None)
+            st.pop("next", None)
+        elif st.get("state") in ("funnel_failed", "connecting"):
+            # Never on yet, and nobody has touched it: Funnel again, gateway
+            # guard first. A join interrupted before Funnel lands here too.
+            try:
+                with state_lock():
+                    tailscale_funnel(True)
+                st["state"] = "on"
+                st.pop("why", None)
+                st.pop("next", None)
+            except Err as e:
+                st.update(state="funnel_failed", why=e.code, next=now + ENROL_RETRY_LATE_S)
+        if not st.get("reported"):
+            st = _enrol_report_joined(st, now)
+            if st["state"] == "funnel_failed":
+                st["next"] = max(st.get("next", 0), now + ENROL_RETRY_LATE_S)
+        return _enrol_write(st)
+    if st.get("joined"):
+        # Joined once and not running just now: starting after a boot, a
+        # status that failed, or signed out by hand. The state stays as it
+        # was and is looked at again later (2026-12-05 review: this was
+        # "used" for good, telling a working gift's owner its setup was
+        # spent). Only the relay's answer to a key ask means "used".
+        if not st.get("reported"):
+            st = _enrol_report_joined(st, now)
+        st["next"] = max(st.get("next", 0), now + ENROL_REPORT_RETRY_S)
+        return _enrol_write(st)
+
+    if not _lock_free():
+        # Another change is under way: a key asked for now could only be
+        # spent on "busy" (2026-12-05 review). Not asked; looked at again
+        # shortly.
+        st["next"] = now + ENROL_LOCK_RETRY_S
+        return _enrol_write(st)
+
+    st.setdefault("firstAsk", now)
+    st["at"] = now
+    r = _enrol_relay({"ask": "key"})
+    state = (r or {}).get("state")
+    if state == "waiting":
+        st["state"] = "waiting"
+        if isinstance(r.get("hostname"), str) and RE_TS_HOSTNAME.match(r["hostname"]):
+            st["hostname"] = r["hostname"]
+        if now - st["firstAsk"] >= ENROL_GIVE_UP_S:
+            st.update(state="gave_up", boot=boot)
+            print("setupd: no public address was approved for this radar in two weeks; "
+                  "asking again after the next restart", flush=True)
+        else:
+            st["next"] = _enrol_backoff(st, now, r.get("retry"))
+        return _enrol_write(st)
+    if state == "used":
+        # Asked again now and then, so an Allow again on /fleet reaches it.
+        st["state"] = "used"
+        st["next"] = now + ENROL_USED_RETRY_S
+        return _enrol_write(st)
+    if state != "issued":
+        st["state"] = "unavailable"
+        st["why"] = state if state in ("off", "busy", "error") else "unreachable"
+        if now - st["firstAsk"] >= ENROL_GIVE_UP_S:
+            # As for "waiting": not for ever (2026-12-05 review).
+            st.update(state="gave_up", boot=boot)
+            st.pop("next", None)
+        else:
+            st["next"] = _enrol_backoff(st, now, (r or {}).get("retry"))
+        return _enrol_write(st)
+
+    hostname, key = r.get("hostname"), r.get("key")
+    r = None
+    try:
+        hostname = v_ts_hostname(hostname)
+        v_authkey(key)
+    except Err as e:
+        st.update(state="failed", why=e.code, next=now + ENROL_RETRY_S)
+        _enrol_relay({"ask": "failed", "why": e.code})
+        return _enrol_write(st)
+    st.update(state="connecting", hostname=hostname)
+    _enrol_write(st)
+    try:
+        with contextlib.ExitStack() as stack:
+            if not _take_state_lock(stack, ENROL_LOCK_WAIT_S):
+                key = None
+                raise Err("busy", "another change is in progress")
+            try:
+                result = tailscale_up(key, hostname, enable_funnel=True)
+            finally:
+                key = None
+    except Err as e:
+        if tailscale_status().get("state") == "Running":
+            # Joined, but the public address didn't come on: the gateway
+            # guard refused it, or Funnel failed. Tried again later; the
+            # key is spent either way.
+            st.update(state="funnel_failed", joined=True, why=e.code, next=now + ENROL_RETRY_LATE_S)
+            print(f"setupd: joined for a public address, but Funnel stayed off ({e.code})", flush=True)
+            st = _enrol_report_joined(st, now)
+            st["next"] = now + ENROL_RETRY_LATE_S
+            return _enrol_write(st)
+        st.update(state="failed", why=e.code, next=now + ENROL_RETRY_S)
+        print(f"setupd: could not join for a public address ({e.code}); trying again", flush=True)
+        _enrol_relay({"ask": "failed", "why": e.code if re.fullmatch(r"[a-z0-9_]{1,40}", e.code) else "other"})
+        return _enrol_write(st)
+    funnel = result.get("funnel")
+    st.update(state="on" if isinstance(funnel, dict) and funnel.get("enabled") else "funnel_failed",
+              joined=True, dnsName=result.get("magicDnsName"))
+    st.pop("why", None)
+    print("setupd: joined for a public address" +
+          (" and turned it on" if st["state"] == "on" else ", but Funnel is off"), flush=True)
+    st = _enrol_report_joined(st, now)
+    if st["state"] == "funnel_failed":
+        st["next"] = now + ENROL_RETRY_LATE_S
+    return _enrol_write(st)
+
+
+def tailnet_enrol_status():
+    """What the screen, the setup page and the app's hello show; None-ish
+    ({"state": "not_given"}) on every radar not built for giving."""
+    if not os.path.exists(GIVE_FLAG):
+        return {"state": "not_given"}
+    st = enrol_read()
+    out = {"state": st.get("state") or "starting", "hostname": st.get("hostname")}
+    if st.get("why"):
+        out["why"] = st["why"]
+    if st.get("next"):
+        out["next"] = st["next"]
+    return out
+
+
+def tailnet_enrol_forget():
+    """For an erase: tell the relay this radar's key is finished with (its id
+    is retired by the erase, so this only tidies the maintainer's list), and
+    forget the state, so the radar set up again asks afresh."""
+    if os.path.exists(GIVE_FLAG) and enrol_read():
+        _enrol_relay({"ask": "reset"})
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(ENROL_STATE)
+
+
 # ------------------------------------------------------------------- reset
 
 def reset_settings():
@@ -2589,9 +2918,18 @@ def reset_full():
             with contextlib.suppress(Exception):
                 nm_delete_profile(parts[0])
 
-    # 2. tailscale
+    # 2. tailscale. `funnel 443 off` is the CLI before 1.5x and newer ones
+    # refuse it, so the public page stayed published until the logout below
+    # (#48, 2026-12-05): reset both. A given radar's public address is
+    # finished with as well: the relay is told while this radar still has
+    # its id (step 4a1 retires it), and its state goes.
+    for argv in ([TAILSCALE, "funnel", "reset"], [TAILSCALE, "serve", "reset"]):
+        with contextlib.suppress(Exception):
+            p = run(argv, timeout=30)
+            if p.returncode != 0:
+                print(f"setupd: erase: {' '.join(argv[1:])} exited {p.returncode}", flush=True)
     with contextlib.suppress(Exception):
-        run([TAILSCALE, "funnel", "443", "off"], timeout=30)
+        tailnet_enrol_forget()
     with contextlib.suppress(Exception):
         run([TAILSCALE, "logout"], timeout=60)
 
@@ -2758,8 +3096,15 @@ VERBS = {
     "tailscale_login_status": lambda p: tailscale_login_status(),
     "tailscale_up": lambda p: tailscale_up(p.get("authKey"), p.get("hostname"),
                                            bool(p.get("enableFunnel"))),
-    "tailscale_funnel": lambda p: tailscale_funnel(bool(p.get("enabled"))),
+    # The switch, by hand: recorded on a given radar (#48, 2026-12-05 review).
+    "tailscale_funnel": lambda p: tailscale_funnel_by_hand(bool(p.get("enabled"))),
     "funnel_repair": lambda p: funnel_repair(),
+    # A given radar's public address (#48, 2026-12-05). No parameters: the
+    # radar decides from its own flag file, setup state and the relay's
+    # answer. Not in MUTATING: it takes the change lock itself, only for the
+    # join, so the quick "nothing due" answer never makes a WiFi change wait.
+    "tailnet_enrol": lambda p: tailnet_enrol(),
+    "tailnet_enrol_status": lambda p: tailnet_enrol_status(),
     "reboot": lambda p: (run([SYSTEMCTL, "reboot"], timeout=10), {"rebooting": True})[1],
     "pending": lambda p: read_pending(),
     "net_status": lambda p: net_status(),

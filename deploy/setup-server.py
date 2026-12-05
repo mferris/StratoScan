@@ -658,6 +658,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # on the setup network after one failed, before it signs in:
                 # a state and a reason, never the network's name.
                 "join": join_public(st, _probe_cached()[1]),
+                # A given radar's public address being set up (#48,
+                # 2026-12-05); absent on every other radar.
+                "publicSetup": public_setup(_probe_cached()),
             })
         if path == "/setup/api/visits":
             # The public page's visitor counts (1.12), for the owner's app at
@@ -1000,6 +1003,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "screenChanges": screen_changes(st),
             "screenChangesHidden": screen_changes_hidden(st),
             "remote": ts.get("result") if ts.get("ok") else None,
+            "publicSetup": public_setup(_probe_cached()),
             "pendingChange": pend.get("result") if pend.get("ok") else None,
         })
 
@@ -1274,6 +1278,68 @@ def public_address_check():
         out.update(reason=d.get("reason"), since=d.get("failingSince"),
                    lastRepair=d.get("lastRepair"), repairsToday=len(d.get("repairs") or []))
     return out
+
+
+# A given radar's public address (#48, 2026-12-05): set up by setupd with
+# nothing typed, on a radar built from an image made for giving. The flag is
+# world-readable, so every other radar pays nothing here. The message names
+# no service: whoever has the radar needs only to know whether it is on, and
+# who to ask if not.
+GIVE_FLAG = "/etc/stratoscan/give"
+_PUBLIC_SETUP_TTL_S = 10
+_public_setup_cache = {"at": float("-inf"), "value": None}
+
+
+def _minutes_until(t):
+    if not isinstance(t, (int, float)):
+        return None
+    return max(1, int((t - time.time() + 59) // 60))
+
+
+def public_setup(probe=None):
+    """{state, hostname, message} for the screen, the setup page and the app's
+    hello, or None on a radar not built for giving (or one on its owner's
+    own Tailscale account, where the usual lines say it all)."""
+    if not os.path.exists(GIVE_FLAG):
+        return None
+    now = time.monotonic()
+    if now - _public_setup_cache["at"] >= _PUBLIC_SETUP_TTL_S:
+        r = call_setupd("tailnet_enrol_status", timeout=10)
+        _public_setup_cache.update(at=now, value=r.get("result") if r.get("ok") else None)
+    st = _public_setup_cache["value"]
+    if not isinstance(st, dict) or st.get("state") in (None, "not_given", "own_account"):
+        return None
+    state, host = st.get("state"), st.get("hostname")
+    mins = _minutes_until(st.get("next"))
+    later = f"The radar will try again in {mins} minute{'s' if mins != 1 else ''}." if mins else "The radar will try again soon."
+    why = st.get("why") or "unknown"
+    url = public_url(probe) if probe is not None else None
+    ts = (probe[2] or {}) if probe is not None else {}
+    if state == "on" and probe is not None and ts.get("state") == "Running" and not ts.get("funnel"):
+        state = "off"
+    messages = {
+        "starting": "Public address: it will be set up in a few minutes, once this radar is set up and online.",
+        "unclaimed": "Public address: it will be set up in a few minutes, once this radar is set up and online.",
+        "waiting": "Public address: waiting for the person who gave you this radar to approve it."
+                   + (f" Radar name: {host}." if host else ""),
+        "unavailable": "Public address: not available right now. " + later,
+        "connecting": "Public address: setting up…",
+        "on": "Public address: on. Anyone with the link can see this radar's page"
+              + (f": {url}" if url else "") + ". It can take a minute to answer the first time."
+              # Both places have a switch since the 2026-12-05 review; the
+              # setup page had none, and this said "here" on both.
+              " You can turn it off at any time under Remote access on this radar's screen,"
+              " or Public web address on its setup page.",
+        "off": "Public address: off (turned off on this radar). Turn it on again under Remote access"
+               " on this radar's screen, or Public web address on its setup page.",
+        "funnel_failed": f"Public address: connected, but the public page didn't come on ({why}). " + later,
+        "failed": f"Public address: couldn't connect ({why}). " + later,
+        "used": "Public address: this radar's one-time setup was already used. "
+                "Ask the person who gave it to you.",
+        "gave_up": "Public address: nobody approved it. Ask the person who gave you this radar;"
+                   " it asks again after a restart.",
+    }
+    return {"state": state, "hostname": host, "message": messages.get(state, "Public address: setting up…")}
 
 
 def public_url(probe=None):
@@ -2121,6 +2187,19 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
         # headroom to spare. Short enough that the setup screens still show
         # live values, long enough that polling is nearly free.
         hs, net, rem = _onboard_probe()
+        addrs = lan_addresses()
+        if (not st.get("claimed") and not addrs
+                and not (hs.get("result") or {}).get("active")
+                and _booted_lately()):
+            # Waiting for the setup network after a power-on (#113,
+            # 2026-12-05): look again at the screen's next poll, not up to
+            # 20 s on, so its steps show as soon as the network is up. Only
+            # in the first minutes after boot, as the watchdog's quick
+            # retries are: a radar that can never raise it (no WiFi chip,
+            # one that stays wedged) would otherwise run the whole probe,
+            # nmcli and tailscale included, every five seconds for good.
+            _probe_cache["at"] = min(_probe_cache["at"],
+                                     time.monotonic() - _PROBE_TTL_S + _PROBE_WAITING_S)
         setup_lnk = None if st.get("claimed") else setup_link(
             claim_code(), hs.get("result") if hs.get("ok") else None)
         body = json.dumps({
@@ -2129,7 +2208,7 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             "setupLink": setup_lnk,
             "setupQr": qr_cached(setup_lnk) if setup_lnk else None,
             "hotspot": hs.get("result") if hs.get("ok") else None,
-            "addresses": lan_addresses(),
+            "addresses": addrs,
             "steps": st.get("steps", {}),
             "location": owner_location(st),
             "airport": actual_airport() or st.get("airport"),
@@ -2138,6 +2217,7 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             "network": net,
             "remote": rem,
             "publicAddress": public_address_check(),
+            "publicSetup": public_setup((hs, net, rem)),
             "boot": boot_info(),
             # The last join's outcome, from any surface (#112, 2026-12-05).
             "join": join_public(st, net),
@@ -2156,6 +2236,19 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
 
 
 _PROBE_TTL_S = 20
+_PROBE_WAITING_S = 4      # while an unclaimed radar waits for its setup network (#113)
+_PROBE_WAITING_UNTIL_S = 600   # ...in the first ten minutes after boot (#113)
+
+
+def _booted_lately():
+    """Is this boot young enough for the quick look while waiting (#113,
+    2026-12-05)? Twice the watchdog's five minutes of quick retries, so its
+    last one is seen. Uptime that cannot be read counts as no."""
+    try:
+        with open("/proc/uptime") as f:
+            return float(f.read().split()[0]) < _PROBE_WAITING_UNTIL_S
+    except (OSError, ValueError, IndexError):
+        return False
 _probe_cache = {"at": 0.0, "value": None}
 _probe_lock = threading.Lock()
 

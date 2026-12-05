@@ -58,3 +58,7 @@ APNS_TOPIC = "com.example.stratoscan"
 # Secrets are never stored here. Set them with:
 #   npx wrangler secret put FLEET_TOKEN
 #   npx wrangler secret put APNS_KEY < AuthKey_<KEY ID>.p8    (the APNs auth key)
+#   npx wrangler secret put TS_OAUTH_CLIENT_ID       (optional: given radars' public
+#   npx wrangler secret put TS_OAUTH_CLIENT_SECRET    addresses, #48; docs/gifting-a-unit.md)
+# Optional, with them: TAILNET_MAX_GRANTS = "45" under [vars], below your
+# Tailscale plan's limit on tagged devices.

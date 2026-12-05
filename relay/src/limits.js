@@ -246,3 +246,45 @@ export function cleanKinds(v) {
   const out = [...new Set(v)].filter(k => PUSH_KINDS.includes(k));
   return out.length === v.length ? out : null;
 }
+
+// A public address for radars the maintainer gives away (#48, 2026-12-05;
+// tailnet.js). Each key is single use, pre-authorised, tagged, and expires
+// in TAILNET_KEY_EXPIRY_S if unused.
+export const TAILNET_TAG = 'tag:stratoscan';
+export const TAILNET_KEY_EXPIRY_S = 600;
+// Per radar id: the first key, and one more if its answer was lost or the
+// join failed, only within TAILNET_RETRY_WINDOW_S of the first. Never after
+// the radar said it joined. An hour, not 15 minutes (2026-12-05 review): a
+// radar told "error" waits up to 15 minutes before it asks again, and that
+// second ask has to land inside the window. The maintainer can allow a
+// radar that ran out and never joined one more go on /fleet.
+export const TAILNET_MAX_ISSUES = 2;
+export const TAILNET_RETRY_WINDOW_S = 60 * 60;
+// Radars nobody has approved, kept so /fleet has a name to approve; a flood
+// pushes out its own oldest, and never holds up an approved radar.
+export const TAILNET_MAX_PENDING = 50;
+export const TAILNET_ISSUES_PER_DAY = 10;          // relay-wide, keys not radars
+// Keys out plus radars joined. A wrangler var of the same name overrides
+// it: keep it under the tagged-device limit of the tailnet's plan.
+export const TAILNET_MAX_GRANTS = 45;
+export const TAILNET_ASK_MIN_S = 60;               // a radar asks every 2 minutes at most
+// The maintainer's phone counts only if it paired from TAILNET_PAIR_GRACE_S
+// before the radar's first ask to TAILNET_PAIR_WINDOW_S after it. Mostly
+// after (2026-12-05 review): the first ask is the radar's word, and the give
+// flag is only a request, so a pairing made long before it proves nothing
+// about the radar being built to give. Root on the card of a radar the
+// maintainer paired with to test or to help set up could touch the flag and
+// ask the next morning. The short grace covers pairing just before the
+// radar's setup finished and it first asked.
+export const TAILNET_PAIR_GRACE_S = 30 * 60;
+export const TAILNET_PAIR_WINDOW_S = 24 * 3600;
+// Each call to Tailscale. A key can take three (revoke the last key, a
+// token, the key), and the radar waits 10 s for the whole answer
+// (deploy/pairing.py TIMEOUT_S): an answer it never hears is a key spent
+// (2026-12-05 review), so the three fit inside that with room for D1.
+export const TAILNET_API_TIMEOUT_MS = 3_000;
+// Tailscale refused the client's secret: "off" for this long, not a retry
+// from every radar.
+export const TAILNET_AUTH_FAIL_PAUSE_S = 600;
+// A waiting row nobody approved, from a radar silent this long, is forgotten.
+export const TAILNET_WAITING_KEEP_S = 30 * 86400;

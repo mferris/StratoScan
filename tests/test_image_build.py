@@ -59,10 +59,10 @@ check('case "$RING" in 1|2|3)' in FLOW, "the workflow refuses any other ring")
 # ---- build.sh and customize.sh -----------------------------------------------
 check('RING=${RING:-3}' in BUILD and 'case "$RING" in 1|2|3)' in BUILD, "build.sh: ring 3 unless asked, never 0")
 check('RTC_RECHARGEABLE=${RTC_RECHARGEABLE:-0}' in BUILD, "build.sh: RTC charging off unless asked")
-check('RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" /bin/sh /opt/stratoscan-src/image/customize.sh' in BUILD,
-      "build.sh passes both into the chroot")
-check(re.search(r'RING="\$\{RING:-3\}" \\\n\s+RTC_RECHARGEABLE="\$\{RTC_RECHARGEABLE:-0\}" sh deploy/install-setup-server.sh', CUSTOM) is not None,
-      "customize.sh passes both to the installer")
+check('RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" GIVE="$GIVE" /bin/sh /opt/stratoscan-src/image/customize.sh' in BUILD,
+      "build.sh passes the ring, RTC charging and GIVE into the chroot")
+check(re.search(r'RING="\$\{RING:-3\}" \\\n\s+RTC_RECHARGEABLE="\$\{RTC_RECHARGEABLE:-0\}" GIVE="\$\{GIVE:-0\}" sh deploy/install-setup-server.sh', CUSTOM) is not None,
+      "customize.sh passes them to the installer")
 check('= "$RING" ] || { echo "  ring file missing or not $RING"' in BUILD, "the image's ring file is checked against the build's")
 check("rollout ring: $RING" in BUILD and "RTC cell charging:" in BUILD, "MANIFEST.txt says which ring and whether the cell is charged")
 check(re.search(r"printf '\\n\[all\]\\n# StratoScan: trickle-charge", INSTALL) is not None,

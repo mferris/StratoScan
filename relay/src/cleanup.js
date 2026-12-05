@@ -8,7 +8,8 @@
 // whether or not anyone is sending anything, and forgets keys that made
 // first contact and then went silent.
 //
-// What it never touches: a named radar, a radar in a fleet, fleets
+// What it never touches: a given radar's key record (tailnet_grants, except
+// asks nobody approved), a named radar, a radar in a fleet, fleets
 // themselves, and a pairing either side has used in PAIRING_IDLE_S. A
 // pairing neither side has shown any sign of in that long -- no report, no
 // box key (a running, paired radar republishes it daily), no alert, no
@@ -18,6 +19,7 @@
 // and hasn't republished it in a month (a radar republishes it daily).
 import {
   ACTIVE_UNIT_S, HEARTBEAT_RETENTION_S, EVENT_RETENTION_S, LOCATION_TTL_S, PAIRING_IDLE_S,
+  TAILNET_WAITING_KEEP_S,
 } from './limits.js';
 import { budgetDay } from './budget.js';
 
@@ -59,6 +61,11 @@ export function cleanupStatements(db, now) {
     db.prepare('DELETE FROM live_activity_phones WHERE phone NOT IN (SELECT phone FROM pairings)'),
     db.prepare('DELETE FROM live_activities WHERE phone NOT IN (SELECT phone FROM pairings)'),
     db.prepare('DELETE FROM live_activity_ends WHERE phone NOT IN (SELECT phone FROM pairings)'),
+    // Given radars' public addresses (#48, 2026-12-05): only the asks
+    // nobody approved, from radars silent a month. Every other row is what
+    // holds a radar id to its one key, and stays.
+    db.prepare("DELETE FROM tailnet_grants WHERE state = 'waiting' AND approved IS NULL AND last_ask < ?")
+      .bind(now - TAILNET_WAITING_KEEP_S),
     db.prepare(`DELETE FROM phone_locations WHERE NOT EXISTS
       (SELECT 1 FROM pairings p WHERE p.phone = phone_locations.phone AND p.unit = phone_locations.unit)`),
   ];

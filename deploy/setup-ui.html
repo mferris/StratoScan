@@ -318,12 +318,19 @@
       and its location stay under your control. Create a free account, generate an
       auth key, and paste it here. Skip this to keep the radar on your home
       network only.</p>
+    <!-- A given radar sets its own up (#48, 2026-12-05): what it is doing. -->
+    <div class="msg" id="remAuto"></div>
+    <!-- and its switch, once it is on (2026-12-05 review: the message said
+         it could be turned off here, and nothing here did). -->
+    <button class="sec hide" id="remFunnelBtn"></button>
+    <div id="remManual">
     <label>Tailscale auth key</label>
     <input id="authKey" autocomplete="off" placeholder="tskey-auth-…">
     <label>Device name</label>
     <input id="tsHost" autocomplete="off" placeholder="stratoscan" autocapitalize="none">
     <label><input type="checkbox" id="funnel" style="width:auto"> Also publish a public https page</label>
     <button id="remBtn">Connect</button>
+    </div>
     <div class="msg" id="remMsg"></div>
   </div>
   <!-- password -->
@@ -498,6 +505,7 @@ async function refresh() {
     locNowRender(s.location || null);
     if (s.airport) $('tickAir').classList.remove('hide');
     if (s.steps && s.steps.remote) $('tickRem').classList.remove('hide');
+    remAutoShow(s.publicSetup);
     $('radarName').value = s.nameIsOwn ? (s.name || '') : '';
     $('radarName').placeholder = s.name ? `${s.name} (from the home airport)` : 'From the home airport';
     VIA_SETUP = s.viaSetupNetwork === true;
@@ -518,6 +526,29 @@ async function refresh() {
     // (#112 review, 2026-12-05).
     if (joinWatching && !joinTimer) joinTimer = setTimeout(refresh, 5000);
   }
+}
+
+// A given radar's public address, set up with nothing typed (#48,
+// 2026-12-05). The radar writes the message. The manual form is hidden only
+// while it is joining or on, so nobody pastes a key over it; while it waits
+// for an approval that may never come, its owner can still use their own
+// account (2026-12-05 review). Once joined, the switch turns the page off
+// or back on.
+function remAutoShow(ps) {
+  var box = $('remAuto'), btn = $('remFunnelBtn');
+  if (!ps || !ps.message) {
+    hide(box); btn.classList.add('hide'); $('remManual').classList.remove('hide'); return;
+  }
+  show(box, ps.state === 'on' ? 'ok' : 'warn', ps.message);
+  var busy = ps.state === 'connecting' || ps.state === 'on';
+  $('remManual').classList.toggle('hide', busy);
+  var canSwitch = ps.state === 'on' || ps.state === 'off';
+  btn.classList.toggle('hide', !canSwitch);
+  if (canSwitch && !btn.disabled) {
+    btn.setAttribute('data-on', ps.state === 'on' ? '1' : '0');
+    btn.textContent = ps.state === 'on' ? 'Turn the public page off' : 'Turn the public page on';
+  }
+  if (ps.state === 'on') $('tickRem').classList.remove('hide');
 }
 
 // The radar's own record of the last join (#112, 2026-12-05): joining, ok
@@ -1020,6 +1051,18 @@ $('nameBtn').onclick = async () => {
     show($('nameMsg'), 'ok', `Named ${r.result.name}. Paired phones pick it up next time they're at home.`);
     refresh();
   } catch (e) { show($('nameMsg'), 'err', e.message); }
+};
+
+$('remFunnelBtn').onclick = async () => {
+  var btn = $('remFunnelBtn'), on = btn.getAttribute('data-on') === '1';
+  hide($('remMsg'));
+  btn.disabled = true; btn.textContent = on ? 'Turning off…' : 'Turning on…';
+  try {
+    await api('tailscale/funnel', { timeoutMs: API_SLOW_MS, method: 'POST', body: JSON.stringify({ enabled: !on }) });
+    show($('remMsg'), 'ok', on ? 'The public page is off.' : 'The public page is on. It can take a minute to answer.');
+  } catch (e) { show($('remMsg'), 'err', e.message); }
+  btn.disabled = false;
+  refresh();
 };
 
 $('remBtn').onclick = async () => {

@@ -714,6 +714,20 @@ fi
 chmod 0644 /etc/stratoscan/ring
 echo "  ring $(cat /etc/stratoscan/ring)"
 
+# A radar to give away (#48, 2026-12-05): GIVE=1 writes /etc/stratoscan/give,
+# and setupd, once the radar is set up and online, asks the relay for a
+# one-time key to the maintainer's tailnet and turns its public address on.
+# The file holds no secret and only asks; the relay decides. GIVE=0 removes
+# it; without GIVE, as on first boot's re-run, a file already there stays.
+echo "== given radar =="
+case "${GIVE:-}" in
+  1) echo 1 > /etc/stratoscan/give; chmod 0644 /etc/stratoscan/give; chown root:root /etc/stratoscan/give ;;
+  0) rm -f /etc/stratoscan/give ;;
+  "") ;;
+  *) echo "  FAIL: GIVE must be 0 or 1 (got '$GIVE')"; exit 1 ;;
+esac
+if [ -f /etc/stratoscan/give ]; then echo "  yes: asks the relay for a public address at setup"; else echo "  no"; fi
+
 # Real-time clock battery. Without one the clock is lost at every power cut
 # and stays wrong until NTP answers. The Pi 5 can trickle-charge a
 # RECHARGEABLE cell (ML-2020), but charging must never be enabled for an

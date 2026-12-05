@@ -27,6 +27,10 @@ on:
         description: "Every unit flashed with it has a rechargeable ML-2020 RTC cell: charge it (never with a CR2032)"
         type: boolean
         default: false
+      give:
+        description: "For radars you give away: they ask your relay for a public address at setup (#48). Never published"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -56,6 +60,8 @@ jobs:
           INPUT_CONTROLS: ${{ github.event.inputs.controls }}
           INPUT_RING: ${{ github.event.inputs.ring }}
           INPUT_RTC: ${{ github.event.inputs.rtc_rechargeable }}
+          INPUT_GIVE: ${{ github.event.inputs.give }}
+          INPUT_PUBLISH: ${{ github.event.inputs.publish }}
         run: |
           VERSION="$INPUT_VERSION"
           [ -n "$VERSION" ] || VERSION=$(date -u +%Y.%m.%d)
@@ -65,17 +71,26 @@ jobs:
           RING="${INPUT_RING:-3}"
           case "$RING" in 1|2|3) ;; *) echo "bad ring: $RING"; exit 1 ;; esac
           RTC_RECHARGEABLE=0; [ "$INPUT_RTC" = "true" ] && RTC_RECHARGEABLE=1
+          # A give image (#48, 2026-12-05) only asks the relay; the relay
+          # decides. It is kept as a 14-day artifact and never published, so
+          # nobody mistakes it for the image to buy or build from.
+          GIVE=0; [ "$INPUT_GIVE" = "true" ] && GIVE=1
+          if [ "$GIVE" = "1" ] && [ "$INPUT_PUBLISH" = "true" ]; then
+            echo "a give image is never published: build it without publish"; exit 1
+          fi
+          SUFFIX=""; [ "$GIVE" = "1" ] && SUFFIX="-give"
+          echo "SUFFIX=$SUFFIX" >> "$GITHUB_ENV"
           sudo VERSION="$VERSION" CONTROLS="$CONTROLS" RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" \
-            OUT="$PWD/image-out" sh image/build.sh
+            GIVE="$GIVE" OUT="$PWD/image-out" sh image/build.sh
       - name: Keep the result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4, pinned 2026-10-13
         with:
-          name: stratoscan-image-${{ env.VERSION }}
+          name: stratoscan-image-${{ env.VERSION }}${{ env.SUFFIX }}
           path: image-out/
           retention-days: 14
           compression-level: 0
       - name: Publish
-        if: ${{ github.event.inputs.publish == 'true' }}
+        if: ${{ github.event.inputs.publish == 'true' && github.event.inputs.give != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

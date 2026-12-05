@@ -27,6 +27,177 @@ What you'll be able to do:
 - Alerts (through the relay), pairing and signed updates work for them exactly as for managed radars.
 - A public address, if they want one, comes from their own Tailscale account, through the setup page's "Public web address" step.
 
+## Giving a radar with an automatic public address (#48)
+
+Since 2026-12-05 a radar you give away can get its public address with
+nothing typed by anyone: build its image with the **give** switch, set it up
+at home with your phone, and within a few minutes it is on your tailnet as
+`tag:stratoscan`, with Funnel on. This replaces the hand-made key in
+"Preparing a managed radar" below for image-built gifts; those steps stay
+for hand installs.
+
+How it decides who gets a key:
+- The image's switch writes `/etc/stratoscan/give`. That file holds no
+  secret and only **asks**. Anyone can build an image from this public code
+  with the switch on, so it proves nothing.
+- The relay decides. It hands out a key only if one of **your phones**
+  paired with that radar while it was asking: from half an hour before the
+  radar's first ask to a day after (pairing needs the code on the radar's
+  own screen). A pairing from earlier than that counts for nothing, so a
+  radar you paired with to test, or to help someone, can't be turned into a
+  gift later. Or you clicked **Approve** beside it on `/fleet`.
+- The key is single use, pre-authorised, tagged, and expires in 10 minutes.
+  Each radar gets at most two (the second only if the first's answer was
+  lost or the join failed, within an hour), none after it says it joined,
+  and the relay hands out at most 10 keys a day, second keys included.
+  Revoking the first key when the second is made doesn't remove a device
+  the first one already added, so a radar can leave two devices behind:
+  check the console. A radar that used both and never joined shows on
+  `/fleet` as `issued` with no join date; **Allow again** gives it another
+  go.
+- The secret that can make keys lives only in the relay's Worker secrets.
+  It never goes on a radar or into an image.
+- Radars you sell, or that others buy or build, never join your tailnet.
+  Never sell a radar built from a give image (#62).
+
+**Scanning a radar's pairing code with your phone lets a give-image radar
+join your tailnet.** Don't scan radars you didn't build, for example to
+"help set one up" at a meetup.
+
+### Once
+
+Do these in this order. The relay stays off until step 5, so a mistake in
+the policy never meets a gift.
+
+1. **Wall the tag off** (admin console, Access controls). Start from the
+   policy in "The change" below, and also:
+   - remove any rule whose `src` is `"*"` (the old default
+     `{"action": "accept", "src": ["*"], "dst": ["*:*"]}` is one), or narrow
+     it to `autogroup:member`: `*` includes tagged devices;
+   - add no rule, grant or SSH rule with `tag:stratoscan` as its source, and
+     never give the tag `autogroup:internet` (that would let a gift send its
+     traffic out through an exit node of yours);
+   - add policy tests, so a later edit that breaks the wall can't be saved:
+
+     ```jsonc
+     "tests": [
+       {
+         "src":  "tag:stratoscan",
+         "deny": ["<your-device>:22", "<your-device>:80", "<your-device>:443", "<your-device>:5900"]
+       }
+     ]
+     ```
+
+     One `deny` entry per device and port of yours that matters: its 100.x
+     address, a user such as `<you>@example.com`, a tag, or a name you have
+     defined under `"hosts"` in the same policy. A bare machine name is not
+     accepted, so for the example above define it first:
+
+     ```jsonc
+     "hosts": { "<your-device>": "100.x.y.z" }
+     ```
+   - keep the `nodeAttrs` entry that gives `tag:stratoscan` the `funnel`
+     attribute.
+2. **DNS** (admin console): MagicDNS and HTTPS certificates on. Funnel needs
+   both. Keep the tailnet on its random `tailXXXX` name rather than a custom
+   name that says who you are (see "What is public", below).
+3. **An OAuth client** (Settings, OAuth clients): scope **Auth Keys,
+   write**, tag **`tag:stratoscan`**, and nothing else. No devices scope:
+   the relay can then neither see nor change any machine. Keep the client id
+   and secret out of git, out of any image and out of chat.
+4. **The relay's database**, from `relay/`:
+
+   ```
+   npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-05-tailnet-grants.sql
+   ```
+
+   (or each of its three lines with `--command="..."`), then `npm run deploy`.
+5. **The secrets**, from `relay/`:
+
+   ```
+   npx wrangler secret put TS_OAUTH_CLIENT_ID
+   npx wrangler secret put TS_OAUTH_CLIENT_SECRET
+   ```
+
+   Optionally set `TAILNET_MAX_GRANTS` under `[vars]` in your
+   `wrangler.toml` to below your plan's limit on devices (45 by default).
+6. **Your phone**: on `https://relay.example.com/fleet`, first give your
+   own radar a name in the fleet table (phones are offered only once a
+   radar they are paired with has one). Then, under "Your phones", click
+   **Mine** beside your phone. Each phone offered is listed with the start
+   of its id, the date it first paired and every radar it is paired with.
+   Check those before clicking: a giftee's phone paired with an earlier
+   gift you named (one from before this, or a hand-installed one) is listed
+   too, and a phone names itself. Every phone marked Mine can approve a gift
+   by pairing with it. A new phone, or the app reinstalled, is a new id:
+   mark it again, and click **Not mine** beside the old one.
+
+### Each gift
+
+1. Run the **Build factory image** workflow with **give** on, and ring 1
+   (family). It is kept as a 14-day artifact named `...-give`, and is never
+   published.
+2. Flash it and do first setup at home: the radar's screen or the app, then
+   pair **your** phone with it (the app's last step does).
+3. Within a few minutes the screen's Remote access says "Public address:
+   on". It can take a minute to answer the first time. Check it on a phone
+   with WiFi off.
+4. Run it for an hour on its own charger, as in step 4 of "Preparing a
+   managed radar". Then **unpair your phone from it** in the app: it has
+   its key, and unpairing changes nothing on the relay, but a phone left
+   paired would get the giftee's alerts and keep a link to their radar
+   (and uses one of your phone's 20 radar places). Hand it over. The giftee
+   pairs their own phone; the app picks up the public address from the
+   pairing.
+5. Watch `/fleet`, "Public addresses for given radars": every radar that
+   has asked, how it was approved (`phone <id>` or `fleet`), when it got a
+   key and when it said it joined. Anything there you don't recognise:
+   **Forget** it, and remove its device in the admin console.
+
+If a gift is erased (at its new home, say), it comes back with a new id and
+a new name, `stratoscan-xxxxxx`, shown on its screen under Remote access
+while it waits. Its old row on `/fleet` says `erased`. Remove the old
+device in the admin console (the relay can't), and click **Approve** beside
+the new name on `/fleet`. A radar nobody approves stops asking after two
+weeks, until it restarts.
+
+### Turning it off
+
+- **One radar:** its owner turns the public page off on its screen (Remote
+  access) or its setup page (Public web address). It is never turned back
+  on by itself.
+- **One radar, for good:** remove its device in the admin console and
+  **Forget** it on `/fleet`.
+- **Every new gift:** delete the two secrets
+  (`npx wrangler secret delete TS_OAUTH_CLIENT_ID`, and the same for the
+  secret). Every radar is then told "off". Delete the OAuth client in the
+  admin console as well, to be sure. A give radar that hadn't joined yet
+  says "not available right now" and stops asking after two weeks; its
+  owner can still use their own Tailscale account on its screen or setup
+  page meanwhile.
+
+### What this can't stop
+
+- Root on a gift's SD card (whoever holds it) can read the key in the
+  seconds before it is used, or use the radar's node afterwards, to put
+  another machine on your tailnet as `tag:stratoscan` and publish a page of
+  its own under your tailnet's name through Funnel. The ACL wall in step 1
+  is what keeps such a machine from reaching anything; the one-key rule,
+  the console and `/fleet` are how you'd notice; removing the device ends
+  it.
+- "Joined" is the radar's word: the relay has no devices scope and can't
+  check it. The console is the truth.
+
+### What is public
+
+- Every gift's address is `stratoscan-xxxxxx.<tailnet>.ts.net`, so anyone
+  with any gift's link learns your tailnet's DNS name.
+- Certificate Transparency logs list every name in your tailnet that ever
+  got an HTTPS certificate: every gift, and your own devices with
+  certificates. Anyone can count the gifts and link them to that name.
+- `stratoscan-xxxxxx` is six hex digits of a hash of the radar's id: it says
+  nothing about the radar or its owner.
+
 ## Preparing a managed radar
 
 Do this at home before it leaves, once the policy change below is in place.
@@ -99,7 +270,10 @@ The tag must exist in `tagOwners` *before* any node can advertise it.
   },
 
   "acls": [
-    // ... your existing rules stay as they are ...
+    // ... your existing rules, except any with "src": ["*"]: "*" includes
+    // tagged devices, so remove such a rule or narrow it to
+    // "autogroup:member" (see "Giving a radar with an automatic public
+    // address", step 1) ...
 
     // You -> the radar units: SSH to maintain, HTTP for the page.
     {

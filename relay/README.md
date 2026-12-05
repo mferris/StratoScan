@@ -171,8 +171,19 @@ household is a few hundred rows a day at most. Anyone can mint keys, so:
   unit's screen, and can only unpair itself. A unit can list and remove its
   own phones.
 - The fleet page requires HTTP Basic auth against the `FLEET_TOKEN` secret.
-  With no secret set, the page doesn't exist at all. Its only form refuses
+  With no secret set, the page doesn't exist at all. Its forms refuse
   cross-site posts.
+- Given radars' public addresses (#48, `src/tailnet.js`): a radar from an
+  image built for giving asks `POST /v1/unit/tailnet` for a one-time,
+  pre-authorised `tag:stratoscan` key to the maintainer's tailnet. Its flag
+  only asks; the relay hands a key out only when one of the maintainer's
+  phones (marked on `/fleet`) paired with it from half an hour before its
+  first ask to a day after, or the maintainer approved it on `/fleet`. At
+  most two keys per radar id, within an hour of the first, none after it
+  reports it joined, ten keys a day in all; **Allow again** on `/fleet`
+  gives a radar that never joined two more. The OAuth client's secret is a Worker secret scoped to
+  creating such keys; with it unset, every radar is told "off". Steps in
+  `docs/gifting-a-unit.md`.
 
 ## Deploy (once, by the maintainer)
 
@@ -185,6 +196,9 @@ npm run db:init                                     # applies schema.sql
 npx wrangler secret put FLEET_TOKEN                 # choose a long random password
 npx wrangler secret put APNS_KEY < AuthKey_XXXX.p8  # the APNs auth key from developer.apple.com
                                                     # (key id, team id and app id go in wrangler.toml [vars])
+# optional, for given radars' public addresses (#48; docs/gifting-a-unit.md):
+# npx wrangler secret put TS_OAUTH_CLIENT_ID
+# npx wrangler secret put TS_OAUTH_CLIENT_SECRET
 npm run deploy                                      # serves the custom domain in wrangler.toml (and https://stratoscan-relay.<you>.workers.dev)
 ```
 
