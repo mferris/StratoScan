@@ -24,7 +24,8 @@
 // fixes to the front trim instead: the trim grows a flange under the chin,
 // in its own plane, which is the collar's back and its cover, and two M3
 // screws come through it from behind into heat-set inserts in the collar.
-// The trim is the kitten's own part (not shared), held by seven screws.
+// The trim is the kitten's, held by eight screws: since 2026-12-05 it is the
+// retro case's plain ring, with no nose, so this is that ring with a flange.
 // The stand is the kitten's, unchanged.
 //
 // The wires go through a 45-degree channel in the flange and down a slot in
@@ -55,8 +56,9 @@ z_trim0     = shell_depth + glass_thickness;   // the trim's own z 0, in the hea
 // stand poses the head (the cradle's arms are arm_gap/2 + arm_w either side
 // of the head's middle): 59.5. The flange's back is 1.5 mm in front of it.
 z_arm_front = shell_depth/2 + arm_gap/2 + arm_w;
-// The collar's inner edge, 2 mm off the trim's rim: the nose stands out to
-// r 112.17 at 270 and 2.6 mm proud, and the collar must not touch it.
+// The collar's inner edge, 2 mm off the trim's rim, so it hides none of the
+// bezel. (It was also kept clear of the trim's nose, which came off on
+// 2026-12-05.)
 col_r_in   = R_head + 2;             // 113.67
 // The collar stands on the flange, from the trim's face forward. 14.5 mm of
 // room behind its 3 mm face: the lamp needs 14, the encoder 12, and the
@@ -124,8 +126,8 @@ col_stud_d   = 3.6;
 
 // ---------- the flange, on the trim ----------
 // In the trim's own plane, the trim's full thickness, from just inside its
-// rim (0.3 mm into it, outside the whisker grooves, which reach r 110.27) to
-// col_r_flange: 3.2 mm above the plinth at its lowest, under the chin.
+// rim (0.3 mm into it) to col_r_flange: 3.2 mm above the plinth at its
+// lowest, under the chin.
 col_r_flange = 135.5;
 // Two M3 x 10 countersunk screws from behind the flange into M3 x 5
 // heat-set inserts in two columns in the collar, either side of the lamp,
@@ -480,8 +482,10 @@ if (dpart == "none") {}   // for checks.scad, which includes this file
 else if (dpart == "shell_dials") shell_dials();
 else if (dpart == "shell_head_dials") shell_head_dials();     // the two-colour head, filament 1
 else if (dpart == "shell_inner_ears") shell_inner_ears();     // the kitten's ears' lining, filament 2
-// The trim as it prints, face up and in its own frame, as front_trim.stl is
-// exported: rabbet and flange on the bed.
+// The trim in its own frame, as front_trim.stl is exported: rabbet and
+// flange down, face up. Since 2026-12-05 it has no nose and prints the
+// other way up, face down (the trim's face and the flange's front are one
+// plane), so turn it over in the slicer.
 else if (dpart == "front_trim_dials") translate([0, 0, -z_trim0]) front_trim_dials_placed();
 // the collar and its inlay face down, the inlay the first 0.6 mm
 else if (dpart == "collar_print") translate([0, 0, col_z1]) rotate([180, 0, 0]) collar();

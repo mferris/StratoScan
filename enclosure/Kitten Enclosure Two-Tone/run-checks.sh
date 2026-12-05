@@ -22,7 +22,7 @@ trap 'rm -rf "$TMP"' EXIT
 # stand that no coloured part claims, which would print as a hole.
 EMPTY="twin_vs_stand_11 twin_slot_takes_jack_11 twin_barrel_through_panel_11 twin_cover_fits_11 twin_cover_pads_clear_jack_11 twin_vs_plate_11 twin_channel_probe_clear_11 twin_screw_probes_clear_11 top_screw_clear_of_twin_11 twin_bore_straight_11 twin_barrel_through_panel twin_cover_pads_clear_jack twin_channel_probe_clear twin_screw_probes_clear top_screw_clear_of_twin top_screw_clear_of_sma top_screw_clear_of_puck twin_vs_plate twin_vs_stand twin_bore_straight twin_slot_takes_jack twin_cover_fits twin_antennas_clear_case front_inserts_surrounded key_fits mount_vs_plate driver_path_clear sma_mount_vs_plate sma_barrel_fits ear_vs_post recess_vs_post whisker_through head_in_cradle
        tail_over_paw tail_vs_left_paw tail_vs_head paws_vs_head ears_vs_cradle
-       whisker_vs_screws whisker_vs_nose whisker_off_nose nose_screw_removed
+       trim_screws_pass
        antenna_clears_head mount_hidden plate_vs_shell mount_vs_stand sma_mount_vs_stand
        material_lost paws_vs_tail lip_clears_posts lip_inside_bore
        vents_clear_of_mount connector_passes
@@ -300,13 +300,12 @@ else
     printf "  FAIL  %-18s %8s mm3  (the dish has changed)\n" "recess_void" "$v"; fail=1
 fi
 
-# Paired positive control for nose_screw_removed. An empty result there is
-# also what a probe in the wrong place, or a front_trim() that failed to
-# evaluate, would produce -- so a probe at a NORMAL screw position has to
-# find a real hole. A 3.2mm probe through the bezel is about 56mm3; the
-# threshold only has to separate that from nothing.
+# Each must find more than 10 mm3. trim_screw_probe_bites is the pair of
+# trim_screws_pass (2026-12-05): an empty result there is also what probes in
+# the wrong place, or a front_trim() that failed to evaluate, would produce,
+# so the same eight probes turned between the holes have to meet the trim.
 echo "Positive controls — must find real geometry:"
-for c in key_blocks_45 key_blocks_90 key_blocks_135 key_blocks_180 key_blocks_225 key_blocks_270 key_blocks_315 other_screws_present back_inserts_open lip_present usbc_open ant_plate_holes_open ant_flange_inserts_open driver_path_was_blocked vents_were_under_mount socket_gauge_works cable_slot_other_side connector_gauge_works sma_passage_joins sma_panel_present sma_hole_open claws_stand_proud top_wall_solid front_insert_holes_open twin_panels_present twin_holes_open top_screw_was_under_mount twin_channel_open twin_cover_seats twin_cover_screws_open twin_antennas_probe_works twin_channel_open_11 twin_cover_seats_11 twin_cover_screws_open_11 twin_panels_present_11 power_plug_probe_works power_moulding_probe_works speaker_probe_works power_speaker_drawing_works power_stop_takes_push power_m2_threads_bite power_wire_probe_works usbc_insert_probe_works usbc_insert_holes_open power_mount_on_plate power_plate_holds_board power_edge_strip_works power_window_is_close power_m3_bite usbc_recess_web usbc_plug_probe_works usbc_bridge_steps_held power_board_on_floor usbc_label_present usbc_label_probe_works plate_text_present plate_text_gap_probe_works power_m2_drivers_reach rail_slope_present rear_rail_probe_works shelf_slope_present speaker_slot_probe_works retainer_key_blocks_45 retainer_key_blocks_90 retainer_key_blocks_135 retainer_key_blocks_180 retainer_key_blocks_225 retainer_key_blocks_270 retainer_key_blocks_315 retainer_flipped_meets_trim slope_ears_probe_works front_stack_retainer_down front_stack_trim_down post_wall_probe_works tail_probe_works stand_clip_grips stand_clip_snaps; do
+for c in key_blocks_45 key_blocks_90 key_blocks_135 key_blocks_180 key_blocks_225 key_blocks_270 key_blocks_315 trim_screw_probe_bites back_inserts_open lip_present usbc_open ant_plate_holes_open ant_flange_inserts_open driver_path_was_blocked vents_were_under_mount socket_gauge_works cable_slot_other_side connector_gauge_works sma_passage_joins sma_panel_present sma_hole_open claws_stand_proud top_wall_solid front_insert_holes_open twin_panels_present twin_holes_open top_screw_was_under_mount twin_channel_open twin_cover_seats twin_cover_screws_open twin_antennas_probe_works twin_channel_open_11 twin_cover_seats_11 twin_cover_screws_open_11 twin_panels_present_11 power_plug_probe_works power_moulding_probe_works speaker_probe_works power_speaker_drawing_works power_stop_takes_push power_m2_threads_bite power_wire_probe_works usbc_insert_probe_works usbc_insert_holes_open power_mount_on_plate power_plate_holds_board power_edge_strip_works power_window_is_close power_m3_bite usbc_recess_web usbc_plug_probe_works usbc_bridge_steps_held power_board_on_floor usbc_label_present usbc_label_probe_works plate_text_present plate_text_gap_probe_works power_m2_drivers_reach rail_slope_present rear_rail_probe_works shelf_slope_present speaker_slot_probe_works retainer_key_blocks_45 retainer_key_blocks_90 retainer_key_blocks_135 retainer_key_blocks_180 retainer_key_blocks_225 retainer_key_blocks_270 retainer_key_blocks_315 retainer_flipped_meets_trim slope_ears_probe_works front_stack_retainer_down front_stack_trim_down post_wall_probe_works tail_probe_works stand_clip_grips stand_clip_snaps; do
     out="$TMP/$c.stl"
     "$SCAD" --backend=manifold -D "check=\"$c\"" -o "$out" "$DIR/checks.scad" >/dev/null 2>&1 || true
     v=$(vol_of "$out")

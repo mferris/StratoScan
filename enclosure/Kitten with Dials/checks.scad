@@ -49,15 +49,14 @@ if (check == "collar_vs_trim")  intersection() { collar(); front_trim_dials_plac
 if (check == "collar_vs_shell") intersection() { collar(); shell_dials(); }
 if (check == "trim_vs_shell")   intersection() { front_trim_dials_placed(); shell_dials(); }
 if (check == "trim_vs_retainer") intersection() { front_trim_dials_placed(); front_stack_placed("retainer"); }
-// The collar keeps 2 mm off the trim's rim, so it hides none of the bezel
-// and clears the nose, which stands out to r 112.17 at 270.
+// The collar keeps 2 mm off the trim's rim, so it hides none of the bezel.
 if (check == "collar_off_bezel") intersection() { collar(); translate([0, 0, z_trim_back - 1]) cylinder(r = R_head + 1.9, h = 40, $fn = 360); }
-if (check == "collar_vs_nose") intersection() { collar(); translate([0, 0, z_trim0]) nose(); }
-// The flange fills none of the whisker grooves, and leaves the trim's seven
-// screw holes open.
-if (check == "grooves_open") intersection() { front_trim_dials_placed(); translate([0, 0, z_trim0]) whisker_grooves(); }
+// The flange leaves all eight of the trim's screw holes open. Until
+// 2026-12-05 there were seven, the eighth under the nose, and this also
+// checked the flange filled none of the whisker grooves; the trim is the
+// retro's ring now, with neither.
 if (check == "trim_screws_open") intersection() { front_trim_dials_placed();
-    for (i = [0:n_screws - 1]) { a = i*360/n_screws; if (ang_gap(a, nose_angle) > 1)
+    for (i = [0:n_screws - 1]) { a = i*360/n_screws;
         translate([screw_r*cos(a), screw_r*sin(a), z_trim_back - 1]) cylinder(d = 3, h = 10, $fn = 24); } }
 // The flange closes the collar's cavity: nothing of the cavity's open back
 // lies outside the flange.
@@ -149,6 +148,11 @@ if (check == "button_21mm_meets_flange") intersection() { front(); translate([0,
 // shell's wall; the screw probe moved 2 mm back meets the flange's back
 if (check == "channel_probe_bites") intersection() { rotate([0, 0, 360*6/(2*PI*115)]) wire_probe_channel(); front_trim_dials_placed(); }
 if (check == "slot_probe_bites") intersection() { rotate([0, 0, 360*10/(2*PI*110)]) wire_probe_slot(); shell_dials(); }
+// the trim's eight screw probes, turned 22.5 degrees to between the holes,
+// meet the trim, so trim_screws_open is looking at the trim
+if (check == "trim_screw_probe_bites") intersection() { front_trim_dials_placed();
+    for (i = [0:n_screws - 1]) { a = i*360/n_screws + 180/n_screws;
+        translate([screw_r*cos(a), screw_r*sin(a), z_trim_back - 1]) cylinder(d = 3, h = 10, $fn = 24); } }
 if (check == "screw_holes_open") difference() { screw_probe(); front_trim_dials_placed(); collar(); }
 // and the head probe, 0.5 mm deeper than flush, meets the countersink's walls
 if (check == "head_probe_bites") intersection() { screw_head(0.5); front_trim_dials_placed(); }

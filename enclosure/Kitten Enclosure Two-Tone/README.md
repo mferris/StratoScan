@@ -2,8 +2,8 @@
 
 The round display as a cat's face, in two colours: black stand, **white paws
 with black toes**, and a **black tail with a white tip**. Ears, whisker-dot
-speaker grilles, a nose on the bezel, and a stand with paws and a curled
-tail.
+speaker grilles, and a stand with paws and a curled tail. The bezel is the
+retro case's plain ring (since 2026-12-05; [below](#the-trim-has-no-nose-2026-12-05)).
 
 ![two-tone stand](two-tone-preview.png)
 
@@ -29,7 +29,7 @@ The head is one colour, or two with its inner ears in a second colour
 |---|---|---|
 | `shell` | black | the head — body cylinder plus two ears, and all the internals |
 | `kitten-head-twotone.3mf` | black + a contrast | the same head with the dish in each ear lined in a second colour: one object, `shell_head` (the head less the lining) on filament 1 and `shell_inner_ears` (the lining) on filament 2, built by `make-3mf.py`. Prints back down, as `shell` does |
-| `front_trim` | black | the face — bezel ring with a nose, whisker grooves and seven screw holes. Prints rabbet-down (face up), as `front_trim.stl` is exported, with support (Support for ABS interface) only under the inner band that presses on the glass: the nose stops it printing face down like the retro case's ([below](#the-trim-prints-face-up)) |
+| `front_trim` | black, or any colour | the face's bezel ring, with eight screw holes: the retro case's ring exactly, no nose or whisker grooves since 2026-12-05 ([below](#the-trim-has-no-nose-2026-12-05)). Prints face down, no support. `front_trim.stl` is exported as the retro's is, rabbet down and face up, so turn it over in the slicer |
 | `retainer` | — | ring behind the glass (identical to the retro part), keyed so it goes in only one way: its relief at the bottom, over the gap in the shelf ([below](#so-does-the-retainer)). `retainer.stl` is glass face down, the way it prints |
 | `back_plate` | black | removable back — locating lip, vents, the trigger board's USB-C window with a pocket for the plug's moulding and two insert holes for its mount, the charger it needs engraved above it, the antenna mount's bolt holes and cable hole, two insert bosses for the regulator's tray, ten cable-tie bridges for its leads and the coax, and two low curbs that keep the slack of the pigtail and the coax on their own sides; identical to the retro part. Prints outer face down, supports off |
 | `back_plate_twotone.3mf` | black + a contrast | the same plate with its charger label in a second colour: one object, the plate on filament 1 and the lettering (`back_plate_text`) on filament 2, built by `make-cover-3mf.py`; identical to the retro part ([below](#the-power-fix-the-charger-plugs-into-the-trigger-board)) |
@@ -205,24 +205,17 @@ case folders; and re-run `retainer_key_fits` and `retainer_key_blocks_45` …
 `retainer_key_blocks_315`, which must still find all seven wrong positions
 blocked.
 
-## The trim prints face up
+## The trim has no nose (2026-12-05)
 
-The retro case's trim prints face down, flat on the bed, with nothing to
-support. This one can't: the nose stands 2.6 mm proud of the face, so face
-down the trim would stand on its nose, with the whole face printed on
-support. So it prints rabbet-down, face up, the way `front_trim.stl` is
-exported. The outer band, the rabbet round the glass's edge, is then the
-first 1.62 mm on the bed, and the inner band, the 4 mm that presses on the
-glass, starts 1.62 mm up, over air: 2,505 mm² of it. Support it there and
-nowhere else, with Support for ABS as the interface, as the mounts print: it
-comes away clean and leaves the band's underside flat, to sit evenly on the
-glass. Nothing else on the trim needs support, so tree supports on auto find
-only that band.
-
-Sliced on 2026-10-29 in Bambu Studio 2.08 (X1C 0.4 mm, 0.20 mm Standard,
-Bambu ASA, tree supports at 30°), it takes 1.7 cm³ of support, all of it
-under the inner band, and prints in 1.1 hours (27 g). Face down it would take
-9.2 cm³ and 2.0 hours, with the face printed on it.
+Until 2026-12-05 the trim carried the cat's nose at the chin, three whisker
+grooves engraved either side of it, and seven screw holes, the eighth being
+under the nose. The nose stood 2.6 mm proud of the face, so the trim could
+only print face up, and then its inner band, the part that presses on the
+glass, started 1.62 mm up over support. That support could not be got off
+the printed trim. So the kitten face moved off the trim: `front_trim` is now
+the retro case's ring exactly, with all eight screws, and prints face down,
+flat on the bed, with nothing to support. Print it in a colour of its own if
+you like. The old design is in git history.
 
 ## Less support inside the head
 
@@ -426,23 +419,6 @@ and an overlap of identical skin is the very coincidence being avoided.
 There the tip is grown rather than the body shrunk, so over the shared
 stretch the white tip sits 0.15mm proud of the black tail it continues.
 
-## The whisker grooves
-
-Three short arcs engraved into the bezel face either side of the nose.
-
-They were briefly in the wrong place, and it is worth recording how. The
-nose sits at −y, the bottom of the face; the grooves were rotated about 0°
-instead — the right-hand side — so all six landed 90° from the nose they
-were meant to flank. That printed before anyone noticed, as six unexplained
-indentations down one side of a faceplate.
-
-They are now placed off `nose_angle` rather than a literal, and each sweeps
-away from the nose so the two sides mirror. `whisker_off_nose` in
-`checks.scad` pins it: the grooves must lie entirely within a 90° wedge
-centred on where `nose()` actually puts itself. That wedge is written as a
-literal 270 on purpose — deriving it from `nose_angle` would make the check
-vacuous, since moving the angle would move the wedge along with the grooves.
-
 ## Where the colour goes, and why
 
 - **Paws white, toes black.** The toes are the detail that makes a paw read
@@ -505,23 +481,6 @@ only, so `checks.scad` and the preview files set them again at the top. Miss
 that and they silently render at OpenSCAD's defaults, showing a faceting the
 exported mesh does not have — or, worse, validating geometry that is not what
 gets printed.
-
-## Seven screws, not eight
-
-The bezel has seven screw holes. There is an eighth insert post in the shell
-at the same angle as the nose, and the nose stands on top of it — 2.6mm of
-solid capping the hole, so that screw could never have been fitted. Rather
-than leave a hole that cannot take a screw and reads as a moulding defect
-under the chin, it is not cut at all.
-
-The shell keeps all eight posts. An unused boss is invisible from outside and
-keeps that part identical to the retro build it was copied from.
-
-Found by probing the screw ring after a faceplate had already been printed.
-`nose_screw_removed` now proves the hole is absent, and `other_screws_present`
-is its paired positive control — an empty result from the first would also be
-what a probe in the wrong place produces, so a probe at a normal position has
-to find a real hole for the pair to mean anything.
 
 ## Lettering in two colours: print settings
 
@@ -765,7 +724,7 @@ Every screw that gets undone goes into a brass M3 heat-set insert. The holes are
 
 | Where | Count | Insert | Screw | Notes |
 |---|---|---|---|---|
-| Front posts in the shell (front trim and retainer screw into these) | 8 posts, 7 used | M3 × 5 | M3 × 14 | Pressed from the front, flush with the shelf the retainer sits on |
+| Front posts in the shell (front trim and retainer screw into these) | 8 | M3 × 5 | M3 × 14 | Pressed from the front, flush with the shelf the retainer sits on |
 | Back posts in the shell (back plate screws into these) | 8 | M3 × 6 | M3 × 8 | Pressed from the back face, flush |
 | Antenna mount flange | 3 | M3 × 5 | M3 × 8 | The pocket is in the mount; the screws come from inside the case, through the back plate |
 | Back plate, beside the USB-C window (the trigger board's mount screws into these) | 2 | M3 × 3 | M3 × 8 button head | Pressed from the inner face with the outer face on a flat board, so each ends flush with both faces; the screws come from inside the case, through the mount's ears (since 2026-10-29) |
@@ -780,7 +739,7 @@ Every screw that gets undone goes into a brass M3 heat-set insert. The holes are
 - `front_insert_holes_open` is its positive control.
 - `front_posts_on_wall` proves the wall behind every post is there under its cone, and under the two in the ears all the way down to the back collar; `post_wall_probe_works` is its control.
 
-The kitten's bezel has seven screws (see *Seven screws, not eight*). The post under the nose needs no insert.
+The kitten's bezel has all eight screws since 2026-12-05 ([above](#the-trim-has-no-nose-2026-12-05)): a shell built before then may have no insert in the post at the bottom (270°), so check, and press one in before fitting the new trim.
 
 **Pressing them:** a soldering iron with an M3 insert tip, at about 220 °C for PLA or 245 °C for PETG.
 1. Start the insert square in the hole.

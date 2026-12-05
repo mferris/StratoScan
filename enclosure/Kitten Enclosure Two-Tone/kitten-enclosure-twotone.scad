@@ -9,11 +9,12 @@
 //
 // The design idea is that the round display IS the face. Everything
 // else follows from that: ears above it, whiskers where the speakers
-// already were, a nose on the bezel, and a stand shaped like a sitting
-// cat with front paws and a curled tail.
+// already were, and a stand shaped like a sitting cat with front paws and
+// a curled tail. (The nose on the bezel came off on 2026-12-05; see
+// front_trim.)
 //
 // Parts (print all four):
-//   1. front_trim — the face: bezel ring, nose, whisker grooves
+//   1. front_trim — the face's bezel ring (the retro case's ring)
 //   2. retainer   — ring behind the glass (identical to the retro part)
 //   3. shell      — the head: body cylinder + ears, all the internals
 //   4. stand      — sitting body: plinth, cradle, paws, tail
@@ -489,33 +490,8 @@ whisker_dx        = 11;   // spacing along the cheek
 whisker_dz        = 11;   // spacing between rows
 whisker_droop     = 1.6;  // each step outboard drops this far, giving the curve
 
-// NOSE + MUZZLE on the bezel. Everything here lives in the rim band
-// (r 101.67..111.67) so it can never encroach on the glass or the
-// active area, and the bezel's OUTER profile stays a true circle —
-// a muzzle bulging past outer_dia would foul the front cradle arm,
-// which reaches to z=57, a millimetre past the shell's front face.
-nose_w = 17; nose_h = 11; nose_proud = 2.6; nose_r = 3;
-// Where nose() puts itself: translate([0, -screw_r, ..]) is straight down.
-// The whiskers are placed off this rather than off a literal, because the
-// first version of them was rotated about 0 degrees instead and all six
-// landed on the right-hand side of the face, ninety degrees from the nose
-// they were supposed to flank. It printed that way before anyone noticed.
-nose_angle = 270;
-whisker_groove_w = 1.6;
-whisker_groove_d = 0.9;
-whisker_arc      = 9;     // degrees swept by each groove
-// Offsets from the nose. Bounded at both ends: the nose is 17mm wide at this
-// radius, which is +-4.6 degrees, and the neighbouring screw holes sit at
-// +-45. So the usable band is roughly 6 to 42 degrees, and these three sit
-// inside it with clearance at both ends -- see whisker_vs_screws and
-// whisker_vs_nose in checks.scad.
-whisker_offsets  = [7, 18, 29];
-
-// Smallest angle between two bearings, in degrees. Used to find which screw
-// position the nose is sitting on, so the answer tracks nose_angle instead
-// of being written out as an index that stops being right the moment the
-// nose moves.
-function ang_gap(a, b) = abs(((a - b + 180) % 360 + 360) % 360 - 180);
+// The nose and the whisker grooves on the bezel are gone (2026-12-05): the
+// trim is the retro case's ring now, eight screws and all (see front_trim).
 
 // STAND — a sitting cat. Plinth is rounded rather than a slab.
 base_w = outer_dia*0.86; base_d = 150; base_h = 16;
@@ -968,41 +944,15 @@ module whisker_grille(angle) {
 }
 
 // ============================================================
-// FRONT TRIM — the face
+// FRONT TRIM — the face's ring, the retro case's own
 // ============================================================
-module nose() {
-    // A rounded triangle standing proud of the bezel at the chin,
-    // entirely inside the rim band.
-    translate([0, -screw_r, front_trim_h])
-        linear_extrude(height=nose_proud, scale=0.72)
-            hull() {
-                translate([-nose_w/2 + nose_r,  nose_h/2 - nose_r]) circle(r=nose_r);
-                translate([ nose_w/2 - nose_r,  nose_h/2 - nose_r]) circle(r=nose_r);
-                translate([0, -nose_h/2 + nose_r]) circle(r=nose_r);
-            }
-}
-
-// Short arcs either side of the nose, engraved into the bezel face.
-//
-// Each groove sweeps AWAY from the nose, so the two sides mirror properly.
-// rotate_extrude always sweeps counter-clockwise from where it starts, so
-// the clockwise side has to start a full arc further round and sweep back
-// toward its offset -- without that the two sides are not mirror images,
-// which is subtle enough on a render to miss and obvious on the part.
-module whisker_grooves() {
-    for (s = [-1, 1])
-        for (i = [0 : len(whisker_offsets) - 1]) {
-            off   = whisker_offsets[i];
-            start = (s > 0) ? nose_angle + off
-                            : nose_angle - off - whisker_arc;
-            rotate([0, 0, start])
-                translate([0, 0, front_trim_h - whisker_groove_d])
-                    rotate_extrude(angle = whisker_arc)
-                        translate([screw_r - 3 + i*2.5, 0])
-                            square([whisker_groove_w, whisker_groove_d + 1]);
-        }
-}
-
+// Until 2026-12-05 this carried a nose at the chin, three whisker grooves
+// either side of it, and seven screw holes, the eighth being under the nose.
+// The nose meant the trim could only print face up, with its inner band, the
+// part that presses on the glass, standing 1.62 mm up over support, and that
+// support could not be got off the printed part. So the kitten face moved
+// off the trim: it is now the retro case's ring exactly, printed face down
+// on the bed with no support, in a colour of its own.
 module front_trim() {
     total_h = front_trim_h + rabbet_depth;
     difference() {
@@ -1013,23 +963,14 @@ module front_trim() {
                     cylinder(d=outer_dia, h=rabbet_depth);
                     cylinder(d=panel_diameter, h=rabbet_depth);
                 }
-            nose();
         }
-        translate([0,0,-rabbet_depth-1]) cylinder(d=retention_opening, h=total_h+2);
-        // Seven screws, not eight. The nose stands on the screw ring at
-        // nose_angle and caps that hole with 2.6mm of solid, so the screw
-        // could never be fitted -- and a hole that cannot take a screw is
-        // worse than no hole, because it reads as a moulding defect under
-        // the nose. The eighth is not cut at all. The shell keeps all eight
-        // posts: an unused boss is invisible and keeps that part identical
-        // to the retro build it was copied from.
+        translate([0,0,-rabbet_depth-1])
+            cylinder(d=retention_opening, h=total_h+2);
         for (i = [0:n_screws-1]) {
             a = i * 360/n_screws;
-            if (ang_gap(a, nose_angle) > 1)
-                translate([screw_r*cos(a), screw_r*sin(a), -rabbet_depth-1])
-                    cylinder(d=screw_clear_dia, h=total_h+2);
+            translate([screw_r*cos(a), screw_r*sin(a), -rabbet_depth-1])
+                cylinder(d=screw_clear_dia, h=total_h+2);
         }
-        whisker_grooves();
     }
 }
 

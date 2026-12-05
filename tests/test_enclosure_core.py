@@ -65,7 +65,7 @@ FULL_3MF_SCRIPTS = {"Kitten Enclosure Two-Tone": "make-3mf.py"}
 # Print files for the parts every case shares. Each full design's folder ships
 # them, and they must be the same shape in every folder (compared by volume
 # and extent: two exports of one model differ in triangulation, not shape).
-SHARED_PRINTS = ["back_plate", "retainer", "usbc_gauge", "antenna_socket_gauge",
+SHARED_PRINTS = ["back_plate", "retainer", "front_trim", "usbc_gauge", "antenna_socket_gauge",
                  "antenna_mount", "antenna_mount_sma", "antenna_mount_twin_8", "antenna_mount_twin_11",
                  "antenna_mount_twin_cover_8", "antenna_mount_twin_cover_11",
                  "antenna_mount_twin_cover_text_8", "antenna_mount_twin_cover_text_11",
@@ -98,6 +98,10 @@ CORE = {
     "shell",
     # the display clamp, and the same keyed ring as it prints (2026-10-29)
     "retainer", "retainer_print",
+    # the front trim (2026-12-05): the kitten's had a nose, whisker grooves
+    # and seven screws, and printed face up over support that could not be
+    # removed, so it is now the retro's ring in every case
+    "front_trim",
     # the front stack placed on the shell, for the pictures and checks (2026-10-29)
     "front_stack_placed",
     # Cooling is NOT shared: the retro case vents through nine side slots
@@ -151,8 +155,6 @@ CORE = {
 # module that quietly diverges is exactly the thing this test exists to catch.
 COSMETIC = {
     "shell_body": "same cylinder, posts, rails and fan; rivets, ribs and side slots vs ears",
-    "front_trim": "same screw ring; the kitten adds a nose and whisker grooves, "
-                  "and omits the one screw the nose sits on",
     "stand":      "wholly different: a plinth with paws and a tail vs a plain base",
 }
 

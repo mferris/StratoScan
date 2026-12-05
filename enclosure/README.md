@@ -7,7 +7,7 @@ and identical fasteners, so a build can be moved from one to the other.
 | | |
 |---|---|
 | [Retro Radar Enclosure](Retro%20Radar%20Enclosure/) | The original: ribbed, riveted, ship's-instrument look. Printed and validated. |
-| [Kitten Enclosure Two-Tone](Kitten%20Enclosure%20Two-Tone/) | The round display as a cat's face — ears, whisker-dot speaker grilles, a nose on the bezel, and a stand with white paws, black toes and a black tail with a white tip. |
+| [Kitten Enclosure Two-Tone](Kitten%20Enclosure%20Two-Tone/) | The round display as a cat's face — ears, whisker-dot speaker grilles, and a stand with white paws, black toes and a black tail with a white tip. |
 
 Neither has the old antenna turret. Both take the same bolt-on antenna mount,
 screwed into brass inserts in the back plate, with the coax coming up through
@@ -26,9 +26,10 @@ mount — is character-for-character identical in both `.scad` files, and all
 115 shared parameters carry the same values. A back plate printed for one unit
 fits the other; rendered from either file it is the same 15,474-triangle mesh.
 
-Only three modules differ, and only outside: `shell` (rivets and ribs vs ears),
-`front_trim` (the kitten adds a nose and whisker grooves, and omits the one
-screw the nose sits on) and `stand`.
+Only two modules differ, and only outside: `shell` (rivets and ribs vs ears)
+and `stand`. The front trim differed too until 2026-12-05, when the kitten's
+lost its nose and whisker grooves: the support under its inner band could
+not be removed, so it is now the retro's ring, shared like the back.
 
 This is enforced, because drift here is invisible — both files still render,
 and both still pass their own `checks.scad`. It went wrong once already: the

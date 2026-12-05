@@ -44,8 +44,10 @@ the collar stands in front of the cradle, and the front trim carries it:
   shell's front edge, in the shelf's gap at the bottom, into the case below
   the retainer. That slot is the only change to the shell.
 
-The trim is the kitten's own part, not a shared one, and its seven screws
-hold the collar too. The stand is the kitten's, unchanged: the head still
+The trim is the kitten's, and its eight screws hold the collar too. Since
+2026-12-05 the kitten's trim is the retro case's plain ring, with no nose
+or whisker grooves and all eight screw holes, so this is that ring with the
+flange. The stand is the kitten's, unchanged: the head still
 drops into its cradle, and the collar comes no nearer the stand than 3 mm.
 
 The collar runs from the left cheek to the right one, about 116° of the
@@ -71,7 +73,7 @@ and white as filament 2**.
 |---|---|---|
 | Head | white | `kitten-head-dials-twotone.3mf` |
 | Inner ears | black | the same file |
-| Face (the trim, with its nose) | white | `front_trim_dials.stl` |
+| Face (the trim) | white | `front_trim_dials.stl` |
 | Collar | cherry red | `collar_twotone.3mf` |
 | Lettering and the two studs | white | the same file |
 | RANGE knob | white | `../Retro Radar with Dials/knob.stl` |
@@ -94,7 +96,7 @@ glows.
 | `kitten-head-dials-twotone.3mf` | The head with the wires' slot, its inner ears in a second colour | Replaces `kitten-head-twotone.3mf`: `shell_head_dials` on filament 1 and `shell_inner_ears` on filament 2. Print it as the [kitten's two-colour head](../Kitten%20Enclosure%20Two-Tone/README.md#the-inner-ears-in-a-second-colour); the slot, under the chin, is nowhere near the ears and changes nothing in how it prints. |
 | `shell_head_dials.stl`, `shell_inner_ears.stl` | The same as separate meshes | `shell_inner_ears.stl` is the kitten folder's file, exported here unchanged so the 3MF's builder finds it. |
 | `shell_dials.stl` | The head in one colour, with the slot | Replaces `shell.stl`. Print it the same way, in ASA. |
-| `front_trim_dials.stl` | The kitten's trim with the collar's flange | Replaces `front_trim.stl`. Face up, rabbet and flange on the bed, as the kitten's trim prints, with support under the inner band only ([the kitten's README](../Kitten%20Enclosure%20Two-Tone/README.md#the-trim-prints-face-up)). The flange's countersinks open on the bed at 45°, its wire channel leans at 45° and the button's pocket opens upward, so none of them needs support. |
+| `front_trim_dials.stl` | The kitten's trim with the collar's flange | Replaces `front_trim.stl`. Prints face down, as the kitten's trim now does ([the kitten's README](../Kitten%20Enclosure%20Two-Tone/README.md#the-trim-has-no-nose-2026-12-05)): the trim's face and the flange's front are one plane, on the bed. The file is exported face up, so turn it over in the slicer. Face down, the flange's countersinks open upward, its wire channel leans at 45°, and the button's 16.6 mm pocket opens on the bed under a 1.62 mm roof. Sliced this way up on 2026-12-05, the only support is a small tree inside that pocket (below): it is hidden behind the collar, but it has to come out for the button's nut to seat, so pick it out of the pocket before fitting the button. |
 | `collar_twotone.3mf` | The collar, with its lettering and two studs in a second colour | Face down, no support. The inlay is the first 0.6 mm. Use the [two-colour settings](../Retro%20Radar%20with%20Dials/README.md#lettering-in-two-colours-print-settings), and print the coupon first. |
 | `test_lettering_collar.3mf` | A two-colour test coupon: a 1.2 mm slice of the collar's face round each word, with its lettering | About 5 minutes, face down. |
 | `collar.stl`, `collar_text.stl` | The collar and its inlay as separate meshes | For a printer without two colours. |
@@ -106,18 +108,23 @@ The collar is 228 mm across and fits a 256 mm bed: it slices on an X1C
 profile. The trim with its flange is 223 x 247 mm, also under 256, but
 Bambu Studio would not place it on the X1C profile ("no object is fully
 inside the print volume"), most likely because of that profile's excluded
-corner (18 x 28 mm, front left); it places on the H2D.
+corner (18 x 28 mm, front left); it places on the H2D. (On 2026-12-05 it
+still would not place on the X1C with that corner cleared, so the corner
+may not be the reason.)
 
 Sliced in Bambu Studio 2.08's command line on 2026-11-01 (0.20 mm Standard,
-Bambu ASA, tree supports at 30°). The figures are approximate: they move by
-a minute or two and a gram or so with where the part sits on the plate.
+Bambu ASA, tree supports at 30°). The trim was sliced again face down on
+2026-12-05, in Bambu Studio 2.09's command line with the same settings, on
+the H2S profile, because the H2D's would not map the one filament to an
+extruder in the command line. The figures are approximate: they move by a
+minute or two and a gram or so with where the part sits on the plate.
 
 | File | Profile | Support | Time | Filament |
 |---|---|---|---|---|
 | `collar_twotone.3mf` | X1C, with the [two-colour settings](../Retro%20Radar%20with%20Dials/README.md#lettering-in-two-colours-print-settings) | none | about 1 h | about 29 g + 0.7 g |
 | `test_lettering_collar.3mf` | X1C, the same settings | none | about 5 min | about 1.6 g |
 | `collar.stl` | X1C, Standard | none | about 1 h | about 29 g |
-| `front_trim_dials.stl` | H2D, Standard | 1.7 cm³, all under the inner band, as the kitten's trim | about 1 h 25 min | about 39 g |
+| `front_trim_dials.stl` | H2S, Standard, face down | 0.3 cm³, all inside the button's pocket (face up it was 3.7 cm³ on the same profile, under the inner band) | about 1 h 13 min | about 39 g |
 | `kitten-head-dials-twotone.3mf` | — | — | — | — |
 
 The head's two-colour file isn't sliced here: the H2D profile's command
@@ -179,7 +186,8 @@ case.
 5. Build the head as for the kitten case: speakers, retainer, display.
 6. Put the trim on, laying the wires into the slot in the shell's front
    edge under the chin, so they drop into the case below the retainer, and
-   screw the trim down with its seven screws.
+   screw the trim down with its eight screws. The eighth, at the bottom
+   (270°), is new since 2026-12-05: its post in the shell needs an insert.
 7. With the back plate off, crimp the eight wires into the one 2 × 5
    housing, in the Retro with Dials' Wire table's order, now that they are
    through the channel and the slot (a housing won't pass the 3 mm
@@ -190,7 +198,10 @@ case.
 
 To take the trim off later, pull the knob off first: its skirt stands
 within 9 mm of the trim screw at 315° (lower right), and a driver can't
-reach that screw past it.
+reach that screw past it. The screw at 270° sits 7 mm inside the collar's
+inner edge, which stands 17.5 mm proud: a driver reaches it if its shaft
+is longer than about 20 mm, so that the handle clears the collar, as any
+ordinary screwdriver's is.
 
 Work on the back with the head in its stand. The collar stands 17.5 mm
 proud of the face and the knob 36 mm, so the head can't lie face down on a
@@ -219,8 +230,8 @@ face round the bushing so the nut reaches, as on the Retro with Dials.
 volume, as the other cases' checks do. They check that:
 
 - the collar and the trim touch only face to face, the collar stays 2 mm
-  off the trim's rim and clear of the nose, and the flange fills none of the
-  whisker grooves and leaves the trim's seven screw holes open;
+  off the trim's rim, and the flange leaves all eight of the trim's screw
+  holes open;
 - the flange closes the collar's cavity, and over the paws, where both come
   in, none of the flange shows past the collar;
 - in the stand, nothing the collar adds meets the stand; the collar clears

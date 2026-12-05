@@ -24,7 +24,7 @@ $fs = 0.4;
 $fa = 0.5;
 outer_dia=223.34; shell_depth=61; wall=3; lip_height=6; shelf_h=2;
 screw_r=106.67; n_screws=8; post_od=9;
-screw_clear_dia=3.4; nose_angle=270; front_trim_h=4;
+screw_clear_dia=3.4; front_trim_h=4;
 back_plate_t=3; ant_mount_y=81; ant_stub_len=30; ant_barrel_len=14; ant_socket_dia=33; ant_socket_depth=8;
 speaker_bracket_depth=15; speaker_d=45;
 cradle_id=outer_dia+2; cradle_od=cradle_id+26; arm_gap=26; arm_w=16;
@@ -179,63 +179,28 @@ else if (check=="claws_stand_proud") {
 else if (check=="paws_vs_tail")     { intersection() { part_stand_paws(); part_stand_tail(); } }
 else if (check=="body_vs_paws")     { intersection() { part_stand_body(); part_stand_paws(); } }
 else if (check=="tail_vs_tip")      { intersection() { part_stand_tail(); part_stand_tail_tip(); } }
-// The whiskers have to sit in the band between the nose and the screw holes
-// either side of it. The first version of them missed by ninety degrees and
-// printed before anyone noticed, so both ends of that band are now pinned.
-else if (check=="whisker_vs_screws") {
+// The trim must have a clear M3 hole at every one of the eight screws, as
+// the retro's does: an M3 clearance shank (3.2mm) at each screw position
+// meets no trim. Until 2026-12-05 the kitten's trim had a nose over the
+// eighth hole and left that hole out; with the nose gone the hole is back,
+// and this is the retro's trim_screws_pass, so anything put back on the
+// trim that closes a hole fails here.
+else if (check=="trim_screws_pass") {
   intersection() {
-    whisker_grooves();
+    front_trim();
     for (i=[0:n_screws-1]) { a=i*360/n_screws;
-      translate([screw_r*cos(a), screw_r*sin(a), -5])
-        cylinder(d=screw_clear_dia, h=20); }
+      translate([screw_r*cos(a), screw_r*sin(a), -10]) cylinder(d=3.2, h=30); }
   }
 }
-else if (check=="whisker_vs_nose") {
-  intersection() { whisker_grooves(); nose(); }
-}
-// ...and that they are actually beside the NOSE. An intersection can only
-// prove two things do not touch; it cannot prove a feature is in the right
-// place, which is exactly how six grooves reached a printed part on the
-// wrong side of the face. This one is a difference: the grooves must lie
-// entirely within a wedge centred on the nose, so it comes out empty only
-// while every one of them is where it belongs.
-else if (check=="whisker_off_nose") {
-  // 270 is written out rather than taken from nose_angle on purpose. Sharing
-  // the variable makes this vacuous: move nose_angle and the wedge follows
-  // the grooves, so the two stay aligned and the check passes wherever they
-  // both went. This number is where nose() actually puts itself --
-  // translate([0, -screw_r, ..]), straight down -- so if the whiskers ever
-  // leave the nose again, they leave the wedge too.
-  difference() {
-    whisker_grooves();
-    rotate([0,0,270-45]) rotate_extrude(angle=90)
-      translate([0,-10]) square([200,30]);
-  }
-}
-// The hole under the nose must not be cut at all. Proving a hole is ABSENT
-// needs a difference, not an intersection: a probe filling the hole's
-// footprint through the bezel, minus the trim, must come out empty -- there
-// is no void for it to find.
-else if (check=="nose_screw_removed") {
-  // Kept strictly inside the bezel's own thickness. A probe that overhangs
-  // the part finds the air beyond it and reports that as a hole -- the first
-  // version of this reached 1mm below the rabbet and "failed" on 11mm3 of
-  // nothing.
-  difference() {
-    translate([screw_r*cos(270), screw_r*sin(270), 0.2])
-      cylinder(d=screw_clear_dia - 0.2, h=front_trim_h - 0.4);
+// ...and its positive control: the same eight shanks turned 22.5 degrees,
+// between the holes, do meet the trim. An empty result above is also what
+// probes in the wrong place, or a front_trim() that failed to evaluate,
+// would give.
+else if (check=="trim_screw_probe_bites") {
+  intersection() {
     front_trim();
-  }
-}
-// ...and the paired positive control, in the canary group below, because an
-// empty result above would also be what a probe in the wrong place, or a
-// front_trim() that failed to evaluate, produces. This one must find a real
-// hole at a normal position.
-else if (check=="other_screws_present") {
-  difference() {
-    translate([screw_r*cos(225), screw_r*sin(225), 0.2])
-      cylinder(d=screw_clear_dia - 0.2, h=front_trim_h - 0.4);
-    front_trim();
+    for (i=[0:n_screws-1]) { a=i*360/n_screws + 180/n_screws;
+      translate([screw_r*cos(a), screw_r*sin(a), -10]) cylinder(d=3.2, h=30); }
   }
 }
 // ---- Removable back plate --------------------------------------------
