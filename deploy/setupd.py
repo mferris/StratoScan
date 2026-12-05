@@ -2499,7 +2499,13 @@ def tailscale_funnel(enabled):
             p = run(["/usr/bin/curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
                      "--path-as-is", "-X", "POST", "-H", "Content-Length: 0",
                      f"http://127.0.0.1:8085{path}"], timeout=15)
-            if p.stdout.strip() != b"404":
+            # 404 for a path refused by name, 400 for one refused as
+            # ambiguous (a dot segment, or still encoded after one decode):
+            # both are refusals. Since the gateway started answering 400 for
+            # dot segments (d82c340, #98, 2026-11-04) this guard, which
+            # wanted 404 for every probe, kept every new public page off; the
+            # installer's own check already took both (#48, 2026-12-05).
+            if p.stdout.strip() not in (b"400", b"404"):
                 raise Err("funnel_guard_failed",
                           f"gateway did not refuse {path} (got {p.stdout.decode()})")
         # Clear any existing serve config first. Renaming the node (which
