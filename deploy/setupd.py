@@ -498,10 +498,17 @@ def restart_readsb_or_rollback(previous):
 # -------------------------------------------------------------------- wifi
 
 def nm_active_wifi_uuid():
-    p = run([NMCLI, "-t", "-f", "UUID,TYPE,DEVICE", "connection", "show", "--active"])
-    for line in p.stdout.decode().splitlines():
-        parts = line.split(":")
+    """The home network wlan0 is on, to go back to if a change fails; None
+    when it is on none, or on the setup network (#112, 2026-12-05). Going
+    "back" to the setup network by bringing its profile up and then, finding
+    no router behind it, raising it afresh took it away from the phone twice;
+    with None, wifi_rollback raises it once."""
+    p = run([NMCLI, "-t", "-f", "UUID,TYPE,DEVICE,NAME", "connection", "show", "--active"])
+    for line in p.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.split(":", 3)
         if len(parts) >= 3 and parts[1] == "802-11-wireless" and parts[2] == "wlan0":
+            if len(parts) == 4 and parts[3] == HOTSPOT_PROFILE:
+                return None
             return parts[0]
     return None
 
@@ -592,7 +599,26 @@ def write_pending(rec):
     # the web tier asks through the "pending" verb. A file of root's that
     # the web tier's group could write was also one it could set the time
     # on, which is what net-watchdog's reboot marker must never be.
+    # With this boot's id (#112 review, 2026-12-05), so net-watchdog can
+    # tell a record from before a power cut by the kernel's word rather than
+    # the wall clock, which a unit with no RTC cell gets back wrong.
+    rec = dict(rec)
+    bid = boot_id()
+    if bid:
+        rec["bootId"] = bid
     atomic_write(PENDING, json.dumps(rec), mode=0o640)
+
+
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
+
+
+def boot_id():
+    """The kernel's id for this boot, or None."""
+    try:
+        with open(BOOT_ID) as f:
+            return f.read(256).strip() or None
+    except OSError:
+        return None
 
 
 def read_pending():
@@ -641,6 +667,88 @@ def connectivity_ok():
     if ping.returncode != 0:
         return False, "wifi_gateway_unreachable"
     return True, None
+
+
+# Waiting for the router after a join (#112, 2026-12-05). connectivity_ok
+# above sends one ping, straight after `nmcli connection up` returns, and a
+# join used to be rolled back when that one ping went unanswered. On a new
+# unit whose router answered every other device, every join from the setup
+# page and the panel ended "the router did not respond": the first moments
+# after the radio switches from the setup network to the home one are when a
+# ping is likeliest to be lost (ARP not yet resolved, the chip still settling).
+# So a join now waits for the router for up to GATEWAY_WAIT_S, asking every
+# GATEWAY_POLL_S. Two answers count, and only these:
+#   - a ping, sent out of wlan0 (-I), so a unit with Ethernet plugged in
+#     tests the link it just joined and not the cable;
+#   - the router's entry in wlan0's neighbour table reaching REACHABLE,
+#     which needs the router to have answered the kernel's own ARP question
+#     (the pings ask it): a router that drops pings but is there.
+# NetworkManager's CONNECTIVITY is not asked. Nothing here sets a checking
+# URI, and without one it says "full" whenever there is a default route,
+# which is exactly the half-working join this check exists to catch.
+# A wrong password fails inside `nmcli connection up`, before any of this,
+# so the wait never slows that answer down.
+GATEWAY_WAIT_S = 30
+GATEWAY_POLL_S = 2
+GATEWAY_ADDR_WAIT_S = 10            # for DHCP's address and its gateway
+IP = "/bin/ip"
+
+
+def _neighbour_reachable(gw, iface="wlan0"):
+    try:
+        p = run([IP, "neigh", "show", gw, "dev", iface], timeout=10)
+    except Err:
+        return False
+    return p.returncode == 0 and b"REACHABLE" in p.stdout
+
+
+def gateway_answers(wait_s=GATEWAY_WAIT_S, iface="wlan0"):
+    """(True, None) once the router on `iface` answers; otherwise (False,
+    why): wifi_no_ip, wifi_no_gateway or wifi_gateway_unreachable."""
+    start = time.monotonic()
+
+    def field(name):
+        # A slow NetworkManager (common just after the AP-to-station switch)
+        # reads as "nothing yet", so the loops' own retries and deadlines
+        # apply and the join's rollback still runs; an Err escaping here
+        # would skip it.
+        try:
+            p = run([NMCLI, "-t", "-f", name, "device", "show", iface], timeout=10)
+        except Err:
+            return ""
+        return p.stdout.decode("utf-8", "replace").strip().split(":", 1)[-1]
+
+    for want, code in (("IP4.ADDRESS", "wifi_no_ip"), ("IP4.GATEWAY", "wifi_no_gateway")):
+        tries = GATEWAY_ADDR_WAIT_S // GATEWAY_POLL_S + 1
+        for i in range(tries):
+            value = field(want)
+            if value and (want != "IP4.ADDRESS" or "/" in value):
+                break
+            if i == tries - 1 or time.monotonic() - start >= GATEWAY_ADDR_WAIT_S:
+                return False, code
+            time.sleep(GATEWAY_POLL_S)
+    gw = field("IP4.GATEWAY")
+    if not gw:
+        return False, "wifi_no_gateway"
+    tries = wait_s // GATEWAY_POLL_S + 1
+    for i in range(tries):
+        try:
+            if run(["/bin/ping", "-I", iface, "-c", "1", "-W", "2", gw], timeout=10).returncode == 0:
+                return True, None
+        except Err:
+            pass
+        if _neighbour_reachable(gw, iface):
+            return True, None
+        if i == tries - 1 or time.monotonic() - start >= wait_s:
+            break
+        time.sleep(GATEWAY_POLL_S)
+    return False, "wifi_gateway_unreachable"
+
+
+def gateway_worst_s():
+    """The longest gateway_answers can take, every command at its limit."""
+    addr = 2 * (GATEWAY_ADDR_WAIT_S + 10 + GATEWAY_POLL_S)
+    return addr + 10 + GATEWAY_WAIT_S + 10 + 10 + GATEWAY_POLL_S
 
 
 # Where NetworkManager keeps the profiles it saves: root's, mode 0600.
@@ -730,27 +838,36 @@ def wifi_psk_by_keyfile(profile, psk):
     return False
 
 
-def wifi_connect(ssid, psk, hidden=False):
+def wifi_connect(ssid, psk, hidden=False, confirm=False):
     """Add a candidate profile and try it, without disturbing the working one.
 
     The existing profile is never edited or deleted. If anything goes wrong
     -- wrong password, out of range, no DHCP, power cut -- the device still
     has its old network to fall back to, and pending.json (written and
     fsynced BEFORE the first mutation) tells the reconciler to put it back.
+
+    With `confirm`, a join that works is kept in this same call, under the
+    same lock (#112, 2026-12-05). The radar's screen, the setup network and
+    the app all ask for that: none of them can confirm from the new network
+    the way a browser on the LAN does, and confirming in a second call left a
+    gap in which net-watchdog could roll the join back, while the screen said
+    "Connected".
     """
     ssid = v_ssid(ssid)
     psk = v_psk(psk)
     _SECRETS.append(psk or "")
 
     known_good = nm_active_wifi_uuid()
-    write_pending({
+    started = time.time()
+    record = {
         "kind": "wifi",
-        "startedAt": time.time(),
-        "deadline": time.time() + CONFIRM_WINDOW_S,
+        "startedAt": started,
+        "deadline": started + CONFIRM_WINDOW_S,
         "knownGoodUuid": known_good,
         "candidate": CANDIDATE_PROFILE,
         "ssid": ssid,
-    })
+    }
+    write_pending(record)
 
     with contextlib.suppress(Exception):
         nm_delete_profile(CANDIDATE_PROFILE)
@@ -795,22 +912,97 @@ def wifi_connect(ssid, psk, hidden=False):
         run([NMCLI, "connection", "modify", CANDIDATE_PROFILE,
              "wifi-sec.psk", psk], timeout=20, check=True)
 
-    up = run([NMCLI, "connection", "up", CANDIDATE_PROFILE], timeout=60)
-    if up.returncode != 0:
-        err = redact(up.stderr.decode("utf-8", "replace")).lower()
-        reason = ("wifi_auth_failed" if "secrets" in err or "password" in err
-                  else "wifi_ssid_not_found" if "not found" in err or "no network" in err
-                  else "wifi_failed")
+    t0 = time.time()
+    code = _try_candidate(psk)
+    if code and WIFI_JOIN_WEDGE_RESET and wifi_wedged_since(t0):
+        # The chip stopped answering during this join (#111, #112). The setup
+        # network is already down for the join, so resetting the chip now
+        # costs whoever started it nothing more; then the join is tried once
+        # again. See the notes at WIFI_JOIN_WEDGE_RESET.
+        _reset_wifi_chip(mark=False)
+        if WIFI_WEDGE_RETRY_WPA2 and _offers_wpa2(ssid) and psk:
+            with contextlib.suppress(Err):
+                run([NMCLI, "connection", "modify", CANDIDATE_PROFILE,
+                     "wifi-sec.pmf", "disable"], timeout=20)
+        t1 = time.time()
+        code = _try_candidate(psk)
+        if code and wifi_wedged_since(t1):
+            # Wedged again (#112 review, 2026-12-05). The rollback that
+            # follows has to bring back the old network or raise the setup
+            # network on this same chip, which refuses every scan until it
+            # is reset, so it is reset once more first; nothing else would
+            # on a unit not yet set up. The attempt's own reason is kept
+            # when it is about the password or the network: the line that
+            # marks a wedge comes from the WPA3 (SAE) path, which a wrong
+            # password on a WPA2/WPA3 router may log as well, and "press
+            # Join again" with the same wrong password would never work.
+            _reset_wifi_chip(mark=False)
+            if code not in WIFI_JOIN_OWN_REASONS:
+                code = "wifi_chip_wedged"
+    if code:
         wifi_rollback()
-        raise Err(reason, "")
+        raise Err(code, "")
 
-    ok, why = connectivity_ok()
-    if not ok:
-        wifi_rollback()
-        raise Err(why, "")
-
+    if confirm:
+        _promote_candidate(ssid)
+        clear_pending()
+        return {"state": "ok", "ssid": ssid}
+    # A browser on the LAN confirms from the new network. Its three minutes
+    # start now, when the join has worked, not when it began: a join that
+    # took two minutes left it one (#112, 2026-12-05).
+    record["deadline"] = time.time() + CONFIRM_WINDOW_S
+    write_pending(record)
     return {"state": "awaiting_confirm", "ssid": ssid,
-            "confirmDeadline": time.time() + CONFIRM_WINDOW_S}
+            "confirmDeadline": record["deadline"]}
+
+
+# `nmcli connection up` waits for NetworkManager, and until 2026-12-05 it was
+# killed at 60 s with nothing to catch the timeout: the error left wifi_connect
+# with pending.json still there and the setup network down until net-watchdog
+# next looked. Now nmcli is told how long to wait, and is given 15 s more.
+WIFI_UP_WAIT_S = 45
+
+
+def _up_failure(err, psk):
+    if "secrets" in err or "password" in err:
+        # NetworkManager asked for a password: with none given, that is the
+        # answer, rather than "that password was not accepted" (#112).
+        return "wifi_auth_failed" if psk else "wifi_psk_required"
+    if "not found" in err or "no network" in err:
+        return "wifi_ssid_not_found"
+    return "wifi_failed"
+
+
+def _try_candidate(psk):
+    """Bring the candidate up and wait for its router. None when it works,
+    otherwise the reason."""
+    try:
+        up = run([NMCLI, "--wait", str(WIFI_UP_WAIT_S), "connection", "up", CANDIDATE_PROFILE],
+                 timeout=WIFI_UP_WAIT_S + 15)
+    except Err:
+        return "wifi_failed"
+    if up.returncode != 0:
+        return _up_failure(redact(up.stderr.decode("utf-8", "replace")).lower(), psk)
+    try:
+        ok, why = gateway_answers()
+    except Err:
+        return "wifi_failed"
+    return None if ok else why
+
+
+def _promote_candidate(ssid):
+    # One modify, so a power cut can't leave the profile half promoted:
+    # autoconnect on but still named the candidate, which net-watchdog doesn't
+    # count as a saved network. autoconnect-retries 0: NetworkManager never
+    # runs out of reconnect attempts after a router outage (#83). By default
+    # it tries four times and then blocks the network for a while; on
+    # 2026-10-25 RDU's router re-keyed at 3 a.m., the first attempt failed,
+    # and the second, two minutes later, got back. A power cut after this and
+    # before clear_pending is safe: rollback deletes the candidate by its old
+    # name, which this profile no longer has.
+    run([NMCLI, "connection", "modify", CANDIDATE_PROFILE,
+         "connection.autoconnect", "yes", "connection.autoconnect-retries", "0",
+         "connection.id", f"fr-{ssid[:24]}"], timeout=20)
 
 
 def wifi_confirm():
@@ -819,32 +1011,100 @@ def wifi_confirm():
     pend = read_pending()
     if not pend or pend.get("kind") != "wifi":
         raise Err("nothing_pending")
-    # One modify, so a power cut can't leave the profile half promoted:
-    # autoconnect on but still named the candidate, which net-watchdog doesn't
-    # count as a saved network. autoconnect-retries 0: NetworkManager never
-    # runs out of reconnect attempts after a router outage (#83). By default
-    # it tries four times and then blocks the network for a while; on
-    # 2026-10-25 RDU's router re-keyed at 3 a.m., the first attempt failed,
-    # and the second, two minutes later, got back.
-    run([NMCLI, "connection", "modify", CANDIDATE_PROFILE,
-         "connection.autoconnect", "yes", "connection.autoconnect-retries", "0",
-         "connection.id", f"fr-{pend['ssid'][:24]}"], timeout=20)
+    _promote_candidate(pend["ssid"])
     clear_pending()
     return {"state": "ok", "ssid": pend.get("ssid")}
+
+
+# ---- a chip that wedges during a join (#111 with #112, 2026-12-05) ---------
+# On some routers (WPA2/WPA3 transition mode seen) the onboard BCM43455 fails
+# its first association, logging "brcmf_cyw_notify_ext_auth_req ... -22", and
+# then refuses every scan (-52) until it is reset (raspberrypi/linux#7730).
+# net-watchdog's reset (#111) runs only on a claimed unit with the setup
+# network down, so it never helped during first-run setup. A join now looks
+# at the kernel log for those lines after a failure, and if they are there
+# resets the chip (the same steps as wifi_reset) and tries once more.
+#
+# WIFI_WEDGE_RETRY_WPA2 makes that second try WPA2 only, with protected
+# management frames off, which should keep NetworkManager from offering SAE
+# (WPA3) to the router, so the chip's WPA3 path that wedges is not used. It
+# is off until it has been checked on a bench unit: after such a join,
+# `wpa_cli -i wlan0 status` must say key_mgmt=WPA2-PSK. If it still says SAE,
+# the other way is the 64-digit key (the PBKDF2 of the password and network
+# name), which a WPA3 join cannot use. Never for a WPA3-only network.
+WIFI_JOIN_WEDGE_RESET = True
+WIFI_WEDGE_RETRY_WPA2 = False
+WIFI_EXT_AUTH_ERROR = re.compile(r"ext_auth_req.*-22")
+WIFI_JOIN_WEDGE_MIN_ERRORS = 3
+# A join's reasons that say what is wrong with the password or the network,
+# kept over "the chip wedged" when both apply.
+WIFI_JOIN_OWN_REASONS = ("wifi_auth_failed", "wifi_psk_required", "wifi_ssid_not_found")
+
+
+def wifi_wedged_since(t0):
+    """Whether the kernel log since t0 shows the chip wedged. Never raises;
+    False when it is not a brcmfmac chip or the log can't be read."""
+    try:
+        if not os.path.isdir(os.path.join(SYS_MODULE, "brcmfmac")):
+            return False
+        p = run([JOURNALCTL, "-k", "--since", f"@{int(t0)}", "--no-pager", "-o", "cat"], timeout=30)
+        if p.returncode != 0:
+            return False
+        lines = p.stdout.decode("utf-8", "replace").splitlines()
+    except Exception:
+        return False
+    if any(WIFI_EXT_AUTH_ERROR.search(line) for line in lines):
+        return True
+    return sum(1 for line in lines if WIFI_SCAN_ERROR.search(line)) >= WIFI_JOIN_WEDGE_MIN_ERRORS
+
+
+def _offers_wpa2(ssid):
+    """Whether a fresh scan shows `ssid` offering WPA2 (or WPA1) besides
+    anything else. Fresh, because a wedged chip scanned nothing."""
+    try:
+        p = run([NMCLI, "-t", "-f", "SSID,SECURITY", "device", "wifi", "list", "--rescan", "yes"],
+                timeout=30)
+    except Err:
+        return False
+    for line in p.stdout.decode("utf-8", "replace").splitlines():
+        parts = nm_fields(line)
+        if len(parts) >= 2 and parts[0] == ssid and re.search(r"\bWPA[12]\b", parts[1]):
+            return True
+    return False
+
+
+def wifi_connect_worst_s():
+    """The longest wifi_connect can take, every command at its limit: making
+    the profile, two tries each with its wait for the router, the kernel log
+    read twice, a chip reset between them and another after the second, and
+    a rollback."""
+    prep = 20 + 20 + 20 + 20 + 20 + 20 + 20 + 20       # delete, add, modify, keyfile, load, read back, fallback
+    one_try = WIFI_UP_WAIT_S + 15 + gateway_worst_s()
+    rollback = 20 + one_try + hotspot_start_worst_s()
+    return prep + 2 * one_try + 2 * 30 + 30 + 20 + 2 * reset_chip_worst_s() + rollback
 
 
 def wifi_rollback():
     """Undo an unconfirmed change. Must never itself throw."""
     pend = read_pending()
+    # First: deleting the candidate also ends an activation a killed nmcli
+    # left running in NetworkManager.
     with contextlib.suppress(Exception):
         nm_delete_profile(CANDIDATE_PROFILE)
+    ok = False
     if pend and pend.get("knownGoodUuid"):
         with contextlib.suppress(Exception):
-            run([NMCLI, "connection", "up", pend["knownGoodUuid"]], timeout=45)
+            run([NMCLI, "--wait", str(WIFI_UP_WAIT_S), "connection", "up", pend["knownGoodUuid"]],
+                timeout=WIFI_UP_WAIT_S + 15)
+        # As patient as a join (#112, 2026-12-05): one lost ping here took a
+        # unit off the home network it had just got back onto, to its setup
+        # network.
+        with contextlib.suppress(Exception):
+            ok, _ = gateway_answers()
+    else:
+        with contextlib.suppress(Exception):
+            ok, _ = connectivity_ok()
     clear_pending()
-    ok = False
-    with contextlib.suppress(Exception):
-        ok, _ = connectivity_ok()
     if not ok:
         # Last resort: make the device reachable by its own hotspot rather
         # than leaving it dark. This is the path that turns "unrecoverable
@@ -1337,32 +1597,60 @@ def wifi_reset():
     if last is not None and 0 <= time.time() - last < MIN_WIFI_RESET_INTERVAL_S:
         return {"reset": None, "errors": errors,
                 "why": f"the last reset was {int(time.time() - last)}s ago"}
-    _touch_mark(WIFI_RESET_MARK)
+    r = _reset_wifi_chip()
+    r["errors"] = errors
+    return r
+
+
+def _reset_wifi_chip(mark=True):
+    """The reset itself: the radio off and on, and the driver reloaded when
+    the chip still refuses a scan. wifi_reset calls it once its own checks
+    say a reset is due, and touches the mark that net-watchdog's interval
+    counts. A join calls it directly (#112, 2026-12-05), with the setup
+    network already down, and leaves that mark alone (mark=False; #112
+    review, 2026-12-05): a join is started by a person, not a loop, and a
+    join's reset that held the watchdog's own off for ten minutes left a
+    claimed unit whose chip wedged again on the way back off its home
+    network for that long."""
+    if mark:
+        _touch_mark(WIFI_RESET_MARK)
     _touch_mark(wifi_radio_mark())
     with contextlib.suppress(Err):
         run([NMCLI, "radio", "wifi", "off"], timeout=20)
     time.sleep(WIFI_RADIO_OFF_S)
     radio = wifi_radio_on()
     if radio and not _still_wedged(time.time()):
-        return {"reset": "radio", "errors": errors, "scanning": True, "radio": True}
+        return {"reset": "radio", "scanning": True, "radio": True}
     back = reload_wifi_driver()
     if not radio:
         radio = wifi_radio_on()
     # Counted from here, with wlan0 back: scans that failed while the old
     # driver was going away must not count against the new one.
     scanning = back and radio and not _still_wedged(time.time())
-    return {"reset": "driver", "errors": errors, "wlan0": back, "scanning": scanning,
-            "radio": radio}
+    return {"reset": "driver", "wlan0": back, "scanning": scanning, "radio": radio}
+
+
+def _radio_on_worst_s():
+    return WIFI_RADIO_TRIES * (20 + 15) + (WIFI_RADIO_TRIES - 1) * WIFI_RADIO_RETRY_S
+
+
+def reset_chip_worst_s():
+    """The longest _reset_wifi_chip can take, every command at its timeout."""
+    radio_on = _radio_on_worst_s()
+    still = WIFI_SETTLE_S + WIFI_SCAN_TRIES * 15 + (WIFI_SCAN_TRIES - 1) * WIFI_SCAN_RETRY_S + 30
+    reload_ = 30 + 30 + WIFI_IFACE_WAIT_S + 30 + WIFI_IFACE_WAIT_S
+    return 20 + WIFI_RADIO_OFF_S + radio_on + still + reload_ + radio_on + still
 
 
 def wifi_reset_worst_s():
     """The longest wifi_reset can take, every command at its timeout."""
-    radio_on = WIFI_RADIO_TRIES * (20 + 15) + (WIFI_RADIO_TRIES - 1) * WIFI_RADIO_RETRY_S
-    still = WIFI_SETTLE_S + WIFI_SCAN_TRIES * 15 + (WIFI_SCAN_TRIES - 1) * WIFI_SCAN_RETRY_S + 30
-    reload_ = 30 + 30 + WIFI_IFACE_WAIT_S + 30 + WIFI_IFACE_WAIT_S
-    return (15 + radio_on + 15 + 30                  # the radio's mark, hotspot_state, the log
-            + 20 + WIFI_RADIO_OFF_S + radio_on + still
-            + reload_ + radio_on + still)
+    return (15 + _radio_on_worst_s() + 15 + 30      # the radio's mark, hotspot_state, the log
+            + reset_chip_worst_s())
+
+
+def hotspot_start_worst_s():
+    """The longest hotspot_start can take, every command at its timeout."""
+    return 15 + _radio_on_worst_s() + 20 + 45 + 20
 
 
 # --------------------------------------------------------- location/airport
@@ -2440,7 +2728,8 @@ def reset_full():
 
 VERBS = {
     "wifi_scan": lambda p: wifi_scan(),
-    "wifi_connect": lambda p: wifi_connect(p.get("ssid"), p.get("psk"), bool(p.get("hidden"))),
+    "wifi_connect": lambda p: wifi_connect(p.get("ssid"), p.get("psk"), bool(p.get("hidden")),
+                                           confirm=p.get("confirm") is True),
     "wifi_confirm": lambda p: wifi_confirm(),
     "wifi_rollback": lambda p: wifi_rollback(),
     "hotspot_start": lambda p: hotspot_start(),

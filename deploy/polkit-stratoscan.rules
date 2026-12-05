@@ -17,8 +17,10 @@
 //
 // NetworkManager's rule, and its defaults for an active local session, let
 // the same user add, change and bring up network profiles with no password:
-// join the radar to another WiFi network, or share one, which the on-screen
-// setup asks the admin password for (SR-11). Everything but a scan needs an
+// join the radar to another WiFi network, or share one. The on-screen setup
+// makes those changes through setupd, which keeps the old network to go back
+// to; since #112 (2026-12-05) it asks no admin password for them, but going
+// round setupd would lose that way back. Everything but a scan needs an
 // administrator here too.
 //
 // Nothing on a radar uses PackageKit, or NetworkManager through polkit, as

@@ -217,6 +217,73 @@ def is_claimed():
         return False    # unreadable or absent => treat as not yet set up
 
 
+# How long an unconfirmed WiFi change is left alone (#112, 2026-12-05). This
+# rolled back every record it found, whatever its deadline, so a browser on
+# the LAN that joined a network and was about to confirm it could lose it to
+# the watchdog's next tick. A record now stays until its deadline (setupd
+# sets it CONFIRM_WINDOW_S after the join worked), unless it is from before
+# this boot, has no usable times, or is older than PENDING_MAX_AGE_S, which
+# is longer than any join (setupd.wifi_connect_worst_s) and its window. While
+# setupd is still joining it holds its change lock, and a rollback asked for
+# then is refused as busy.
+PENDING_MAX_AGE_S = 45 * 60
+
+
+def boot_time(path="/proc/stat"):
+    """When this boot began, by the kernel's btime; None if unreadable."""
+    try:
+        for line in (read_small(path) or "").splitlines():
+            if line.startswith("btime "):
+                return float(line.split()[1])
+    except Exception:
+        pass
+    return None
+
+
+BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
+
+
+def current_boot_id(path=BOOT_ID_PATH):
+    """The kernel's id for this boot, or None if unreadable."""
+    try:
+        v = (read_small(path, 256) or "").strip()
+    except Exception:
+        return None
+    return v or None
+
+
+def pending_due(rec, now=None, booted=None, boot_id=None):
+    """Whether an unconfirmed WiFi change should be rolled back now.
+
+    Which boot a record is from is told by the kernel's boot_id, which
+    setupd writes into it (#112 review, 2026-12-05), and not by comparing
+    its start with the boot time: both come from the wall clock, and a unit
+    with no RTC cell comes back from a power cut with its clock behind until
+    NTP syncs, which needs the very network the interrupted join broke. Its
+    record then looked newer than the boot and stayed for up to
+    PENDING_MAX_AGE_S, holding off #111's reset all that time. A record from
+    another boot, or with no boot_id (an older setupd's), is due at once.
+    Only when this boot's id can't be read is the boot time used instead."""
+    now = time.time() if now is None else now
+    if not isinstance(rec, dict):
+        return True
+    try:
+        started, deadline = float(rec["startedAt"]), float(rec["deadline"])
+    except Exception:
+        return True
+    if started != started or deadline != deadline:      # NaN
+        return True
+    boot_id = current_boot_id() if boot_id is None else boot_id
+    if boot_id:
+        if rec.get("bootId") != boot_id:
+            return True
+    else:
+        booted = boot_time() if booted is None else booted
+        if booted is not None and started < booted:
+            return True
+    return now > deadline or abs(now - started) > PENDING_MAX_AGE_S
+
+
 def hotspot_active():
     p = run([NMCLI, "-t", "-f", "NAME", "connection", "show", "--active"], timeout=15)
     return HOTSPOT_PROFILE in p.stdout.decode("utf-8", "replace")
@@ -1008,18 +1075,24 @@ def main():
     os.makedirs(STATE_DIR, exist_ok=True)
     check_health()
 
-    # 1. roll back anything left unconfirmed
-    # Anything at that name is rolled back, whatever it is: setupd checks the
-    # record itself. It is read here only to name the network in the journal,
-    # so never through a link, and no more than a record's worth (2026-11-15).
+    # 1. roll back anything left unconfirmed, once its time is up
+    # Anything at that name that can't be read, or has no times, is rolled
+    # back, whatever it is: setupd checks the record itself. It is read here
+    # only for its times and to name the network in the journal, so never
+    # through a link, and no more than a record's worth (2026-11-15).
     if os.path.lexists(PENDING):
         try:
-            ssid = str(json.loads(read_small(PENDING)).get("ssid"))[:64]
+            rec = json.loads(read_small(PENDING))
         except Exception:
-            ssid = "?"
-        print(f"net-watchdog: unconfirmed change to {ssid!r}; rolling back",
-              flush=True)
-        call_setupd("wifi_rollback")
+            rec = None
+        if pending_due(rec):
+            try:
+                ssid = str(rec.get("ssid"))[:64]
+            except Exception:
+                ssid = "?"
+            print(f"net-watchdog: unconfirmed change to {ssid!r}; rolling back",
+                  flush=True)
+            call_setupd("wifi_rollback")
 
     # 2. keep the device reachable
     if have_connectivity():

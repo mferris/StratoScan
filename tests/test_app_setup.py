@@ -90,10 +90,12 @@ H = hashlib.sha256(b"a phone's secret").hexdigest()
 ss.save_state({"schema": 1, "claimed": True})
 ss.join_in_background("Home", "hunter22", H, delay=0, sleep=lambda s: None)
 verbs = [v for v, _ in calls]
-check("it joins, confirms, then offers the phone's code, in that order",
-      verbs == ["wifi_connect", "wifi_confirm", "pair_offer_hash"])
-check("the WiFi password goes to setupd as given", calls[0][1] == {"ssid": "Home", "psk": "hunter22"})
-check("the offer carries only the hash", calls[2][1] == {"hash": H})
+# The join keeps itself in setupd's one call (confirm), since #112
+# (2026-12-05): a second call left a gap the watchdog could roll it back in.
+check("it joins, keeping the network in the same call, then offers the phone's code",
+      verbs == ["wifi_connect", "pair_offer_hash"])
+check("the WiFi password goes to setupd as given", calls[0][1] == {"ssid": "Home", "psk": "hunter22", "confirm": True})
+check("the offer carries only the hash", calls[1][1] == {"hash": H})
 st = ss.load_state()
 check("and records the join as done", st["join"]["state"] == "ok" and st["steps"].get("wifi") is True)
 
@@ -168,7 +170,7 @@ answers.pop("pair_offer_hash")
 
 calls.clear()
 ss.join_in_background("Home", "hunter22", None, delay=0, sleep=lambda s: None)
-check("with no code to offer, it only joins", [v for v, _ in calls] == ["wifi_connect", "wifi_confirm"])
+check("with no code to offer, it only joins", [v for v, _ in calls] == ["wifi_connect"])
 
 # ---- the hash, at each layer ---------------------------------------------------------------
 check("the server only takes a hex SHA-256", bool(ss.RE_SECRET_HASH.match(H)) and not ss.RE_SECRET_HASH.match(H.upper())

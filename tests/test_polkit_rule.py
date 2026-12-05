@@ -118,7 +118,8 @@ check(o.get("rootPk") not in ("auth_admin", "no", None) and o.get("rootTime") ==
 check(o.get("otherUnit") == "default", "other units are left alone")
 # NetworkManager: the kiosk's user is in sudo and netdev, so the stock rule
 # let it add or change a system profile, joining the radar to another network
-# quietly, which the on-screen setup asks the admin password for (SR-11).
+# quietly, around setupd and its way back to the old network (SR-11; the
+# on-screen setup asks no admin password since #112, 2026-12-05).
 check(o.get("nm") == "auth_admin", "the kiosk's user can't add or change a network profile without a password")
 check(o.get("nmControl") == "auth_admin" and o.get("nmOwn") == "auth_admin" and o.get("nmShare") == "auth_admin",
       "nor bring one up, keep one of its own, or share a network")

@@ -84,6 +84,9 @@
 </div>
 
 <div id="panels" class="hide">
+  <!-- Changes made on the radar's own screen, which asks no password (#112,
+       2026-12-05), so one nobody meant can be seen from here too. -->
+  <div class="note hide" id="screenChanges"></div>
   <!-- wifi -->
   <div class="card">
     <h2>WiFi <span class="tick hide" id="tickWifi">✓</span></h2>
@@ -358,6 +361,15 @@
 
 <script>
 let TOKEN = null, CHOSEN = null, AIRPORTS = [];
+// From hello and status (#112, 2026-12-05): the radar's host name, for the
+// address to open once it is on the home network, and whether this browser
+// is on the radar's own setup network.
+let HOSTNAME = '', VIA_SETUP = false, joinTimer = null, joinWatching = false;
+// A join started from the setup network, watched through hello (#112 review,
+// 2026-12-05): { ssid, since, timer }, or null.
+let setupJoin = null;
+const SETUP_JOIN_POLL_MS = 5000;
+const SETUP_JOIN_GIVE_UP_MS = 45 * 60 * 1000;   // past setup-server's WIFI_CONNECT_TIMEOUT_S
 const $ = id => document.getElementById(id);
 const show = (el, cls, text) => { el.className = 'msg show ' + cls; el.textContent = text; };
 const hide = el => { el.className = 'msg'; };
@@ -443,6 +455,13 @@ async function boot() {
         'The device could not show a setup code on its screen. Check the display is connected.');
     }
     $('sub').textContent = h.claimed ? 'Signed out.' : 'First-time setup.';
+    if (typeof h.hostname === 'string') HOSTNAME = h.hostname;
+    // Back on the setup network after a join that failed: say why at once,
+    // before signing in (#112, 2026-12-05).
+    if (h.join && h.join.state === 'failed' && h.join.message) {
+      show($('authMsg'), 'warn', "The radar couldn't join your WiFi: " + h.join.message +
+        ' Sign in to try again.');
+    }
   } catch (e) {
     // Without this answer the card cannot know whether to ask for a claim code.
     show($('authMsg'), 'err', e.timedOut ? 'The radar did not answer. Reload this page to try again.' : e.message);
@@ -481,9 +500,96 @@ async function refresh() {
     if (s.steps && s.steps.remote) $('tickRem').classList.remove('hide');
     $('radarName').value = s.nameIsOwn ? (s.name || '') : '';
     $('radarName').placeholder = s.name ? `${s.name} (from the home airport)` : 'From the home airport';
-    if (s.pendingChange) show($('wifiMsg'), 'warn',
+    VIA_SETUP = s.viaSetupNetwork === true;
+    // The radar picks the lines and counts the rest (#112 final review).
+    const sc = Array.isArray(s.screenChanges) ? s.screenChanges.slice(-12).reverse() : [];
+    const scHidden = Number.isInteger(s.screenChangesHidden) && s.screenChangesHidden > 0 ? s.screenChangesHidden : 0;
+    $('screenChanges').textContent = sc.length ? 'Changed on the radar\'s own screen: ' +
+      sc.map(function (r) {
+        return r.what + (r.times > 1 ? ' (' + r.times + ' times, last ' : ' (') + new Date(r.at * 1000).toLocaleString() + ')';
+      }).join('; ') + (scHidden ? '; and ' + scHidden + ' earlier change' + (scHidden === 1 ? '' : 's') : '') + '.' : '';
+    $('screenChanges').classList.toggle('hide', !sc.length);
+    joinShow(s.join);
+    if (s.pendingChange && !(s.join && s.join.state === 'joining')) show($('wifiMsg'), 'warn',
       'A network change is waiting to be confirmed. If this page is working, press Join again to keep it.');
-  } catch (e) {}
+  } catch (e) {
+    // A join under way takes the radar, and this phone with it, off the
+    // network now and then: keep asking rather than stop at the first miss
+    // (#112 review, 2026-12-05).
+    if (joinWatching && !joinTimer) joinTimer = setTimeout(refresh, 5000);
+  }
+}
+
+// The radar's own record of the last join (#112, 2026-12-05): joining, ok
+// or failed with a reason. Asked again every 5 s while it is joining.
+function joinShow(j) {
+  if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
+  joinWatching = !!(j && j.state === 'joining');
+  if (!j || !j.state) return;
+  if (j.state === 'joining') {
+    show($('wifiMsg'), 'warn', 'The radar is joining ' + (j.ssid || 'a network') + '…');
+    joinTimer = setTimeout(refresh, 5000);
+    return;
+  }
+  if (j.state === 'ok') {
+    $('tickWifi').classList.remove('hide');
+    return;
+  }
+  if (j.state === 'failed') {
+    show($('wifiMsg'), 'err', (j.ssid ? "Couldn't join " + j.ssid + ': ' : "Couldn't join the network: ") +
+      (j.message || 'it did not work.'));
+    // Keep the network chosen, so only the password needs typing again.
+    if (j.ssid && !CHOSEN) {
+      CHOSEN = { ssid: j.ssid, secured: true };
+      $('pskFor').textContent = j.ssid;
+      $('pskLabel').classList.remove('hide');
+      $('psk').classList.remove('hide');
+      $('joinBtn').classList.remove('hide');
+    }
+  }
+}
+
+// After a join from the setup network (#112 review, 2026-12-05). The radar
+// leaves that network to join, and this phone with it; if the join fails
+// the radar raises it again, the phone (or its owner) rejoins it, and this
+// page, still open, says why. It asks hello, which needs no sign-in, every
+// 5 s, and keeps asking through every miss while the phone is elsewhere.
+// Before, the page said it would show why and never asked again.
+function stopSetupJoinWatch() {
+  if (setupJoin && setupJoin.timer) clearTimeout(setupJoin.timer);
+  setupJoin = null;
+}
+
+function watchSetupJoin(ssid) {
+  stopSetupJoinWatch();
+  setupJoin = { ssid: ssid, since: Date.now(), timer: null };
+  const tick = async function () {
+    const mine = setupJoin;
+    if (!mine) return;
+    let h = null;
+    try { h = await api('hello', { timeoutMs: 8000 }); } catch (e) { h = null; }
+    if (setupJoin !== mine) return;
+    const j = h && h.join;
+    if (j && j.state === 'failed') {
+      stopSetupJoinWatch();
+      show($('wifiMsg'), 'err', "Couldn't join " + mine.ssid + ': ' + (j.message || 'it did not work.'));
+      return;
+    }
+    if (j && j.state === 'ok') {
+      stopSetupJoinWatch();
+      show($('wifiMsg'), 'ok', 'The radar joined ' + mine.ssid + '. It is at ' + homeAddress() +
+        ' on that network.');
+      $('tickWifi').classList.remove('hide');
+      return;
+    }
+    if (Date.now() - mine.since > SETUP_JOIN_GIVE_UP_MS) { stopSetupJoinWatch(); return; }
+    mine.timer = setTimeout(tick, SETUP_JOIN_POLL_MS);
+  };
+  setupJoin.timer = setTimeout(tick, SETUP_JOIN_POLL_MS);
+}
+
+function homeAddress() {
+  return HOSTNAME ? 'http://' + HOSTNAME + '.local/setup' : 'this page\'s address on that network';
 }
 
 $('scanBtn').onclick = async () => {
@@ -516,14 +622,42 @@ $('scanBtn').onclick = async () => {
 $('joinBtn').onclick = async () => {
   if (!CHOSEN) return;
   hide($('wifiMsg'));
+  const psk = $('psk').value;
+  // A secured network with no password would only fail on the radar a
+  // minute later (#112, 2026-12-05).
+  if (CHOSEN.secured !== false && psk === '') {
+    return show($('wifiMsg'), 'err', 'Type the WiFi password for ' + CHOSEN.ssid + '.');
+  }
   $('joinBtn').disabled = true; $('joinBtn').textContent = 'Joining…';
+  stopSetupJoinWatch();
+  if (VIA_SETUP) {
+    // On the radar's setup network this browser loses the radar the moment
+    // it leaves that network, so it could never confirm the join: the
+    // radar joins in the background and keeps the network itself once it
+    // works (#112, 2026-12-05). Joining by connect and confirm from here
+    // reported a failure and was then rolled back, every time.
+    try {
+      await api('setup/join', { method: 'POST',
+        body: JSON.stringify({ ssid: CHOSEN.ssid, psk: psk }) });
+      show($('wifiMsg'), 'warn', 'The radar is joining ' + CHOSEN.ssid + '. This phone will leave the ' +
+        "setup network. If it works, the radar's screen says so and it is at " + homeAddress() +
+        ' on ' + CHOSEN.ssid + '. If not, StratoScan-Setup comes back within a few minutes (up to ' +
+        'about five if the radar has to reset its WiFi): rejoin it, keep this page open, and it shows why.');
+      watchSetupJoin(CHOSEN.ssid);
+    } catch (e) {
+      show($('wifiMsg'), 'err', e.message);
+    }
+    $('joinBtn').disabled = false; $('joinBtn').textContent = 'Join network';
+    return;
+  }
   try {
-    // A join takes the radar a minute at most. No answer by 90 s means it is
-    // most likely on the new network, where this page cannot hear it, and it
-    // keeps that network only if someone confirms from there within three
-    // minutes of starting -- so say how, with time left to do it.
+    // A join usually takes the radar under a minute (it waits up to 30 s
+    // for the router). No answer by 90 s means it is most likely on the new
+    // network, where this page cannot hear it, and it keeps that network
+    // only if someone confirms from there within three minutes of the join
+    // working (#112, 2026-12-05: of it starting, before) -- so say how.
     await api('wifi/connect', { timeoutMs: 90 * 1000, method: 'POST',
-      body: JSON.stringify({ ssid: CHOSEN.ssid, psk: $('psk').value }) });
+      body: JSON.stringify({ ssid: CHOSEN.ssid, psk: psk }) });
     await api('wifi/confirm', { method: 'POST' });
     show($('wifiMsg'), 'ok', 'Connected to ' + CHOSEN.ssid + '.');
     $('tickWifi').classList.remove('hide');
@@ -532,7 +666,7 @@ $('joinBtn').onclick = async () => {
     const lost = !e.status;
     show($('wifiMsg'), lost ? 'warn' : 'err', lost
       ? `No answer from the radar. It may have joined ${CHOSEN.ssid}: connect this phone or computer to ` +
-        `${CHOSEN.ssid} too, open this page again there and press Join to keep it. Otherwise the radar ` +
+        `${CHOSEN.ssid} too, open ${homeAddress()} there and press Join to keep it. Otherwise the radar ` +
         'goes back to its old network by itself within three minutes.'
       : e.message);
   }

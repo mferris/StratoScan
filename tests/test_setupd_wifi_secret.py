@@ -44,6 +44,7 @@ d.PENDING = str(tmp / "state" / "pending.json")
 os.makedirs(d.STATE_DIR)
 d.nm_active_wifi_uuid = lambda: None
 d.connectivity_ok = lambda: (True, None)
+d.gateway_answers = lambda *a, **k: (True, None)      # the patient wait (#112), not what is tested here
 d.time.sleep = lambda s: None
 rolled = []
 d.wifi_rollback = lambda: rolled.append(True)
@@ -137,6 +138,8 @@ class FakeNM:
     def __call__(self, argv, timeout=30, check=False, input_bytes=None):
         self.argvs.append(list(argv))
         a = argv[1:]
+        if a[:1] == ["--wait"]:     # nmcli told how long to wait (#112, 2026-12-05)
+            a = a[2:]
         rc, out = 0, ""
         if a[:3] == ["connection", "add", "type"]:
             name = a[a.index("con-name") + 1]
@@ -180,6 +183,7 @@ class FakeNM:
 
 N = d.NMCLI
 C = d.CANDIDATE_PROFILE
+UP = [N, "--wait", str(d.WIFI_UP_WAIT_S), "connection", "up", C]
 
 
 def join(psk, ssid="Home WiFi", hidden=False, **nm):
@@ -203,12 +207,12 @@ OLD_PSK = lambda psk: [N, "connection", "modify", C, "wifi-sec.psk", psk]
 
 # ---- an open network: exactly the commands it always was -------------------------
 fake, r = join(None)
-check(fake.argvs == [[N, "connection", "delete", C], add_argv("Home WiFi"), [N, "connection", "up", C]],
+check(fake.argvs == [[N, "connection", "delete", C], add_argv("Home WiFi"), UP],
       "an open network is added and brought up with the same three commands as before")
 check(journal == [], "with nothing in the journal: an open network has no password to fall back over")
 check(r["state"] == "awaiting_confirm" and r["ssid"] == "Home WiFi", "and waits for its confirmation as before")
 fake, r = join("")
-check(fake.argvs == [[N, "connection", "delete", C], add_argv("Home WiFi"), [N, "connection", "up", C]],
+check(fake.argvs == [[N, "connection", "delete", C], add_argv("Home WiFi"), UP],
       "an empty password is an open network too")
 
 # ---- passwords: never an argument, stored character for character ----------------
@@ -254,7 +258,7 @@ check(fake.argvs == [[N, "connection", "delete", C], add_argv("Home WiFi"), KEYM
                      [N, "-t", "-f", "NAME,FILENAME", "connection", "show"],
                      [N, "connection", "load", str(fake.profiles[C]["path"])],
                      [N, "-s", "-e", "no", "-g", "802-11-wireless-security.psk", "connection", "show", C],
-                     [N, "connection", "up", C]],
+                     UP],
       "the commands are: delete, add, key-mgmt, find the keyfile, load it, read the password back, up")
 text = fake.profiles[C]["path"].read_text()
 check(text.count("psk=correct horse battery\n") == 1 and text.index("[wifi-security]\npsk=") < text.index("key-mgmt=wpa-psk"),
@@ -285,7 +289,7 @@ for label, bad, code in (("unicode", "pässwörd1", "bad_psk"), ("seven characte
 # ---- when the keyfile route does not take, the old route runs in full ------------
 def old_route(fake, psk, why):
     tail = fake.argvs[-5:]
-    ok = (tail == [[N, "connection", "delete", C], add_argv("Home WiFi"), KEYMGMT, OLD_PSK(psk), [N, "connection", "up", C]]
+    ok = (tail == [[N, "connection", "delete", C], add_argv("Home WiFi"), KEYMGMT, OLD_PSK(psk), UP]
           and fake.profiles[C]["props"].get("psk") == psk and fake.ups == 1)
     check(ok, "%s: the profile is made again the old way, holds the password, and is brought up once" % why)
     # A fallback must be visible (2026-11-15): one line, at warning priority
@@ -369,7 +373,7 @@ check(d.wifi_psk_by_keyfile(C, PSK) is False and victim.read_text() == "[wifi-se
 # ---- a failed join still rolls back, and the wrong-password answer is unchanged --
 class Refusing(FakeNM):
     def __call__(self, argv, **k):
-        if argv[1:3] == ["connection", "up"]:
+        if argv[-3:-1] == ["connection", "up"]:
             self.argvs.append(list(argv))
             return subprocess.CompletedProcess(argv, 4, b"", b"Error: Connection activation failed: Secrets were required, but not provided.")
         return super().__call__(argv, **k)

@@ -38,6 +38,13 @@ struct RadarSetupView: View {
             ProgressView().controlSize(.large)
             Text(setup.detail).multilineTextAlignment(.center).foregroundStyle(.secondary)
             Text(stepCaption).font(.caption).foregroundStyle(.tertiary)
+            // After a minute with no radar online (#112, 2026-12-05): look on
+            // its setup network for why, instead of waiting out the clock.
+            if setup.step == .pairing && setup.stillWaiting {
+                Button(setup.retrying ? "Checking…" : "Retry") { Task { await setup.retryFromRadar() } }
+                    .buttonStyle(.bordered)
+                    .disabled(setup.retrying)
+            }
         }
         .padding(32)
     }
@@ -192,7 +199,13 @@ struct RadarSetupView: View {
                     .submitLabel(.join)
                     .onSubmit { Task { await setup.join() } }
             } footer: {
-                Text("The radar joins this network and your phone goes back to it. The password goes only to the radar.")
+                VStack(alignment: .leading, spacing: 6) {
+                    // Why the last try didn't work, from the radar (#112, 2026-12-05).
+                    if let why = setup.wifiProblem {
+                        Text(why).foregroundStyle(.orange)
+                    }
+                    Text("The radar joins this network and your phone goes back to it. The password goes only to the radar.")
+                }
             }
             Section {
                 Button("Join") { Task { await setup.join() } }

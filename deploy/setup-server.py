@@ -88,22 +88,41 @@ def load_state():
         return {"schema": 1, "claimed": False}
 
 
+# One writer at a time (#112, 2026-12-05). Both listeners run a thread per
+# request, and a join in the background writes its outcome while the screen,
+# the setup page or the app may be saving something else: with no lock, two
+# writers shared one .tmp name and the later save put back the earlier copy
+# it had read, losing the other's change. Every read-change-save goes through
+# edit_state(), and save_state takes the same lock.
+_state_mutex = threading.RLock()
+
+
 def save_state(st):
-    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
-    tmp = STATE_FILE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(st, f, indent=1)
-        f.flush()
-        os.fsync(f.fileno())
-    # 0660, not 0600: the root helper shares this directory by group so both
-    # tiers can read it. See share_state_dir() in setupd.py for why.
-    os.chmod(tmp, 0o660)
-    os.replace(tmp, STATE_FILE)
-    dfd = os.open(STATE_DIR, os.O_DIRECTORY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+    with _state_mutex:
+        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(st, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        # 0660, not 0600: the root helper shares this directory by group so both
+        # tiers can read it. See share_state_dir() in setupd.py for why.
+        os.chmod(tmp, 0o660)
+        os.replace(tmp, STATE_FILE)
+        dfd = os.open(STATE_DIR, os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+
+
+@contextlib.contextmanager
+def edit_state():
+    """The state as it is now, saved when the block ends without an error."""
+    with _state_mutex:
+        st = load_state()
+        yield st
+        save_state(st)
 
 
 # hashlib.scrypt needs OpenSSL 1.1+ and is absent from some Python builds.
@@ -505,6 +524,11 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
+    # The setup page is served on the kiosk's own origin too
+    # (http://localhost/setup), the one origin the on-screen listener
+    # answers. Its scripts may fetch only from where the page came from, so
+    # nothing on it can reach 127.0.0.1:8090 (#112, 2026-12-05).
+    "Content-Security-Policy": "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
 }
 
 
@@ -630,6 +654,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # with it. Both are public facts on the LAN anyway.
                 "unit": unit_id(),
                 "hostname": socket.gethostname(),
+                # How the last join went (#112, 2026-12-05), for a phone back
+                # on the setup network after one failed, before it signs in:
+                # a state and a reason, never the network's name.
+                "join": join_public(st, _probe_cached()[1]),
             })
         if path == "/setup/api/visits":
             # The public page's visitor counts (1.12), for the owner's app at
@@ -686,7 +714,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/setup/api/wifi/connect" and self.command == "POST":
             return self._wifi_connect()
         if path == "/setup/api/wifi/confirm" and self.command == "POST":
-            return self._proxy_verb("wifi_confirm")
+            return self._wifi_confirm()
         if path == "/setup/api/wifi/rollback" and self.command == "POST":
             return self._proxy_verb("wifi_rollback")
         if path == "/setup/api/location" and self.command == "POST":
@@ -778,10 +806,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not (8 <= len(pw) <= 128):
             return self._err(400, "weak_password", "Use at least 8 characters.")
         note_success(self._who())
-        st.update({"schema": 1, "claimed": True,
-                   "password": hash_password(pw),
-                   "steps": st.get("steps", {})})
-        save_state(st)
+        rec = hash_password(pw)
+        with _state_mutex:
+            cur = load_state()
+            if cur.get("claimed"):          # claimed from another surface meanwhile
+                return self._err(409, "already_claimed", "This device has already been set up.")
+            cur.update({"schema": 1, "claimed": True, "password": rec,
+                        "steps": cur.get("steps", {})})
+            save_state(cur)
         return self._send(200, {"token": new_session(), "expiresIn": SESSION_TTL})
 
     def _login(self, st):
@@ -817,8 +849,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         new = b.get("newPassword") or ""
         if not (8 <= len(new) <= 128):
             return self._err(400, "weak_password", "Use at least 8 characters.")
-        st["password"] = hash_password(new)
-        save_state(st)
+        rec = hash_password(new)
+        with edit_state() as cur:
+            cur["password"] = rec
         drop_sessions()
         return self._send(200, {"changed": True})
 
@@ -835,11 +868,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                          friendly(r.get("code", ""), r.get("detail", "")))
 
     def _wifi_connect(self):
+        """The LAN browser's join: connect here, confirm from the new network."""
         b = self._body()
         if b is None:
             return self._err(400, "bad_request", "Could not read that request.")
-        return self._proxy_verb("wifi_connect", {
-            "ssid": b.get("ssid"), "psk": b.get("psk"), "hidden": bool(b.get("hidden"))})
+        r = call_setupd("wifi_connect", {
+            "ssid": b.get("ssid"), "psk": b.get("psk"), "hidden": bool(b.get("hidden"))},
+            timeout=WIFI_CONNECT_TIMEOUT_S)
+        if r.get("ok"):
+            return self._send(200, {"result": r.get("result")})
+        return self._err(400, r.get("code", "failed"),
+                         friendly(r.get("code", ""), r.get("detail", "")))
+
+    def _wifi_confirm(self):
+        """The LAN browser's confirm, from the new network. A join kept this
+        way is recorded as the last join (#112 review, 2026-12-05), so an
+        earlier failure from the phone or the screen stops being shown."""
+        r = call_setupd("wifi_confirm")
+        if not r.get("ok"):
+            return self._err(400, r.get("code", "failed"),
+                             friendly(r.get("code", ""), r.get("detail", "")))
+        res = r.get("result") or {}
+        with edit_state() as cur:
+            cur["join"] = {"ssid": res.get("ssid"), "state": "ok", "code": None, "at": int(time.time())}
+            cur.setdefault("steps", {})["wifi"] = True
+        return self._send(200, {"result": r.get("result")})
 
     def _setup_join(self, st):
         b = self._body() or {}
@@ -848,9 +901,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._err(400, "bad_request", "Pick a network first.")
         if h is not None and not (isinstance(h, str) and RE_SECRET_HASH.match(h)):
             return self._err(400, "bad_request", "That pairing code is not usable.")
-        st["join"] = {"ssid": ssid, "state": "joining", "at": int(time.time())}
-        save_state(st)
-        threading.Thread(target=join_in_background, args=(ssid, psk, h), daemon=True).start()
+        why = start_join(ssid, psk, h, hidden=bool(b.get("hidden")))
+        if why:
+            return self._err(409, why, friendly(why))
         # 202: the answer has to leave before the setup network does.
         return self._send(202, {"result": {"state": "joining", "ssid": ssid}})
 
@@ -867,9 +920,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not r.get("ok"):
             return self._err(400, r.get("code", "failed"),
                              friendly(r.get("code", ""), r.get("detail", "")))
-        st.setdefault("steps", {})["airport"] = True
-        st["airport"] = r["result"]
-        save_state(st)
+        with edit_state() as cur:
+            cur.setdefault("steps", {})["airport"] = True
+            cur["airport"] = r["result"]
         return self._send(200, {"result": r["result"]})
 
     def _tailscale_up(self, st):
@@ -880,8 +933,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not r.get("ok"):
             return self._err(400, r.get("code", "failed"),
                              friendly(r.get("code", ""), r.get("detail", "")))
-        st.setdefault("steps", {})["remote"] = True
-        save_state(st)
+        with edit_state() as cur:
+            cur.setdefault("steps", {})["remote"] = True
         return self._send(200, {"result": r["result"]})
 
     def _reset(self, st):
@@ -914,12 +967,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             drop_sessions()
             forget_good()
         else:
-            st.pop("location", None)
-            st.pop("airport", None)
-            st.pop("name", None)
-            st["steps"] = {k: v for k, v in (st.get("steps") or {}).items()
-                           if k in ("password", "wifi", "remote")}
-            save_state(st)
+            with edit_state() as cur:
+                cur.pop("location", None)
+                cur.pop("airport", None)
+                cur.pop("name", None)
+                cur["steps"] = {k: v for k, v in (cur.get("steps") or {}).items()
+                                if k in ("password", "wifi", "remote")}
         return self._send(200, {"result": r["result"]})
 
     def _status(self, st):
@@ -932,7 +985,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "airport": actual_airport() or st.get("airport"),
             "name": radar_name(st),
             "nameIsOwn": "name" in st,
-            "join": st.get("join"),
+            # The last join with its reason, as hello has it, and the
+            # network's name, which this signed-in page may see (#112
+            # review, 2026-12-05: the raw record had no message, so the
+            # reason was lost the moment the owner signed in).
+            "join": join_for_owner(st, _probe_cached()[1]),
+            # The browser is on the radar's own setup network (#112,
+            # 2026-12-05): a join then has to be one the radar keeps by
+            # itself (setup/join), as this page loses the radar when it
+            # leaves that network and could never confirm it.
+            "viaSetupNetwork": via_setup_network(self._who()),
+            # What was changed on the radar's own screen, which asks no
+            # password (#112, 2026-12-05).
+            "screenChanges": screen_changes(st),
+            "screenChangesHidden": screen_changes_hidden(st),
             "remote": ts.get("result") if ts.get("ok") else None,
             "pendingChange": pend.get("result") if pend.get("ok") else None,
         })
@@ -968,9 +1034,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                    {"country": b["country"]})["result"])
         if not out:
             return self._err(400, "nothing_to_set", "No timezone or country given.")
-        st.setdefault("steps", {})["locale"] = True
-        st["locale"] = out
-        save_state(st)
+        with edit_state() as cur:
+            cur.setdefault("steps", {})["locale"] = True
+            cur["locale"] = out
         return self._send(200, out)
 
     def _airports(self):
@@ -1087,13 +1153,12 @@ def set_location(body):
     # receiver's restart can take most of a minute, and a copy read before it
     # would write back over a claim, a password or a name saved meanwhile
     # from the setup page or the app (#107, 2026-12-04).
-    st = load_state()
-    st.setdefault("steps", {})["location"] = True
-    st["location"] = {"lat": lat, "lon": lon}
-    if auto:
-        st["steps"]["airport"] = True
-        st["airport"] = auto
-    save_state(st)
+    with edit_state() as st:
+        st.setdefault("steps", {})["location"] = True
+        st["location"] = {"lat": lat, "lon": lon}
+        if auto:
+            st["steps"]["airport"] = True
+            st["airport"] = auto
     row = home_airport_from(lat, lon, home)
     stale = bool(row and row["distanceNm"] is not None and row["distanceNm"] > AIRPORT_STALE_NM)
     return 200, {"result": res, "nearestAirports": nearest, "homeAirport": row,
@@ -1118,11 +1183,17 @@ def owner_location(st):
 
 
 FRIENDLY = {
-    "wifi_auth_failed": "That WiFi password was not accepted.",
+    # What to do next, in each (#112, 2026-12-05).
+    "wifi_auth_failed": "That WiFi password was not accepted. Check it and try again.",
+    "wifi_psk_required": "This network needs its WiFi password. Type it, then Join.",
     "wifi_ssid_not_found": "That network was not found. Is it in range?",
-    "wifi_no_ip": "Joined the network but it did not provide an address.",
-    "wifi_no_gateway": "Joined the network but there is no route out of it.",
-    "wifi_gateway_unreachable": "Joined the network but the router did not respond.",
+    "wifi_failed": "The radar could not join that network. Check its name and password, then try again.",
+    "wifi_no_ip": "Joined the network but it did not give the radar an address. Try again; if it keeps happening, restart the router.",
+    "wifi_no_gateway": "Joined the network but there is no route out of it. Try again; if it keeps happening, restart the router.",
+    "wifi_gateway_unreachable": "Joined, but the router did not answer for 30 seconds. Try again; if it keeps happening, restart the router.",
+    "wifi_chip_wedged": "The radar's WiFi stopped responding while joining, and has been reset. Check the WiFi password, then press Join again.",
+    "join_in_progress": "The radar is already joining a network. Wait for that to finish, then try again.",
+    "join_interrupted": "The radar's setup service restarted during the join. Try again.",
     "lat_out_of_range": "That looks like it is outside the continental United States.",
     "lon_out_of_range": "That looks like it is outside the continental United States.",
     "unknown_airport": "That airport is not in the built-in list.",
@@ -1133,7 +1204,7 @@ FRIENDLY = {
     "readsb_did_not_recover": "The receiver did not restart, so the previous location was restored.",
     "funnel_guard_failed": "Refusing to publish: the privacy filter is not working.",
     "bad_authkey": "That does not look like a Tailscale auth key.",
-    "busy": "Another change is already in progress.",
+    "busy": "The radar is busy with another change (it may be joining a network). Try again in a minute.",
     "setupd_unavailable": "The setup service is not running.",
     "ssid_leading_dash": "Network names starting with a dash are not supported.",
     "psk_leading_dash": "Passwords starting with a dash are not supported.",
@@ -1145,7 +1216,7 @@ FRIENDLY = {
     "address_and_source": "A location comes from an address or from this phone, not both. Try again.",
     "readsb_unsafe_token": "The receiver's configuration file looks unsafe to edit; not changed.",
     "already_claimed": "This device has already been set up.",
-    "timeout": "That took too long and was stopped.",
+    "timeout": "The radar took too long to answer. Try again in a minute.",
 }
 
 
@@ -1316,27 +1387,176 @@ JOIN_OFFER_TRIES = 12
 JOIN_OFFER_GAP_S = 10
 
 
-def join_in_background(ssid, psk, secret_hash, delay=JOIN_DELAY_S, sleep=time.sleep):
-    """Join the home WiFi from the setup network, then offer the phone's code.
+# Joining a WiFi network in the background (#112, 2026-12-05). Two ways to
+# join are left: this one, for the radar's own screen, the setup page on the
+# setup network and the app; and the setup page's connect then confirm, for a
+# browser on the LAN that can confirm from the new network. Here the radar
+# keeps the network itself once it really works (wifi_connect with confirm:
+# an address, a route and the router answering), in setupd's one locked
+# call, and records the outcome in the state as "join": whoever started it,
+# or a page reloaded later, reads it from /onboard, /setup/api/hello or
+# /setup/api/status. setupd's worst case, every command at its limit, is
+# about 37 minutes (setupd.wifi_connect_worst_s, with a chip reset after
+# each wedged try); a real join takes seconds to a minute, two to five with
+# a chip reset.
+WIFI_CONNECT_TIMEOUT_S = 40 * 60
+JOIN_STALE_S = WIFI_CONNECT_TIMEOUT_S + 60
+# How long a failed join is shown once the radar is online anyway (#112
+# review, 2026-12-05). Nothing else clears the record: a later join by the
+# LAN page's connect and confirm (which marks it ok, _wifi_confirm), but
+# also net-watchdog's retry of a saved network, or a cable plugged in, left
+# "Couldn't join your WiFi" on the screen and the setup page for good, on a
+# radar that was working. While the setup network is up, or the radar has
+# no connection, the failure is always shown: that is when it is the news.
+JOIN_FAILED_SHOWN_S = 10 * 60
 
-    From the setup network the phone can't confirm the switch the way the
-    browser page does: the setup network goes when the radar leaves it, and
-    the phone with it. So, as on the radar's own screen, the radar confirms
-    once it is really online (wifi_connect has already proved an address, a
-    route and a real response). If the join fails, setupd puts the setup
-    network back, and the phone can rejoin it and read why from /status.
+
+def join_outlived(j, net, now=None):
+    """Whether a failed join is old news: older than JOIN_FAILED_SHOWN_S,
+    with the setup network down and the radar on a network (net is
+    setupd's net_status, or None when not known, which keeps it shown)."""
+    now = time.time() if now is None else now
+    at = j.get("at")
+    if not isinstance(at, (int, float)) or now - at < JOIN_FAILED_SHOWN_S:
+        return False
+    if not isinstance(net, dict) or net.get("hotspotActive"):
+        return False
+    return bool(net.get("ssid")) or net.get("connectivity") == "full"
+
+
+def join_public(st, net=None):
+    """The last join's outcome for /onboard and hello: its state, code,
+    message and time, never the network's name. None when there was none,
+    or when it failed and the radar has since got online (join_outlived)."""
+    j = st.get("join") if isinstance(st, dict) else None
+    if not isinstance(j, dict):
+        return None
+    if j.get("state") == "failed" and join_outlived(j, net):
+        return None
+    code = j.get("code")
+    return {"state": j.get("state"), "code": code,
+            "message": friendly(code) if j.get("state") == "failed" else None,
+            "at": j.get("at")}
+
+
+def join_for_owner(st, net=None):
+    """join_public with the network's name, for the signed-in setup page."""
+    pub = join_public(st, net)
+    if pub is None:
+        return None
+    ssid = (st.get("join") or {}).get("ssid")
+    return dict(pub, ssid=ssid if isinstance(ssid, str) else None)
+
+
+def start_join(ssid, psk, secret_hash=None, hidden=False, delay=JOIN_DELAY_S):
+    """Record the join as started and run it in the background. None when it
+    started, else the reason it was refused (another join is running)."""
+    with _state_mutex:
+        st = load_state()
+        j = st.get("join") if isinstance(st.get("join"), dict) else {}
+        at = j.get("at") if isinstance(j.get("at"), (int, float)) else 0
+        if j.get("state") == "joining" and 0 <= time.time() - at < JOIN_STALE_S:
+            return "join_in_progress"
+        st["join"] = {"ssid": ssid, "state": "joining", "code": None, "at": int(time.time())}
+        save_state(st)
+    threading.Thread(target=join_in_background, args=(ssid, psk, secret_hash),
+                     kwargs={"delay": delay, "hidden": hidden}, daemon=True).start()
+    return None
+
+
+JOIN_SETTLE_POLL_S = 10
+
+
+def _interrupted_join(ssid, setupd):
+    """Where a join this process was waiting on stands, by setupd's word:
+    "running" while setupd still holds its pending record, "ok" when the
+    radar is now on that network, else "failed"."""
+    p = setupd("pending", {}, timeout=30)
+    rec = p.get("result") if p.get("ok") else None
+    if isinstance(rec, dict) and rec.get("kind") == "wifi" and rec.get("ssid") == ssid:
+        return "running"
+    n = setupd("net_status", {}, timeout=60)
+    net = n.get("result") if n.get("ok") else None
+    if isinstance(net, dict) and ssid and net.get("ssid") == ssid and not net.get("hotspotActive"):
+        return "ok"
+    return "failed"
+
+
+def _finish_interrupted_join(ssid, ok):
+    with edit_state() as st:
+        j = st.get("join")
+        if not (isinstance(j, dict) and j.get("state") == "joining" and j.get("ssid") == ssid):
+            return
+        j.update(state="ok" if ok else "failed", code=None if ok else "join_interrupted",
+                 at=int(time.time()))
+        if ok:
+            st.setdefault("steps", {})["wifi"] = True
+
+
+def _settle_join_later(ssid, setupd, sleep):
+    end = time.monotonic() + JOIN_STALE_S
+    while time.monotonic() < end:
+        sleep(JOIN_SETTLE_POLL_S)
+        try:
+            where = _interrupted_join(ssid, setupd)
+        except Exception:
+            continue
+        if where != "running":
+            return _finish_interrupted_join(ssid, where == "ok")
+    _finish_interrupted_join(ssid, False)
+
+
+def forget_interrupted_join(setupd=None, sleep=time.sleep, background=True):
+    """At start: settle a join this process was waiting on when it stopped.
+
+    setupd is a process of its own, and its join goes on when this one
+    restarts (an update, a crash) and may well work (#112 review,
+    2026-12-05). Marking every such join failed at once told the screen,
+    hello and the app's Retry that it had failed while the radar kept the
+    network, and let a new join through only to be refused as busy. So
+    setupd is asked first: while it still holds the join's pending record,
+    the record stays "joining" and is settled, in the background, once that
+    goes; then it is "ok" if the radar is on that network, else
+    join_interrupted. If setupd can't be asked, it is join_interrupted, as
+    before, so it can't block a new join."""
+    setupd = setupd or call_setupd
+    j = load_state().get("join")
+    if not (isinstance(j, dict) and j.get("state") == "joining"):
+        return
+    ssid = j.get("ssid")
+    try:
+        where = _interrupted_join(ssid, setupd)
+    except Exception:
+        where = "failed"
+    if where == "running":
+        if background:
+            threading.Thread(target=_settle_join_later, args=(ssid, setupd, sleep), daemon=True).start()
+        return
+    _finish_interrupted_join(ssid, where == "ok")
+
+
+def join_in_background(ssid, psk, secret_hash, delay=JOIN_DELAY_S, sleep=time.sleep, hidden=False):
+    """Join a WiFi network and keep it once it works, then offer the phone's
+    code when there is one.
+
+    From the setup network the phone can't confirm the switch the way a
+    browser on the LAN does: the setup network goes when the radar leaves
+    it, and the phone with it. The radar's screen has no one to confirm from
+    elsewhere either. So the radar confirms by itself, in the same call. If
+    the join fails, setupd puts the old network or the setup network back,
+    and the outcome waits in the state for the phone or the screen to read.
     """
     sleep(delay)                     # let the 202 reach the phone first
-    r = call_setupd("wifi_connect", {"ssid": ssid, "psk": psk}, timeout=150)
+    params = {"ssid": ssid, "psk": psk, "confirm": True}
+    if hidden:
+        params["hidden"] = True
+    r = call_setupd("wifi_connect", params, timeout=WIFI_CONNECT_TIMEOUT_S)
     ok = bool(r.get("ok"))
-    if ok:
-        call_setupd("wifi_confirm")
-    st = load_state()
-    st["join"] = {"ssid": ssid, "state": "ok" if ok else "failed",
-                  "code": None if ok else r.get("code", "failed"), "at": int(time.time())}
-    if ok:
-        st.setdefault("steps", {})["wifi"] = True
-    save_state(st)
+    with edit_state() as st:
+        st["join"] = {"ssid": ssid, "state": "ok" if ok else "failed",
+                      "code": None if ok else r.get("code", "failed"), "at": int(time.time())}
+        if ok:
+            st.setdefault("steps", {})["wifi"] = True
     if ok and secret_hash:
         # The relay can take a moment to reach on a network just joined.
         for _ in range(JOIN_OFFER_TRIES):
@@ -1346,6 +1566,21 @@ def join_in_background(ssid, psk, secret_hash, delay=JOIN_DELAY_S, sleep=time.sl
 
 
 VISITS_URL = "http://127.0.0.1:8091/visits"   # funnel-gateway.py's loopback listener (STATS_LISTEN)
+
+
+def via_setup_network(client):
+    """Whether `client` (the address client_key found) is on the radar's
+    setup network: inside the /24 the hotspot serves, while it is up."""
+    import ipaddress
+    hs = _onboard_probe()[0]
+    info = hs.get("result") if isinstance(hs, dict) and hs.get("ok") else None
+    if not isinstance(info, dict) or not info.get("active") or not info.get("address"):
+        return False
+    try:
+        net = ipaddress.ip_network(info["address"] + "/24", strict=False)
+        return ipaddress.ip_address(client) in net
+    except ValueError:
+        return False
 
 
 def visits_summary():
@@ -1364,6 +1599,7 @@ def pair_verb(action, phone=None):
         r = call_setupd("pair_status", {}, timeout=30)
         if r.get("ok") and isinstance(r.get("result"), dict):
             r["result"]["offer"] = dress_offer(r["result"].get("offer"))
+            screen_pair_check(r["result"])
         return r
     if action == "start":
         r = call_setupd("pair_start", {}, timeout=30)
@@ -1390,30 +1626,168 @@ def pair_verb(action, phone=None):
 # proxied by lighttpd, so only software running on the device itself -- i.e.
 # the kiosk browser -- can read it.
 ONBOARD_LISTEN = ("127.0.0.1", 8090)
-# Who may use it (security review 2026-11-03, SR-11). Bound to loopback was
-# never enough: every program on the radar can reach loopback, the public
-# gateway and the other services among them. So:
-#   - only the kiosk's user, by the kernel's word (peer_uid);
-#   - only by the radar's own names (no other site's name pointed at
-#     127.0.0.1), and a change only from the kiosk page's own origin;
-#   - on a radar not yet set up, a change carries the code on its screen;
-#   - on one that is, the changes that would hand it to someone else
-#     (ONBOARD_OWNER_ONLY, and pairing a phone or removing one) need its
-#     admin password, or a /setup session.
-# Its throttle is the screen's own (PANEL_KEY): the kernel has already said
-# the caller is the kiosk, so the LAN's failures never hold it up.
-# Erasing stays open to the screen: it is the way back for a lost password,
-# and it leaves a blank radar with a new code, not a quiet foothold.
+# The screen is trusted as the owner (#112, 2026-12-05). The owner's rule:
+# nothing done on the radar itself asks for the admin password. Until then,
+# on a radar already set up, a new admin password, another WiFi network, a
+# tailnet sign-in, the public page, and pairing a phone or removing one asked
+# for it here; now nothing does. The admin password stays exactly as it was
+# for everything that does not come from this screen: the setup page over the
+# LAN or the setup network, the app, the public gateway.
+#
+# So this listener's boundary is the whole of the protection, and it is this
+# (security review 2026-11-03, SR-11, with SR-49):
+#   - Only the kiosk's user, by the kernel's word: peer_uid reads the owner
+#     of the connecting socket from /proc/net/tcp{,6}, and it must be
+#     kiosk_uid(), the display manager's autologin user. THIS is the
+#     boundary, not the bind address. Every program on the radar can reach
+#     loopback; lighttpd (www-data), the public gateway (a DynamicUser), the
+#     Tailscale daemon and setupd (root) all arrive as other users and get a
+#     bare 403, so even a proxy set up wrongly to forward here would be
+#     refused.
+#   - Only by the radar's own names (localhost or 127.0.0.1, on this port or
+#     none), so a DNS-rebinding page can't use it; and a change only from the
+#     kiosk page's own origin, as JSON, which makes a browser ask first
+#     (preflight), and the answer names only loopback origins.
+#   - Nothing forwards here: the socket is bound to 127.0.0.1 and nothing
+#     sets route_localnet; lighttpd proxies only 8081-8089; the gateway's
+#     upstream is port 80 and Tailscale's serve and funnel point at 8085.
+#     tests/test_onboard_access.py checks each of these.
+#   - What runs as the kiosk user: Chromium showing the kiosk page (tar1090
+#     shares its origin, but its CSP's connect-src leaves :8090 out, and the
+#     browser runs with no remote debugging port); wake-listener, which the
+#     LAN reaches through lighttpd and which has no HTTP client to pass a
+#     request on; the screensaver, shmguard and kiosk-restart units; and the
+#     owner's own SSH sessions as that user.
+#   - On a radar not yet set up, a change carries the code on its screen.
+#     The page sends it by itself, so nobody types it. It stops nothing that
+#     runs as the kiosk user, which can read the code from GET /onboard; it
+#     is kept because it costs nothing and is tested.
+# What that trusts: anyone at the screen, or any program running as the
+# kiosk user (a script injected into the kiosk page among them), can change
+# the WiFi, pair or unpair phones, sign the radar into a tailnet, publish the
+# public page and set a new admin password. Before 2026-12-05 they could
+# already erase the radar from here, read the new code and claim it: a full
+# takeover, but a loud one, with the owner's pairings and settings gone.
+# What is new is a quiet one: an extra phone paired beside the owner's, the
+# radar signed into someone else's tailnet (the sign-in link on the screen
+# goes to whoever scans it), or the public page turned on. Each such change
+# is noted with its time (note_screen_change) and listed in the settings on
+# the screen and the setup page, so it can be seen.
 ONBOARD_HOSTS = ("localhost", "127.0.0.1")
 ONBOARD_ORIGINS = ("http://localhost", "http://127.0.0.1")
 ONBOARD_CLAIM_HEADER = "X-StratoScan-Claim"
 ONBOARD_READS = {"/onboard/wifi/scan", "/onboard/remote/status"}   # POSTs that change nothing
-ONBOARD_OWNER_ONLY = {"/onboard/password", "/onboard/wifi/connect",
-                      "/onboard/remote/start", "/onboard/remote/funnel"}
-# Pairing a phone gives it the radar's events for good, and removing one cuts
-# the owner's off; checking on a pairing or cancelling one changes neither.
-ONBOARD_OWNER_ONLY_PAIR = {"start", "remove"}
-PANEL_KEY = "panel"         # the throttle's key for passwords and codes typed on the screen
+PANEL_KEY = "panel"         # the throttle's key for codes typed on the screen
+SCREEN_CHANGES_MAX = 10      # lines kept
+SCREEN_CHANGES_SHOWN = 5     # lines shown, besides the ones that always are
+SCREEN_PAIR_WATCH_S = 15 * 60   # a code lasts 10 minutes on the relay
+
+
+def note_screen_change(what, key=False):
+    """Keep a line saying `what` was changed on the radar's own screen, and
+    when, for the settings to list (#112, 2026-12-05).
+
+    The log is there to show a quiet takeover, so it can't be flushed by
+    repeating something harmless (final review, 2026-12-05): a change
+    already in the log moves its line to the end, with the new time, and
+    counts it, so only different changes take lines;
+    `key` lines (a Tailscale sign-in, a phone paired, the public page turned
+    on, a new admin password) are the last to go and always shown; and every
+    line that does go is counted, and the count is shown."""
+    with edit_state() as st:
+        rows = [r for r in st.get("screenChanges") or [] if isinstance(r, dict)] \
+            if isinstance(st.get("screenChanges"), list) else []
+        now = int(time.time())
+        same = [r for r in rows if r.get("what") == what]
+        if same:
+            rows.remove(same[-1])
+            row = same[-1]
+            row["at"] = now
+            row["times"] = int(row.get("times") or 1) + 1
+            row["key"] = bool(row.get("key") or key) or None
+            if not row["key"]:
+                row.pop("key")
+            rows.append(row)
+        else:
+            rows.append({"what": what, "at": now, **({"key": True} if key else {})})
+        dropped = 0
+        while len(rows) > SCREEN_CHANGES_MAX:
+            plain = [i for i, r in enumerate(rows) if not r.get("key")]
+            rows.pop(plain[0] if plain else 0)
+            dropped += 1
+        st["screenChanges"] = rows
+        if dropped:
+            st["screenChangesDropped"] = int(st.get("screenChangesDropped") or 0) + dropped
+
+
+def screen_changes(st):
+    """The lines to show, oldest first: every key line kept, and the latest
+    others up to SCREEN_CHANGES_SHOWN."""
+    rows = st.get("screenChanges") if isinstance(st, dict) else None
+    if not isinstance(rows, list):
+        return []
+    rows = [r for r in rows if isinstance(r, dict) and isinstance(r.get("what"), str)]
+    plain = [i for i, r in enumerate(rows) if not r.get("key")]
+    shown = set(plain[-SCREEN_CHANGES_SHOWN:])
+    out = []
+    for i, r in enumerate(rows):
+        if r.get("key") or i in shown:
+            line = {"what": r["what"], "at": r.get("at")}
+            if isinstance(r.get("times"), int) and r["times"] > 1:
+                line["times"] = r["times"]
+            out.append(line)
+    return out
+
+
+def screen_changes_hidden(st):
+    """How many lines are not shown: kept but past the shown ones, or gone."""
+    if not isinstance(st, dict):
+        return 0
+    rows = st.get("screenChanges") if isinstance(st.get("screenChanges"), list) else []
+    try:
+        dropped = max(0, int(st.get("screenChangesDropped") or 0))
+    except (TypeError, ValueError):
+        dropped = 0
+    return dropped + max(0, len([r for r in rows if isinstance(r, dict) and isinstance(r.get("what"), str)])
+                         - len(screen_changes(st)))
+
+
+def screen_pair_watch(phones):
+    """The screen has shown a pairing code: remember the phones paired now,
+    so a phone that pairs with that code is noted when it does
+    (screen_pair_check), not when the code is shown. `phones` is None when
+    the list could not be read; then the code being shown is noted, as the
+    nearest thing."""
+    if phones is None:
+        note_screen_change("Pairing code shown", key=True)
+        return
+    with edit_state() as st:
+        st["screenPairWatch"] = {"phones": sorted(phones), "until": int(time.time()) + SCREEN_PAIR_WATCH_S}
+
+
+def screen_pair_check(status):
+    """From any read of the pairing status (the screen polls it while the
+    code shows; the setup page reads it too): note each phone that paired
+    since the screen showed its code, and stop watching once the code is
+    gone or old."""
+    st = load_state()
+    watch = st.get("screenPairWatch")
+    if not isinstance(watch, dict):
+        return
+    phones = [p for p in status.get("phones") or [] if isinstance(p, dict) and isinstance(p.get("id"), str)]
+    before = set(watch.get("phones") or [])
+    new = [p for p in phones if p["id"] not in before]
+    over = not status.get("offer") or int(watch.get("until") or 0) < time.time()
+    if not new and not over:
+        return
+    for p in new:
+        name = p.get("name") if isinstance(p.get("name"), str) else ""
+        note_screen_change(("Phone paired: " + name[:40]) if name else "Phone paired", key=True)
+    with edit_state() as st:
+        if over:
+            st.pop("screenPairWatch", None)
+        elif isinstance(st.get("screenPairWatch"), dict):
+            st["screenPairWatch"]["phones"] = sorted(before | {p["id"] for p in new})
 
 
 class OnboardHandler(http.server.BaseHTTPRequestHandler):
@@ -1451,9 +1825,9 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
         """True when this change may go ahead; otherwise the refusal is sent.
 
         Not yet set up: the code on the screen (the kiosk page has it from
-        GET /onboard and sends it as ONBOARD_CLAIM_HEADER). Set up: the
-        ONBOARD_OWNER_ONLY changes need the admin password (adminPassword in
-        the body) or a /setup session; the rest are the panel's own settings.
+        GET /onboard and sends it as ONBOARD_CLAIM_HEADER). Set up: every
+        change goes ahead, with no password (#112, 2026-12-05): _caller_ok
+        has already said this is the kiosk's user, the radar's own screen.
         """
         if path in ONBOARD_READS:
             return True
@@ -1476,40 +1850,16 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                 note_failure(PANEL_KEY, backstop=False)
             self._refuse(403, "claim_required", "This screen's setup code has changed. Try again in a moment.")
             return False
-        if not self._owner_only(path, body):
-            return True
-        auth = self.headers.get("Authorization") or ""
-        if auth.startswith("Bearer ") and valid_session(auth[7:]):
-            return True
-        pw = body.get("adminPassword") if isinstance(body, dict) else None
-        if not (isinstance(pw, str) and pw):
-            self._refuse(401, "admin_required", "This change needs the radar's admin password.")
-            return False
-        if throttled(PANEL_KEY, backstop=False):
-            self._refuse(429, "too_many_attempts", "Too many tries. Wait a moment.")
-            return False
-        if verify_password(pw, st.get("password")):
-            note_success(PANEL_KEY, remember=False)
-            return True
-        note_failure(PANEL_KEY, backstop=False)
-        self._refuse(401, "admin_required",
-                     "That password was not accepted. If it is lost, Erase everything resets the radar.")
-        return False
-
-    @staticmethod
-    def _owner_only(path, body):
-        if path in ONBOARD_OWNER_ONLY:
-            return True
-        return path == "/onboard/pair" and body.get("action") in ONBOARD_OWNER_ONLY_PAIR
+        return True
 
     def do_POST(self):
         """Device-local setup actions, for the radar's own touchscreen.
 
-        Open only to the kiosk's own user (_caller_ok), and gated on the
-        screen's setup code or the admin password (_gate). It still asks no
-        credential to erase the radar: that is the only recovery path for
-        someone who has forgotten the admin password, and a forgotten one
-        must not mean a dead unit.
+        Open only to the kiosk's own user (_caller_ok), and, on a radar not
+        yet set up, gated on the screen's setup code (_gate). No change here
+        asks for the admin password (#112, 2026-12-05). Erasing and
+        restarting still take a confirm word, sent by the screen after its
+        own "are you sure" tap.
         """
         if not self._caller_ok():
             return
@@ -1539,11 +1889,19 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
         if path == "/onboard/wifi/scan":
             return self._verb("wifi_scan")
         if path == "/onboard/wifi/connect":
-            r = call_setupd("wifi_connect", {"ssid": body.get("ssid"),
-                                             "psk": body.get("psk")}, timeout=150)
-            if r.get("ok"):
-                call_setupd("wifi_confirm")
-            return self._relay(r)
+            # In the background, as the phone's join is (#112, 2026-12-05):
+            # a join takes up to a minute and longer with a chip reset, and a
+            # request held that long was lost whenever the kiosk restarted.
+            # The screen reads the outcome as "join" from GET /onboard.
+            ssid, psk = body.get("ssid"), body.get("psk") or ""
+            if not isinstance(ssid, str) or not ssid.strip() or not isinstance(psk, str):
+                return self._json(400, {"error": {"code": "bad_request", "message": "Pick a network first."}})
+            why = start_join(ssid, psk, None, hidden=bool(body.get("hidden")), delay=0)
+            if why:
+                return self._json(409, {"error": {"code": why, "message": friendly(why)}})
+            if load_state().get("claimed"):
+                note_screen_change("WiFi network change started")
+            return self._json(202, {"result": {"state": "joining"}})
         if path == "/onboard/location":
             # The same change, and the same answer, as the setup page's (#107).
             code, obj = set_location(body)
@@ -1555,7 +1913,18 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                 return self._json(400, {"error": {"message": "Use check or apply."}})
             return self._verb(verb, timeout=180)
         if path == "/onboard/pair":
-            return self._relay(pair_verb(body.get("action"), body.get("phone")))
+            before = None
+            if body.get("action") == "start":
+                s0 = pair_verb("status")
+                if s0.get("ok") and isinstance(s0.get("result"), dict):
+                    before = [p.get("id") for p in s0["result"].get("phones") or []
+                              if isinstance(p, dict) and isinstance(p.get("id"), str)]
+            r = pair_verb(body.get("action"), body.get("phone"))
+            if r.get("ok") and body.get("action") == "start":
+                screen_pair_watch(before)
+            elif r.get("ok") and body.get("action") == "remove":
+                note_screen_change("Phone unpaired")
+            return self._relay(r)
         if path == "/onboard/radios":
             # The receivers' switches: {"1090": bool, "978": bool}; either may be left out.
             params = {k: body[k] for k in ("1090", "978") if k in body}
@@ -1586,30 +1955,46 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                                               "atcMount": body.get("atcMount", "")})
         if path == "/onboard/password":
             # Setting the admin password from the device's own screen: with
-            # the screen's code on a new radar, and with the current password
-            # on one already set up (_gate). Without this, a unit set up
-            # entirely on-screen would stay unclaimed forever and keep
-            # showing its first-run instructions.
+            # the screen's code on a new radar (_gate), and with nothing more
+            # on one already set up (#112, 2026-12-05): the screen is the
+            # owner's, and it is also the way back for a lost password
+            # short of erasing. Every signed-in setup page is signed out; the
+            # app signs in again with what it keeps, or the owner does.
+            # Without this, a unit set up entirely on-screen would stay
+            # unclaimed forever and keep showing its first-run instructions.
             pw = body.get("password") or ""
             if not (8 <= len(pw) <= 128):
                 return self._json(400, {"error": {"message": "Use at least 8 characters."}})
-            st = load_state()
-            st.update({"schema": 1, "claimed": True, "password": hash_password(pw)})
-            st.setdefault("steps", {})["password"] = True
-            save_state(st)
+            rec = hash_password(pw)
+            with edit_state() as st:
+                was_claimed = bool(st.get("claimed"))
+                st.update({"schema": 1, "claimed": True, "password": rec})
+                st.setdefault("steps", {})["password"] = True
             drop_sessions()
+            if was_claimed:
+                note_screen_change("Admin password changed", key=True)
             return self._json(200, {"result": {"claimed": True}})
         if path == "/onboard/hotspot":
             return self._verb("hotspot_start" if body.get("on") else "hotspot_stop",
                               timeout=90)
         if path == "/onboard/remote/start":
-            return self._verb("tailscale_login_start",
-                              {"hostname": body.get("hostname")}, timeout=60)
+            r = call_setupd("tailscale_login_start", {"hostname": body.get("hostname")}, timeout=60)
+            if r.get("ok"):
+                note_screen_change("Tailscale sign-in started", key=True)
+            return self._relay(r)
         if path == "/onboard/remote/status":
             return self._verb("tailscale_login_status", timeout=30)
         if path == "/onboard/remote/funnel":
-            return self._verb("tailscale_funnel",
-                              {"enabled": bool(body.get("enabled"))}, timeout=90)
+            on = bool(body.get("enabled"))
+            # Noted only when it changes something (final review): turning
+            # off a page that was already off could otherwise be repeated
+            # to push other lines out of the log.
+            s0 = call_setupd("tailscale_status", {}, timeout=30)
+            was = s0.get("result", {}).get("funnel") if s0.get("ok") and isinstance(s0.get("result"), dict) else None
+            r = call_setupd("tailscale_funnel", {"enabled": on}, timeout=90)
+            if r.get("ok") and was is not on:
+                note_screen_change("Public page turned on" if on else "Public page turned off", key=on)
+            return self._relay(r)
         if path == "/onboard/reboot":
             # Restarting is recoverable in a way reset_full is not, so this
             # needs no typed word -- but it still takes a confirm token, so a
@@ -1754,6 +2139,10 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             "remote": rem,
             "publicAddress": public_address_check(),
             "boot": boot_info(),
+            # The last join's outcome, from any surface (#112, 2026-12-05).
+            "join": join_public(st, net),
+            "screenChanges": screen_changes(st),
+            "screenChangesHidden": screen_changes_hidden(st),
         }).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -1878,15 +2267,15 @@ def radar_name(st=None):
 
 def set_name(v):
     """Set the name; an empty one goes back to the suggestion."""
-    st = load_state()
-    if isinstance(v, str) and not v.strip():
-        st.pop("name", None)
-    else:
-        name = clean_name(v)
-        if name is None:
-            return None
-        st["name"] = name
-    save_state(st)
+    clear = isinstance(v, str) and not v.strip()
+    name = None if clear else clean_name(v)
+    if not clear and name is None:
+        return None
+    with edit_state() as st:
+        if clear:
+            st.pop("name", None)
+        else:
+            st["name"] = name
     return {"name": radar_name(st), "own": "name" in st}
 
 
@@ -1959,6 +2348,8 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
+    with contextlib.suppress(Exception):
+        forget_interrupted_join()
     threading.Thread(target=_onboard_probe, daemon=True).start()     # so the first hello has one
     threading.Thread(
         target=lambda: Server(ONBOARD_LISTEN, OnboardHandler).serve_forever(),

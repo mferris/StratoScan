@@ -571,7 +571,8 @@ install -m 0644 deploy/journald-stratoscan.conf /etc/systemd/journald.conf.d/str
 # 2026-11-03, SR-12 and SR-39): Raspberry Pi OS lets the sudo group install
 # and remove packages through PackageKit with no password, and any user stop
 # time sync; and NetworkManager lets the same group add and change network
-# profiles, which the on-screen setup asks the admin password for (SR-11).
+# profiles, which the on-screen setup does only through setupd, with its way
+# back to the old network (SR-11; no admin password on the screen since #112).
 # See the file. polkit picks a new rules file up by itself; on a
 # running unit the rule is then proved against a process of the kiosk user.
 if [ -d /etc/polkit-1 ]; then

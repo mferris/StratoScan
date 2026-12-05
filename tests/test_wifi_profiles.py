@@ -40,11 +40,17 @@ check("connection.autoconnect-retries 0" in retries and "802-11-wireless" in ret
       "the installer gives every saved WiFi network unlimited reconnect attempts (#83)")
 check("fr-hotspot|fr-candidate) continue" in retries, "but not the setup hotspot or an unconfirmed candidate")
 setupd = (ROOT / "deploy" / "setupd.py").read_text()
-confirm = setupd[setupd.index("def wifi_confirm("):setupd.index("def wifi_rollback(")]
+# The promotion is its own function since #112 (2026-12-05): wifi_confirm
+# and a join that keeps itself (wifi_connect with confirm) both call it.
+confirm = setupd[setupd.index("def _promote_candidate("):setupd.index("def wifi_confirm(")]
 modifies = [l for l in confirm.splitlines() if '"connection", "modify"' in l]
 check(len(modifies) == 1 and '"connection.autoconnect-retries", "0"' in confirm
       and '"connection.autoconnect", "yes"' in confirm and '"connection.id"' in confirm,
       "confirming a network sets autoconnect, unlimited retries and the name in one modify")
+wc = setupd[setupd.index("def wifi_confirm("):]
+wc = wc[:wc.index("\ndef ")]
+check("_promote_candidate(" in wc and '"connection", "modify"' not in wc,
+      "and wifi_confirm promotes through it, not a modify of its own")
 
 spec = importlib.util.spec_from_file_location("netwatchdog", ROOT / "deploy" / "net-watchdog.py")
 w = importlib.util.module_from_spec(spec)

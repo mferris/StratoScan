@@ -9,10 +9,11 @@ tailnet join. Now:
     the radar's own names;
   - a change only from the kiosk page's own origin;
   - on a radar not yet set up, every change carries the screen's code;
-  - on one that is, a new password, another WiFi network, a tailnet and the
-    public page need the admin password (or a /setup session), throttled;
-  - erasing stays open to the screen (the lost-password path), and the
-    panel's everyday settings still need nothing.
+  - on one that is, nothing asks for the admin password (#112, 2026-12-05,
+    the owner's rule: nothing done on the radar itself does). Until then a
+    new password, another WiFi network, a tailnet, the public page and
+    pairing needed it. With that gone, the boundary below IS the protection,
+    so it is pinned here: who may connect, and that nothing forwards here.
 
 Run: python3 tests/test_onboard_access.py
 """
@@ -22,6 +23,7 @@ import json
 import os
 import pathlib
 import sys
+import re
 import tempfile
 import threading
 
@@ -165,29 +167,148 @@ reset_throttle()
 code, _, _ = ask("POST", "/onboard/password", {"password": "hunter2hunter2"}, claim="k7q2xm")
 check(code == 200 and claimed(), "with the code (any case), the screen claims the radar")
 
-# ---- set up: the changes that hand the radar over need its password ----------------
+# ---- set up: the screen is the owner, and asks no password (#112, 2026-12-05) -----
 reset_throttle()
 verbs.clear()
-for path, b, verb in (("/onboard/wifi/connect", {"ssid": "x", "psk": "y"}, "wifi_connect"),
-                      ("/onboard/remote/start", {"hostname": "x"}, "tailscale_login_start"),
-                      ("/onboard/remote/funnel", {"enabled": True}, "tailscale_funnel")):
+ss.SCREEN_CHANGES_MAX = 50
+ss.start_join = lambda ssid, psk, h=None, hidden=False, delay=0: (verbs.append("wifi_connect"), None)[1]
+for path, b, verb, want in (("/onboard/wifi/connect", {"ssid": "x", "psk": "y"}, "wifi_connect", 202),
+                            ("/onboard/remote/start", {"hostname": "x"}, "tailscale_login_start", 200),
+                            ("/onboard/remote/funnel", {"enabled": True}, "tailscale_funnel", 200),
+                            ("/onboard/pair", {"action": "start"}, "pair_start", 200),
+                            ("/onboard/pair", {"action": "remove", "phone": "p1"}, "pair_remove", 200)):
+    verbs.clear()
     code, body, _ = ask("POST", path, b)
-    check(code == 401 and body["error"]["code"] == "admin_required" and verb not in verbs,
-          f"claimed: {path} without the admin password is refused")
-    code, _, _ = ask("POST", path, dict(b, adminPassword="hunter2hunter2"))
-    check(code == 200 and verb in verbs, f"claimed: {path} with it goes ahead")
-before = ss.load_state()["password"]
+    check(code == want and verb in verbs, f"claimed: {path} {b.get('action', '')} goes ahead with no admin password ({code})")
+    verbs.clear()
+    code, _, _ = ask("POST", path, dict(b, adminPassword="nope-nope"))
+    check(code == want and verb in verbs, f"   and a stray wrong adminPassword in the body is ignored ({code})")
 code, _, _ = ask("POST", "/onboard/password", {"password": "newpassword1"})
-check(code == 401 and ss.load_state()["password"] == before,
-      "claimed: a new password without the current one is refused")
-code, _, _ = ask("POST", "/onboard/password", {"password": "newpassword1", "adminPassword": "nope-nope"})
-check(code == 401 and ss.load_state()["password"] == before, "and with a wrong one")
-code, _, _ = ask("POST", "/onboard/password", {"password": "newpassword1", "adminPassword": "hunter2hunter2"})
 check(code == 200 and ss.verify_password("newpassword1", ss.load_state()["password"]),
-      "with the current password, the screen changes it")
+      "claimed: the screen sets a new admin password with no proof")
 tok = ss.new_session()
-code, _, _ = ask("POST", "/onboard/remote/funnel", {"enabled": False}, extra={"Authorization": "Bearer " + tok})
-check(code == 200, "a /setup session will do instead of the password")
+code, _, _ = ask("POST", "/onboard/password", {"password": "newpassword2", "adminPassword": "wrong"})
+check(code == 200 and ss.verify_password("newpassword2", ss.load_state()["password"]) and not ss.valid_session(tok),
+      "   a stray adminPassword is ignored, and every setup page session is signed out")
+changes = [r["what"] for r in ss.load_state().get("screenChanges", [])]
+check("Admin password changed" in changes and "Phone unpaired" in changes
+      and isinstance(ss.load_state().get("screenPairWatch"), dict)
+      and "Tailscale sign-in started" in changes and "Public page turned on" in changes
+      and "WiFi network change started" in changes,
+      "each such change is noted with its time, for the settings to list: %s" % changes)
+code, body, _ = ask("GET", "/onboard", origin=None)
+check(code == 200 and [r["what"] for r in body.get("screenChanges", [])][-1:] == ["Admin password changed"],
+      "and /onboard lists them for the screen")
+
+# ---- the log can't be flushed by harmless repeats (#112 final review) ---------------
+ss.SCREEN_CHANGES_MAX = 10
+st = ss.load_state()
+st.pop("screenChanges", None)
+st.pop("screenChangesDropped", None)
+st.pop("screenPairWatch", None)
+set_state(st)
+funnel = {"on": False}
+
+
+def funnel_setupd(verb, params=None, timeout=120):
+    verbs.append(verb)
+    if verb == "tailscale_status":
+        return {"ok": True, "result": {"funnel": funnel["on"]}}
+    if verb == "tailscale_funnel":
+        funnel["on"] = bool(params.get("enabled"))
+        return {"ok": True, "result": {"enabled": funnel["on"]}}
+    if verb == "pair_status":
+        return {"ok": True, "result": {"phones": [dict(p) for p in phones], "offer": offer["now"]}}
+    if verb == "pair_start":
+        offer["now"] = {"link": "https://relay.example.com/p", "expires": 0}
+        return {"ok": True, "result": offer["now"]}
+    if verb == "pair_cancel":
+        offer["now"] = None
+        return {"ok": True, "result": {}}
+    return {"ok": True, "result": {"verb": verb}}
+
+
+phones = [{"id": "p-owner", "name": "Owner's phone"}]
+offer = {"now": None}
+ss.call_setupd = funnel_setupd
+ss.dress_offer = lambda o: o
+ask("POST", "/onboard/remote/funnel", {"enabled": False})
+check(ss.load_state().get("screenChanges") in (None, []),
+      "turning off a public page that was already off is not noted")
+ask("POST", "/onboard/remote/start", {"hostname": "x"})
+for _ in range(12):
+    ask("POST", "/onboard/remote/funnel", {"enabled": True})
+    ask("POST", "/onboard/remote/funnel", {"enabled": False})
+    ask("POST", "/onboard/pair", {"action": "start"})
+    ask("POST", "/onboard/pair", {"action": "cancel"})
+    ask("GET", "/onboard/pair", origin=None)
+code, body, _ = ask("GET", "/onboard", origin=None)
+shown = [r["what"] for r in body.get("screenChanges", [])]
+check("Tailscale sign-in started" in shown,
+      "a Tailscale sign-in stays listed however many changes follow it: %s" % shown)
+check(not [w for w in shown if "Pairing" in w or "paired" in w],
+      "a pairing code shown and cancelled, with no phone pairing, is not noted as a pairing")
+rows = body.get("screenChanges", [])
+check(len(shown) == len(set(shown)) == 3 and body.get("screenChangesHidden") == 0
+      and max(r.get("times") or 1 for r in rows) == 12,
+      "repeats take no new lines: each change is one line with its count (%r)" % rows)
+ask("POST", "/onboard/pair", {"action": "start"})
+phones.append({"id": "p-new", "name": "Someone's phone"})
+offer["now"] = None      # the relay spent the code
+ask("GET", "/onboard/pair", origin=None)
+for _ in range(12):
+    ask("POST", "/onboard/remote/funnel", {"enabled": True})
+    ask("POST", "/onboard/remote/funnel", {"enabled": False})
+code, body, _ = ask("GET", "/onboard", origin=None)
+shown = [r["what"] for r in body.get("screenChanges", [])]
+check("Phone paired: Someone's phone" in shown and "Tailscale sign-in started" in shown,
+      "a phone that paired with the screen's code is noted when it pairs, and stays listed: %s" % shown)
+check(not isinstance(ss.load_state().get("screenPairWatch"), dict), "and the watch ends with the code")
+st = ss.load_state()
+st.pop("screenChanges", None)
+set_state(st)
+ss.note_screen_change("Public page turned off")
+ss.note_screen_change("Public page turned off")
+rows = ss.screen_changes(ss.load_state())
+check(len(rows) == 1 and rows[0].get("times") == 2, "the same change twice is one line, counted")
+st = ss.load_state()
+st.pop("screenChanges", None)
+set_state(st)
+ss.note_screen_change("Tailscale sign-in started", key=True)
+for i in range(14):
+    ss.note_screen_change("Phone unpaired %d" % i)
+st = ss.load_state()
+rows = ss.screen_changes(st)
+check(rows[0]["what"] == "Tailscale sign-in started" and len(rows) == 1 + ss.SCREEN_CHANGES_SHOWN
+      and ss.screen_changes_hidden(st) == 15 - len(rows),
+      "different changes past the limit push out plain lines first, and every line not shown is counted (%d)"
+      % ss.screen_changes_hidden(st))
+ss.call_setupd = fake_setupd
+
+# The boundary still refuses everything that is not the kiosk page, set up or not.
+for label, kw, want in (("another user's program (a DynamicUser service)", {"uid": OTHER}, 403),
+                        ("root (setupd, Tailscale)", {"uid": 0}, 403),
+                        ("another site's name (DNS rebinding)", {"host": "evil.example"}, 403),
+                        ("another site's name on this port", {"host": "evil.example:8090"}, 403),
+                        ("the radar's name on the gateway's port", {"host": "127.0.0.1:8085"}, 403)):
+    verbs.clear()
+    code, _, _ = ask("POST", "/onboard/pair", {"action": "start"}, **kw)
+    check(code == want and not verbs, f"claimed: pairing from {label} is refused ({code})")
+for label, origin in (("the gateway's loopback page", "http://localhost:8085"), ("no Origin at all", None),
+                      ("an https origin", "https://localhost")):
+    verbs.clear()
+    code, body, _ = ask("POST", "/onboard/password", {"password": "attacker-pass"}, origin=origin)
+    check(code == 403 and body.get("error", {}).get("code") == "bad_origin" and not verbs
+          and ss.verify_password("newpassword2", ss.load_state()["password"]),
+          f"claimed: a password change from {label} is refused as bad_origin")
+verbs.clear()
+caller["uid"] = KIOSK
+c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+c.request("POST", "/onboard/password", body=b'{"password": "attacker-pass"}',
+          headers={"Host": "127.0.0.1:8090", "Origin": "http://localhost", "Content-Type": "text/plain"})
+r = c.getresponse(); r.read(); c.close()
+check(r.status == 415 and ss.verify_password("newpassword2", ss.load_state()["password"]),
+      "and a plain-text POST (one a browser sends without asking first) is refused, 415")
 
 # The panel's everyday settings still need nothing, and erasing stays open.
 verbs.clear()
@@ -195,14 +316,12 @@ code, _, _ = ask("POST", "/onboard/name", {"name": "Den"})
 check(code == 200, "claimed: the panel names the radar with no password")
 code, _, _ = ask("POST", "/onboard/radios", {"1090": True})
 check(code == 200 and "set_radios" in verbs, "and switches its radios")
+code, _, _ = ask("POST", "/onboard/reboot", {})
+check(code == 400 and "reboot" not in verbs, "restarting still needs the screen's confirm word")
+code, _, _ = ask("POST", "/onboard/reset", {})
+check(code == 400 and "reset_full" not in verbs, "and erasing does too")
 code, _, _ = ask("POST", "/onboard/reset", {"confirm": "ERASE"})
-check(code == 200 and "reset_full" in verbs, "claimed: Erase everything still works without the password (the way back)")
-
-# Guessing the password at the panel is throttled like a sign-in.
-reset_throttle()
-codes = [ask("POST", "/onboard/remote/start", {"hostname": "x", "adminPassword": "guess%d" % i})[0]
-         for i in range(8)]
-check(codes[-1] == 429, "repeated wrong passwords at the panel are slowed down (%s)" % codes)
+check(code == 200 and "reset_full" in verbs, "claimed: Erase everything works without the password (the way back)")
 reset_throttle()
 
 # ---- the LAN's failures never hold up the screen (SR-25 follow-up) -------------------
@@ -221,14 +340,14 @@ verbs.clear()
 code, _, _ = ask("POST", "/onboard/name", {"name": "Den"}, claim="K7Q2XM")
 check(code == 200, "unclaimed, after a LAN flood: the screen still names the radar with its code (%s)" % code)
 code, _, _ = ask("POST", "/onboard/wifi/connect", {"ssid": "x", "psk": "y"}, claim="K7Q2XM")
-check(code == 200 and "wifi_connect" in verbs, "and joins a network (%s)" % code)
+check(code == 202 and "wifi_connect" in verbs, "and joins a network (%s)" % code)
 code, _, _ = ask("POST", "/onboard/password", {"password": "hunter2hunter2"}, claim="K7Q2XM")
 check(code == 200 and claimed(), "and claims it (%s)" % code)
 # Claimed, after a restart (nothing in memory), during a flood.
 reset_throttle()
 flood()
-code, _, _ = ask("POST", "/onboard/wifi/connect", {"ssid": "x", "psk": "y", "adminPassword": "hunter2hunter2"})
-check(code == 200, "claimed, after a restart and a LAN flood: the admin password at the screen still works (%s)" % code)
+code, _, _ = ask("POST", "/onboard/wifi/connect", {"ssid": "x", "psk": "y"})
+check(code == 202, "claimed, after a restart and a LAN flood: the screen still joins a network (%s)" % code)
 check(ss._fail_all["count"] == ss.FAIL_ALL_LIMIT + 10,
       "and the screen's tries don't add to the LAN's count")
 
@@ -251,17 +370,13 @@ check(code == 429, "real wrong codes are still slowed down (%s)" % code)
 with open(ss.CLAIM_FILE, "w") as f:
     f.write("K7Q2XM\n")
 
-# ---- pairing a phone, on a claimed radar (SR-11 follow-up) ----------------------------
+# ---- pairing a phone, on a claimed radar (#112, 2026-12-05) ----------------------------
 set_state({"schema": 1, "claimed": True, "password": ss.hash_password("hunter2hunter2")})
 reset_throttle()
 verbs.clear()
 for action in ("start", "remove"):
     code, body, _ = ask("POST", "/onboard/pair", {"action": action, "phone": "p1"})
-    check(code == 401 and body["error"]["code"] == "admin_required" and not verbs,
-          f"claimed: pair {action} without the admin password is refused")
-    code, _, _ = ask("POST", "/onboard/pair", {"action": action, "phone": "p1",
-                                               "adminPassword": "hunter2hunter2"})
-    check(code == 200 and verbs, f"claimed: pair {action} with it goes ahead")
+    check(code == 200 and verbs, f"claimed: pair {action} asks no admin password")
     verbs.clear()
 code, _, _ = ask("POST", "/onboard/pair", {"action": "cancel"})
 check(code == 200 and "pair_cancel" in verbs, "cancelling a pairing needs nothing")
@@ -296,8 +411,49 @@ check("claim_required" in fn and "retried" in fn and "deviceApi('/onboard'" in f
       "the page fetches the current code and retries once when its code is stale")
 tap = page[page.index("async function handlePhoneTap("):]
 tap = tap[:tap.index("\n}\n")]
-check("adminProof()" in tap and "action: 'start', ...proof" in tap and "action: 'remove', phone: unpair, ...proof" in tap,
-      "the page asks the admin password before pairing a phone or removing one")
+check("openKeyboard" not in tap and "action: 'start' }" in tap and "action: 'remove', phone: unpair }" in tap
+      and "phoneConfirm !== unpair" in tap,
+      "pairing asks no password; unpairing still takes a second tap on the same row")
+
+# ---- the boundary, now the whole of the protection (#112, 2026-12-05) -------------------
+DEPLOY = ROOT / "deploy"
+check("adminProof" not in page and "adminPassword" not in page,
+      "the kiosk page asks for the admin password nowhere")
+check(ss.ONBOARD_LISTEN[0] == "127.0.0.1", "the on-screen listener is bound to loopback")
+check(not hasattr(ss, "ONBOARD_OWNER_ONLY") and "adminPassword" not in src[src.index("class OnboardHandler"):],
+      "and reads no admin password from the screen")
+confs = {f.name: f.read_text() for f in DEPLOY.glob("*.conf")}
+check(not [n for n, t in confs.items() if re.search(r'"port"\s*=>\s*8090', t)],
+      "no lighttpd conf proxies to 8090")
+ports = sorted(int(p) for t in confs.values() for p in re.findall(r'"port"\s*=>\s*(\d+)', t))
+check(ports and all(8081 <= p <= 8089 for p in ports), "lighttpd proxies only to 8081-8089: %s" % ports)
+fgw = (DEPLOY / "funnel-gateway.py").read_text()
+check(re.search(r'^UPSTREAM = "http://127\.0\.0\.1:80"$', fgw, re.M) is not None
+      and re.search(r'^LISTEN = \("127\.0\.0\.1", 8085\)$', fgw, re.M) is not None and "8090" not in fgw.split("STATS_LISTEN")[0],
+      "the public gateway listens on 8085 and forwards only to port 80")
+sd = (DEPLOY / "setupd.py").read_text()
+fun = sd[sd.index("def tailscale_funnel("):]
+fun = fun[:fun.index("\ndef ")]
+check("127.0.0.1:8085" in fun and "8090" not in fun, "Tailscale's serve and funnel point at the gateway, 8085")
+setlocal = [f.name for f in DEPLOY.rglob("*") if f.is_file()
+            and re.search(r"route_localnet\s*=\s*1|1\s*>\s*\S*route_localnet", f.read_text(errors="replace"))]
+check(not setlocal, "nothing sets route_localnet, so no outside packet can be routed to 127.0.0.1: %s" % setlocal)
+nft = "".join(f.read_text() for f in DEPLOY.glob("*.nft"))
+check("8090" not in nft, "and no nft rule redirects to 8090")
+kiosk = (DEPLOY / "stratoscan-kiosk.service").read_text()
+execs = [l for l in kiosk.splitlines() if l.startswith("ExecStart=")]
+check(len(execs) == 1 and "--remote-debugging" not in kiosk and "--remote-allow-origins" not in kiosk,
+      "the kiosk browser has no remote debugging port, which would let any local user drive it as its user")
+wake = (DEPLOY / "wake-listener.py").read_text()
+check(not re.search(r"^\s*(import|from)\s+(urllib\.request|http\.client|socket|requests|aiohttp)\b", wake, re.M)
+      and "urlopen" not in wake and "HTTPConnection" not in wake and "create_connection" not in wake,
+      "wake-listener, which the LAN reaches and which runs as the kiosk user, has no HTTP client to pass a request on")
+pp = (DEPLOY / "photo-proxy.py").read_text()
+ctypes = re.findall(r'send_header\("Content-Type", "([^"]+)"\)', pp)
+check(ctypes and set(ctypes) == {"application/json"} and pp.count('"X-Content-Type-Options", "nosniff"') == len(ctypes),
+      "the photo proxy, which passes a third party's answer onto the kiosk's origin, sends it as JSON with nosniff, never as a page")
+check("connect-src 'self'" in ss.SECURITY_HEADERS.get("Content-Security-Policy", ""),
+      "the setup page, also served on the kiosk's origin, may fetch only from its own origin, never :8090")
 
 # ---- peer_uid reads the kernel's table ----------------------------------------------
 tbl = os.path.join(tmp, "tcp")

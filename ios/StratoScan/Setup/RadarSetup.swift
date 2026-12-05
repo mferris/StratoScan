@@ -238,6 +238,13 @@ final class RadarSetup: ObservableObject {
     @Published var ssid = ""
     @Published var psk = ""
     @Published private(set) var busy = false
+    /// Why the last join didn't work, or why Join was refused, for the WiFi
+    /// step (#112, 2026-12-05).
+    @Published private(set) var wifiProblem: String?
+    /// Waiting for the radar to come online has gone on past a minute: the
+    /// pairing screen offers Retry (#112, 2026-12-05).
+    @Published private(set) var stillWaiting = false
+    @Published private(set) var retrying = false
 
     private var token: String?
     private var unit: String?
@@ -397,6 +404,7 @@ final class RadarSetup: ObservableObject {
         session = Self.session(pinnedTo: l.fingerprint)
         token = nil; unit = nil; hostname = nil; secret = nil
         networks = []; ssid = ""; psk = ""; name = ""
+        wifiProblem = nil; stillWaiting = false
         usePhoneLocation = false
         phoneResult = nil
         locationProblem = nil
@@ -447,9 +455,6 @@ final class RadarSetup: ObservableObject {
         guard let first = await waitForHello(l.base, seconds: 40) else {
             return fail("The radar didn't answer at \(l.base). Is its screen showing the setup code?")
         }
-        guard first.claimed != true else {
-            return fail("This radar is already set up. To get its alerts, pair from its screen: Settings › Phone & Watch.")
-        }
         // A radar with a certificate is spoken to over https or not at all:
         // a link that failed to name it (as the first cut's permissions made
         // every link do, 2026-10-09) must not quietly send the passwords in
@@ -460,6 +465,9 @@ final class RadarSetup: ObservableObject {
         guard !Task.isCancelled else { return }     // never claim for a setup that was cancelled
         unit = first.unit
         hostname = Self.hostLabel(first.hostname)
+        if first.claimed == true {
+            return await resumeClaimed(first)
+        }
 
         step = .claiming
         detail = "Claiming the radar…"
@@ -468,7 +476,7 @@ final class RadarSetup: ObservableObject {
             struct Claimed: Decodable { let token: String }
             let r: Claimed = try await api("POST", "claim", ["claimCode": l.code, "password": password])
             token = r.token
-            if let u = unit { AdminPassword.save(password, unit: u) }
+            if let u = unit { AdminPassword.save(password, unit: u, certificate: l.fingerprint) }
         } catch {
             return fail("The radar didn't accept the setup code: \(error.localizedDescription)")
         }
@@ -478,6 +486,50 @@ final class RadarSetup: ObservableObject {
         if let h = try? await hello(l.base) { name = h.name ?? "" }
         guard !Task.isCancelled else { return }
         step = .name
+    }
+
+    /// A radar this phone claimed earlier, whose WiFi join failed (#112,
+    /// 2026-12-05): it is set up but still on its setup network. The admin
+    /// password this phone made for it is used to sign in again, and the
+    /// setup goes on at the WiFi step.
+    ///
+    /// Only to the very radar it was made for (#112 review, 2026-12-05): the
+    /// password is kept with the certificate of the radar it claimed, and is
+    /// sent only over a session pinned to that same certificate. The unit id
+    /// is no proof: it comes from whatever answered, and anyone on the LAN
+    /// can read the real radar's from its hello. Nor is the certificate in
+    /// the link, which whoever made the link chose: a link naming their own
+    /// certificate, from a host answering with the owner's unit id, used to
+    /// be sent the owner's admin password. Now that certificate is not the
+    /// one kept, so nothing is sent. A code read by the phone's camera, which
+    /// arrives as an outside link, still resumes when it is the radar's own.
+    private func resumeClaimed(_ first: Hello) async {
+        guard let l = link else { return }
+        let alreadySetUp = "This radar is already set up. To get its alerts, pair from its screen: Settings › Phone & Watch."
+        guard let f = l.fingerprint, let u = first.unit,
+              let saved = AdminPassword.load(unit: u, certificate: f) else {
+            return fail(alreadySetUp)
+        }
+        step = .claiming
+        detail = "Signing in to the radar again…"
+        do {
+            struct Signed: Decodable { let token: String }
+            let r: Signed = try await api("POST", "login", ["password": saved])
+            token = r.token
+        } catch {
+            return fail(alreadySetUp + " (The password this phone kept for it was not accepted: \(error.localizedDescription))")
+        }
+        guard !Task.isCancelled else { return }
+        name = first.name ?? ""
+        if let j = first.join, j.state == "failed", let m = j.message { wifiProblem = m }
+        if l.onSetupNetwork {
+            step = .wifi
+            await scan()
+        } else {
+            let t = Task { await offerAndPair() }
+            work = t
+            await t.value
+        }
     }
 
     /// Time zone and region: from the phone's settings. Nothing here says
@@ -685,6 +737,14 @@ final class RadarSetup: ObservableObject {
     /// 4: the radar joins the home WiFi, and the phone goes back to it.
     func join() async {
         guard let l = link, !ssid.isEmpty else { return }
+        // A secured network with no password would only fail on the radar a
+        // minute later, with the phone off its setup network (#112, 2026-12-05).
+        if psk.isEmpty, networks.first(where: { $0.ssid == ssid })?.secured == true {
+            wifiProblem = "Type the WiFi password for \(ssid)."
+            return
+        }
+        wifiProblem = nil
+        stillWaiting = false
         let s = Self.randomToken(16)
         secret = s
         busy = true
@@ -718,6 +778,14 @@ final class RadarSetup: ObservableObject {
         await pair()
     }
 
+    /// How long the phone waits for the radar to come online after a join
+    /// (#112, 2026-12-05): a join takes up to a minute, longer when the radar
+    /// has to wait for its router or reset its WiFi chip, and the relay then
+    /// needs the radar's offer. "Still waiting" and a Retry come after
+    /// stillWaitingAfter seconds.
+    nonisolated static let pairWait: TimeInterval = 420
+    nonisolated static let stillWaitingAfter: TimeInterval = 60
+
     /// 5: pair with the secret only this phone holds. The radar offers its
     /// hash once it's online, so until then the relay says "not yet".
     private func pair() async {
@@ -727,9 +795,14 @@ final class RadarSetup: ObservableObject {
         step = .pairing
         detail = "Waiting for the radar to come online…"
         let relay = RelayClient()
-        let deadline = Date().addingTimeInterval(240)
+        let started = Date()
+        let deadline = started.addingTimeInterval(Self.pairWait)
         var lastError = ""
         while Date() < deadline, !Task.isCancelled {
+            if !stillWaiting, Date().timeIntervalSince(started) > Self.stillWaitingAfter {
+                stillWaiting = true
+                detail = "Still waiting. Check on the radar: its screen says when it has joined. If it is back on its setup network, Retry shows why."
+            }
             do {
                 try await relay.pair(unit: u, secret: s, name: PhoneName.current)
                 // paired at the relay: the phone keeps it even if cancelled now
@@ -743,7 +816,42 @@ final class RadarSetup: ObservableObject {
             }
         }
         let net = ssid.isEmpty ? "the network" : ssid
-        fail("The radar didn't come online on \(net). If the password was wrong it goes back to its setup network after a minute or two: scan its code again to retry. (\(lastError))")
+        fail("The radar didn't come online on \(net). Retry, or finish on the radar's screen: Settings › Device setup › Wi-Fi. (\(lastError))")
+    }
+
+    /// Retry while waiting for the radar (#112, 2026-12-05): rejoin its setup
+    /// network and ask how its join went. If it failed, back to the WiFi step
+    /// with the network kept, the password cleared and the radar's reason
+    /// shown; if it is still joining or has joined, the wait goes on.
+    func retryFromRadar() async {
+        guard let l = link, !retrying else { return }
+        retrying = true
+        defer { retrying = false }
+        detail = "Looking for the radar's setup network…"
+        if let s = l.ssid, let k = l.psk {
+            let cfg = NEHotspotConfiguration(ssid: s, passphrase: k, isWEP: false)
+            cfg.joinOnce = true
+            try? await NEHotspotConfigurationManager.shared.apply(cfg)
+        }
+        guard let h = await waitForHello(l.base, seconds: 30) else {
+            // Not back yet is not the same as joined (#112 review,
+            // 2026-12-05): a join whose WiFi chip has to be reset takes two
+            // to five minutes before the setup network comes back, if it
+            // fails. The wait goes on, and Retry stays.
+            detail = "The radar's setup network isn't back yet: it may still be trying \(ssid.isEmpty ? "your WiFi" : ssid), which can take up to about five minutes if it has to reset its WiFi. Still waiting; Retry again in a minute if its screen says it couldn't join."
+            return
+        }
+        if let j = h.join, j.state == "failed" {
+            work?.cancel()
+            work = nil
+            stillWaiting = false
+            psk = ""
+            wifiProblem = j.message ?? "The radar couldn't join that network."
+            step = .wifi
+            await scan()
+            return
+        }
+        detail = h.join?.state == "joining" ? "The radar is still joining. Waiting…" : "Still waiting for the radar to come online…"
     }
 
     /// A host name as a radar's hello may give it: one DNS label, which is
@@ -813,6 +921,15 @@ final class RadarSetup: ObservableObject {
         let hostname: String?
         /// The radar has a certificate for the setup flow (2026-10-09).
         let tls: Bool?
+        /// How the radar's last WiFi join went (#112, 2026-12-05): its state
+        /// (joining, ok, failed) and, when it failed, why, never the network.
+        let join: Join?
+    }
+
+    struct Join: Decodable {
+        let state: String?
+        let code: String?
+        let message: String?
     }
 
     /// Accepts the radar's own certificate and nothing else when the link
@@ -989,11 +1106,15 @@ final class RadarSetup: ObservableObject {
 }
 
 /// The radar's admin password, made by the app at setup and kept on this
-/// phone, so the owner can sign in to its setup page later.
+/// phone, so the owner can sign in to its setup page later. Kept with the
+/// SHA-256 of the certificate the radar showed when it was claimed (#112
+/// review, 2026-12-05), and given back only for that same certificate: a
+/// unit id anyone on the LAN can read, and a password given out by unit id
+/// alone went to whatever claimed that id.
 enum AdminPassword {
     private static let service = "stratoscan.radar.admin"
 
-    static func save(_ password: String, unit: String) {
+    static func save(_ password: String, unit: String, certificate: String?) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: service,
                                    kSecAttrAccount as String: unit]
@@ -1001,16 +1122,27 @@ enum AdminPassword {
         var item = base
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         item[kSecValueData as String] = Data(password.utf8)
+        item[kSecAttrGeneric as String] = Data((certificate ?? "").lowercased().utf8)
         SecItemAdd(item as CFDictionary, nil)
     }
 
-    static func load(unit: String) -> String? {
+    /// The password kept for `unit`, only when it was kept for the radar
+    /// with this certificate. One kept before certificates were kept with
+    /// it, or for a radar with none, is never given back here.
+    static func load(unit: String, certificate: String) -> String? {
+        let want = certificate.lowercased()
+        guard !want.isEmpty else { return nil }
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: service,
                                 kSecAttrAccount as String: unit,
-                                kSecReturnData as String: true]
+                                kSecReturnData as String: true,
+                                kSecReturnAttributes as String: true]
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
+              let item = out as? [String: Any],
+              let kept = item[kSecAttrGeneric as String] as? Data,
+              String(data: kept, encoding: .utf8) == want,
+              let d = item[kSecValueData as String] as? Data else { return nil }
         return String(data: d, encoding: .utf8)
     }
 }

@@ -190,8 +190,26 @@ for f in ("ios/StratoScan/Networking/RouteLookupClient.swift", "ios/StratoScan/N
     check(name is not None and re.search(name.group(1) + r' = URL\(string: "https://', s) is not None and "CLLocation" not in s,
           "%s sends its body to a fixed https service, not the radar's address, and never reads the phone's position" % f.rsplit("/", 1)[1])
 readers = sorted(f for f, s in SWIFT.items() if "AdminPassword.load(" in s)
-check(readers == [], "the radar's admin password is sent nowhere after setup: %s" % readers)
 rs = SWIFT["ios/StratoScan/Setup/RadarSetup.swift"]
+# One reader since #112 (2026-12-05): setting up again a radar this phone
+# claimed whose WiFi join failed signs in with the password the phone made
+# for it. It goes only to that radar's own sign-in, and only over a session
+# pinned to the certificate its screen's code names: over plain http anything
+# on the setup network could answer with that radar's id and be sent it. And
+# only when that certificate is the one kept with the password when the radar
+# was claimed (#112 review, 2026-12-05): the link's certificate is whatever
+# the link's maker chose, and the unit id anyone on the LAN can read.
+resume = body(rs, "private func resumeClaimed(")
+check(readers == ["ios/StratoScan/Setup/RadarSetup.swift"] and rs.count("AdminPassword.load(") == 1
+      and "AdminPassword.load(" in resume,
+      "the radar's admin password is read in one place only, resuming a setup: %s" % readers)
+check(re.search(r"guard let f = l\.fingerprint, let u = first\.unit,\s+let saved = AdminPassword\.load\(unit: u, certificate: f\)", resume) is not None
+      and resume.count("saved") == 2 and 'api("POST", "login", ["password": saved])' in resume,
+      "and is sent only to the radar's own sign-in, over a pinned session, never in the clear, "
+      "and only to the radar whose certificate it was kept with")
+ap = rs[rs.index("enum AdminPassword {"):]
+check("kSecAttrGeneric" in ap and re.search(r"String\(data: kept, encoding: \.utf8\) == want", ap) is not None,
+      "   (the Keychain item keeps that certificate, and load compares it)")
 check(len(re.findall(r"\boneLocation\(", rs)) == 2 and "Self.oneLocation(" in body(rs, "private func sendPhoneLocation("),
       "in setup, the phone's position is read in one place")
 save = body(rs, "func saveName()")

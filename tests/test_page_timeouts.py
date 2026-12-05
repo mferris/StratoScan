@@ -124,7 +124,10 @@ check("!mapIsOffline && mapBaseTiles === 0 ? await fetchOfflineMeta() : null" in
 
 # ---- the setup page says what to do -------------------------------------------------------
 join = setup_js.split("$('joinBtn').onclick")[1].split("\n};\n")[0]
-check("timeoutMs: 90 * 1000" in join and "open this page again there and press Join to keep it" in join,
+# Since #112 (2026-12-05) it names the address to open there, by the
+# radar's .local name, rather than "this page", whose address may not work
+# on the other network.
+check("timeoutMs: 90 * 1000" in join and "open ${homeAddress()} there and press Join to keep it" in join,
       "Join gives up after 90 s and says how to keep the new network")
 check("$('joinBtn').disabled = false;" in join.split("catch (e)")[1], "and the button comes back")
 check("Reload this page to try again." in function(setup_js, "async function boot()"),

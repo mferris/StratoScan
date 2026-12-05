@@ -229,6 +229,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
+        # Its body is built from a third party's answer and served on the
+        # kiosk's own origin: never to be read as anything but JSON (#112).
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
@@ -245,6 +248,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             bounded_put(type_cache, label, (now, ttl, body))
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
+        # Its body is built from a third party's answer and served on the
+        # kiosk's own origin: never to be read as anything but JSON (#112).
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
