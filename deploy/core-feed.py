@@ -33,11 +33,13 @@ gateway serves it read-only like the other stores, without owners, counts or
 close passes. Aircraft positions are what the aircraft broadcast to everyone.
 
 Lookups (routes from adsb.im, registered owners from adsbdb for private
-aircraft) run in a background thread, batched and cached in memory the way
-the page did them; the feed never waits on them, it carries whatever is
+aircraft) run in a background thread, batched and cached in memory, routes
+at most one question per 30 s as adsb.im asks; the feed never waits on them, it carries whatever is
 known so far. Nothing is written to disk, so no SD-card wear.
 """
+import email.utils
 import hashlib
+import http.client
 import http.server
 import json
 import math
@@ -63,21 +65,28 @@ AIRCRAFT_JSON = os.environ.get("STRATOSCAN_AIRCRAFT_JSON", "/run/readsb/aircraft
 RECEIVER_JSON = os.environ.get("STRATOSCAN_RECEIVER_JSON", "/run/readsb/receiver.json")
 RUNWAYS_FILE = os.environ.get("STRATOSCAN_RUNWAYS_FILE", "/var/www/html/offline-map/runways.geojson")
 NETWORK_URL = os.environ.get("STRATOSCAN_NETWORK_URL", "http://127.0.0.1:8087/network")
-ROUTE_API = os.environ.get("STRATOSCAN_ROUTE_API", "https://adsb.im/api/0/routeset")
+# Routes come from adsb.im, asked by this radar itself (#118). Since late
+# 2026 adsb.im answers 403 to any client that does not keep its terms: a
+# User-Agent that says who runs it and how to reach them, plain http, and
+# callsigns gathered for at least 30 s before each question. The relay
+# cannot gather across radars for 30 s (each Worker request is on its own),
+# so it no longer asks adsb.im, and routes no longer go through it.
+ROUTE_API = os.environ.get("STRATOSCAN_ROUTE_API", "http://adsb.im/api/0/routeset")
 OWNER_API = os.environ.get("STRATOSCAN_OWNER_API", "https://api.adsbdb.com/v0/aircraft/{hex}")
 LOOKUPS = os.environ.get("STRATOSCAN_CORE_LOOKUPS", "1") != "0"   # tests switch them off
-# Routes and owners come through the relay's shared cache when this radar
-# reports to the relay at all (heartbeat.py: the owner's health-reports
-# switch): a callsign's route and an aircraft's owner are the same for
-# every radar, so the relay asks adsb.im and adsbdb once for all of them
-# (performance audit 2026-10-09). The relay answers in their own shapes.
-# Anything but an answer -- unreachable, not serving this unit, the
-# service refusing the relay -- and the feed asks them itself, which costs
-# them one question from this address, as before.
+# Owners come through the relay's shared cache when this radar reports to
+# the relay at all (heartbeat.py: the owner's health-reports switch): an
+# aircraft's owner is the same for every radar, so the relay asks adsbdb
+# once for all of them (performance audit 2026-10-09). The relay answers in
+# adsbdb's own shape. Anything but an answer -- unreachable, not serving
+# this unit, adsbdb refusing the relay -- and the feed asks adsbdb itself,
+# which costs it one question from this address, as before.
 RELAY = os.environ.get("STRATOSCAN_NET_RELAY", "1") != "0"
-RELAY_ROUTES_PATH = "/v1/net/routes"
 RELAY_OWNER_PATH = "/v1/net/owner/{hex}"
-USER_AGENT = "StratoScan/1.0 (+https://github.com/mferris/StratoScan; core feed)"
+# The contact a service's operator can reach us at is the project's public
+# issue tracker, never a person's address (adsb.im asks for a way to reach
+# whoever runs the client).
+USER_AGENT = "StratoScan/1.0 (+https://github.com/mferris/StratoScan/issues; core feed)"
 
 RING_NM = 20            # what the radar draws; counts use it, as the kiosk's do
 # The ring the counts use is centred on the receiver rounded to this many
@@ -119,7 +128,23 @@ NETWORK_WAIT_S = 2.0
 # app as live aircraft for a minute and into the trails.
 NETWORK_RETRY_S = 5.0
 NETWORK_OLD_S = 120.0
-ROUTE_BATCH_S, ROUTE_BATCH_MAX = 4.0, 50
+LOOKUP_TICK_S = 4.0     # how often the lookup thread wakes (owners go every tick)
+# One routeset question per ROUTE_BATCH_S at most, adsb.im's own rule, kept
+# by _flush_routes itself whoever calls it. With questions that rare a batch
+# carries up to ROUTE_BATCH_MAX callsigns, so the burst at a busy radar's
+# start (a hundred or more aircraft at once) is answered in a minute or two
+# rather than ten; adsb.im takes batches of that size (its own feeders send
+# them), and the answer, ~2 KB a route, stays far under ROUTE_READ_MAX.
+ROUTE_BATCH_S, ROUTE_BATCH_MAX = 30.0, 100
+ROUTE_READ_MAX = 4 << 20
+# After a refusal (403, 429) nothing is asked for ROUTE_REFUSED_S, or for as
+# long as a Retry-After says (up to ROUTE_RETRY_AFTER_MAX_S); after any other
+# failure (5xx, no answer, an answer that isn't a list) for ROUTE_FAILED_S.
+# The queue is kept, and nothing is cached: a failure is not "no route".
+ROUTE_REFUSED_S, ROUTE_FAILED_S, ROUTE_RETRY_AFTER_MAX_S = 600.0, 180.0, 6 * 3600.0
+# Callsigns waiting while adsb.im is away pile up; past this the oldest go
+# (most have left the sky by then, and are asked again if they come back).
+ROUTE_QUEUE_MAX = 1000
 OWNER_RETRY_S = 300
 CACHE_MAX = 20000       # routes/owners kept; the oldest go first
 
@@ -132,6 +157,10 @@ FIELDS = {"flight": "flight", "lat": "lat", "lon": "lon", "gs": "gs", "track": "
 
 def _now():
     return time.time()
+
+
+def _mono():
+    return time.monotonic()
 
 
 def relay_on():
@@ -159,6 +188,8 @@ class Lookups:
         self.routes, self.owners = Cache(), Cache()
         self.route_queue, self.owner_queue = {}, set()
         self.owner_failed = {}
+        self.route_next = 0.0        # monotonic time before which no routeset is asked
+        self.route_trouble = None    # what the last failure was, so a run of them logs once
         self.lock = threading.Lock()
         if LOOKUPS:
             threading.Thread(target=self._loop, daemon=True).start()
@@ -167,6 +198,8 @@ class Lookups:
         with self.lock:
             if cs not in self.routes and cs not in self.route_queue:
                 self.route_queue[cs] = (lat, lon)
+                while len(self.route_queue) > ROUTE_QUEUE_MAX:
+                    self.route_queue.pop(next(iter(self.route_queue)))
 
     def want_owner(self, hex_):
         with self.lock:
@@ -177,50 +210,103 @@ class Lookups:
 
     def _loop(self):
         while True:
-            time.sleep(ROUTE_BATCH_S)
+            time.sleep(LOOKUP_TICK_S)
             try:
                 self._flush_routes()
                 self._flush_owners()
             except Exception as e:  # a lookup must never take the feed down
                 print(f"core: lookup error: {e}", flush=True)
 
-    def _flush_routes(self):
+    @staticmethod
+    def _retry_after(value):
+        """Seconds from a Retry-After header (seconds or an HTTP date), or None."""
+        if not value:
+            return None
+        value = value.strip()
+        try:
+            return max(0.0, float(value))
+        except ValueError:
+            pass
+        try:
+            when = email.utils.parsedate_to_datetime(value)
+            return max(0.0, when.timestamp() - _now())
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def _route_trouble(self, kind, wait):
+        """Hold routeset questions for `wait` seconds; one journal line per run
+        of the same trouble, since every line costs card writes."""
         with self.lock:
+            self.route_next = max(self.route_next, _mono() + wait)
+            first = self.route_trouble != kind
+            self.route_trouble = kind
+        if first:
+            print(f"core: adsb.im routes {kind}; asking again in {int(wait)} s (logged once "
+                  "until it answers or fails another way)", flush=True)
+
+    @staticmethod
+    def _route(route):
+        """adsb.im's answer for one callsign, in the feed's shape: None unless
+        it names at least two airports."""
+        stops = [a for a in (route.get("_airports") or []) if isinstance(a, dict)]
+        if len(stops) < 2:
+            return None
+        out = []
+        for a in stops:
+            code = a.get("iata") or a.get("icao") or None
+            out.append({"code": code, "city": a.get("location") or None, "name": a.get("name") or None})
+        return {"text": " → ".join(st["city"] or "?" for st in out),
+                "codes": " → ".join(st["code"] or "?" for st in out),
+                "stops": out,
+                "plausible": route.get("plausible") is not False}
+
+    def _flush_routes(self):
+        # The gap is claimed here, before the question goes, and under the
+        # lock, so no caller (the loop, a test, anything added later) can
+        # make two questions closer than ROUTE_BATCH_S.
+        with self.lock:
+            if not self.route_queue or _mono() < self.route_next:
+                return
+            self.route_next = _mono() + ROUTE_BATCH_S
             batch = list(self.route_queue.items())[:ROUTE_BATCH_MAX]
-        if not batch:
-            return
         body = json.dumps({"planes": [{"callsign": cs, "lat": lat, "lng": lon}
                                       for cs, (lat, lon) in batch]}).encode()
-        routes = None
-        if relay_on():
-            try:
-                status, raw = heartbeat.relay_fetch("POST", RELAY_ROUTES_PATH, body, timeout=10, limit=1 << 20)
-                if status == 200:
-                    routes = json.loads(raw.decode("utf-8", "replace"))
-            except (OSError, ValueError):
-                pass         # anything but an answer: ask adsb.im ourselves
-        if routes is None:
-            req = urllib.request.Request(ROUTE_API, data=body, method="POST",
-                                         headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
-            try:
-                with urllib.request.urlopen(req, timeout=10) as r:
-                    routes = json.load(r)
-            except (OSError, ValueError):
-                return   # a hiccup: cache nothing, retry later (as the page did)
-        if not isinstance(routes, list):
-            routes = []
+        req = urllib.request.Request(ROUTE_API, data=body, method="POST",
+                                     headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                raw = r.read(ROUTE_READ_MAX + 1)
+            if len(raw) > ROUTE_READ_MAX:
+                raise ValueError("answer too long")
+            routes = json.loads(raw.decode("utf-8", "replace"))
+            if not isinstance(routes, list):
+                raise ValueError("answer not a list")
+        except urllib.error.HTTPError as e:
+            refused = e.code in (403, 429)
+            wait = self._retry_after(e.headers.get("Retry-After") if e.headers else None)
+            if wait is None:
+                wait = ROUTE_REFUSED_S if refused else ROUTE_FAILED_S
+            wait = min(max(wait, ROUTE_BATCH_S), ROUTE_RETRY_AFTER_MAX_S)
+            self._route_trouble(f"{'refused' if refused else 'failed'} ({e.code})", wait)
+            return   # the queue is kept and nothing cached: a refusal is not "no route"
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            # HTTPException too: an answer cut off mid-read (IncompleteRead)
+            # is not an OSError, and would otherwise escape to the loop and
+            # log a line every 30 s instead of waiting like any failure.
+            self._route_trouble(f"failed ({type(e).__name__})", ROUTE_FAILED_S)
+            return
         found = {}
         for route in routes:
-            if not isinstance(route, dict) or not route.get("callsign"):
-                continue
-            stops = route.get("_airports") or []
-            found[route["callsign"]] = ({"text": " → ".join(a.get("location", "?") for a in stops),
-                                         "plausible": route.get("plausible") is not False}
-                                        if len(stops) >= 2 else None)
+            if isinstance(route, dict) and route.get("callsign"):
+                found[route["callsign"]] = self._route(route)
         with self.lock:
+            recovered = self.route_trouble is not None
+            self.route_trouble = None
             for cs, _ in batch:
                 self.routes.put(cs, found.get(cs))
                 self.route_queue.pop(cs, None)
+        if recovered:
+            print("core: adsb.im routes answering again", flush=True)
 
     @staticmethod
     def _owner_result(d):

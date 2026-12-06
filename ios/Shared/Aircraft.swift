@@ -35,7 +35,33 @@ struct AircraftFeedResponse: Decodable {
 // app labels for itself, as before.
 struct FeedCounts: Decodable { let heard: Int?; let notHeard: Int? }
 struct FeedOperator: Decodable { let kind: String; let label: String; let color: String }
-struct FeedRoute: Decodable { let text: String; let plausible: Bool? }
+/// A route as the core feed sends it: `text` is every stop's city joined with
+/// " → " (all a radar from before 2026-12 sends); `codes` and `stops` came
+/// with #118, so compact places can show "ATL → RDU" and the details
+/// "Atlanta (ATL) → Raleigh/Durham (RDU)". Either may be missing.
+struct FeedRoute: Decodable {
+    let text: String
+    let plausible: Bool?
+    let codes: String?
+    let stops: [FeedRouteStop]?
+
+    init(text: String, plausible: Bool?, codes: String? = nil, stops: [FeedRouteStop]? = nil) {
+        self.text = text; self.plausible = plausible; self.codes = codes; self.stops = stops
+    }
+
+    private enum CodingKeys: String, CodingKey { case text, plausible, codes, stops }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        plausible = try? c.decodeIfPresent(Bool.self, forKey: .plausible)
+        // The newer fields are extras: one that doesn't parse costs only
+        // itself, never the route's text.
+        codes = try? c.decodeIfPresent(String.self, forKey: .codes)
+        stops = try? c.decodeIfPresent([FeedRouteStop].self, forKey: .stops)
+    }
+}
+/// One stop: its IATA code (else ICAO), its city and the airport's name.
+struct FeedRouteStop: Decodable { let code: String?; let city: String?; let name: String? }
 struct FeedType: Decodable { let code: String?; let name: String?; let desc: String? }
 struct FeedOwner: Decodable { let name: String; let country: String? }
 /// Why an aircraft is notable, worked out on the radar (labels.rare_reason):

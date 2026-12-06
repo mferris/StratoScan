@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""core-feed.py's route and owner lookups through the relay's shared cache
-(performance audit 2026-10-09): asked of the relay when this radar reports
-to it, of adsb.im and adsbdb themselves when the relay cannot be reached or
-will not serve this unit, and left for later when the relay says the
-service is away -- never cached as "no route" from a failure."""
+"""core-feed.py's route and owner lookups. Routes are asked of adsb.im
+directly, on its terms (#118): plain http, a User-Agent with the project's
+issue tracker, at most one question per 30 s, and a longer wait after a
+refusal or failure, with the queue kept and nothing cached as "no route".
+Owners go through the relay's shared cache (performance audit 2026-10-09):
+asked of the relay when this radar reports to it, of adsbdb itself when the
+relay cannot be reached or will not serve this unit."""
 import http.server
 import importlib.util
 import json
@@ -29,7 +31,9 @@ def check(cond, msg):
 class Stub(http.server.BaseHTTPRequestHandler):
     """The relay and the two public services, on one port."""
     mode = {"routes": 200, "owner": 200}
+    retry_after = None
     hits = []
+    agents = []
 
     def _reply(self, code, obj):
         body = json.dumps(obj).encode()
@@ -43,11 +47,36 @@ class Stub(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         planes = json.loads(self.rfile.read(n) or b"{}").get("planes", [])
         Stub.hits.append(("POST", self.path, [p["callsign"] for p in planes]))
-        if self.path == "/v1/net/routes" and Stub.mode["routes"] != 200:
-            return self._reply(Stub.mode["routes"], {"error": "away"})
-        routes = [{"callsign": p["callsign"], "plausible": True,
-                   "_airports": [{"location": "Raleigh"}, {"location": "Atlanta"}]}
-                  for p in planes if p["callsign"] != "NOROUTE"]
+        Stub.agents.append(self.headers.get("User-Agent"))
+        if Stub.mode["routes"] != 200:
+            body = json.dumps({"error": "refused"}).encode()
+            self.send_response(Stub.mode["routes"])
+            if Stub.retry_after is not None:
+                self.send_header("Retry-After", Stub.retry_after)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        airports = {"ATL": {"name": "Hartsfield Jackson Atlanta International Airport", "icao": "KATL",
+                            "iata": "ATL", "location": "Atlanta"},
+                    "RDU": {"name": "Raleigh Durham International Airport", "icao": "KRDU",
+                            "iata": "RDU", "location": "Raleigh/Durham"},
+                    "XNOI": {"name": "Somewhere Strip", "icao": "KXYZ", "iata": "", "location": "Somewhere"},
+                    "XNONE": {"name": "Nameless Field", "location": ""}}
+        routes = []
+        for p in planes:
+            cs = p["callsign"]
+            if cs == "NOROUTE":
+                continue
+            if cs == "ONESTOP":
+                routes.append({"callsign": cs, "plausible": True, "_airports": [airports["ATL"]]})
+            elif cs == "ODD1":
+                routes.append({"callsign": cs, "plausible": True,
+                               "_airports": [airports["XNOI"], airports["XNONE"]]})
+            else:
+                routes.append({"callsign": cs, "plausible": cs != "IMPL1",
+                               "_airport_codes_iata": "ATL-RDU",
+                               "_airports": [airports["ATL"], airports["RDU"]]})
         self._reply(200, routes)
 
     def do_GET(self):
@@ -102,32 +131,106 @@ class FakeRelay:
 cf.heartbeat = FakeRelay
 cf.RELAY = True
 L = cf.Lookups()
-check(cf.relay_on() is True, "with reports on, lookups go through the relay")
+check(cf.relay_on() is True, "with reports on, owner lookups go through the relay")
 
-# routes
+# routes: straight to adsb.im, whatever the relay switch says
+clock = [1000.0]
+cf._mono = lambda: clock[0]
+check(cf.ROUTE_API == f"http://127.0.0.1:{port}/api/0/routeset", "STRATOSCAN_ROUTE_API still overrides the address")
+src = (root / "deploy" / "core-feed.py").read_text()
+check('"http://adsb.im/api/0/routeset"' in src, "adsb.im over plain http, as its terms ask")
+check("https://github.com/mferris/StratoScan/issues" in cf.USER_AGENT and "@" not in cf.USER_AGENT,
+      "the User-Agent gives the public issue tracker as the contact, no address")
+check("RELAY_ROUTES_PATH" not in src and "/v1/net/routes" not in src, "routes are never asked of the relay")
+check(cf.ROUTE_BATCH_S >= 30, "callsigns are gathered for at least 30 s per question")
+
 L.want_route("DAL2164", 35.85, -78.75); L.want_route("NOROUTE", 35.8, -78.7)
+L.want_route("ONESTOP", 35.8, -78.7); L.want_route("ODD1", 35.8, -78.7); L.want_route("IMPL1", 35.8, -78.7)
 L._flush_routes()
-check(Stub.hits and Stub.hits[-1][:2] == ("POST", "/v1/net/routes") and Stub.hits[-1][2] == ["DAL2164", "NOROUTE"],
-      "the batch goes to the relay, not adsb.im")
-check(L.routes.get("DAL2164") == {"text": "Raleigh → Atlanta", "plausible": True} and L.routes.get("NOROUTE") is None
-      and "NOROUTE" in L.routes, "routes cached from the relay's answer, including 'no route'")
-Stub.hits.clear(); Stub.mode["routes"] = 503
+check([h[:2] for h in Stub.hits] == [("POST", "/api/0/routeset")]
+      and Stub.hits[-1][2] == ["DAL2164", "NOROUTE", "ONESTOP", "ODD1", "IMPL1"],
+      "the batch goes to adsb.im, not the relay, with the relay on")
+check(Stub.agents[-1] == cf.USER_AGENT, "the question carries the User-Agent")
+check(L.routes.get("DAL2164") == {
+    "text": "Atlanta → Raleigh/Durham", "codes": "ATL → RDU",
+    "stops": [{"code": "ATL", "city": "Atlanta", "name": "Hartsfield Jackson Atlanta International Airport"},
+              {"code": "RDU", "city": "Raleigh/Durham", "name": "Raleigh Durham International Airport"}],
+    "plausible": True}, "a route: cities as text, IATA codes, and every stop")
+odd = L.routes.get("ODD1")
+check(odd and odd["codes"] == "KXYZ → ?" and odd["text"] == "Somewhere → ?"
+      and odd["stops"][1] == {"code": None, "city": None, "name": "Nameless Field"},
+      "no IATA: the ICAO code; neither: '?', and a missing city is '?' in the text")
+check(L.routes.get("IMPL1", {}).get("plausible") is False, "an implausible route says so")
+check("NOROUTE" in L.routes and L.routes["NOROUTE"] is None and "ONESTOP" in L.routes and L.routes["ONESTOP"] is None,
+      "no route, or only one stop: remembered as none")
+check(not L.route_queue, "the queue is empty once answered")
+
+# the 30 s gap, whoever calls
+Stub.hits.clear()
 L.want_route("UAL123", 36.0, -79.0)
-L._flush_routes()
-check([h[1] for h in Stub.hits] == ["/v1/net/routes", "/api/0/routeset"] and L.routes.get("UAL123") is not None,
-      "the relay says adsb.im refused it: adsb.im itself, from this address")
+clock[0] += 29
+L._flush_routes(); L._flush_routes()
+check(Stub.hits == [] and "UAL123" in L.route_queue, "nothing asked within 30 s of the last question")
+clock[0] += 1
+L._flush_routes(); L._flush_routes()
+check(len(Stub.hits) == 1 and L.routes.get("UAL123") is not None, "one question once 30 s have passed, not two")
+
+# a refusal: wait ten minutes, keep the queue, cache nothing, log once
+import contextlib
+import io
 Stub.hits.clear(); Stub.mode["routes"] = 403
 L.want_route("AAL100", 36.0, -79.0)
+clock[0] += 30
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    L._flush_routes()
+check(len(Stub.hits) == 1 and "AAL100" in L.route_queue and "AAL100" not in L.routes,
+      "403: the queue kept, nothing cached as 'no route'")
+check(out.getvalue().count("\n") == 1 and "refused (403)" in out.getvalue(), "the refusal is one journal line")
+clock[0] += 599
 L._flush_routes()
-check([h[1] for h in Stub.hits] == ["/v1/net/routes", "/api/0/routeset"] and L.routes.get("AAL100") is not None,
-      "the relay will not serve this unit: adsb.im itself")
-Stub.hits.clear(); Stub.mode["routes"] = 200
-FakeRelay.base = f"http://127.0.0.1:{dead_port}"
+check(len(Stub.hits) == 1, "nothing asked for ten minutes after a 403")
+clock[0] += 1
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    L._flush_routes()
+check(len(Stub.hits) == 2 and out.getvalue() == "", "asked again after ten minutes; a second 403 is not logged again")
+
+# Retry-After is honoured (above the 30 s floor, below the cap)
+Stub.hits.clear(); Stub.mode["routes"] = 429; Stub.retry_after = "1200"
+clock[0] += 600
+with contextlib.redirect_stdout(io.StringIO()):
+    L._flush_routes()
+clock[0] += 1199
+L._flush_routes()
+check(len(Stub.hits) == 1, "429 with Retry-After: 1200 -- nothing asked for 20 minutes")
+Stub.retry_after = None
+
+# other failures: a shorter wait, still nothing cached
+Stub.hits.clear(); Stub.mode["routes"] = 503
+clock[0] += 1
+with contextlib.redirect_stdout(io.StringIO()):
+    L._flush_routes()
+check(len(Stub.hits) == 1 and "AAL100" in L.route_queue and "AAL100" not in L.routes, "503: queue kept, nothing cached")
+clock[0] += cf.ROUTE_FAILED_S - 1
+L._flush_routes()
+check(len(Stub.hits) == 1, "a few minutes' wait after a 503")
+Stub.mode["routes"] = 200
+clock[0] += 1
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    L._flush_routes()
+check(L.routes.get("AAL100") is not None and not L.route_queue and "answering again" in out.getvalue(),
+      "answered again: the kept callsign gets its route")
+saved_api = cf.ROUTE_API
+cf.ROUTE_API = f"http://127.0.0.1:{dead_port}/api/0/routeset"
 L.want_route("SWA100", 36.0, -79.0)
-L._flush_routes()
-check([h[1] for h in Stub.hits] == ["/api/0/routeset"] and L.routes.get("SWA100") is not None,
-      "the relay unreachable: adsb.im itself")
-FakeRelay.base = f"http://127.0.0.1:{port}"
+clock[0] += 30
+with contextlib.redirect_stdout(io.StringIO()):
+    L._flush_routes()
+check("SWA100" in L.route_queue and "SWA100" not in L.routes and L.route_next == clock[0] + cf.ROUTE_FAILED_S,
+      "adsb.im unreachable: queue kept, nothing cached, a few minutes' wait")
+cf.ROUTE_API = saved_api
 
 # owners
 Stub.hits.clear()

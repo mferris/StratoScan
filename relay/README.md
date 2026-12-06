@@ -76,17 +76,18 @@ miles"), which is why events are opt-in and kept so briefly.
 
 For **the shared cache** (`src/netcache.js`, 2026-10-09): nothing per
 unit. The relay keeps, in Cloudflare's per-data-centre cache, the public
-network's aircraft in 250 nm discs on a fixed world lattice (10 seconds),
-flight routes from adsb.im by callsign (6 hours; "no route" for 1 hour)
+network's aircraft in 250 nm discs on a fixed world lattice (10 seconds)
 and registered owners from adsbdb by aircraft address (7 days). Entries
-are keyed by the thing asked for, never by who asked (a route by its
-callsign and the one-degree cell the flight is in, since adsb.im's verdict
-depends on where it is); a unit that has reported for two days (at least 4
-reports) and still does, or a phone paired with one, may ask, and nothing
+are keyed by the thing asked for, never by who asked; a unit that has
+reported for two days (at least 4 reports) and still does, or a phone paired with one, may ask, and nothing
 else. Others are told 403 and ask the services themselves, as before. A disc is fetched from adsb.lol
 by the unit that first finds it missing (adsb.lol rate-limits Cloudflare's
-shared addresses) and handed up for the others; routes and owners the
-relay fetches itself.
+shared addresses) and handed up for the others; owners the relay fetches
+itself. Flight routes are no longer shared (#118): adsb.im answers only a
+client that gathers callsigns for 30 seconds between asks, which a Worker
+cannot do across radars, so each radar and phone asks adsb.im itself.
+`POST /v1/net/routes` is kept only to tell older radars and apps so: it
+answers 503 to everyone, and they then ask adsb.im on their own.
 
 ## Fleets
 

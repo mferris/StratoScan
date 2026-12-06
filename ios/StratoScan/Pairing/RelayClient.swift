@@ -94,12 +94,6 @@ struct RelayClient {
                   query: String(format: "near=%.2f,%.2f,%d", near.lat, near.lon, nm), body: Data())
     }
 
-    /// Flights' routes, asked for as adsb.im takes them ({"planes": [...]})
-    /// and answered as it does; nil on any failure.
-    func netRoutes(_ body: Data) async -> Data? {
-        await ask("POST", "/v1/net/routes", query: nil, body: body)
-    }
-
     /// A signed request whose failure is only "no": the caller then asks the
     /// public service itself. The signature covers the path, not the query.
     private func ask(_ method: String, _ path: String, query: String?, body: Data) async -> Data? {

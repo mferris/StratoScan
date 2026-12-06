@@ -55,10 +55,12 @@ turn on:
 - **Health reports** (off unless you turn them on): software version,
   receiver health, storage wear, temperature, how many times the power
   dipped. No location, no network details, nothing about what flew over.
-  With them on, the radar also asks adsb.lol, adsb.im and adsbdb *through
-  the StratoScan relay*, which asks once for every radar that wants the
-  same thing (one 250 nm disc of the network's aircraft, a flight's route,
-  an aircraft's registered owner) and serves it to all of them. A private
+  With them on, the radar also asks adsb.lol and adsbdb *through the
+  StratoScan relay*, which asks once for every radar that wants the same
+  thing (one 250 nm disc of the network's aircraft, an aircraft's
+  registered owner) and serves it to all of them. Flight routes the radar
+  always asks adsb.im for itself (#118), sending each flight's callsign and
+  position, over plain http because adsb.im takes them no other way. A private
   aircraft's registered owner, from public aircraft registries, is shown on
   the radar's own screens and in the app at home, never on the radar's
   public page. The relay
@@ -196,12 +198,14 @@ only. The map is centred on your exact position on the phone only. Turning the s
 stops all of it: the view then shows your radar's aircraft, and nothing
 beyond its ring.
 
-**Routes.** A radar from before the core feed (2026-09-30) doesn't send
-its aircraft's routes, so for those the app looks them up: with a radar
-paired, from the StratoScan relay's shared copy, which asks adsb.im once for
-every radar and phone (the app sends each flight's callsign and position
-rounded to 0.1°, about 10 km); otherwise from adsb.im directly. It is the
-aircraft's position, never yours.
+**Routes.** The app shows the route your radar sends. For an aircraft
+without one (a radar from before the core feed, 2026-09-30, or a network
+aircraft beyond the ring) the app asks adsb.im directly, at most once every
+30 seconds, sending each flight's callsign and position. It is the
+aircraft's position, never yours. adsb.im takes these only over plain http
+(since 2026-12, #118), so they travel unencrypted; the app names itself to
+adsb.im as StratoScan with the project's public issues page, nothing about
+you or your radar.
 
 **Runway outlines** on the map come from your radar, which keeps a copy from
 OpenStreetMap's Overpass service (above). Only when the app can't reach your

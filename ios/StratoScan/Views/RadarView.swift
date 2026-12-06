@@ -476,7 +476,7 @@ struct RadarView: View {
         if let t = p.typeLabel { lines.append(LabelLine(text: t, font: fontLine, color: colorTextDim)) }
         lines.append(LabelLine(text: "\(PlaneState.altLabel(p.alt)) · \(speedTxt)kt", font: fontLine, color: colorTextDim))
         if let r = viewModel.routeClient.route(for: p) {
-            lines.append(LabelLine(text: r.text, font: fontLine, color: r.plausible ? colorTextDim : pal.bad))
+            lines.append(LabelLine(text: r.compact, font: fontLine, color: r.plausible ? colorTextDim : pal.bad))
         }
         if let o = p.owner {
             lines.append(LabelLine(text: o.country.map { "\(o.name) (\($0))" } ?? o.name, font: fontOwner, color: colorTextDim))

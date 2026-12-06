@@ -62,8 +62,13 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSAppTransportSecurity:
           # Plain HTTP only to the local network (the radar at home: IP addresses,
-          # .local names, Tailscale short names). Everything else must be HTTPS.
+          # .local names, Tailscale short names) and to adsb.im, whose route API
+          # refuses https from apps since late 2026 (#118; RouteLookupClient).
+          # Everything else must be HTTPS. Only this target asks adsb.im.
           NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            adsb.im:
+              NSExceptionAllowsInsecureHTTPLoads: true
         UIStatusBarHidden: true
         UIRequiresFullScreen: false
         # Kept on purpose, though nothing here uses it as Apple documents it:

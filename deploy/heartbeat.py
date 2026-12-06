@@ -398,10 +398,11 @@ def _call(method, path, payload=None):
 
 # ---- the shared network cache (performance audit 2026-10-09) ---------------
 # network-compare.py and core-feed.py ask the relay for the network's
-# aircraft, routes and owners -- one fetch there serves every radar that
-# wants the same thing -- when this radar reports to it at all. The owner's
-# switch is the health-reports one: nothing goes to the relay without it,
-# and with it off the services ask adsb.lol, adsb.im and adsbdb themselves.
+# aircraft and owners -- one fetch there serves every radar that wants the
+# same thing -- when this radar reports to it at all. The owner's switch is
+# the health-reports one: nothing goes to the relay without it, and with it
+# off the services ask adsb.lol and adsbdb themselves. Routes never go
+# through the relay since #118: core-feed.py asks adsb.im directly.
 
 def relay_on():
     """Whether this radar talks to the relay: reports on, and a key to sign with."""

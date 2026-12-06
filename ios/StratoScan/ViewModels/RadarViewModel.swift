@@ -590,9 +590,10 @@ final class RadarViewModel: ObservableObject {
                 planes[n.hex] = p
             }
 
-            // The core feed has already looked these up, once, on the radar.
+            // The core feed has already looked these up, once, on the radar;
+            // a route the radar sent is used as it is, never asked again.
             let fromFeed = raw.feedOperator != nil
-            if n.airlineIcao != nil && !fromFeed {
+            if n.airlineIcao != nil && !fromFeed && raw.feedRoute == nil {
                 let lat = n.lat ?? home?.lat ?? 0
                 let lon = n.lon ?? home?.lon ?? 0
                 routeClient.queueLookup(callsign: n.cs, lat: lat, lon: lon)

@@ -1,5 +1,5 @@
-// The network cache (performance audit 2026-10-09): one fetch per disc,
-// route or owner however many radars ask; only reporting units and paired
+// The network cache (performance audit 2026-10-09): one fetch per disc
+// or owner however many radars ask; routes retired (#118); only reporting units and paired
 // phones may ask; upstream refusals are passed on, never retried in a burst.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import worker from '../src/index.js';
 import {
   latticeCentre, isLatticeCentre, latticeCols, LATTICE_ROWS, DISC_SPACING_NM, DISC_R_NM,
-  DISC_TTL_S, LEASE_TTL_S, ROUTE_TTL_S, NO_ROUTE_TTL_S, OWNER_TTL_S, LIMITS, tune,
+  DISC_TTL_S, LEASE_TTL_S, ROUTES_RETRY_S, OWNER_TTL_S, LIMITS, tune,
   GRANT_TTL_S, DISC_MAX_AIRCRAFT, discLooksRight, nearOf,
 } from '../src/netcache.js';
 import { sha256Hex, signedMessage } from '../src/auth.js';
@@ -167,10 +167,10 @@ test('only lattice centres are discs; the refusal says which is nearest', async 
   assert.equal(e.fetch.calls.length, 0);
 });
 
-test('an upstream refusal (routes) is passed on as 503 with Retry-After and what the service said', async () => {
+test('an upstream refusal (owners) is passed on as 503 with Retry-After and what the service said', async () => {
   const e = envOf(() => new Response('<html><title>429 Too Many Requests</title>', { status: 429 }));
   const u = await newUnit(); await reporting(e, u);
-  const r = await post(e, u, '/v1/net/routes', { planes: [{ callsign: 'DAL2164', lat: 0, lng: 0 }] });
+  const r = await ask(e, u, '/v1/net/owner/a1b2c3');
   assert.equal(r.status, 503);
   assert.equal(r.headers.get('Retry-After'), '3');
   assert.match((await r.json()).detail, /429 Too Many Requests/);
@@ -237,51 +237,30 @@ test('near: a phone gets only the aircraft in its view, from the whole disc the 
   assert.equal(nearOf(null), null);
 });
 
-test('routes: misses go to adsb.im in one batch, hits come from the cache, "no route" is kept shorter', async () => {
-  const e = envOf((url, init) => {
-    assert.equal(url, 'https://adsb.im/api/0/routeset');
-    const asked = JSON.parse(init.body).planes.map(p => p.callsign);
-    return asked.filter(cs => cs !== 'NOROUTE').map(cs => ({
-      callsign: cs, plausible: true, number: 'x', _airports: [{ location: 'Raleigh', iata: 'RDU', icao: 'KRDU', extra: 'dropped' }, { location: 'Atlanta', iata: 'ATL', icao: 'KATL' }],
-    }));
-  });
+// #118: adsb.im answers only clients that gather callsigns for 30 s, which a
+// Worker cannot do across radars, so each radar and phone asks it itself.
+// An old one still asking here is told 503 and, as it does for any answer
+// but 200, goes to adsb.im on its own.
+test('routes are retired: every ask is 503 with a Retry-After, adsb.im is never asked, the cache never read', async () => {
+  const e = envOf(() => { throw new Error('adsb.im must not be asked'); });
+  let read = 0;
+  const match = e.cache.match.bind(e.cache);
+  e.cache.match = async k => { if (String(k).includes('/route')) read++; return match(k); };
   const u = await newUnit(); await reporting(e, u);
-  const planes = [{ callsign: 'DAL2164', lat: 35.85, lng: -78.75 }, { callsign: ' ual123 ', lat: 36, lng: -79 }, { callsign: 'NOROUTE', lat: 0, lng: 0 },
-    { callsign: 'bad callsign!', lat: 0, lng: 0 }, { callsign: 'DAL2164', lat: 1, lng: 1 }];
-  const r = await post(e, u, '/v1/net/routes', { planes });
-  assert.equal(r.status, 200);
-  const list = await r.json();
-  assert.deepEqual(list.map(x => x.callsign), ['DAL2164', 'UAL123', 'NOROUTE'], 'cleaned, upper case, no duplicates, no nonsense');
-  assert.deepEqual(list[0]._airports.map(a => a.location), ['Raleigh', 'Atlanta']);
-  assert.equal(list[0]._airports[0].extra, undefined, 'only the fields the screens read are kept');
-  assert.equal(list[2]._airports.length, 0);
-  assert.equal(e.fetch.calls.length, 1);
-  assert.deepEqual(JSON.parse(e.fetch.calls[0].init.body).planes.map(p => p.callsign), ['DAL2164', 'UAL123', 'NOROUTE']);
-  assert.deepEqual(JSON.parse(e.fetch.calls[0].init.body).planes[0], { callsign: 'DAL2164', lat: 35.9, lng: -78.8 }, 'positions go upstream rounded to 0.1 degrees');
-  clock += 60;
-  const v = await newUnit(); await reporting(e, v);
-  const here = { callsign: 'DAL2164', lat: 35.6, lng: -78.2 };   // the same one-degree cell
-  const r2 = await post(e, v, '/v1/net/routes', { planes: [here, { callsign: 'NOROUTE', lat: 0, lng: 0 }] });
-  assert.equal((await r2.json()).length, 2);
-  assert.equal(e.fetch.calls.length, 1, 'another radar asking the same callsigns costs adsb.im nothing');
-  clock += NO_ROUTE_TTL_S;
-  await post(e, v, '/v1/net/routes', { planes: [here, { callsign: 'NOROUTE', lat: 0, lng: 0 }] });
-  assert.equal(e.fetch.calls.length, 2, 'past an hour the callsign with no route is asked about again');
-  assert.deepEqual(JSON.parse(e.fetch.calls[1].init.body).planes.map(p => p.callsign), ['NOROUTE'], 'the known route is still cached');
-  clock += ROUTE_TTL_S;
-  await post(e, v, '/v1/net/routes', { planes: [here] });
-  assert.equal(e.fetch.calls.length, 3, 'and after six hours so is the route');
-  const tooMany = await post(e, v, '/v1/net/routes', { planes: Array.from({ length: 51 }, (_, i) => ({ callsign: `CS${i}`, lat: 0, lng: 0 })) });
-  assert.equal(tooMany.status, 400);
-  assert.equal((await post(e, v, '/v1/net/routes', { nope: 1 })).status, 400);
-});
-
-test('routes: when adsb.im is down the radar is told, not handed "no route" for everything', async () => {
-  const e = envOf(() => ({ status: 500, body: {} }));
-  const u = await newUnit(); await reporting(e, u);
-  const r = await post(e, u, '/v1/net/routes', { planes: [{ callsign: 'DAL2164', lat: 0, lng: 0 }] });
-  assert.equal(r.status, 502);
-  assert.equal(e.cache.store.size, 0, 'nothing cached from a failure');
+  const loner = await newUnit();
+  const planes = [{ callsign: 'DAL1488', lat: 35.9, lng: -78.8 }];
+  for (const who of [u, loner]) {
+    const r = await post(e, who, '/v1/net/routes', { planes });
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('Retry-After'), String(ROUTES_RETRY_S));
+    assert.equal(r.headers.get('Cache-Control'), 'no-store');
+    assert.match((await r.json()).error, /each radar and phone/);
+  }
+  const unsigned = await worker.fetch(new Request(BASE + '/v1/net/routes', { method: 'POST', body: '{"planes":[]}' }), e);
+  assert.equal(unsigned.status, 503, 'nothing is served, so nothing is checked');
+  assert.equal(e.fetch.calls.length, 0);
+  assert.equal(read, 0);
+  assert.equal(LIMITS.routes, undefined, 'no rate limit left for a lookup that is not made');
 });
 
 test('owners: adsbdb\'s answer trimmed and kept a week; "unknown" (404) is remembered too', async () => {

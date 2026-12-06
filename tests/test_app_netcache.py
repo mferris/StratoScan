@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The app through the relay's shared cache (#68, roadmap 2.29).
 
-A phone paired with a radar asks the relay for the network's aircraft and
-for routes, which the radars already share there. It can only take what a
-radar has fetched (it may not hand a disc up), so on a miss it asks adsb.lol
-itself, as before. A disc is about 400 KB, so the phone names its view and
+A phone paired with a radar asks the relay for the network's aircraft, which
+the radars already share there. Routes no longer go through the relay (#118):
+adsb.im wants each client to batch its own callsigns for 30 s, which a Worker
+serving every radar can't, so the app asks adsb.im itself. Of the aircraft
+it can only take what a radar has fetched (it may not hand a disc up), so
+on a miss it asks adsb.lol itself, as before. A disc is about 400 KB, so the phone names its view and
 the relay sends only the aircraft in it.
 
 The relay refuses a disc that is not on its lattice, so the app's lattice
@@ -114,17 +116,17 @@ check('"near=%.2f,%.2f,%d"' in client, "the view's middle goes out to two decima
 ask = client[client.index("private func ask("):]
 check("RelayIdentity.headers(method: method, path: path, body: body)" in ask and "percentEncodedQuery = query" in ask,
       "signed like every relay request: the path, not the query")
-check('"/v1/net/routes"' in client, "routes come from the relay's cache too")
+check('"/v1/net/routes"' not in client, "routes are no longer asked of the relay (#118)")
 
 routes = (IOS / "StratoScan" / "Networking" / "RouteLookupClient.swift").read_text()
 flush = routes[routes.index("private func flush()"):]
-check(flush.index("Self.relay") < flush.index("routeAPIURL"), "a route is asked of the relay before adsb.im")
-check("($0.lat * 10).rounded() / 10" in flush, "with positions rounded to 0.1 degrees, as the relay sends them on")
-check("compactMap(\\.location)" in flush, "a stop without a city no longer throws the whole batch away")
+check("static var relay" not in routes and "Self.relay" not in routes, "the route lookup has no relay path")
+check("$0.city ?? $0.code" in flush and "stops.count >= 2" in flush,
+      "a stop without a city keeps its code and no longer throws the whole batch away")
 
 app = (IOS / "StratoScan" / "App" / "StratoScanApp.swift").read_text()
-check("NetworkFeed.relay = {" in app and "RouteLookupClient.relay = {" in app,
-      "the app (not the widget or the Watch) wires both up")
+check("NetworkFeed.relay = {" in app and "RouteLookupClient.relay" not in app,
+      "the app (not the widget or the Watch) wires up the network's aircraft, and no longer routes")
 check("!pairing.radars.isEmpty" in app, "and only while a radar is paired: the relay serves no one else")
 
 # ---- the relay side ----------------------------------------------------------------

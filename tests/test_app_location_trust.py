@@ -187,8 +187,11 @@ for f in ("ios/StratoScan/Networking/RouteLookupClient.swift", "ios/StratoScan/N
     at = s.index('httpMethod = "POST"')
     req = s[s.rfind("URLRequest(", 0, at):at]
     name = re.match(r"URLRequest\(url: (\w+URL)\)", req)
-    check(name is not None and re.search(name.group(1) + r' = URL\(string: "https://', s) is not None and "CLLocation" not in s,
-          "%s sends its body to a fixed https service, not the radar's address, and never reads the phone's position" % f.rsplit("/", 1)[1])
+    # adsb.im's route API takes plain http only (#118), so that one is held
+    # to adsb.im by name; Info.plist allows http to that domain alone.
+    fixed = r'"http://adsb\.im/' if f.endswith("RouteLookupClient.swift") else r'"https://'
+    check(name is not None and re.search(name.group(1) + r' = URL\(string: ' + fixed, s) is not None and "CLLocation" not in s,
+          "%s sends its body to a fixed service, not the radar's address, and never reads the phone's position" % f.rsplit("/", 1)[1])
 readers = sorted(f for f, s in SWIFT.items() if "AdminPassword.load(" in s)
 rs = SWIFT["ios/StratoScan/Setup/RadarSetup.swift"]
 # One reader since #112 (2026-12-05): setting up again a radar this phone

@@ -192,8 +192,8 @@ test('500 minted keys: one address gets nowhere, 500 addresses fill the fleet on
   clock += MIN_INTERVAL_S;
   assert.equal((await heartbeat(e, real, { ip: '192.168.1.23' })).status, 200, 'a real unit keeps reporting');
   // A minted key can't use the shared cache.
-  const routes = await worker.fetch(await signed(minted[0], JSON.stringify({ planes: [] }), { path: '/v1/net/routes', ip: spread(1) }), e);
-  assert.equal(routes.status, 403);
+  const owner = await worker.fetch(await signed(minted[0], '', { path: '/v1/net/owner/a1b2c3', method: 'GET', ip: spread(1) }), e);
+  assert.equal(owner.status, 403);
 
   // A month of silence later they hold no places, and the cleanup forgets them.
   clock += ACTIVE_UNIT_S;
@@ -405,7 +405,7 @@ test('a disc handed up is read no further than its limit', async () => {
 
 test('signing headers that can never verify are refused before the body is read', async () => {
   const e = env();
-  for (const [path, method] of [['/v1/heartbeat', 'POST'], ['/v1/events', 'POST'], ['/v1/unit/pairing', 'POST'], ['/v1/net/routes', 'POST']]) {
+  for (const [path, method] of [['/v1/heartbeat', 'POST'], ['/v1/events', 'POST'], ['/v1/unit/pairing', 'POST']]) {
     const body = streamOf(new Uint8Array(4096));
     const bad = new Request(BASE + path, { method, body, duplex: 'half',
       headers: { 'X-FR-Unit': 'not-a-key', 'X-FR-Time': String(clock), 'X-FR-Sig': 'x' } });
@@ -460,27 +460,29 @@ test('the daily cleanup keeps every promise and every real radar', async () => {
   assert.equal(ids('unit_box_keys').length, 1, 'box keys are kept');
 });
 
-// ---- the cache: aged membership (SR-03), discs (SR-14), routes (SR-15), near (SR-52) ----
+// ---- the cache: aged membership (SR-03), discs (SR-14), near (SR-52) ----
 
 test('the shared cache serves a radar only after two days of reports, and its phones with it', async () => {
   const cache = new Map();
   const e = env({
     NET_CACHE: { match: async k => cache.get(String(k)), put: async (k, r) => { cache.set(String(k), r); }, delete: async k => cache.delete(String(k)) },
-    NET_FETCH: async () => new Response('[]', { status: 200 }),
+    NET_FETCH: async () => new Response('{"response":"unknown aircraft"}', { status: 404 }),
   });
   const u = await newKey(), phone = await newKey();
-  const routes = (who, as = 'X-FR-Unit') => signed(who, JSON.stringify({ planes: [] }), { path: '/v1/net/routes', as }).then(r => worker.fetch(r, e));
+  // Asked through owners (routes are retired, #118); a member's ask reaches
+  // adsbdb, which knows nothing of this aircraft.
+  const asks = (who, as = 'X-FR-Unit') => signed(who, '', { path: '/v1/net/owner/a1b2c3', method: 'GET', as }).then(r => worker.fetch(r, e));
   clock += 1000;
   assert.equal((await heartbeat(e, u)).status, 200);
   e.DB.raw.prepare('INSERT INTO pairings (unit, phone, name, created) VALUES (?, ?, NULL, ?)').run(u.id, phone.id, clock);
-  assert.equal((await routes(u)).status, 403, 'one report is not enough');
-  assert.equal((await routes(phone, 'X-FR-Phone')).status, 403, 'nor is a pairing with such a radar');
+  assert.equal((await asks(u)).status, 403, 'one report is not enough');
+  assert.equal((await asks(phone, 'X-FR-Phone')).status, 403, 'nor is a pairing with such a radar');
   for (let i = 0; i < 8; i++) {
     clock += 6 * 3600;
     assert.equal((await heartbeat(e, u)).status, 200);
   }
-  assert.equal((await routes(u)).status, 200, 'two days of reports');
-  assert.equal((await routes(phone, 'X-FR-Phone')).status, 200);
+  assert.equal((await asks(u)).status, 404, 'two days of reports');
+  assert.equal((await asks(phone, 'X-FR-Phone')).status, 404);
 });
 
 test('a disc handed up keeps aircraft fields only in their real form (SR-14)', () => {
@@ -499,33 +501,6 @@ test('a disc handed up keeps aircraft fields only in their real form (SR-14)', (
   assert.deepEqual(out.ac, [{ hex: 'a1b2c3', r: 'N123AB', lat: 36, lon: -79 }, { hex: 'c0ffee', lat: 36, lon: -79 }]);
   assert.equal(out.total, 2);
   assert.equal(checkedDisc(new TextEncoder().encode('{"ac":[{"hex":"a1b2c3","lat":-30,"lon":100}]}'), c), null, 'still: positions outside the disc');
-});
-
-test('a false position marks a route "unconfirmed" only for its own cell (SR-15)', async () => {
-  const cache = new Map(), asked = [];
-  const e = env({
-    NET_CACHE: {
-      match: async k => { const b = cache.get(String(k)); return b === undefined ? undefined : new Response(b); },
-      put: async (k, r) => { cache.set(String(k), await r.text()); }, delete: async k => cache.delete(String(k)),
-    },
-    NET_FETCH: async (url, init) => {
-      const planes = JSON.parse(init.body).planes;
-      asked.push(planes);
-      return new Response(JSON.stringify(planes.map(p => ({ callsign: p.callsign, plausible: p.lat > 30,
-        _airports: [{ location: 'Raleigh' }, { location: 'Atlanta' }] }))), { status: 200 });
-    },
-  });
-  const liar = await newKey(), honest = await newKey();
-  clock += 1000;
-  for (const u of [liar, honest]) {
-    assert.equal((await heartbeat(e, u)).status, 200);
-    e.DB.raw.prepare('UPDATE units SET first_seen = first_seen - ?, reports = 12 WHERE id = ?').run(3 * 86400, u.id);
-  }
-  const ask = async (u, lat, lng) => (await (await worker.fetch(await signed(u, JSON.stringify({ planes: [{ callsign: 'DAL2164', lat, lng }] }),
-    { path: '/v1/net/routes' }), e)).json())[0];
-  assert.equal((await ask(liar, -10, 50)).plausible, false);
-  assert.equal((await ask(honest, 35.9, -78.8)).plausible, true, 'the honest radar still sees the real verdict');
-  assert.equal(asked.length, 2);
 });
 
 test('a phone\'s view is a multiple of 0.05 degrees (SR-52)', () => {

@@ -1,5 +1,5 @@
 // Nothing the relay asks of another service waits without a time limit (#86,
-// 2026-10-26). Apple's push service, adsb.im and adsbdb are each given up on
+// 2026-10-26). Apple's push service and adsbdb are each given up on
 // in time; a request a person waits on is answered before their phone gives
 // up; and a phone Apple is slow for never holds up another phone's alerts.
 // The services are stand-ins that never answer (they give up only when the
@@ -25,7 +25,6 @@ const b64url = bytes => Buffer.from(bytes).toString('base64url');
 const SHIPPED = { ...apns.tune, ...net };
 apns.tune.sendMs = 200;
 apns.tune.deliveryMs = 500;
-net.routesMs = 200;
 net.ownerMs = 200;
 net.upstreamGapMs = 0;
 const LIMIT = { timeout: 5000 };   // a test that would wait for ever fails instead
@@ -135,7 +134,7 @@ test('every call the relay makes to another service has a time limit', () => {
       assert.match(args, /signal:\s*AbortSignal\.timeout\(/, `${f}: ${m[0]}${args.slice(0, 50)}... waits without a limit`);
     }
   }
-  assert.ok(checked >= 3, `found the calls to Apple, adsb.im and adsbdb (${checked})`);
+  assert.ok(checked >= 3, `found the calls to Apple and adsbdb (${checked})`);
 });
 
 test('the shipped limits fit inside what waits on them', () => {
@@ -143,7 +142,6 @@ test('the shipped limits fit inside what waits on them', () => {
   assert.ok(SHIPPED.sendMs + 2000 < 15_000, 'the test button is answered before the app gives up (15 s)');
   assert.ok(SHIPPED.deliveryMs >= SHIPPED.sendMs && SHIPPED.deliveryMs <= 25_000,
     'a delivery ends inside the 30 s Cloudflare allows after the reply');
-  assert.ok(SHIPPED.routesMs + SHIPPED.upstreamGapMs < 6000, 'routes: inside the app\'s 6 s');
   assert.ok(SHIPPED.ownerMs + SHIPPED.upstreamGapMs < 8000, 'owners: inside the radar\'s 8 s');
 });
 
@@ -236,7 +234,7 @@ test('a Live Activity ended before the phone reported it: the report does not wa
   assert.ok(end && end.gaveUp, 'the end went out after the reply, and was given up on in time');
 });
 
-test('routes and owners: a service that never answers is given up on in time', LIMIT, async () => {
+test('owners: a service that never answers is given up on in time', LIMIT, async () => {
   const cache = new Map();
   const NET_CACHE = {
     async match(k) { const b = cache.get(String(k)); return b === undefined ? undefined : new Response(b); },
@@ -250,15 +248,11 @@ test('routes and owners: a service that never answers is given up on in time', L
     assert.equal((await post(e, u, '/v1/heartbeat', { version: '2026.10.26.1', uptime_s: 60 })).status, 200);
     // A unit the shared cache serves has reported for a few days (SR-03).
     e.DB.raw.prepare('UPDATE units SET first_seen = first_seen - ?, reports = 12 WHERE id = ?').run(3 * 86400, u.id);
-    let t0 = Date.now();
-    const routes = await post(e, u, '/v1/net/routes', { planes: [{ callsign: 'AAL1801', lat: 35.9, lng: -78.8 }] });
-    assert.equal(routes.status, 502, `routes (${how})`);
-    assert.ok(Date.now() - t0 < 1000, `routes (${how}) answered after ${Date.now() - t0} ms`);
-    t0 = Date.now();
+    const t0 = Date.now();
     const owner = await worker.fetch(await signed(u, '', { path: '/v1/net/owner/a1b2c3', method: 'GET' }), e);
     assert.equal(owner.status, 502, `owner (${how})`);
     assert.ok(Date.now() - t0 < 1000, `owner (${how}) answered after ${Date.now() - t0} ms`);
-    assert.ok(svc.calls.length === 2 && svc.calls.every(c => c.timed && c.gaveUp));
+    assert.ok(svc.calls.length === 1 && svc.calls.every(c => c.timed && c.gaveUp));
     assert.equal(cache.size, 0, 'nothing is cached from a service that did not answer');
   }
 });

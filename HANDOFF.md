@@ -167,6 +167,11 @@ London") when one's known. A few deliberate choices here, worth preserving:
   treated as unknown rather than displayed (tar1090 doesn't bother with this
   check, but showing a route the API itself doubts felt worse than omitting
   it). Displays city names (`_airports[].location`) rather than IATA codes.
+  *Since superseded:* the lookups moved to the unit's core feed (1.9), and
+  since 2026-12 (#118) they go to `http://adsb.im/api/0/routeset` (plain
+  http, a User-Agent naming the project's issues page, one POST per 30 s, as
+  adsb.im now requires); the map shows codes ("ATL → RDU") and the details
+  cities with codes.
 - **Aircraft type also has no field in `aircraft.json`** — readsb doesn't
   populate `t`/`desc` there. tar1090 solves this the same way it solves
   routes: a local same-origin database, this time already sitting on the Pi

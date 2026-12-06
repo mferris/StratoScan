@@ -118,7 +118,7 @@ struct AircraftDetailView: View {
                         .font(.caption).foregroundColor(.secondary)
                 }
                 if let r = viewModel.routeClient.route(for: p) {
-                    Text(r.text).font(.callout).foregroundColor(r.plausible ? .primary : Palette.current.bad)
+                    Text(r.detail).font(.callout).foregroundColor(r.plausible ? .primary : Palette.current.bad)
                 }
                 if p.isNetwork {
                     // Said plainly: this came from the network, not the antenna.

@@ -283,6 +283,8 @@
     pointer-events: none;
   }
   #sweepClip { overflow: hidden; }
+  /* #compassLayer comes after #tags in the markup, so it paints over the labels
+     and under the panels, network pill and buttons that come after it */
   #radarSweep {
     /* Sized and placed by drawSweep(): the dial at home, larger and centred
        on the radar while the view is panned, so the wedge is never cut by
@@ -843,8 +845,10 @@
   }
   #rewindBtn:active { color: var(--text); }
   .rw-windows { display: flex; gap: 8px; padding: 6px 0 10px; }
-  .rw-win { flex: 1; text-align: center; padding: 8px 0; border-radius: 8px;
-            border: 1px solid var(--panel-border); color: var(--text-dim); cursor: pointer; }
+  .rw-win { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 56px;
+            border-radius: 8px; font-size: var(--sp-fs-button, 1.25rem); font-weight: 600;
+            border: 1px solid var(--panel-border); cursor: pointer;
+            color: color-mix(in srgb, var(--text-dim) 45%, var(--text)); }
   .rw-win.on { color: var(--text); border-color: var(--mid); background: color-mix(in srgb, var(--mid) 18%, transparent); }
   .rw-detail { padding: 2px 0 10px 12px; border-left: 2px solid var(--mid); margin: -4px 0 10px; }
 
@@ -858,12 +862,29 @@
   }
   #settingsBackdrop.show { opacity: 1; pointer-events: auto; }
 
+  /* The settings type scale, in one place (owner, 2026-12-06: the settings
+     text was still too small for an older person to read on the panel, at
+     arm's length on a 7-inch round screen of 1080 px, about 6 px a mm).
+     Nothing in a settings view is below 18 px now: notes about 19 px, row
+     names 24, headings 30. Views use these through their classes; no
+     template sets a font size of its own.
+     The panel is as wide as the round glass allows: on the 1080 px kiosk
+     stage 600 x 864 puts its corners at a 526 px radius, inside the 540 px
+     circle; a smaller browser stage keeps the 80% it always had. */
   #settingsPanel {
+    --sp-fs-title: 1.875rem;    /* 30 px  screen heading */
+    --sp-fs-back: 1.3125rem;    /* 21 px  back pill */
+    --sp-fs-label: 1.5rem;      /* 24 px  row and menu names, values */
+    --sp-fs-sub: 1.2rem;        /* 19.2 px notes and messages */
+    --sp-fs-section: 1.2rem;    /* 19.2 px section headings */
+    --sp-fs-button: 1.25rem;    /* 20 px  chips, chart numbers */
+    --sp-fs-small: 1.125rem;    /* 18 px  chart axes, the floor */
+    --sp-dim: color-mix(in srgb, var(--text-dim) 45%, var(--text));
     position: absolute;
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%) scale(0.96);
-    width: min(76%, 420px);
+    width: min(80%, 600px);
     max-height: 80%;
     overflow-y: auto;
     /* let the browser own vertical panning, and don't chain the scroll to
@@ -887,10 +908,14 @@
      (2026-10-04). Now clearly a heading, with a rule beneath it. */
   #settingsPanel .sp-title {
     margin-top: 10px;
-    font-size: 1.15rem;
+    font-size: var(--sp-fs-title);
+    line-height: 1.2;
     font-weight: 700;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
+    overflow-wrap: anywhere;
+    /* clear of the close button, which sits in the top-right corner */
+    padding-right: 52px;
     padding-bottom: 10px;
     margin-bottom: 6px;
     border-bottom: 2px solid var(--mid);
@@ -900,23 +925,41 @@
     align-items: center;
     justify-content: space-between;
     gap: 14px;
-    padding: 12px 0;
+    min-height: 56px;
+    padding: 15px 0;
     border-top: 1px solid var(--panel-border);
   }
+  /* Text columns may shrink and wrap, so a long name, an SSID or a time-zone
+     ID breaks onto a new line instead of pushing the control off the panel. */
+  #settingsPanel .sp-row > div:first-child,
+  #settingsPanel .sp-menu-row > div:first-child,
+  #settingsPanel .sp-stat > div:first-child,
+  #settingsPanel .sp-bar-head > .sp-label { min-width: 0; overflow-wrap: anywhere; }
   #settingsPanel .sp-row:first-of-type { border-top: none; margin-top: 10px; }
   #settingsPanel .sp-row.disabled { opacity: 0.45; }
   #settingsPanel .sp-row.disabled .sp-sub { color: var(--bad); }
-  #settingsPanel .sp-label { font-size: 0.78rem; }
-  #settingsPanel .sp-sub { font-size: 0.6rem; color: var(--text-dim); margin-top: 3px; line-height: 1.4; }
+  /* Read at arm's length on a 7-inch round panel (1080 px, about 6 px a
+     millimetre): the names were 12.5 px and the notes under them 9.6 px in
+     the dim colour, too small to read there (2026-12-06). Now about 17 and
+     13 px, the notes a little brighter, with the panel wider to hold them.
+     Raised again the same day to the scale above (24 and 19 px), the notes
+     brighter still. */
+  #settingsPanel .sp-label { font-size: var(--sp-fs-label); font-weight: 500; line-height: 1.3; }
+  #settingsPanel .sp-sub { font-size: var(--sp-fs-sub); color: var(--sp-dim); margin-top: 4px; line-height: 1.45; overflow-wrap: anywhere; }
+  #settingsPanel .sp-sub b { color: var(--text); }
+  /* The remote-access sign-in address: one long token, broken anywhere. */
+  #settingsPanel .sp-url { padding: 10px 0; font-size: var(--sp-fs-label); color: var(--mid); word-break: break-all; }
+  /* The trademark and licence footnote under the main menu. */
+  #settingsPanel .sp-footnote { padding: 16px 0 4px; opacity: .8; line-height: 1.5; }
   /* The pairing code: always dark-on-white whatever the theme, since that is
      what phone cameras read best, with a quiet zone of its own. */
   #settingsPanel .sp-qr { display: block; width: 72%; max-width: 260px; margin: 6px auto; background: #fff;
     border-radius: 6px; image-rendering: pixelated; }
   #settingsPanel .sp-switch {
     position: relative;
-    width: 42px;
-    height: 24px;
-    border-radius: 12px;
+    width: 56px;
+    height: 32px;
+    border-radius: 16px;
     background: var(--switch-track-off);
     flex-shrink: 0;
   }
@@ -927,13 +970,13 @@
   #settingsPanel .sp-stepper { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
   #settingsPanel .sp-step {
     position: relative;
-    width: 34px; height: 34px;
+    width: 48px; height: 48px;
     border-radius: 50%;
     border: 1px solid var(--panel-border);
     background: var(--switch-track-off);
     color: var(--text);
     font: inherit;
-    font-size: 1rem;
+    font-size: var(--sp-fs-label);
     line-height: 1;
   }
   #settingsPanel .sp-step::before { content: ''; position: absolute; inset: -8px; }
@@ -951,20 +994,21 @@
   #settingsPanel .sp-switch::after {
     content: '';
     position: absolute;
-    top: 3px; left: 3px;
-    width: 18px; height: 18px;
+    top: 4px; left: 4px;
+    width: 24px; height: 24px;
     border-radius: 50%;
     background: #fff;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     transition: left 0.15s ease;
   }
-  #settingsPanel .sp-switch.on::after { left: 21px; }
+  #settingsPanel .sp-switch.on::after { left: 28px; }
   #settingsPanel .sp-section-title {
-    font-size: 0.62rem;
-    letter-spacing: 0.1em;
+    font-size: var(--sp-fs-section);
+    font-weight: 600;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--text-dim);
-    margin-top: 18px;
+    color: var(--sp-dim);
+    margin-top: 22px;
     margin-bottom: 2px;
   }
   /* Statistics. A distribution reads far faster as a bar than as a column
@@ -975,12 +1019,12 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    padding: 11px 0;
+    padding: 12px 0;
     border-top: 1px solid var(--panel-border);
   }
   #settingsPanel .sp-stat:first-of-type { border-top: none; margin-top: 8px; }
   #settingsPanel .sp-stat-value {
-    font-size: 1.05rem;
+    font-size: var(--sp-fs-label);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--airport-highlight);
@@ -995,14 +1039,14 @@
     gap: 10px;
   }
   #settingsPanel .sp-bar-num {
-    font-size: 0.66rem;
+    font-size: var(--sp-fs-button);
     font-variant-numeric: tabular-nums;
-    color: var(--text-dim);
+    color: var(--sp-dim);
     flex-shrink: 0;
   }
   #settingsPanel .sp-bar {
-    height: 6px;
-    border-radius: 3px;
+    height: 8px;
+    border-radius: 4px;
     background: var(--switch-track-off);
     margin-top: 7px;
     overflow: hidden;
@@ -1017,7 +1061,7 @@
     display: flex;
     align-items: flex-end;
     gap: 2px;
-    height: 52px;
+    height: 64px;
     margin-top: 10px;
   }
   #settingsPanel .sp-hours > i {
@@ -1034,7 +1078,7 @@
     display: flex;
     align-items: flex-end;
     gap: 5px;
-    height: 52px;
+    height: 64px;
     margin-top: 10px;
   }
   #settingsPanel .sp-week > i {
@@ -1047,25 +1091,26 @@
   #settingsPanel .sp-week-axis {
     display: flex;
     gap: 5px;
-    margin-top: 5px;
-    font-size: 0.52rem;
-    letter-spacing: 0.06em;
-    color: var(--text-dim);
+    margin-top: 6px;
+    font-size: var(--sp-fs-small);
+    letter-spacing: 0.02em;
+    color: var(--sp-dim);
   }
   #settingsPanel .sp-week-axis > span { flex: 1; text-align: center; }
   #settingsPanel .sp-week-axis > span.peak { color: var(--airport-highlight); }
   #settingsPanel .sp-hours-axis {
     display: flex;
     justify-content: space-between;
-    font-size: 0.5rem;
-    letter-spacing: 0.06em;
-    color: var(--text-dim);
-    margin-top: 5px;
+    font-size: var(--sp-fs-small);
+    letter-spacing: 0.02em;
+    color: var(--sp-dim);
+    margin-top: 6px;
   }
   #settingsPanel .sp-theme-row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
+    min-height: 56px;
     padding: 10px 0;
     border-top: 1px solid var(--panel-border);
     cursor: pointer;
@@ -1080,7 +1125,7 @@
      different, wrong width on every row, because it tracked each row's own
      label length. Confirmed via getComputedStyle before fixing: computed
      widths of 204px, 239px, 4px on rows that are meant to be 18px circles. */
-  #settingsPanel .sp-theme-label { flex: 1; }
+  #settingsPanel .sp-theme-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
   /* The volume slider. A generous thumb -- 34px, bigger than the 18px radios
      -- because this is the one continuous control on a touch panel where the
@@ -1098,14 +1143,16 @@
     margin-bottom: 8px;
   }
   #settingsPanel .sp-slider-value {
+    font-size: var(--sp-fs-label);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    color: var(--text-dim);
+    color: var(--sp-dim);
   }
   #settingsPanel input[type=range] {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: 34px;
+    height: 44px;
     margin: 0;
     background: transparent;
   }
@@ -1119,9 +1166,9 @@
   }
   #settingsPanel input[type=range]::-webkit-slider-thumb {
     -webkit-appearance: none;
-    width: 34px;
-    height: 34px;
-    margin-top: -14px;
+    width: 40px;
+    height: 40px;
+    margin-top: -17px;
     border-radius: 50%;
     background: var(--mid);
     border: 2px solid var(--text);
@@ -1129,8 +1176,8 @@
   }
   #settingsPanel input[type=range]:disabled::-webkit-slider-thumb { background: var(--panel-border); }
   #settingsPanel .sp-theme-swatch {
-    width: 28px;
-    height: 28px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     flex-shrink: 0;
     /* required: the ::before hit expander below is absolutely positioned,
@@ -1143,14 +1190,14 @@
     justify-content: center;
   }
   #settingsPanel .sp-theme-swatch span {
-    width: 12px;
-    height: 12px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     display: block;
   }
   #settingsPanel .sp-radio {
-    width: 18px;
-    height: 18px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     border: 2px solid var(--panel-border);
     flex-shrink: 0;
@@ -1160,7 +1207,7 @@
   #settingsPanel .sp-radio.on::after {
     content: '';
     position: absolute;
-    inset: 3px;
+    inset: 4px;
     border-radius: 50%;
     background: var(--mid);
   }
@@ -1271,12 +1318,15 @@
     word-break: break-all;
     text-align: left;
   }
+  /* Prompt, placeholder, Cancel/Hide and the word keys raised with the
+     settings type (2026-12-06): nothing here below 19 px, the prompt
+     brighter. */
   #kbdLabel {
-    color: var(--text-dim);
-    font-size: .8rem;
+    color: color-mix(in srgb, var(--text-dim) 45%, var(--text));
+    font-size: 1.2rem;
     display: block;
-    letter-spacing: .1em;
-    margin-bottom: 4px;
+    letter-spacing: .06em;
+    margin-bottom: 6px;
   }
   /* Big enough to read at arm's length on a wall-mounted panel. It was
      1.1rem, which is fine on a phone held 30cm away and useless here --
@@ -1287,7 +1337,7 @@
   #kbdValue.empty::before {
     content: attr(data-placeholder);
     color: var(--text-dim);
-    font-size: 1.1rem;
+    font-size: 1.375rem;
   }
   /* Explicit rows. This previously relied on flex-wrap with a hidden
      "row break" element, which does not break a flex line at all -- and the
@@ -1301,14 +1351,17 @@
      80% of the round panel's width, which leaves it 60% of the height
      inside the circle; it takes about 42%. Keys grow from units (--u), so a
      row's keys always fill it. */
-  #kbdBar { display: flex; justify-content: space-between; width: 80%; min-height: 40px; }
+  #kbdBar { display: flex; justify-content: space-between; width: 80%; min-height: 56px; }
   #kbdBar div {
-    padding: 9px 20px;
+    display: flex;
+    align-items: center;
+    min-height: 56px;
+    padding: 0 24px;
     border: 1px solid var(--panel-border);
     border-radius: 7px;
     background: var(--panel-bg-strong);
-    color: var(--text-dim);
-    font-size: .9rem;
+    color: color-mix(in srgb, var(--text-dim) 45%, var(--text));
+    font-size: 1.375rem;
   }
   #kbdBar div:empty { visibility: hidden; }
   #kbdKeys { display: flex; flex-direction: column; gap: 8px; align-items: center; width: 80%; }
@@ -1326,7 +1379,7 @@
     font-size: clamp(1.05rem, 2.7vmin, 1.7rem);
     color: var(--text);
   }
-  .kbd-row div.wide { font-size: clamp(.8rem, 1.9vmin, 1.15rem); color: var(--text-dim); }
+  .kbd-row div.wide { font-size: clamp(1rem, 2.3vmin, 1.5rem); color: color-mix(in srgb, var(--text-dim) 45%, var(--text)); }
   .kbd-row div.glyph { font-size: clamp(1.2rem, 3vmin, 1.9rem); color: var(--text); }
   .kbd-row div.on { border-color: var(--mid); color: var(--mid); }
   .kbd-row div.go { border-color: var(--mid); color: var(--mid); }
@@ -1357,13 +1410,15 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 14px 2px;
+    min-height: 56px;
+    padding: 17px 2px;
     border-top: 1px solid color-mix(in srgb, var(--panel-border) 55%, transparent);
   }
   #settingsPanel .sp-menu-row:first-of-type { border-top: none; }
   #settingsPanel .sp-chevron {
-    font-size: 1.5rem;
-    color: var(--text-dim);
+    font-size: 1.75rem;
+    font-weight: 600;
+    color: var(--sp-dim);
     flex-shrink: 0;
     position: relative;
   }
@@ -1383,15 +1438,17 @@
     align-items: center;
     gap: 6px;
     margin: 2px 0 4px;
-    padding: 8px 16px 8px 12px;
+    min-height: 52px;
+    padding: 10px 20px 10px 14px;
     border-radius: 999px;
     border: 1px solid var(--panel-border);
     background: var(--switch-track-off);
     color: var(--text);
-    font-size: .82rem;
+    font-size: var(--sp-fs-back);
     font-weight: 600;
     letter-spacing: .03em;
   }
+  #settingsPanel .sp-back-chev { font-size: 1.25em; line-height: 1; }
   #settingsPanel .sp-back::before {
     content: '';
     position: absolute;
@@ -1405,14 +1462,14 @@
     /* matches .dp-close -- 44px square touch target (was 26x30). No
        z-index/text-shadow needed here: nothing overlaps it, unlike the
        detail panel where .dp-photo painted over its button. */
-    width: 44px;
-    height: 44px;
+    width: 56px;
+    height: 56px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.7rem;
+    font-size: 2.25rem;
     line-height: 1;
-    color: var(--text-dim);
+    color: var(--sp-dim);
   }
 </style>
 </head>
@@ -1439,6 +1496,9 @@
   <div class="status" id="status">NO SIGNAL — CHECK RECEIVER</div>
   <div class="netpill" id="netPill"><span class="dot"></span><span id="netPillText">CHECKING…</span></div>
   <div id="tags"></div>
+  <!-- the compass, above the aircraft labels, which share its band at the
+       dial's edge and would otherwise cover its letters (drawCompass) -->
+  <canvas id="compassLayer" class="radar-layer" width="1080" height="1080"></canvas>
   <div id="toast"></div>
   <div id="detailBackdrop"></div>
   <div id="detailPanel"></div>
@@ -1888,7 +1948,32 @@ let planes = new Map();          // hex -> plane record
 let lastGoodFetch = 0;
 let connected = false;
 let map = null;                  // MapLibre background map instance
-const routeCache = new Map();    // callsign -> { text, plausible }, from the feed
+const routeCache = new Map();    // callsign -> the feed's route: { text, codes, stops, plausible }
+
+// How a route reads. Tight places (the tag on the map, a list row) take the
+// airport codes, "ATL → RDU", which stay short however long the city names
+// are; the detail panel has room for both, "Atlanta (ATL) → Raleigh/Durham
+// (RDU)". A radar on an older release sends only text and plausible, so both
+// fall back to the text, and both say "(unconfirmed)" for a route that
+// doesn't fit where the plane is, as before. Plain text: callers escape it or
+// set it as textContent.
+function routeLine(route, detailed) {
+  if (!route) return null;
+  let line = null;
+  if (detailed && Array.isArray(route.stops) && route.stops.length >= 2) {
+    line = route.stops.map(s => {
+      const code = s && s.code && s.code !== '?' ? s.code : null;
+      const city = s && s.city ? s.city : null;
+      if (city && code) return `${city} (${code})`;
+      return city || code || '?';
+    }).join(' → ');
+  } else if (!detailed && route.codes) {
+    line = route.codes;
+  }
+  if (!line) line = route.text || route.codes;
+  if (!line) return null;
+  return route.plausible ? line : `${line} (unconfirmed)`;
+}
 
 let databaseFolder = null;       // tar1090's local hex database folder, discovered at startup
 const typeCodeTable = new Map(); // ICAO type code (e.g. "SR22") -> human-readable type string
@@ -1903,6 +1988,7 @@ const ownerCache = new Map();        // hex -> { owner, country } (registered ow
 const canvas = document.getElementById('radar');
 const ctx = canvas.getContext('2d');
 const staticCtx = document.getElementById('radarStatic').getContext('2d');
+const compassCtx = document.getElementById('compassLayer').getContext('2d');
 const sweepEl = document.getElementById('radarSweep');
 const sweepCtx = sweepEl.getContext('2d');
 const W = canvas.width, H = canvas.height;
@@ -2138,6 +2224,7 @@ function refreshCanvasColors() {
   COLORS.airportHighlight = read('--airport-highlight');
   COLORS.ghost = read('--ghost');
   COLORS.text = read('--text');
+  COLORS.bg = read('--bg');
 }
 refreshCanvasColors();
 
@@ -5007,8 +5094,10 @@ function playStartupAlone() {
 // ---- The chime, then the take-off (#81, 2026-10-28/29) --------------------
 // The owner's ask: the chime heard inside an airliner, then the take-off,
 // instead of the take-off alone. On 2026-10-29 the owner chose, by ear, a
-// two-tone chime, high then low (1047 and 831 Hz, 0.6 s apart), over a single
-// ding. The take-off starts 0.9 s after the chime's first note: its roar
+// two-tone chime, high then low, 0.6 s apart, over a single ding. On
+// 2026-12-06 the notes moved from 1047 and 831 Hz (C6 down a major third to
+// G#5) to the airliner's own: D5 then B4 (587 and 494 Hz), a minor third down,
+// because the owner heard the old pair as not quite the cabin's. The take-off starts 0.9 s after the chime's first note: its roar
 // swells up from nothing and is heard about 1.5 s in, so the engines follow
 // the second note by about a second.
 //
@@ -5031,8 +5120,8 @@ function playStartupSound() {
         const now = ctx.currentTime;
         wakeAudioOutput(now, STARTUP_WAKE_S);
         const t0 = now + STARTUP_WAKE_S;
-        playCabinDing(t0, 1047, 1);
-        playCabinDing(t0 + 0.6, 831, 1.1);
+        playCabinDing(t0, 587, 1);
+        playCabinDing(t0 + 0.6, 494, 1.1);
         playTakeoffSound(t0 + 0.9);
       } catch (e) { /* as below */ }
     };
@@ -5075,7 +5164,7 @@ function previewStartupSound() {
 // first, as a struck chime's do. Struck in 4 ms, rung out over 1.5 s. A note
 // peaks at 0.18 (0.2 for the chime's louder second note), below the classic
 // nearby chime's 0.25, so the take-off stays the loud part.
-function playCabinDing(t0, f = 1047, scale = 1) {
+function playCabinDing(t0, f = 587, scale = 1) {
   const ctx = getAudioCtx(), out = getMasterGain();
   for (const [ratio, peak, ring] of [[1, 0.14, 1.5], [2.02, 0.03, 0.6], [2.97, 0.013, 0.3]]) {
     const o = ctx.createOscillator(), g = ctx.createGain();
@@ -5597,7 +5686,7 @@ function showGhostPanel(g) {
   const reg = (regRaw && regRaw.toUpperCase() !== title.toUpperCase()) ? regRaw : null;
   const subtitle = [typeTxt || 'Unknown type', reg].filter(Boolean).join(' · ');
   const route = hasCallsign ? routeCache.get(title) : null;
-  const routeTxt = route ? (route.plausible ? route.text : `${route.text} (unconfirmed)`) : null;
+  const routeTxt = routeLine(route, true);
   const src = (networkStats && networkStats.source) || 'the network';
   // Same badge a local contact gets. The source is named in the note below
   // and by the tag above, so spending the badge on it too would cost the one
@@ -6436,7 +6525,54 @@ function applyUpdate(list) {
 }
 
 // ---- Drawing ---------------------------------------------------
-// The static dial: rings, range labels, crosshair, compass letters, centre dot.
+// The compass at the panel's edge (2026-12-06). The four letters were small
+// and dim, drawn straight onto the map, and a busy map hid them. Now a faint
+// bezel runs round the edge with a tick every 30 degrees, each letter sits on
+// the bezel in a disc of the background colour with a ring round it, and
+// north is a solid disc in the sweep's colour, so it reads at a glance. It stays
+// at the edge rather than in a corner because the panel is round: a corner
+// badge would be cut off. Colours come from the theme, so every theme gets it.
+function drawCompass(ctx) {
+  ctx.save();
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = 12;
+  ctx.strokeStyle = COLORS.ringBright;
+  ctx.beginPath();
+  ctx.arc(CX, CY, R - 6, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = COLORS.compass;
+  for (let deg = 30; deg < 360; deg += 30) {
+    if (deg % 90 === 0) continue;           // the letters mark these
+    const a = deg * Math.PI / 180, sx = Math.sin(a), sy = -Math.cos(a);
+    ctx.beginPath();
+    ctx.moveTo(CX + sx * (R - 1), CY + sy * (R - 1));
+    ctx.lineTo(CX + sx * (R - 12), CY + sy * (R - 12));
+    ctx.stroke();
+  }
+  // the letters sit on the bezel itself, out of the map's way; north is a
+  // solid disc in the sweep's colour, so a label passing near can't hide it
+  const disc = 17;
+  ctx.font = '700 19px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const [letter, dx, dy] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) {
+    const x = CX + dx * (R - 6), y = CY + dy * (R - 6), north = letter === 'N';
+    ctx.beginPath();
+    ctx.arc(x, y, disc, 0, Math.PI * 2);
+    ctx.fillStyle = north ? COLORS.sweep : COLORS.bg;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = north ? COLORS.sweep : COLORS.compass;
+    ctx.stroke();
+    ctx.fillStyle = north ? COLORS.bg : COLORS.text;
+    ctx.fillText(letter, x, y + 1);
+  }
+  ctx.restore();
+}
+
+// The static dial: rings, range labels, crosshair, compass, centre dot.
 // Drawn onto its own layer by redrawStaticLayers(), not every frame.
 function drawRings(ctx) {
   ctx.clearRect(0, 0, W, H);
@@ -6462,7 +6598,10 @@ function drawRings(ctx) {
     if (!major && r < 60) continue;
     ctx.fillStyle = COLORS.ringLabel;
     ctx.font = '15px JetBrains Mono, monospace';
-    ctx.fillText(nm + 'nm', cx + 6, cy - r + 14);
+    // the outermost ring's label sits below the compass bezel and clear of
+    // north's disc on it (drawCompass), which would otherwise cover it
+    const outer = nm === RANGE_NM;
+    ctx.fillText(nm + 'nm', cx + (outer ? 22 : 6), cy - r + (outer ? 26 : 14));
   }
 
   ctx.strokeStyle = COLORS.crosshair;
@@ -6471,14 +6610,8 @@ function drawRings(ctx) {
   ctx.moveTo(cx - rr, cy); ctx.lineTo(cx + rr, cy);
   ctx.stroke();
 
-  ctx.fillStyle = COLORS.compass;
-  ctx.font = '600 20px Inter, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('N', CX, CY - R + 26);
-  ctx.fillText('S', CX, CY + R - 12);
-  ctx.fillText('E', CX + R - 16, CY + 7);
-  ctx.fillText('W', CX - R + 16, CY + 7);
-  ctx.textAlign = 'left';
+  compassCtx.clearRect(0, 0, W, H);
+  drawCompass(compassCtx);
 
   ctx.beginPath();
   ctx.arc(cx, cy, 4, 0, Math.PI * 2);
@@ -6779,8 +6912,9 @@ function drawPlanes(dt) {
 
     const routeEl = node.querySelector('.route');
     const route = routeCache.get(p.cs);
-    if (route) {
-      setText(node, routeEl, route.plausible ? route.text : `${route.text} (unconfirmed)`);
+    const routeTxt = routeLine(route, false);
+    if (routeTxt) {
+      setText(node, routeEl, routeTxt);
       routeEl.classList.toggle('implausible', !route.plausible);
       setStyle(node, routeEl, 'display', 'block');
     } else {
@@ -7099,7 +7233,7 @@ function showDetailPanel(p, isAlert = false, alertLabel = 'WITHIN 2 MILES', aler
   const hdgTxt = p.realHdg != null ? Math.round(p.realHdg) + '°' : '—';
   const rangeTxt = `${p.range.toFixed(1)} nm · ${Math.round(p.bearing)}°`;
   const route = routeCache.get(p.cs);
-  const routeTxt = route ? (route.plausible ? route.text : `${route.text} (unconfirmed)`) : null;
+  const routeTxt = routeLine(route, true);
   const subtitle = [p.typeLabel || 'Unknown type', p.registration].filter(Boolean).join(' · ');
   const isPrivate = p.airlineLabel === PRIVATE_LABEL;
   const counts = sightingCounts.get(p.hex) || { total: 0, nearby: 0 };
@@ -7412,7 +7546,7 @@ function renderSettingsPanel() {
   const rows = alertSettingsMeta().filter(m => m.group === settingsSection);
   settingsPanelEl.innerHTML = `
     <div class="sp-close">&times;</div>
-    <div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Settings</div>
+    <div class="sp-back"><b class="sp-back-chev">&#8249;</b> Settings</div>
     <div class="sp-title">${esc(group ? group.label : 'Settings')}</div>
     ${rows.map(({ key, label, sub, available, unavailableNote }) => {
       // A row can be unavailable for where this receiver actually is -- the
@@ -7645,7 +7779,7 @@ function startPhonePolling() {
 }
 
 function renderPhone() {
-  const head = `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Settings</div><div class="sp-title">Phone &amp; Watch</div>`;
+  const head = `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Settings</div><div class="sp-title">Phone &amp; Watch</div>`;
   if (!IS_KIOSK) {
     return head + `<div class="sp-sub" style="padding:10px 0;line-height:1.7">
       Pair a phone from the radar's own screen, or from this radar's setup page.
@@ -7742,7 +7876,7 @@ let otaState = null, otaPoll = null;
 function renderScorecard() {
   const st = networkStats;
   if (!alertSettings.networkCompare) {
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
         This compares what your antenna hears against a public ADS-B
         network, so you can see how much of the traffic overhead you are
@@ -7754,7 +7888,7 @@ function renderScorecard() {
       </div>`;
   }
   if (!st || !st.ready) {
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
         ${esc(networkError || 'Collecting comparisons. A few minutes of traffic gives a usable picture; a full day gives a reliable one.')}
       </div>`;
@@ -7785,7 +7919,7 @@ function renderScorecard() {
   const verdict = (low.total >= 10 && high.total >= 10 && low.pct !== null && high.pct !== null && high.pct - low.pct > 30)
     ? 'Low traffic is being missed while high traffic is heard — that is a blocked horizon (trees, roofline, indoors), not a sensitivity problem. Height and a clear view fix it; a bigger antenna will not.'
     : 'No strong altitude bias yet.';
-  return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
+  return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
     <div class="sp-sub" style="padding:6px 0">vs ${esc(st.source)} · ${st.samples} comparisons</div>
     ${networkError ? `<div class="sp-sub" style="padding:4px 0;color:var(--warn)">${esc(networkError)}</div>` : ''}
     <div class="sp-row"><div><div class="sp-label">Coverage</div>
@@ -7995,7 +8129,7 @@ function renderRewind() {
     const detail = open ? `<div class="rw-detail">
         ${listed ? `<div class="sp-sub" style="color:var(--airport-highlight)">&#10022; ${esc(listed.label)}${listed.operator ? ' · ' + esc(listed.operator) : ''}</div>` : ''}
         <div class="sp-sub">${esc([info && info.type, info && info.reg].filter(Boolean).join(' · ') || 'Type not known')}</div>
-        ${route ? `<div class="sp-sub">${esc(route.text)}${route.plausible ? '' : ' (unconfirmed)'}</div>` : ''}
+        ${routeLine(route, false) ? `<div class="sp-sub">${esc(routeLine(route, false))}</div>` : ''}
         <div class="sp-sub">${typeof b.gs === 'number' ? Math.round(b.gs) + ' kt' : '—'}${typeof b.track === 'number' ? ' · heading ' + Math.round(b.track) + '°' : ''} · hex ${esc(r.hex.toUpperCase())}</div>
         <div class="sp-sub">Its track is drawn on the radar.</div>
       </div>` : '';
@@ -8179,7 +8313,7 @@ function renderYearInReview(back, title) {
 }
 
 function renderStatsScreen(key, st) {
-  const back = '<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Statistics</div>';
+  const back = '<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Statistics</div>';
   const screen = STATS_SCREENS.find(x => x.key === key);
   const title = `<div class="sp-title">${esc(screen ? screen.label : 'Statistics')}</div>`;
 
@@ -8392,7 +8526,7 @@ function renderVisitors(back, title) {
 
 function renderStatistics() {
   if (statsView) return renderStatsScreen(statsView, flightStats);
-  return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Settings</div><div class="sp-title">Statistics</div>
+  return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Settings</div><div class="sp-title">Statistics</div>
     ${statsDateLine(flightStats)}
     ${STATS_SCREENS.map(({ key, label, sub }) => `
       <div class="sp-menu-row" data-stat="${key}">
@@ -8617,7 +8751,7 @@ function renderDeviceSetup() {
     const last = deviceStatus && deviceStatus.join;
     const lastLine = !deviceMsg && last && last.state === 'failed'
       ? `<div class="sp-sub" style="padding:6px 0;color:#e3b341">${esc(joinOutcome(last, ''))}</div>` : '';
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">WiFi</div>${curLine}
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">WiFi</div>${curLine}
             <div class="sp-menu-row" data-act="wifi-scan">
               <div><div class="sp-label">Scan for networks</div></div><div class="sp-chevron">&#8250;</div>
             </div>${busy}${msg}${lastLine}${list}`;
@@ -8630,14 +8764,14 @@ function renderDeviceSetup() {
         <div class="sp-chevron">&#8250;</div>
       </div>`).join('')
       || '<div class="sp-sub" style="padding:10px 0">Nothing found.</div>';
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Pick your address</div>${busy}${msg}${list}`;
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Pick your address</div>${busy}${msg}${list}`;
   }
   // While a question about the home airport is unanswered, Device setup
   // opens on it; once answered, dropped or out of date, on the menu (#107).
   if (!deviceView && locationOffer) deviceView = 'locationOffer';
   if (deviceView === 'locationOffer' && !pendingLocationOffer()) deviceView = null;
   if (deviceView === 'locationOffer') {
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Home airport</div>${busy}${msg}${renderLocationOffer(locationOffer)}`;
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Home airport</div>${busy}${msg}${renderLocationOffer(locationOffer)}`;
   }
   if (deviceView === 'timezone') {
     const list = (tzRows.length ? tzRows : []).map(z => `
@@ -8646,7 +8780,7 @@ function renderDeviceSetup() {
         <div class="sp-chevron">&#8250;</div>
       </div>`).join('')
       || '<div class="sp-sub" style="padding:10px 0">No zones found.</div>';
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Time zone</div>
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Time zone</div>
             <div class="sp-sub" style="padding:6px 0">Currently <b>${esc(tzCurrent || 'unset')}</b></div>
             <div class="sp-menu-row" data-act="tz-all">
               <div><div class="sp-label">Show all time zones</div>
@@ -8664,7 +8798,7 @@ function renderDeviceSetup() {
     const cua = (deviceStatus && deviceStatus.airport) || null;
     const cuaLine = cua
       ? `<div class="sp-sub" style="padding:6px 0">Currently <b>${esc(cua.code)}</b></div>` : '';
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Home airport</div>${cuaLine}
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Home airport</div>${cuaLine}
             <div class="sp-menu-row" data-act="airport-search">
               <div><div class="sp-label">Search airports</div>
                    <div class="sp-sub">By code, name or city</div></div>
@@ -8681,15 +8815,15 @@ function renderDeviceSetup() {
     // owner may still use their own account, below its message: an approval
     // may never come, or the relay may be off for good (2026-12-05 review).
     if (auto && rem.state !== 'Running' && !rem.loginUrl && ps.state === 'connecting') {
-      return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
+      return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
         ${auto}${busy}${msg}`;
     }
     if (rem.loginUrl) {
-      return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
+      return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
         <div class="sp-sub" style="padding:10px 0;line-height:1.8">
           On your phone or computer, open this address and sign in to
           Tailscale. This radar is waiting.</div>
-        <div style="padding:10px 0;font-size:1.05rem;color:var(--mid);word-break:break-all">
+        <div class="sp-url">
           ${esc(rem.loginUrl)}</div>
         ${busy}${msg}
         <div class="sp-menu-row" data-act="remote-check">
@@ -8697,7 +8831,7 @@ function renderDeviceSetup() {
                <div class="sp-sub">Check now</div></div><div class="sp-chevron">&#8250;</div></div>`;
     }
     if (rem.state === 'Running') {
-      return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
+      return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
         ${auto}
         <div class="sp-sub" style="padding:10px 0;line-height:1.8">
           Connected as <b>${esc(rem.magicDnsName || 'this device')}</b>.
@@ -8710,7 +8844,7 @@ function renderDeviceSetup() {
                  : 'Anyone with the address can view your radar'}</div></div>
           <div class="sp-chevron">&#8250;</div></div>`;
     }
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
       ${auto}
       <div class="sp-sub" style="padding:10px 0;line-height:1.8">
         Optional. Lets you view this radar from anywhere using your own free
@@ -8723,7 +8857,7 @@ function renderDeviceSetup() {
         <div class="sp-chevron">&#8250;</div></div>`;
   }
   if (deviceView === 'reboot') {
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Restart this radar</div>
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Restart this radar</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
         The screen will go dark and the radar will come back on its own in
         about a minute. Nothing is erased — your WiFi, location, settings and
@@ -8737,7 +8871,7 @@ function renderDeviceSetup() {
         <div class="sp-chevron">&#8250;</div></div>`;
   }
   if (deviceView === 'reset') {
-    return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Device setup</div><div class="sp-title">Erase everything</div>
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Erase everything</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
         This removes the WiFi network, the remote access account, the admin
         password, this radar's location, and the flight history and approach
@@ -8792,7 +8926,7 @@ function renderDeviceSetup() {
   const nameNow = d.name
     ? (d.nameIsOwn ? d.name : `${d.name} (from the home airport; tap to choose your own)`)
     : 'Not set';
-  return `<div class="sp-back"><b style="font-size:1.25em;line-height:1">&#8249;</b> Settings</div><div class="sp-title">Device setup</div>${busy}${deviceNetLine()}${msg}
+  return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Settings</div><div class="sp-title">Device setup</div>${busy}${deviceNetLine()}${msg}
     <div class="sp-menu-row" data-act="set-name"><div><div class="sp-label">Name</div>
       <div class="sp-sub">${esc(nameNow)}. Shown on paired phones</div></div><div class="sp-chevron">&#8250;</div></div>
     <div class="sp-menu-row" data-dev="wifi"><div><div class="sp-label">WiFi</div>
@@ -9010,7 +9144,7 @@ async function handleDeviceTap(row) {
     deviceBusy = false; return renderSettingsPanel();
   }
 
-  if (dev) { deviceView = dev; wifiNets = []; airportRows = []; return renderSettingsPanel(); }
+  if (dev) { deviceView = dev; wifiNets = []; airportRows = []; settingsPanelEl.scrollTop = 0; return renderSettingsPanel(); }
 
   if (act === 'set-name') {
     const cur = deviceStatus && deviceStatus.nameIsOwn ? deviceStatus.name : '';
@@ -9348,7 +9482,7 @@ function renderSettingsMenu() {
         <div class="sp-chevron">&#8250;</div>
       </div>
     `).join('')}
-      <div class="sp-sub" style="padding:16px 0 4px;opacity:.65;font-size:.72rem;line-height:1.5">StratoScan™ and the
+      <div class="sp-sub sp-footnote">StratoScan™ and the
       StratoScan logo are trademarks of Michael Ferris. © 2026 Michael Ferris. Open source under the MIT licence.
       Visits to this page are counted for its owner: counts only, with no cookies and nothing that identifies you.</div>
   `;
@@ -9537,6 +9671,7 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
       settingsSection = null;
       deviceShowsNet = false;              // the pill's line belongs to the visit it opened
     }
+    settingsPanelEl.scrollTop = 0;         // every view opens at its top
     renderSettingsPanel();
     return;
   }

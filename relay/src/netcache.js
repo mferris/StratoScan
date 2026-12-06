@@ -1,19 +1,23 @@
 // One cache for every radar (performance audit 2026-10-09, §3 and §7.4).
 //
 // Each radar used to ask the public services itself -- adsb.lol for the
-// network's aircraft round its view, adsb.im for routes, adsbdb for the
-// registered owner of a private aircraft -- so their load was the fleet's
-// size times a radar's questions, and the fleet's growth was their problem.
-// Here the relay asks once and serves every unit and phone that wants the
-// same thing:
+// network's aircraft round its view, adsbdb for the registered owner of a
+// private aircraft -- so their load was the fleet's size times a radar's
+// questions, and the fleet's growth was their problem. Here the relay asks
+// once and serves every unit and phone that wants the same thing:
 //
 //   GET  /v1/net/disc/<lat>/<lon>   the aircraft in a 250 nm disc on a FIXED
 //                                   world lattice (below), kept DISC_TTL_S;
 //                                   ?near=<lat>,<lon>,<nm> only those within
 //                                   nm of a place (a phone's view, #68)
-//   POST /v1/net/routes             {"planes":[{callsign,lat,lng}]}, as adsb.im
-//                                   takes it; each callsign kept ROUTE_TTL_S
 //   GET  /v1/net/owner/<hex>        adsbdb's registered owner, kept OWNER_TTL_S
+//   POST /v1/net/routes             retired: always 503 (below, #118)
+//
+// ROUTES are no longer shared here (#118). adsb.im now answers 403 unless a
+// client names itself with a way to reach its maintainer, asks over plain
+// http, and gathers callsigns for at least 30 s between asks. A Worker
+// cannot gather across radars for 30 s (each request lives on its own), so
+// every radar and phone asks adsb.im itself, within those terms.
 //
 // The discs are on a lattice rather than round each radar on purpose: two
 // radars looking at the same part of the sky then ask for the same disc,
@@ -29,8 +33,8 @@
 // address, exactly as it always did, and hands it up (PUT) for the others;
 // a short lease tells the next radar to wait a moment rather than fetch
 // too. adsb.lol sees one fetch per disc per DISC_TTL_S whoever is looking,
-// and never a burst from one address. Routes and owners the relay does
-// fetch itself; adsb.im and adsbdb answer it.
+// and never a burst from one address. Owners the relay does fetch itself;
+// adsbdb answers it.
 //
 // PHONES (#68) ask too, for the view on their screen, but only take what
 // a radar has already fetched: a phone may not hand a disc up (anyone with
@@ -45,7 +49,7 @@
 // `units`, which only a signed health report puts it in; see isMember) or a
 // phone paired with one. The
 // signature is the same as every other request's; membership keeps this
-// from being an open proxy to three volunteer-run services. The relay
+// from being an open proxy to two volunteer-run services. The relay
 // keeps nothing about who asked for what: the cache is keyed by the thing
 // asked for, never by the asker.
 //
@@ -73,20 +77,19 @@ export const DISC_SLACK_NM = 50;                   // positions may sit a little
 export const GRANT_TTL_S = 60;                     // how long a radar asked to fetch may hand it up
 export const LEASE_TTL_S = 6;                      // how long "a radar is fetching it" holds
 export const LEASE_RETRY_S = 2;                    // what a waiting radar is told
-export const ROUTE_TTL_S = 6 * 3600;
-export const NO_ROUTE_TTL_S = 3600;
-export const ROUTES_PER_ASK = 50;
+// What an old radar or app asking for routes is told to wait (#118): it
+// asks adsb.im itself on any answer but 200, so this is only a courtesy.
+export const ROUTES_RETRY_S = 3600;
 export const OWNER_TTL_S = 7 * 86400;
-export const LIMITS = { disc: 120, routes: 30, owner: 90 };   // per asker, per minute
+export const LIMITS = { disc: 120, owner: 90 };   // per asker, per minute
 export const MEMBER_TTL_MS = 60_000;               // how long "is a member" is remembered
-// How long adsb.im and adsbdb are waited on (#86, 2026-10-26): less than the
-// askers wait for the relay (a phone 6 s for routes, a radar 8 s for owners),
-// so a slow answer still reaches the asker and the cache. At 9 s it could
-// arrive after the asker had hung up, which also stops the Worker before it
-// is cached, and the asker then went to the service itself anyway.
-export const tune = { upstreamGapMs: 250, routesMs: 5000, ownerMs: 6000 };   // tests shorten them
+// How long adsbdb is waited on (#86, 2026-10-26): less than a radar waits
+// for the relay (8 s for owners), so a slow answer still reaches the asker
+// and the cache. At 9 s it could arrive after the asker had hung up, which
+// also stops the Worker before it is cached, and the asker then went to the
+// service itself anyway.
+export const tune = { upstreamGapMs: 250, ownerMs: 6000 };   // tests shorten them
 
-const ADSB_IM = 'https://adsb.im/api/0/routeset';
 const ADSBDB = 'https://api.adsbdb.com/v0/aircraft/';
 const USER_AGENT = 'StratoScan-relay/1 (+https://github.com/mferris/StratoScan; one cache for every StratoScan radar)';
 // Cache keys are URLs on our own origin that nothing serves; they only
@@ -430,63 +433,17 @@ export function netRoutes({ json, readBody, nowS }) {
     });
   }
 
-  const CALLSIGN = /^[A-Z0-9]{2,8}$/;
-  // adsb.im's verdict on a route depends on where the asker says the flight
-  // is, so it is kept per callsign and one-degree cell (SR-15): an asker
-  // giving a false position could otherwise mark a real route "unconfirmed"
-  // for everyone for six hours.
-  const routeKey = p => `route/${p.callsign}/${Math.floor(p.lat)}/${Math.floor(p.lng)}`;
-
-  async function routes(request, env, ctx) {
-    const refused = early(request);
-    if (refused) return refused;
-    const body = await readBody(request);
-    if (!body) return json(413, { error: 'too large' });
-    const w = await who(request, body, env);
-    if (w.error) return w.error;
-    if (!allow(w.id, 'routes')) return json(429, { error: 'too many route lookups' });
-    let payload;
-    try { payload = parse(body); } catch { return json(400, { error: 'not json' }); }
-    const planes = payload && Array.isArray(payload.planes) ? payload.planes : null;
-    if (!planes) return json(400, { error: 'expected {"planes": [...]}' });
-    if (planes.length > ROUTES_PER_ASK) return json(400, { error: `at most ${ROUTES_PER_ASK} callsigns at once` });
-    const wanted = new Map();
-    for (const p of planes) {
-      const cs = String(p && p.callsign || '').trim().toUpperCase();
-      if (!CALLSIGN.test(cs) || wanted.has(cs)) continue;
-      const lat = Number(p.lat), lng = Number(p.lng);
-      wanted.set(cs, { callsign: cs, lat: Number.isFinite(lat) ? Number(lat.toFixed(1)) : 0, lng: Number.isFinite(lng) ? Number(lng.toFixed(1)) : 0 });
-    }
-    const out = [], misses = [];
-    for (const [cs, plane] of wanted) {
-      const hit = await cacheGet(env, routeKey(plane));
-      if (hit) out.push(parse(hit.body)); else misses.push(plane);
-    }
-    if (misses.length) {
-      const got = await paced(() => fetchOf(env)(ADSB_IM, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
-        body: JSON.stringify({ planes: misses }),
-        signal: AbortSignal.timeout(tune.routesMs),
-      })).catch(() => null);
-      if (!got || !got.ok) return upstreamDown(got ? got.status : 0, got ? await snippet(got) : 'unreachable');
-      let list;
-      try { list = await got.json(); } catch { return json(502, { error: 'the service did not answer' }); }
-      const byCs = new Map((Array.isArray(list) ? list : []).filter(x => x && typeof x.callsign === 'string').map(x => [x.callsign.toUpperCase(), x]));
-      for (const m of misses) {
-        const x = byCs.get(m.callsign);
-        const stops = x && Array.isArray(x._airports) ? x._airports : [];
-        // Only what the screens read, so a cached entry stays small.
-        const slim = {
-          callsign: m.callsign,
-          plausible: x ? x.plausible !== false : false,
-          _airports: stops.map(a => ({ location: a && a.location, name: a && a.name, iata: a && a.iata, icao: a && a.icao })),
-        };
-        out.push(slim);
-        await cachePut(env, ctx, routeKey(m), JSON.stringify(slim), stops.length >= 2 ? ROUTE_TTL_S : NO_ROUTE_TTL_S);
-      }
-    }
-    return json(200, out);
+  // Routes (#118): retired, see the top of this file. Every request is
+  // answered 503 at once, before any body is read or signature checked:
+  // there is nothing left to guard, and an old radar (core-feed.py) or app
+  // (RouteLookupClient, through RelayClient.netRoutes) takes any answer but
+  // 200 as "ask adsb.im yourself". Routes still in the cache are not served:
+  // an answer holding only some of the callsigns asked for would make those
+  // clients record "no route" for all the others.
+  function routes() {
+    return new Response(JSON.stringify({
+      error: 'routes are now looked up by each radar and phone from adsb.im; update to the latest release',
+    }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': String(ROUTES_RETRY_S) } });
   }
 
   async function owner(request, env, ctx, hex) {
@@ -527,7 +484,7 @@ export function netRoutes({ json, readBody, nowS }) {
   async function route(request, env, ctx, pathname, m) {
     let mm;
     if ((mm = pathname.match(/^\/v1\/net\/disc\/([^/]+)\/([^/]+)$/)) && (m === 'GET' || m === 'PUT')) return disc(request, env, ctx, mm[1], mm[2]);
-    if (pathname === '/v1/net/routes' && m === 'POST') return routes(request, env, ctx);
+    if (pathname === '/v1/net/routes' && m === 'POST') return routes();
     if ((mm = pathname.match(/^\/v1\/net\/owner\/([^/]+)$/)) && m === 'GET') return owner(request, env, ctx, mm[1]);
     return null;
   }

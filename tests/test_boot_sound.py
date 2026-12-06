@@ -86,7 +86,7 @@ function alertQuiet() { return true; }
 function scheduleNextAlert() {}
 function markSoundBusy() {}
 function getAudioCtx() { return { currentTime: 0, state: 'running' }; }
-""" + (block.replace("function playCabinDing(t0, f = 1047, scale = 1) {", "function playCabinDing(t0, f = 1047, scale = 1) { played.push('ding'); return;")
+""" + (block.replace("function playCabinDing(t0, f = 587, scale = 1) {", "function playCabinDing(t0, f = 587, scale = 1) { played.push('ding'); return;")
             .replace("function wakeAudioOutput(t, seconds) {", "function wakeAudioOutput(t, seconds) { return;")
             .replace("function playTakeoffSound(t0) {", "function playTakeoffSound(t0) { played.push('take-off'); return;")) + r"""
 const out = {};
@@ -288,8 +288,8 @@ const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTi
 const node = () => ({ frequency: param(), gain: param(), connect: n => n, start() {}, stop() {} });
 function getAudioCtx() { return { currentTime: 0, createOscillator: node, createGain: node }; }
 function getMasterGain() { return node(); }
-""" + function("function playCabinDing(t0, f = 1047, scale = 1) {") + r"""
-playCabinDing(0, 831, 1.1);
+""" + function("function playCabinDing(t0, f = 587, scale = 1) {") + r"""
+playCabinDing(0, 494, 1.1);
 console.log(JSON.stringify(peaks));
 """
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)

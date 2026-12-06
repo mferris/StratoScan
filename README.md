@@ -67,8 +67,9 @@ too.
   seconds without a touch the view comes home by itself. The antenna's
   picture ends at its ring, and the display says so when you look past it
 - **Airline & route lookup** — badges each flight with its airline and shows
-  its city-pair route where one's known, including multi-stop regional
-  rotations
+  its route where one's known, including multi-stop regional rotations: the
+  airport codes on the map ("ATL → RDU"), the cities with them in the
+  details ("Atlanta (ATL) → Raleigh/Durham (RDU)")
 - **Aircraft type & photo** — human-readable type names ("Bombardier Regional
   Jet CRJ-900") and a real photo when one exists, falling back to a
   representative photo of the type
@@ -267,7 +268,7 @@ The **relay** ([`relay/`](relay/)) is the project's one server. Units send it
 signed events and opt-in health reports; it pairs phones with units and holds
 Apple's push key, so no unit ever carries a secret that can act for the whole
 fleet; and it is the one cache through which reporting radars get the public
-network's aircraft, routes and owners (see *Data sources*). The radar never
+network's aircraft and owners (see *Data sources*). The radar never
 depends on it: a unit that cannot reach the relay works exactly as before.
 What it stores, and for how long, is in [relay/README.md](relay/README.md).
 
@@ -501,13 +502,17 @@ several of these choices, but no code is shared):
 - **[adsb.lol](https://adsb.lol/)** — community-run ADS-B aggregation, used only by the network comparison, which can be switched off. Queried at most once every 15s no matter how many people are viewing, with coordinates rounded to ~1.1km
 
 **One cache for every radar.** A radar that reports to the relay (health
-reports on) gets the network's aircraft round its view, flight routes and
-registered owners *through the relay* ([`relay/src/netcache.js`](relay/src/netcache.js)),
-which asks adsb.lol, adsb.im and adsbdb once and serves every radar that
-wants the same thing, so those volunteer-run services' load no longer grows
-with the fleet. The aircraft come as 250 nm discs on a fixed world lattice
-(two radars near each other ask for the same disc), kept ten seconds; routes
-six hours; owners a week. The relay passes adsb.lol's answers through
+reports on) gets the network's aircraft round its view and registered
+owners *through the relay* ([`relay/src/netcache.js`](relay/src/netcache.js)),
+which asks adsb.lol and adsbdb once and serves every radar that wants the
+same thing, so those volunteer-run services' load no longer grows with the
+fleet. The aircraft come as 250 nm discs on a fixed world lattice (two
+radars near each other ask for the same disc), kept ten seconds; owners a
+week. Routes are the exception (#118): adsb.im answers only a client that
+gathers callsigns for 30 seconds between questions, names itself with a way
+to reach its maintainer and asks over plain http, which the relay can't do
+for many radars at once, so each radar (and the app, for aircraft its radar
+didn't send a route for) asks adsb.im itself on those terms. The relay passes adsb.lol's answers through
 untouched, paces its own questions, and passes a refusal on rather than
 retrying. A radar whose relay is unreachable, or that has reports off, asks
 the services itself as before.
