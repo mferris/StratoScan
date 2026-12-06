@@ -81,6 +81,14 @@ MAX_ZOOM = max(RADIUS_BY_ZOOM)
 MAX_TILES = 4000            # a sanity bound, far above any real area
 REBUILD_AFTER_S = 365 * 86400
 RETRY_AFTER_FAILURE_S = 6 * 3600
+# A failure with no internet at all is not a failure of the map (#116,
+# 2026-12-05). The app sets the location while the radar is still on its own
+# setup network, so the build setupd starts then always failed, and the six
+# hours above kept a given radar's map away for the rest of the day; the
+# runway outlines, waiting an hour, came back alone. Offline, the next try is
+# this soon instead, for the map and the outlines alike.
+OFFLINE_RETRY_S = 600
+ONLINE_PROBE_HOSTS = ("build.protomaps.com", "overpass-api.de")
 PRECISION = 2               # decimal places; see "Privacy" above
 
 # Runway outlines (see the docstring). The query is the one the kiosk made,
@@ -538,11 +546,8 @@ def needs_build(now=None):
     if meta and (meta.get("lat"), meta.get("lon")) == (lat, lon) and \
             now - meta.get("built", 0) < REBUILD_AFTER_S:
         return None
-    try:
-        if now - os.path.getmtime(FAILED_STAMP) < RETRY_AFTER_FAILURE_S:
-            return None
-    except OSError:
-        pass
+    if still_waiting(FAILED_STAMP, RETRY_AFTER_FAILURE_S, now):
+        return None
     return lat, lon
 
 
@@ -642,14 +647,52 @@ def needs_runways(now=None):
         return None
     if not runways_due(centre, now):
         return None
-    try:
-        with open(RUNWAYS_FAILED_STAMP) as f:
-            wait = int(f.read().strip() or RUNWAYS_RETRY_S)
-        if now - os.path.getmtime(RUNWAYS_FAILED_STAMP) < wait:
-            return None
-    except (OSError, ValueError):
-        pass
+    if still_waiting(RUNWAYS_FAILED_STAMP, RUNWAYS_RETRY_S, now):
+        return None
     return centre
+
+
+def still_waiting(stamp, default_wait, now=None):
+    """Whether a failure stamp still holds the next try back. The stamp
+    holds its wait in seconds (an empty one, as older versions wrote, means
+    default_wait). A stamp dated in the future counts as run out: a clock
+    set back after it was written (no RTC battery, the time not yet synced
+    on the setup network) would otherwise stretch the wait by the jump."""
+    now = now or time.time()
+    try:
+        with open(stamp) as f:
+            text = f.read(64).strip()
+        age = now - os.path.getmtime(stamp)
+    except OSError:
+        return False
+    try:
+        wait = int(text) if text else default_wait
+    except ValueError:
+        wait = default_wait
+    return 0 <= age < wait
+
+
+def online():
+    """True if any of the map's sources has a name that resolves. Only DNS:
+    on the setup network or with no WiFi at all it fails at once, and a
+    service that is down but resolvable is a real failure, waited out as one."""
+    import socket
+    for host in ONLINE_PROBE_HOSTS:
+        try:
+            socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def _failed(stamp, wait_s):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(stamp, "w") as f:
+            f.write(str(int(wait_s)))
+    except OSError:
+        pass
 
 
 def write_runways(doc):
@@ -697,12 +740,7 @@ def build_runways(centre):
 
 
 def _runways_failed(wait_s):
-    try:
-        os.makedirs(STATE_DIR, exist_ok=True)
-        with open(RUNWAYS_FAILED_STAMP, "w") as f:
-            f.write(str(int(wait_s)))
-    except OSError:
-        pass
+    _failed(RUNWAYS_FAILED_STAMP, wait_s)
 
 
 def carry_runways(staging):
@@ -726,26 +764,40 @@ def main(argv):
     else:
         print("usage: offline-map.py build LAT LON | ensure", file=sys.stderr)
         return 2
+    if target is None and runways is None:
+        return 0
+    # One build at a time (#116): they share the staging directory, and a
+    # second one empties it under the first. setupd and net-watchdog run
+    # theirs in one named unit, which systemd keeps single, but the
+    # installer runs one inline.
+    import fcntl
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        lock = open(os.path.join(STATE_DIR, "build.lock"), "w")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        log("another build is running; leaving it to that one")
+        return 0
+    except OSError:
+        lock = None                 # no state directory: build unguarded, as before
     ok = True
     if target is not None:
         try:
             build(*target)
         except Exception as e:
-            log(f"build failed: {type(e).__name__}: {e}")
             shutil.rmtree(OUT_DIR + ".new", ignore_errors=True)
-            try:
-                os.makedirs(STATE_DIR, exist_ok=True)
-                open(FAILED_STAMP, "w").close()
-            except OSError:
-                pass
+            wait = RETRY_AFTER_FAILURE_S if online() else OFFLINE_RETRY_S
+            log(f"build failed: {type(e).__name__}: {e}; trying again in {wait // 60} min")
+            _failed(FAILED_STAMP, wait)
             ok = False
     # Independent of the map: either may work while the other's service is down.
     if runways is not None:
         try:
             build_runways(runways)
         except Exception as e:
-            log(f"runways failed: {type(e).__name__}: {e}; asking again in an hour")
-            _runways_failed(RUNWAYS_RETRY_S)
+            wait = RUNWAYS_RETRY_S if online() else OFFLINE_RETRY_S
+            log(f"runways failed: {type(e).__name__}: {e}; asking again in {wait // 60} min")
+            _runways_failed(wait)
             ok = False
     return 0 if ok else 1
 

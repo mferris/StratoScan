@@ -128,6 +128,49 @@ old = time.time() - m.RETRY_AFTER_FAILURE_S - 1
 os.utime(m.FAILED_STAMP, (old, old))
 check("an old failure is retried", m.needs_build() == (35.88, -78.79))
 
+# #116: a failure with no internet (the location is set on the setup
+# network) waits minutes, not hours, and a stamp from a clock set back
+# does not hold the map back at all.
+os.unlink(m.FAILED_STAMP)
+m.online = lambda: False
+m.build = lambda lat, lon: (_ for _ in ()).throw(IOError("no Protomaps build reachable"))
+m.build_runways = lambda centre: (_ for _ in ()).throw(IOError("overpass unreachable"))
+m.runways_due = lambda *a, **k: True
+rc = m.main(["offline-map.py", "build", "35.8776", "-78.7875"])
+check("an offline build reports failure", rc == 1)
+check("an offline map failure waits OFFLINE_RETRY_S",
+      open(m.FAILED_STAMP).read().strip() == str(m.OFFLINE_RETRY_S))
+check("an offline runway failure waits OFFLINE_RETRY_S",
+      open(m.RUNWAYS_FAILED_STAMP).read().strip() == str(m.OFFLINE_RETRY_S))
+check("so the map is held back at first", m.needs_build() is None)
+soon = time.time() - m.OFFLINE_RETRY_S - 1
+os.utime(m.FAILED_STAMP, (soon, soon))
+check("and tried again minutes later, not hours", m.needs_build() == (35.88, -78.79))
+m.online = lambda: True
+m.main(["offline-map.py", "build", "35.8776", "-78.7875"])
+check("an online failure still waits RETRY_AFTER_FAILURE_S",
+      open(m.FAILED_STAMP).read().strip() == str(m.RETRY_AFTER_FAILURE_S))
+check("an online runway failure still waits RUNWAYS_RETRY_S",
+      open(m.RUNWAYS_FAILED_STAMP).read().strip() == str(m.RUNWAYS_RETRY_S))
+future = time.time() + 3 * 86400
+os.utime(m.FAILED_STAMP, (future, future))
+check("a stamp dated in the future does not hold the map back", m.needs_build() == (35.88, -78.79))
+open(m.FAILED_STAMP, "w").close()
+check("an empty stamp from an older version still means six hours", m.needs_build() is None)
+with open(m.FAILED_STAMP, "w") as f:
+    f.write("rubbish")
+check("an unreadable wait falls back to six hours", m.needs_build() is None)
+os.unlink(m.FAILED_STAMP)
+
+import fcntl
+held = open(os.path.join(m.STATE_DIR, "build.lock"), "w")
+fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+called = []
+m.build = lambda lat, lon: called.append((lat, lon))
+check("a second build while one runs leaves it to that one",
+      m.main(["offline-map.py", "build", "35.8776", "-78.7875"]) == 0 and not called)
+held.close()
+
 check("gzip tiles decompress", m.decompress(gzip.compress(b"abc"), 2) == b"abc")
 check("uncompressed tiles pass through", m.decompress(b"abc", 1) == b"abc")
 

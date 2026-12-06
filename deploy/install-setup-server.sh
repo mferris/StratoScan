@@ -23,8 +23,22 @@ CHROOT="${STRATOSCAN_CHROOT:-0}"
 KIOSK_USER="${KIOSK_USER:-${SUDO_USER:-}}"
 live() { [ "$CHROOT" != "1" ]; }
 # Enable a system unit; on a running unit also (re)start it now.
+# At first boot (FIRSTBOOT=1, image/firstboot.sh) a unit ordered after
+# multi-user.target only has its start queued (#115, 2026-12-05). First boot
+# runs inside the boot, and multi-user.target waits for it to finish, so
+# waiting for such a unit (stratoscan-os-confirm) meant waiting for first
+# boot itself, until its 30-minute limit killed it. First boot never
+# finished, so it ran the whole installer again at every boot, putting the
+# image's own programs back over every update. Every other unit is still
+# waited for: the checks at the end ask the gateway and lighttpd straight away.
+after_boot() {
+  [ "${FIRSTBOOT:-0}" = "1" ] && systemctl show -p After --value "$1" 2>/dev/null \
+    | tr ' ' '\n' | grep -qx -e multi-user.target -e graphical.target
+}
 enable_unit() {
-  if live; then systemctl enable --now "$1" >/dev/null; else systemctl enable "$1" >/dev/null 2>&1 || true; fi
+  if ! live; then systemctl enable "$1" >/dev/null 2>&1 || true; return; fi
+  systemctl enable "$1" >/dev/null
+  if after_boot "$1"; then systemctl start --no-block "$1"; else systemctl start "$1" >/dev/null; fi
 }
 restart_unit() { if live; then systemctl restart "$1"; fi; }
 # lighttpd's config test loads the setup certificate (85-stratoscan-tls.conf),

@@ -25,8 +25,15 @@ umask 022
   # sets the real one in setup (setupd's set_wifi_country).
   raspi-config nonint do_wifi_country US || rfkill unblock wifi || true
   cd /opt/stratoscan-src
-  KIOSK_USER=stratoscan sh deploy/install-setup-server.sh
+  # Done even if the installer stopped part way (#115, 2026-12-05). The
+  # image build already installed and enabled everything; what is left here
+  # is starting it. Running again at the next boot would only put the
+  # image's programs back over any update installed since, so a failure is
+  # logged and left for a person, never retried by itself.
+  rc=0
+  KIOSK_USER=stratoscan FIRSTBOOT=1 sh deploy/install-setup-server.sh || rc=$?
   touch /var/lib/stratoscan-firstboot.done
   systemctl disable stratoscan-firstboot.service
+  if [ "$rc" -ne 0 ]; then echo "== the installer stopped with $rc; see above"; fi
   echo "== done: $(date -Is)"
 } >>"$LOG" 2>&1

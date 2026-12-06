@@ -143,7 +143,16 @@ the policy never meets a gift.
    on". It can take a minute to answer the first time. Check it on a phone
    with WiFi off.
 4. Run it for an hour on its own charger, as in step 4 of "Preparing a
-   managed radar". Then **unpair your phone from it** in the app: it has
+   managed radar". Before it goes, check that these three addresses all
+   answer through its public address (each should load, not say "Not
+   Found" or "Bad Gateway"):
+   - `/api/aircraft`: the planes the screen draws (#115);
+   - `/offline-map/meta.json`: its own copy of the map, so the map comes
+     up at once and without the internet (#116). It is built within about
+     ten minutes of the radar first reaching the internet;
+   - `/offline-map/runways.geojson`: the runway outlines.
+
+   Then **unpair your phone from it** in the app: it has
    its key, and unpairing changes nothing on the relay, but a phone left
    paired would get the giftee's alerts and keep a link to their radar
    (and uses one of your phone's 20 radar places). Hand it over. The giftee

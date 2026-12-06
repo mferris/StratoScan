@@ -742,6 +742,102 @@ def check_kiosk():
             return
 
 
+# ---- the core feed (#115, 2026-12-05) --------------------------------------
+# Every screen draws from the core feed (stratoscan-core, /api/aircraft), the
+# network's aircraft included, so with it down the panel says NO SIGNAL and
+# shows nothing while the receiver under it is fine. Seen on the first radar
+# given away: after one boot it stayed down until the next power cycle, and
+# Restart=always never brought it back (that acts only when a process it
+# started exits; a unit whose start never ran, or failed, or a process that
+# stopped answering, waits for ever). A given radar has no SSH, so this is
+# its only way back. It asks the feed itself, not lighttpd, and restarts it
+# after two missed checks in a row (about four minutes). Never a reboot: a
+# feed that will not start is not helped by one, and the journal line below
+# says why it was restarted and what systemd thought of it.
+CORE_URL = "http://127.0.0.1:8088/api/aircraft"
+CORE_UNIT = "stratoscan-core.service"
+CORE_UNIT_FILE = "/etc/systemd/system/" + CORE_UNIT      # not installed: nothing to watch
+CORE_FAILS = "/run/stratoscan-net/core-fails"
+CORE_RESTART_AFTER = 2
+CORE_BOOT_GRACE_S = 180
+
+
+def core_answers(url=None, timeout=5):
+    """None if the feed answered 200, else what went wrong."""
+    import urllib.error
+    import urllib.request
+    try:
+        req = urllib.request.Request(url or CORE_URL, method="HEAD")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return None if r.status == 200 else f"HTTP {r.status}"
+    except urllib.error.HTTPError as e:
+        return f"HTTP {e.code}"
+    except Exception as e:
+        return type(e).__name__ + (f": {e.reason}" if getattr(e, "reason", None) else "")
+
+
+def check_core():
+    if _uptime() < CORE_BOOT_GRACE_S or not os.path.exists(CORE_UNIT_FILE):
+        return
+    problem = core_answers()
+    fails = _read_int(CORE_FAILS)
+    if problem is None:
+        if fails:
+            print("health: core feed answering again", flush=True)
+            _write_int(CORE_FAILS, 0)
+        return
+    fails += 1
+    _write_int(CORE_FAILS, fails)
+    if fails % CORE_RESTART_AFTER:
+        return                      # every second miss: a restart gets a check to come up
+    state = run([SYSTEMCTL, "show", "-p", "ActiveState,SubState,Result,NRestarts", CORE_UNIT],
+                timeout=15).stdout.decode(errors="replace").split()
+    print(f"health: core feed not answering ({problem}; {' '.join(state)}) "
+          f"for {fails} checks; restarting it", flush=True)
+    # restart also starts a unit that is inactive and clears a failed one
+    run([SYSTEMCTL, "restart", CORE_UNIT], timeout=60)
+
+
+# ---- a first boot that never finished (#115, 2026-12-05) ------------------
+# Radars flashed from an image built before 2026-12-05 never finish first
+# boot: the installer it runs waited on a unit that waits for first boot
+# itself, until the 30-minute limit killed it, so it began again at every
+# boot and put the image's programs back over every update. The fixed image
+# finishes; this settles the ones already out there. The image build had
+# already installed and enabled everything, and the run that was cut off
+# started it all, so calling it done skips nothing a radar needs. Only after
+# it has run at least once and is not running now. One gap is left: if this
+# boot's run put the image's programs back after an update had installed,
+# the radar keeps those until the next release, which installs everything.
+FIRSTBOOT_DONE = "/var/lib/stratoscan-firstboot.done"
+FIRSTBOOT_LOG = "/var/log/stratoscan-firstboot.log"
+FIRSTBOOT_UNIT = "stratoscan-firstboot.service"
+
+
+def settle_first_boot():
+    if os.path.exists(FIRSTBOOT_DONE):
+        return
+    try:
+        with open(FIRSTBOOT_LOG, "rb") as f:
+            ran = b"== StratoScan first boot" in f.read(4 << 20)
+    except OSError:
+        return                      # not a unit made from an image
+    if not ran:
+        return
+    state = run([SYSTEMCTL, "is-active", FIRSTBOOT_UNIT], timeout=15).stdout.decode(errors="replace").strip()
+    if state not in ("failed", "inactive"):
+        return                      # running now (or finished well, which leaves the file)
+    try:
+        os.makedirs(os.path.dirname(FIRSTBOOT_DONE), exist_ok=True)
+        open(FIRSTBOOT_DONE, "w").close()
+    except OSError as e:
+        print(f"health: could not mark first boot done ({e})", flush=True)
+        return
+    run([SYSTEMCTL, "disable", FIRSTBOOT_UNIT], timeout=30)
+    print(f"health: first boot had never finished ({state}); marked done, so it no longer "
+          "reinstalls the image's programs at every boot", flush=True)
+
+
 # ---- the 978 MHz decoder against a weak power supply (2026-10-10) --------
 # The 978 radio running full-time pushed a unit whose 5 V was already
 # marginal (issue #53) over the edge: the supply dipped every couple of
@@ -889,7 +985,8 @@ def check_power_status(now=None):
 def check_health():
     # Independent of each other and of the networking below: a bug or an
     # odd state in one must never stop the unit staying reachable.
-    for check in (check_receiver, check_kiosk, check_uat_power, check_power_status):
+    for check in (check_receiver, check_core, check_kiosk, check_uat_power, check_power_status,
+                  settle_first_boot):
         try:
             check()
         except Exception as e:
