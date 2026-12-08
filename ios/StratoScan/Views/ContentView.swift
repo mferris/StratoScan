@@ -20,6 +20,12 @@ struct ContentView: View {
     /// asks for location before iOS asks (#119). Once answered, never again.
     @AppStorage("stratoscan.welcomed") private var welcomed = false
     @State private var showWelcome = false
+    /// Where the screen's controls and words are, for the tags to keep
+    /// clear of (#121): they slid under the header and hid RESET VIEW.
+    @State private var keepOut: [CGRect] = []
+    /// A word under the header after the location arrow (#121).
+    @State private var arrowNote: String?
+    @State private var showCredits = false
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var setup: RadarSetup
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -71,17 +77,17 @@ struct ContentView: View {
                 .mapFilter(pal.mapFilter)
                 .ignoresSafeArea()
 
-                RadarView(viewModel: viewModel, uiScale: ui)
+                RadarView(viewModel: viewModel, uiScale: ui, keepOut: keepOut)
                     .ignoresSafeArea()
 
                 // The logo and the lines under it move with the buttons, and
                 // fit the room the buttons leave (ClearOfScreenCorners).
                 let corners = ClearOfScreenCorners.extra(geo.safeAreaInsets)
                 VStack {
-                    hud(geo.size.width - corners.leading - corners.trailing)
+                    hud(geo.size.width - corners.leading - corners.trailing).keepsTagsOut()
                     Spacer()
-                    if wantsInvite { invitePill }
-                    footer(geo)
+                    if wantsInvite { invitePill.keepsTagsOut() }
+                    footer(geo).keepsTagsOut()
                 }
                 .padding(.top, 8)
                 .clearOfScreenCorners()
@@ -126,13 +132,17 @@ struct ContentView: View {
                         // around you and your radar's (roadmap 2.21).
                         Button {
                             location.start()
-                            viewModel.centreOnMe.toggle()
-                            if !viewModel.centreOnMe { viewModel.panCentre = nil }
+                            viewModel.tapLocationArrow()
+                            let note = viewModel.restsOnPhone || viewModel.centreOnMe
+                                ? (location.denied ? "LOCATION IS OFF FOR STRATOSCAN" : "AROUND YOU · \(rangeText)")
+                                : (viewModel.isDemo ? "BACK TO THE DEMO" : "BACK TO YOUR RADAR")
+                            withAnimation { arrowNote = note }
                         } label: {
-                            Image(systemName: viewModel.centreOnMe ? "location.fill" : "location")
-                                .topBarIcon(pal, tint: viewModel.centreOnMe ? Color(hex: "#93c5fd") : nil)
+                            Image(systemName: viewModel.onPhone ? "location.fill" : "location")
+                                .topBarIcon(pal, tint: viewModel.onPhone ? Color(hex: "#93c5fd") : nil)
                         }
-                        .accessibilityLabel(viewModel.centreOnMe ? "Centre on the radar" : "Centre on me")
+                        .accessibilityLabel(viewModel.hasRadar && viewModel.centreOnMe ? "Centre on the radar" : "Centre on me")
+                        .help(viewModel.hasRadar ? "Centre on me, or back on the radar" : "Back to the aircraft around you")
                         // Sky view: the aircraft over the camera image (roadmap 2.5).
                         Button { skyFocus = nil; showSky = true } label: {
                             Image(systemName: "binoculars")
@@ -200,6 +210,23 @@ struct ContentView: View {
         // sheets, settings and the details panel follow the theme
         .preferredColorScheme(pal.dark ? .dark : .light)
         .statusBarHidden(true)
+        .overlay(alignment: .bottomTrailing) {
+            // not over the iPad's details panel, which reaches that corner
+            if !showWelcome && !(isPad && viewModel.selectedHex != nil) { mapCredit.keepsTagsOut() }
+        }
+        .onPreferenceChange(KeepOutKey.self) { rects in keepOut = rects }
+        .task(id: arrowNote) {
+            guard arrowNote != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            withAnimation { arrowNote = nil }
+        }
+        .sheet(isPresented: $showCredits) {
+            NavigationStack {
+                CreditsView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showCredits = false } } }
+            }
+            .preferredColorScheme(pal.dark ? .dark : .light)
+        }
         .overlay {
             if showWelcome {
                 WelcomeView(pal: pal, ui: ui,
@@ -400,6 +427,31 @@ struct ContentView: View {
         }
     }
 
+    /// The map's credit (#120), where MapLibre's ⓘ was: OpenStreetMap's
+    /// licence asks for it to be seen, and the weather layers' terms for
+    /// theirs while they show. A tap opens the full credits.
+    private var mapCredit: some View {
+        // one source to a line, so none is ever cut short (RealEarth's
+        // words are required as they are)
+        var lines = ["MAP © OPENSTREETMAP · OPENMAPTILES · OPENFREEMAP"]
+        if showStorms { lines.append("WEATHER: RAINVIEWER") }
+        if showLightning { lines.append("LIGHTNING SOURCE: SSEC REALEARTH, UW-MADISON") }
+        return Button { showCredits = true } label: {
+            VStack(alignment: .trailing, spacing: 1) {
+                ForEach(lines, id: \.self) { Text($0).fixedSize() }
+            }
+            .font(.system(size: 8 * ui, weight: .medium, design: .monospaced))
+            .tracking(0.5)
+            .foregroundColor(pal.text.opacity(inWallMode ? 0.45 : 0.7))
+            .shadow(color: pal.bg.opacity(0.9), radius: 2)
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Map credits")
+        .padding(.trailing, 6).padding(.bottom, 2)
+    }
+
     private func finishWelcome() {
         welcomed = true
         withAnimation(.easeOut(duration: 0.2)) { showWelcome = false }
@@ -491,7 +543,9 @@ struct ContentView: View {
                         .padding(.horizontal, 16 * ui)
                         .padding(.vertical, 9 * ui)
                         .foregroundColor(pal.mid)
+                        // solid enough to read over the map and its tags (#121)
                         .background(pal.mid.opacity(0.16), in: Capsule())
+                        .background(pal.bg.opacity(0.88), in: Capsule())
                         .overlay(Capsule().stroke(pal.mid.opacity(0.55), lineWidth: 1))
                         .contentShape(Capsule())
                 }
@@ -510,6 +564,16 @@ struct ContentView: View {
                 .tracking(1)
                 .foregroundColor(pal.text)
                 .shadow(color: pal.bg.opacity(0.9), radius: 2)
+            if let arrowNote {
+                Text(arrowNote)
+                    .font(.system(size: 11 * ui, weight: .semibold, design: .monospaced))
+                    .tracking(1.5)
+                    .foregroundColor(Color(hex: "#3b82f6"))
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .background(pal.bg.opacity(0.88), in: Capsule())
+                    .padding(.top, 4)
+                    .transition(.opacity)
+            }
             // At home, while the radar's own check finds its public web
             // address down (#82): said before the owner leaves and needs it.
             if !pairing.publicAddressDown.isEmpty, viewModel.connected, Endpoint.shared.whereNow == .home {
@@ -637,7 +701,7 @@ struct ContentView: View {
             VStack(spacing: 8) {
                 Text("THE PUBLIC NETWORK ISN'T ANSWERING").font(mono).tracking(2).foregroundColor(pal.bad)
                     .shadow(color: pal.bg, radius: 2)
-                Text("Check this phone's internet connection. StratoScan keeps trying.")
+                Text("This phone may be offline, or adsb.lol may be busy. StratoScan keeps trying.")
                     .font(.system(size: 13 * ui)).foregroundColor(pal.text).multilineTextAlignment(.center)
                     .shadow(color: pal.bg, radius: 2)
                 if !viewModel.hasRadar {
@@ -806,7 +870,23 @@ private struct TopBarIcon: ViewModifier {
 
 extension View {
     func topBarIcon(_ pal: Palette, tint: Color? = nil) -> some View {
-        modifier(TopBarIcon(pal: pal, tint: tint))
+        modifier(TopBarIcon(pal: pal, tint: tint)).keepsTagsOut()
+    }
+}
+
+/// The places on the screen, in global coordinates, that aircraft tags
+/// keep out of (#121): RadarView turns them into its own.
+struct KeepOutKey: PreferenceKey {
+    static var defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
+}
+
+extension View {
+    /// Tags keep clear of this view.
+    func keepsTagsOut() -> some View {
+        background(GeometryReader { g in
+            Color.clear.preference(key: KeepOutKey.self, value: g.size == .zero ? [] : [g.frame(in: .global)])
+        })
     }
 }
 

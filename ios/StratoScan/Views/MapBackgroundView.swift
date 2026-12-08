@@ -45,7 +45,10 @@ struct MapBackgroundView: UIViewRepresentable {
         map.setCenter(CLLocationCoordinate2D(latitude: center.lat, longitude: center.lon), zoomLevel: zoom, animated: false)
         map.isUserInteractionEnabled = false
         map.logoView.isHidden = true
-        map.attributionButton.isHidden = false
+        // MapLibre's ⓘ could never be tapped: the map takes no touches and
+        // the radar lies over it (#120). The app writes the map's credit
+        // itself instead (ContentView's mapCredit), and it opens Credits.
+        map.attributionButton.isHidden = true
         map.delegate = context.coordinator
         context.coordinator.map = map
         context.coordinator.setPalette(palette)

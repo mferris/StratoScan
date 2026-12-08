@@ -16,6 +16,9 @@ struct RadarView: View {
     @ObservedObject var viewModel: RadarViewModel
     /// Text and symbols, scaled up on an iPad's bigger screen (#39); 1 on a phone.
     var uiScale: CGFloat = 1
+    /// The screen's own controls and words, in this view's coordinates:
+    /// tags keep out of them (#121), as they do the screen's edges.
+    var keepOut: [CGRect] = []
 
     private let rangeRings = 4
     @State private var pinchStart: (range: Double, centre: Coordinate, anchor: CGPoint)?
@@ -30,7 +33,13 @@ struct RadarView: View {
     private let labelGap: CGFloat = 10
     private let labelMargin: CGFloat = 4
     private let labelSpringTau = 0.22
-    private let labelSeparationPasses = 8
+    /// A tag looks this many slots up and down for room (#122), each half
+    /// its height apart, before it gives up and stays where it was.
+    private let labelSlotSteps = 4
+    /// A tag keeps its slot while it overlaps another by no more than this,
+    /// and takes a new one only with labelMargin clear: the gap between the
+    /// two is what stops a tag flicking between slots as the blips drift.
+    private let labelKeepOverlap: CGFloat = 2
     /// Trails (#58): older segments dim toward the floor rather than vanish,
     /// as on the kiosk, so a long path stays visible end to end.
     private let trailFade: TimeInterval = 5 * 60
@@ -52,7 +61,7 @@ struct RadarView: View {
         GeometryReader { geo in
             TimelineView(.animation) { timeline in
                 Canvas { context, canvasSize in
-                    render(context: &context, canvasSize: canvasSize, now: timeline.date)
+                    render(context: &context, canvasSize: canvasSize, now: timeline.date, origin: geo.frame(in: .global).origin)
                 }
             }
             .drawingGroup()
@@ -98,7 +107,7 @@ struct RadarView: View {
         return CGPoint(x: (p.x - size.width / 2) / r, y: (p.y - size.height / 2) / r)
     }
 
-    private func render(context: inout GraphicsContext, canvasSize: CGSize, now: Date) {
+    private func render(context: inout GraphicsContext, canvasSize: CGSize, now: Date, origin: CGPoint) {
         let cx = canvasSize.width / 2
         let cy = canvasSize.height / 2
         let r = Self.radius(canvasSize)
@@ -121,7 +130,8 @@ struct RadarView: View {
             drawSweep(&context, radar: radar, k: k)
         }
         drawCompass(&context, canvasSize: canvasSize)
-        drawPlanes(&context, cx: cx, cy: cy, k: k, canvasSize: canvasSize, dt: dt, now: now)
+        let walls = keepOut.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
+        drawPlanes(&context, cx: cx, cy: cy, k: k, canvasSize: canvasSize, dt: dt, now: now, walls: walls)
 
         viewModel.sweepAngle += sweepSpeed * dt
         if viewModel.sweepAngle > .pi * 2 { viewModel.sweepAngle -= .pi * 2 }
@@ -221,7 +231,7 @@ struct RadarView: View {
         return CGPoint(x: cx + CGFloat(o.east) * k, y: cy - CGFloat(o.north) * k)
     }
 
-    private func drawPlanes(_ context: inout GraphicsContext, cx: CGFloat, cy: CGFloat, k: CGFloat, canvasSize: CGSize, dt: Double, now: Date) {
+    private func drawPlanes(_ context: inout GraphicsContext, cx: CGFloat, cy: CGFloat, k: CGFloat, canvasSize: CGSize, dt: Double, now: Date, walls: [CGRect]) {
         let alpha = 1 - exp(-dt / smoothTau)
         let springAlpha = 1 - exp(-dt / labelSpringTau)
         let margin: CGFloat = 80
@@ -246,11 +256,11 @@ struct RadarView: View {
                 p.dispLon = (p.dispLon ?? lo) + (lo - (p.dispLon ?? lo)) * alpha
             }
             p.color = PlaneState.altColor(p.alt)
-            guard let c = p.displayCoordinate else { p.labelX = nil; p.labelY = nil; continue }
+            guard let c = p.displayCoordinate else { p.clearLabel(); continue }
             let at = point(c, cx: cx, cy: cy, k: k)
             p.anchorX = at.x
             p.anchorY = at.y
-            if onScreen.contains(at) { inView.append(p) } else { p.labelX = nil; p.labelY = nil }
+            if onScreen.contains(at) { inView.append(p) } else { p.clearLabel() }
         }
 
         // Thousands on the screen (a wide view tiled from the network): the
@@ -297,67 +307,144 @@ struct RadarView: View {
         let visible = (viewModel.labelMode == .off || crowded)
             ? inView.filter(keep)
             : inView.filter { $0.alt != .ground || keep($0) }
-        for p in inView where !visible.contains(where: { $0 === p }) {
-            p.labelX = nil; p.labelY = nil
-        }
+        for p in inView where !visible.contains(where: { $0 === p }) { p.clearLabel() }
 
-        // pass 2: measure labels, ease toward desired position
+        // pass 2: measure, then place (#122). Each frame used to start every
+        // tag from beside its blip and push overlapping pairs apart, in the
+        // order of a dictionary rebuilt at every poll: a crowd never came to
+        // rest, and settled differently every 5 s, so tags shuffled up and
+        // down without end. Now, in a fixed order, a tag keeps the slot it
+        // has while it fits (going back beside its blip when that frees up),
+        // and only then do new or pushed-out tags take the nearest free
+        // slot. With no room a tag's label waits, hidden. A tag moves only
+        // when it must, and the screen's edges and controls are walls.
+        var size: [ObjectIdentifier: CGSize] = [:]
         for p in visible {
-            let content = labelContent(for: p)
-            let metrics = measure(content, context: context)
+            let metrics = measure(labelContent(for: p), context: context)
             p.labelW = metrics.size.width
             p.labelH = metrics.size.height
-
-            let wantRight = p.anchorX < canvasSize.width * 0.78
-            p.labelSide = wantRight ? .right : .left
-            let desiredX = wantRight ? p.anchorX + labelGap : p.anchorX - labelGap - p.labelW
-            let desiredY = p.anchorY - p.labelH / 2
-
-            if p.labelX == nil {
-                p.labelX = desiredX
-                p.labelY = desiredY
-            } else {
-                p.labelX! += (desiredX - p.labelX!) * springAlpha
-                p.labelY! += (desiredY - p.labelY!) * springAlpha
-            }
+            // Room is measured in whole steps of width and kept while the
+            // tag shrinks a little, so a number gaining or losing a digit
+            // does not move a crowd.
+            let want = CGSize(width: (metrics.size.width / 8).rounded(.up) * 8, height: metrics.size.height)
+            var room = p.labelRoom ?? want
+            room.width = (want.width > room.width || want.width < room.width * 0.7) ? want.width : room.width
+            room.height = (want.height > room.height || want.height < room.height * 0.7) ? want.height : room.height
+            p.labelRoom = room
+            size[ObjectIdentifier(p)] = room
         }
-
-        // pass 3: push apart any labels that still overlap
-        let arr = Array(visible)
-        for _ in 0..<labelSeparationPasses {
-            for i in 0..<arr.count {
-                guard i + 1 < arr.count else { continue }
-                for j in (i + 1)..<arr.count {
-                    let a = arr[i], b = arr[j]
-                    guard let ax = a.labelX, let ay = a.labelY, let bx = b.labelX, let by = b.labelY else { continue }
-                    let overlapX = min(ax + a.labelW, bx + b.labelW) - max(ax, bx) + labelMargin
-                    let overlapY = min(ay + a.labelH, by + b.labelH) - max(ay, by) + labelMargin
-                    guard overlapX > 0, overlapY > 0 else { continue }
-
-                    var dx = (bx + b.labelW / 2) - (ax + a.labelW / 2)
-                    var dy = (by + b.labelH / 2) - (ay + a.labelH / 2)
-                    if abs(dx) < 0.01 && abs(dy) < 0.01 {
-                        let ang = Double(stableHash(a.hex + b.hex) % 360) * .pi / 180
-                        dx = cos(ang); dy = sin(ang)
-                    }
-
-                    if overlapX < overlapY {
-                        let push = overlapX / 2 * (dx < 0 ? -1 : 1)
-                        a.labelX! -= push; b.labelX! += push
-                    } else {
-                        let push = overlapY / 2 * (dy < 0 ? -1 : 1)
-                        a.labelY! -= push; b.labelY! += push
-                    }
+        let bounds = CGRect(origin: .zero, size: canvasSize).insetBy(dx: 2, dy: 2)
+        var placed: [CGRect] = walls
+        func fits(_ r: CGRect, clear: CGFloat) -> Bool {
+            guard bounds.contains(r) else { return false }
+            let grown = r.insetBy(dx: -clear, dy: -clear)
+            return !placed.contains { $0.intersects(grown) }
+        }
+        func rank(_ p: PlaneState) -> Int {
+            if p.hex == viewModel.selectedHex || p.hex == viewModel.followHex { return 0 }
+            return p.isNetwork ? 2 : 1
+        }
+        let ordered = visible.sorted { a, b in
+            let ra = rank(a), rb = rank(b)
+            return ra != rb ? ra < rb : a.hex < b.hex
+        }
+        // Where each tag's slot is, by side and height, and its rectangle.
+        func sizeOf(_ p: PlaneState) -> CGSize { size[ObjectIdentifier(p)] ?? CGSize(width: p.labelW, height: p.labelH) }
+        func slot(_ p: PlaneState, _ left: Bool, _ dy: CGFloat) -> CGRect {
+            let sz = sizeOf(p)
+            let x = left ? p.anchorX - labelGap - sz.width : p.anchorX + labelGap
+            return CGRect(x: x, y: p.anchorY - sz.height / 2 + dy, width: sz.width, height: sz.height)
+        }
+        // the side beside the blip, with room either way before it changes
+        func preferLeft(_ p: PlaneState) -> Bool {
+            let wasLeft = p.labelSlot != nil && p.labelSide == .left
+            return p.anchorX > canvasSize.width * (wasLeft ? 0.74 : 0.80)
+        }
+        var chosen: [ObjectIdentifier: (left: Bool, dy: CGFloat)] = [:]
+        // Tags that had a slot go first, so a newcomer never takes a place
+        // from one already there: back beside its blip if that is free of
+        // everything (the other tags' slots included), else where it was
+        // while that still fits.
+        var held: [ObjectIdentifier: CGRect] = [:]
+        for p in ordered { if let dy = p.labelSlot { held[ObjectIdentifier(p)] = slot(p, p.labelSide == .left, dy) } }
+        // pushed out of their slots: these look for a new one before any
+        // newcomer does, so a tag on the screen is not swapped for one that
+        // was not
+        var pushed: [PlaneState] = []
+        var newcomers: [PlaneState] = []
+        for p in ordered {
+            let id = ObjectIdentifier(p)
+            guard let was = held[id], let dy = p.labelSlot else { newcomers.append(p); continue }
+            let left = preferLeft(p)
+            let home = slot(p, left, 0)
+            // home again only with room to spare, more than a tag can grow
+            // by a digit, so it does not go home and get pushed out by turns
+            let homeClear = labelMargin + 8
+            let grown = home.insetBy(dx: -homeClear, dy: -homeClear)
+            let othersClear = !held.contains { $0.key != id && chosen[$0.key] == nil && $0.value.intersects(grown) }
+            if dy != 0 || left != (p.labelSide == .left), othersClear, fits(home, clear: homeClear) {
+                chosen[id] = (left, 0)
+                placed.append(home)
+            } else if fits(was, clear: -labelKeepOverlap) {
+                chosen[id] = (p.labelSide == .left, dy)
+                placed.append(was)
+            } else {
+                pushed.append(p)
+            }
+            held[id] = nil
+        }
+        // Then the rest, new or pushed out: the nearest free slot, up or
+        // down a half-height at a time, this side before the other. With
+        // none free the label waits, hidden, and the blip stays: a pile of
+        // tags over each other could not be read anyway. The tapped or
+        // followed aircraft always keeps its tag.
+        for p in pushed + newcomers {
+            let sz = sizeOf(p)
+            let left = preferLeft(p)
+            let step = sz.height / 2 + labelMargin
+            let upFirst = (p.labelSlot ?? -1) <= 0
+            var tries: [(left: Bool, dy: CGFloat, cost: CGFloat)] = [(left, 0, 0), (!left, 0, sz.height)]
+            for k in 1...labelSlotSteps {
+                let d = step * CGFloat(k)
+                for side in [left, !left] {
+                    let extra: CGFloat = side == left ? 0 : sz.height
+                    tries.append((side, upFirst ? -d : d, d + extra))
+                    tries.append((side, upFirst ? d : -d, d + extra + 0.5))
                 }
             }
+            tries.sort { $0.cost < $1.cost }
+            if let t = tries.first(where: { fits(slot(p, $0.left, $0.dy), clear: labelMargin) }) {
+                chosen[ObjectIdentifier(p)] = (t.left, t.dy)
+                placed.append(slot(p, t.left, t.dy))
+            } else if rank(p) == 0 {
+                chosen[ObjectIdentifier(p)] = (left, 0)
+                placed.append(slot(p, left, 0))
+            }
+        }
+        for p in visible {
+            guard let c = chosen[ObjectIdentifier(p)] else { p.clearLabel(); continue }
+            p.labelSide = c.left ? .left : .right
+            p.labelSlot = c.dy
+            // drawn from the blip, easing toward the slot: a new tag starts
+            // there, a moved one glides
+            let toX = c.left ? -labelGap - p.labelW : labelGap
+            let toY = c.dy - p.labelH / 2
+            if let ox = p.labelOffX, let oy = p.labelOffY {
+                p.labelOffX = ox + (toX - ox) * springAlpha
+                p.labelOffY = oy + (toY - oy) * springAlpha
+            } else {
+                p.labelOffX = toX
+                p.labelOffY = toY
+            }
         }
 
-        // pass 4: clamp, draw leader line + label box
+        // pass 3: draw leader line + label box, kept on the screen (where it
+        // is drawn only: the slot itself is never moved by this)
         for p in visible {
-            guard var lx = p.labelX, var ly = p.labelY else { continue }
-            lx = max(2, min(canvasSize.width - p.labelW - 2, lx))
-            ly = max(2, min(canvasSize.height - p.labelH - 2, ly))
-            p.labelX = lx
+            guard let ox = p.labelOffX, let oy = p.labelOffY else { continue }
+            let lx = (max(2, min(canvasSize.width - p.labelW - 2, p.anchorX + ox)) * 2).rounded() / 2
+            let ly = (max(2, min(canvasSize.height - p.labelH - 2, p.anchorY + oy)) * 2).rounded() / 2
+            p.labelX = lx           // for tapping (RadarViewModel.plane(at:))
             p.labelY = ly
 
             let attachX = p.labelSide == .right ? lx : lx + p.labelW
@@ -572,11 +659,4 @@ struct RadarView: View {
     /// The airline mark's side in a label: a touch taller than the badge text.
     private func markSize(_ context: GraphicsContext) -> CGFloat { 13 * uiScale }
 
-    /// Stable per-pair tie-break direction when two labels want the exact
-    /// same spot (e.g. two aircraft momentarily at ~identical bearing/range).
-    private func stableHash(_ s: String) -> Int {
-        var h = 0
-        for ch in s.unicodeScalars { h = (h &* 31 &+ Int(ch.value)) & 0x7fffffff }
-        return h
-    }
 }

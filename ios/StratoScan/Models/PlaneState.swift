@@ -83,6 +83,20 @@ final class PlaneState: Identifiable {
     var labelW: CGFloat = 0
     var labelH: CGFloat = 0
     var labelSide: LabelSide = .right
+    /// The tag's chosen slot (#122): how far above (-) or below (+) the
+    /// blip's level it sits, on `labelSide`. Kept from frame to frame and
+    /// changed only when it stops fitting, so a crowd holds still.
+    var labelSlot: CGFloat?
+    /// Where the tag is drawn, from its blip, easing toward the slot: the
+    /// tag rides with its blip and glides when its slot changes.
+    var labelOffX: CGFloat?
+    var labelOffY: CGFloat?
+    /// The room a tag keeps, grown at once and shrunk only by a lot (#122):
+    /// a speed going from 99 to 100 kt and back must not push a neighbour
+    /// out and let it back in at every poll.
+    var labelRoom: CGSize?
+    /// Off the screen or unlabelled: it starts afresh when it is back.
+    func clearLabel() { labelX = nil; labelY = nil; labelSlot = nil; labelOffX = nil; labelOffY = nil; labelRoom = nil }
 
     /// Where it was before this phone saw it, from the radar's own trail
     /// (#84): fixes older than the first one here go in front, within

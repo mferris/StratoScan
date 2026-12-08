@@ -34,12 +34,40 @@ final class RadarViewModel: ObservableObject {
     /// A radar is paired or configured. Without one the view is the sky
     /// around the phone from the public network (roadmap 2.13).
     @Published var hasRadar = true
-    var isZoomed: Bool { abs(rangeNm - ringNm) > 0.01 || panCentre != nil || followHex != nil || centreOnMe }
+    /// Off the view's resting place. Without a radar that place is the
+    /// phone, so being centred on it is not "zoomed" (#121): RESET VIEW came
+    /// up for the welcome's "live aircraft around you" alone.
+    var isZoomed: Bool { abs(rangeNm - ringNm) > 0.01 || panCentre != nil || followHex != nil || (centreOnMe && !restsOnPhone) }
+    /// With no radar and no demo the view's resting place is the phone; the
+    /// demo rests on its recording's place, as a radar does on its own.
+    var restsOnPhone: Bool { !hasRadar && !isDemo }
     /// Following an aircraft or the phone: the centre is theirs, not the owner's.
     var centreIsLocked: Bool { followHex != nil || (centreOnMe && me != nil) }
 
     func setRange(_ nm: Double) { rangeNm = min(Self.maxRangeNm, max(Self.minRangeNm, nm)) }
     func resetView() { rangeNm = ringNm; panCentre = nil; followHex = nil; centreOnMe = false }
+    /// The location arrow (#121). Without a radar: back to the phone at the
+    /// usual range, every time (it only moved the middle, which hardly
+    /// showed zoomed out, and a second tap did nothing at all). With one:
+    /// the toggle between the phone and the radar, and on the phone, a view
+    /// wider than the ring comes back to it, as Maps does.
+    func tapLocationArrow() {
+        followHex = nil
+        if restsOnPhone {
+            panCentre = nil
+            rangeNm = ringNm
+            centreOnMe = true
+            return
+        }
+        centreOnMe.toggle()
+        if centreOnMe {
+            if rangeNm > ringNm { rangeNm = ringNm }
+        } else {
+            panCentre = nil
+        }
+    }
+    /// The arrow is filled while the view is on the phone.
+    var onPhone: Bool { restsOnPhone ? (!isZoomed || centreOnMe && panCentre == nil && followHex == nil) : centreOnMe }
 
     /// Zoom to `nm`, keeping the spot at `anchor` where it is on screen, the
     /// way Maps does. `anchor` is measured from the middle of the view in
