@@ -63,7 +63,7 @@
 		<string>To place the radar you are setting up where this phone is. Its position is sent once, over your home network, to that radar only.</string>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>To show where you are on the radar, and to aim the compass and Sky view. It stays on this phone unless you turn on a feature that says otherwise.</string>
+	<string>To show the aircraft around you and where you are on the radar, and to aim the compass and Sky view. To find nearby aircraft, the app asks the public adsb.lol network about a spot within about 5 km of you; turn off Public network in Settings to stop that.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

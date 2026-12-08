@@ -16,6 +16,10 @@ struct ContentView: View {
     /// The invitation on the radar screen, put away by its owner. What a
     /// radar adds stays in Settings and behind the logbook's button.
     @AppStorage("stratoscan.inviteDismissed") private var inviteDismissed = false
+    /// The first launch without a radar says what the app does and why it
+    /// asks for location before iOS asks (#119). Once answered, never again.
+    @AppStorage("stratoscan.welcomed") private var welcomed = false
+    @State private var showWelcome = false
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var setup: RadarSetup
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -196,14 +200,33 @@ struct ContentView: View {
         // sheets, settings and the details panel follow the theme
         .preferredColorScheme(pal.dark ? .dark : .light)
         .statusBarHidden(true)
+        .overlay {
+            if showWelcome {
+                WelcomeView(pal: pal, ui: ui,
+                            live: { finishWelcome(); location.start() },
+                            demo: { finishWelcome(); viewModel.setDemo(true) },
+                            haveRadar: { finishWelcome(); showSettings = true })
+                .transition(.opacity)
+            }
+        }
         .onAppear {
             syncHasRadar()
+            // Only on a first launch with nothing set up and iOS not yet
+            // asked: anyone who has answered the location prompt has met the
+            // app already.
+            if !welcomed {
+                if !viewModel.hasRadar && !viewModel.isDemo && location.undecided { showWelcome = true }
+                else { welcomed = true }
+            }
             viewModel.start()
-            if viewModel.wantsLocation { location.start() }
+            if viewModel.wantsLocation && !showWelcome { location.start() }
         }
         .onChange(of: pairing.radars.count) { _, _ in syncHasRadar() }
         // The network's view of the sky around you needs the phone's location.
-        .onChange(of: viewModel.wantsLocation) { _, wants in if wants { location.start() } }
+        .onChange(of: viewModel.wantsLocation) { _, wants in if wants && !showWelcome { location.start() } }
+        // "I have a radar" from the welcome, and Settings closed unpaired:
+        // the sky around the phone, which needs its location
+        .onChange(of: showSettings) { _, open in if !open && viewModel.wantsLocation && !showWelcome { location.start() } }
         .onChange(of: viewModel.centreOnMe) { _, on in if on { location.start() } }
         // back from the background: say "connecting" until the radar answers
         .onChange(of: scenePhase) { _, phase in if phase == .active { syncHasRadar(); viewModel.resume() } }
@@ -377,12 +400,17 @@ struct ContentView: View {
         }
     }
 
+    private func finishWelcome() {
+        welcomed = true
+        withAnimation(.easeOut(duration: 0.2)) { showWelcome = false }
+    }
+
     /// Without a radar, on the sky around the phone, until its owner puts it
     /// away: the way to what a radar adds. Not over the demo, wall mode, or
     /// the words about location being off.
     private var wantsInvite: Bool {
         !viewModel.hasRadar && !viewModel.isDemo && !inviteDismissed && !inWallMode
-            && viewModel.networkOn && viewModel.hasViewCentre
+            && viewModel.networkOn && viewModel.hasViewCentre && !viewModel.networkFailing
     }
 
     private var invitePill: some View {
@@ -603,6 +631,21 @@ struct ContentView: View {
                 .font(.system(size: 13 * ui, weight: .medium)).foregroundColor(pal.mid)
             }
             .padding(.bottom, pad)
+        } else if viewModel.source == .network && viewModel.networkFailing && viewModel.networkCount == 0 {
+            // Offline, or adsb.lol down or refusing: an empty map said
+            // nothing (#119). Without a radar, the demo is the way on.
+            VStack(spacing: 8) {
+                Text("THE PUBLIC NETWORK ISN'T ANSWERING").font(mono).tracking(2).foregroundColor(pal.bad)
+                    .shadow(color: pal.bg, radius: 2)
+                Text("Check this phone's internet connection. StratoScan keeps trying.")
+                    .font(.system(size: 13 * ui)).foregroundColor(pal.text).multilineTextAlignment(.center)
+                    .shadow(color: pal.bg, radius: 2)
+                if !viewModel.hasRadar {
+                    Button("Or try the demo") { viewModel.setDemo(true) }
+                        .font(.system(size: 13 * ui, weight: .medium)).foregroundColor(pal.mid)
+                }
+            }
+            .padding(.horizontal, 24).padding(.bottom, pad)
         } else if viewModel.source == .network {
             // the network's data, and its licence's credit
             // Said first, and in a word: whose aircraft these are. Without a
@@ -667,6 +710,75 @@ struct ContentView: View {
 }
 
 private struct SelectedAircraft: Identifiable { let id: String }
+
+/// The first launch without a radar (#119): what the app shows, and what
+/// asking for location means, before iOS asks. Live aircraft first, since
+/// real planes overhead are the point; the demo for anyone who would
+/// rather not share a location, or is somewhere without aircraft.
+private struct WelcomeView: View {
+    let pal: Palette
+    let ui: CGFloat
+    let live: () -> Void
+    let demo: () -> Void
+    let haveRadar: () -> Void
+
+    var body: some View {
+        ZStack {
+            pal.bg.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 22) {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 54 * ui, weight: .light))
+                        .foregroundColor(pal.mid)
+                        .accessibilityHidden(true)
+                    Text("The aircraft flying around you")
+                        .font(.system(size: 28 * ui, weight: .bold))
+                        .foregroundColor(pal.text)
+                        .multilineTextAlignment(.center)
+                    Text("StratoScan shows the aircraft overhead on a radar, with where each one is going and how high it is.")
+                        .font(.system(size: 18 * ui))
+                        .foregroundColor(pal.text.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                    VStack(spacing: 10) {
+                        Button(action: live) {
+                            Label("See live aircraft around you", systemImage: "location.fill")
+                                .font(.system(size: 19 * ui, weight: .semibold))
+                                .frame(maxWidth: .infinity, minHeight: 52 * ui)
+                                .foregroundColor(pal.bg)
+                                .background(pal.mid, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        Text("iOS will ask to use your location. To find the aircraft near you, the app asks the public adsb.lol network about a spot within about 5 km of you. You can turn this off in Settings.")
+                            .font(.system(size: 15 * ui))
+                            .foregroundColor(pal.textDim)
+                            .multilineTextAlignment(.center)
+                    }
+                    Button(action: demo) {
+                        Text("Try the demo")
+                            .font(.system(size: 19 * ui, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 52 * ui)
+                            .foregroundColor(pal.mid)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.mid, lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain)
+                    Text("Recorded traffic near Raleigh-Durham. No location needed.")
+                        .font(.system(size: 15 * ui))
+                        .foregroundColor(pal.textDim)
+                        .multilineTextAlignment(.center)
+                    Button("I have a StratoScan radar", action: haveRadar)
+                        .font(.system(size: 17 * ui, weight: .medium))
+                        .foregroundColor(pal.mid)
+                        .frame(minHeight: 44)
+                        .padding(.top, 6)
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 40)
+                .frame(maxWidth: 520 * ui)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
 
 #Preview {
     ContentView().environmentObject(PairingStore()).environmentObject(RadarSetup())

@@ -3,9 +3,10 @@ import UIKit
 import Foundation
 
 /// Where this phone is, for the radar's "You" marker and "centre on me"
-/// (roadmap 2.7, the map part). Used on the phone only: nothing here is sent
-/// anywhere -- not to the radar, not to the relay. Starts only when the owner
-/// first asks to be shown, which is when iOS asks for permission.
+/// (roadmap 2.7, the map part). This class sends it nowhere. With Public
+/// network on, the view's middle (which can be the phone) goes to adsb.lol,
+/// rounded to about 5 km (NetworkFeed), as the location prompt says (#119).
+/// Without a radar the first launch says why before iOS asks (WelcomeView).
 @MainActor
 final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var coordinate: Coordinate?
@@ -20,6 +21,9 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
 
     private let manager = CLLocationManager()
     private var started = false
+
+    /// iOS has not asked yet: the first launch explains first (#119).
+    var undecided: Bool { manager.authorizationStatus == .notDetermined }
 
     override init() {
         super.init()

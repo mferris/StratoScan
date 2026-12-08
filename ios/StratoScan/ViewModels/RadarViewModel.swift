@@ -47,7 +47,7 @@ final class RadarViewModel: ObservableObject {
     /// began. Around the middle when the view is following something.
     func zoom(to nm: Double, anchor: CGPoint, from: (range: Double, centre: Coordinate)) {
         let newRange = min(Self.maxRangeNm, max(Self.minRangeNm, nm))
-        guard !centreIsLocked else { rangeNm = newRange; return }
+        guard !centreIsLocked, hasViewCentre else { rangeNm = newRange; return }
         let spot = Geo.moved(from.centre, east: Double(anchor.x) * from.range, north: -Double(anchor.y) * from.range)
         rangeNm = newRange
         panCentre = Geo.moved(spot, east: -Double(anchor.x) * newRange, north: Double(anchor.y) * newRange)
@@ -55,6 +55,10 @@ final class RadarViewModel: ObservableObject {
 
     /// Move the view's centre: a drag lets go of anything it was following.
     func pan(to c: Coordinate) {
+        // Nowhere to move from yet (no radar, no location): a drag started
+        // at 0°N 0°E and left the view in the sea off Africa, the
+        // "location is off" card and its demo button gone (#119).
+        guard hasViewCentre else { return }
         followHex = nil
         centreOnMe = false
         panCentre = c
@@ -119,7 +123,7 @@ final class RadarViewModel: ObservableObject {
     @Published var networkOn: Bool = AircraftFeedClient.showNetwork {
         didSet {
             AircraftFeedClient.showNetwork = networkOn
-            if !networkOn { viewNetwork = [:]; networkCount = 0; awayCentred = false }
+            if !networkOn { viewNetwork = [:]; networkCount = 0; awayCentred = false; networkFailures = 0; networkFailing = false }
         }
     }
     /// What is under the view: the radar's own aircraft, the public
@@ -462,6 +466,11 @@ final class RadarViewModel: ObservableObject {
     }
 
     private var networkTask: Task<Void, Never>?
+    /// The public network has not answered the view for a while (offline,
+    /// or adsb.lol down or refusing): said on screen, with the demo offered,
+    /// rather than an empty map (#119).
+    @Published private(set) var networkFailing = false
+    private var networkFailures = 0
     private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && hasViewCentre && (!hasRadar || beyondRadar || !connected) }
     /// The radar, for a view of the network near it (#88, 2026-10-26): its
     /// place while its polling answers, so that view comes from the copy
@@ -545,8 +554,12 @@ final class RadarViewModel: ObservableObject {
         viewNetworkCentre = centre
         guard let list = await NetworkFeed.fetchView(around: centre, halfNm: rangeNm, radar: radar) else {
             if Date().timeIntervalSince(connectingSince) > connectGrace { connecting = false }
+            networkFailures += 1
+            if networkFailures >= 2 && !networkFailing { networkFailing = true }
             return
         }
+        networkFailures = 0
+        if networkFailing { networkFailing = false }
         // the radar's polling went on meanwhile: the view may be back on it
         guard wantsViewNetwork else { return }
         connecting = false
