@@ -25,6 +25,9 @@ struct ContentView: View {
     @State private var keepOut: [CGRect] = []
     /// A word under the header after the location arrow (#121).
     @State private var arrowNote: String?
+    // Wall mode's "LEAVE WALL MODE" label: shown for a while after each tick.
+    @State private var wallHintShown = false
+    @State private var wallHintTick = 0
     @State private var showCredits = false
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var setup: RadarSetup
@@ -99,15 +102,34 @@ struct ContentView: View {
                     Color.black.opacity(0.55).ignoresSafeArea().allowsHitTesting(false)
                 }
                 if inWallMode {
-                    // Wall mode: only a faint way out, top right.
+                    // Wall mode: one quiet way out, top right. It says what
+                    // it is when wall mode starts, when the app opens in it,
+                    // and after any tap (#123: a tester stuck in wall mode
+                    // saw no Settings and took the old faint icon for map
+                    // furniture).
                     VStack {
                         HStack {
                             Spacer()
                             Button { wallMode = false } label: {
-                                Image(systemName: "arrow.down.right.and.arrow.up.left")
-                                    .foregroundColor(pal.textDim.opacity(0.5))
-                                    .padding(14)
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                    // the words only where they clear the centred
+                                    // logo: a narrow Split View window keeps the icon
+                                    if wallHintShown && geo.size.width >= 600 {
+                                        Text("LEAVE WALL MODE")
+                                            .font(.system(size: 12 * ui, weight: .semibold, design: .monospaced))
+                                            .tracking(1.5)
+                                            .fixedSize()
+                                    }
+                                }
+                                .foregroundColor(pal.text.opacity(wallHintShown ? 0.95 : 0.8))
+                                .padding(.horizontal, 14).padding(.vertical, 11)
+                                .background(pal.bg.opacity(0.85), in: Capsule())
+                                // an outline, so it reads as a button on any map, light or dark
+                                .overlay(Capsule().strokeBorder(pal.text.opacity(0.3), lineWidth: 1))
+                                .padding(6)
                             }
+                            .keepsTagsOut()
                             .accessibilityLabel("Leave wall mode")
                         }
                         Spacer()
@@ -256,7 +278,9 @@ struct ContentView: View {
         .onChange(of: showSettings) { _, open in if !open && viewModel.wantsLocation && !showWelcome { location.start() } }
         .onChange(of: viewModel.centreOnMe) { _, on in if on { location.start() } }
         // back from the background: say "connecting" until the radar answers
-        .onChange(of: scenePhase) { _, phase in if phase == .active { syncHasRadar(); viewModel.resume() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { syncHasRadar(); viewModel.resume(); if inWallMode { wallHintTick += 1 } }
+        }
         .onReceive(location.$coordinate) { viewModel.me = $0 }
         // An alert was tapped (#61): its aircraft's details, and the view on it.
         .onReceive(PushManager.shared.$openHex) { hex in
@@ -275,7 +299,21 @@ struct ContentView: View {
             if wallMode && !canWallMode { wallMode = false }   // a phone left in wall mode by an older build
             UIApplication.shared.isIdleTimerDisabled = inWallMode
         }
-        .onChange(of: wallMode) { _, on in UIApplication.shared.isIdleTimerDisabled = on && canWallMode }
+        .onChange(of: wallMode) { _, on in
+            UIApplication.shared.isIdleTimerDisabled = on && canWallMode
+            if on { wallHintTick += 1 }
+        }
+        // In wall mode any tap also names the way out again; it doesn't
+        // take the tap from the radar (an aircraft still opens).
+        .simultaneousGesture(TapGesture().onEnded { wallHintTick += 1 },
+                             including: inWallMode ? .all : .subviews)
+        .task(id: wallHintTick) {
+            // tick 0 runs at launch: an app that opens in wall mode says so
+            guard inWallMode else { wallHintShown = false; return }
+            withAnimation { wallHintShown = true }
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { withAnimation { wallHintShown = false } }
+        }
         .task(id: wallMode) {
             while inWallMode && !Task.isCancelled {
                 checkNight()

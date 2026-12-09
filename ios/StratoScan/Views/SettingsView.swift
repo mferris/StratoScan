@@ -142,10 +142,21 @@ struct SettingsView: View {
                 .accessibilityLabel("Close")
             }
             .overlay(alignment: .bottom) {
-                Text("Point at the code on the radar's screen")
-                    .font(.callout).padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.bottom, 40)
+                // Says where the code is, not only to point at it (#123: a
+                // tester with a radar couldn't find it).
+                VStack(spacing: 6) {
+                    Text("Point at the code on the radar's screen")
+                        .font(.callout.weight(.semibold))
+                    Text("A radar already set up: tap ⚙ on its screen, then Phone & Watch › Pair a phone. A new radar shows its code on its first screen.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 40)
             }
         }
     }
