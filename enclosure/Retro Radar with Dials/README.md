@@ -21,7 +21,7 @@ The shell gains three holes through its wall: two screws and a wire hole.
 Print the front trim, retainer, back plate, antenna mount and stand from the
 retro folder, and the power fix's parts with them: `power_trigger_mount`,
 the `power_trigger_stop`s and `power_regulator_tray`. For the back plate's
-charger label in a second colour, print its `back_plate_twotone.3mf`.
+charger label in a second color, print its `back_plate_twotone.3mf`.
 
 | Front | The arc | Exploded |
 |---|---|---|
@@ -32,10 +32,10 @@ charger label in a second colour, print its `back_plate_twotone.3mf`.
 | File | What | Notes |
 |---|---|---|
 | `shell_dials.stl` | The retro shell with the arc's three holes | Replaces `shell.stl`. Print it the same way, in ASA. |
-| `control_arc_twotone.3mf` | The arc, with its lettering and two rivet dots in a second colour | Face down, no support. The lettering is the first 0.6 mm, so there is one filament change per layer for three layers. Use the [two-colour settings](#lettering-in-two-colours-print-settings), and print the coupon first. |
-| `test_lettering_arc.3mf` | A two-colour test coupon: a 1.2 mm slice of the arc's face round each word, with its lettering | About 12 minutes, face down. Tune the slicer on this before the arc. |
+| `control_arc_twotone.3mf` | The arc, with its lettering and two rivet dots in a second color | Face down, no support. The lettering is the first 0.6 mm, so there is one filament change per layer for three layers. Use the [two-color settings](#lettering-in-two-colors-print-settings), and print the coupon first. |
+| `test_lettering_arc.3mf` | A two-color test coupon: a 1.2 mm slice of the arc's face round each word, with its lettering | About 12 minutes, face down. Tune the slicer on this before the arc. |
 | `test_lettering_arc.stl`, `test_lettering_arc_text.stl` | The coupon and its lettering as separate meshes | |
-| `control_arc.stl`, `control_arc_text.stl` | The same arc and lettering as separate meshes | For a printer without two colours: print `control_arc.stl` and paint the lettering. |
+| `control_arc.stl`, `control_arc_text.stl` | The same arc and lettering as separate meshes | For a printer without two colors: print `control_arc.stl` and paint the lettering. |
 | `control_arc_cover.stl` | The flat cover that closes the arc's back | Flat side down. |
 | `knob.stl` | The RANGE knob, for a 6 mm D shaft | Skirt down. Print it in ASA or PETG. |
 | `jewel_lens.stl` | The STATUS lamp's faceted lens | Clear or translucent PETG, shank down. A drop of glue holds it. |
@@ -48,18 +48,18 @@ the 1.62 mm glass, which stood the face 3.9 mm proud of the trim. The arc is
 be a short one ([Buy](#buy)). Its neck, where the wires pass, and the hole
 through it are teardrops, so it needs no support face down. Sliced in Bambu
 Studio 2.08 (X1C 0.4, 0.20 mm Standard, ASA, tree supports at 30°), the
-two-colour arc's support went from 0.3 cm³ to none, its print from 0.84 to
+two-color arc's support went from 0.3 cm³ to none, its print from 0.84 to
 0.71 h and its filament from 23.2 to 20.0 g. The cover, knob, lens and
 lettering are unchanged; `shell_dials.stl` changes with the retro shell, as
 it did on 2026-10-29 (its shelf slope, speaker sleeves, front rail,
 rivets and grille holes: see the retro case's README).
 
-## Lettering in two colours: print settings
+## Lettering in two colors: print settings
 
 The back plate's charger label, the twin antenna covers' frequencies and the
-Retro with Dials' control arc are inlaid in a second colour, and each part
+Retro with Dials' control arc are inlaid in a second color, and each part
 prints face down, so its letters are its first three layers (2026-10-31).
-The first two-colour arc printed with broken letters: SCREEN's C almost gone,
+The first two-color arc printed with broken letters: SCREEN's C almost gone,
 STATUS's S half there, and a pale ring round each word. Its strokes were
 0.5 mm wide, about one first-layer line, and Bambu Studio's default classic
 walls leave out a stroke too narrow for two of them. Sliced with the
@@ -96,12 +96,12 @@ OUT and IN) is drawn in one small stroke font built into the design,
 `gorton_text()`, in the manner of the engraving on 1950s and 60s radar and
 avionics panels: the capitals a pantograph engraver cut with a round cutter
 following a brass template (Gorton's, and the Leroy and MIL-STD-130
-lettering like it). Each letter is a few centre lines, straight or arcs,
+lettering like it). Each letter is a few center lines, straight or arcs,
 swept with a round pen, so every stroke is the same width with round ends
 and joins; the capitals are plain and a little narrow, the C and G open, the
 R's leg straight, the letters spaced wide and the words about one letter's
 width apart (2.4 mm; until 2026-11-01 a word space was twice that, and the
-plate's two halves of each line read as separate labels). The centre lines are drawn in
+plate's two halves of each line read as separate labels). The center lines are drawn in
 the design, not taken from a font, and only the characters the cases use
 exist: A B C D E G H I M N O P R S T U V W Z, 0 1 2 7 8 9 and the hyphen.
 The frequencies' unit is engraved MHZ, in capitals like the rest, and its
@@ -146,8 +146,8 @@ run `tests/test_enclosure_core.py`: check 13 measures every lettering and
 the whole alphabet, strokes 0.7 mm or more and openings 0.8 mm or more, and
 fails anything smaller. The checks in each folder then say whether the
 words still fit their faces. To letter something new, `gorton_text(s, h,
-pen, track)` draws it centred; a character it does not know draws nothing,
-so add its centre lines to `gorton_glyph()` first.
+pen, track)` draws it centered; a character it does not know draws nothing,
+so add its center lines to `gorton_glyph()` first.
 
 The settings, with their names in Bambu Studio 2.08 and the keys in its own
 profiles. Set the first three on the object (right-click it in the object
@@ -168,10 +168,10 @@ the face on the plate, in the print settings; the 3MF does not set them.
 
 What slicing with Bambu Studio 2.08's command line showed:
 
-- Bambu Studio honours the first three settings per object. With Arachne
+- Bambu Studio honors the first three settings per object. With Arachne
   alone, the old cover's first layer laid down much more of its lettering.
 - Elephant-foot compensation acts only on a part's outside edge, not on the
-  edge the two colours share. Sliced with it at 0.15 and at 0, the
+  edge the two colors share. Sliced with it at 0.15 and at 0, the
   lettering's first layer came out the same, and only the face's outline
   grew 0.15 mm a side. It is off so the face's edge prints true.
 - Set per object, first-layer line width and speed did nothing. They work
@@ -183,13 +183,13 @@ What slicing with Bambu Studio 2.08's command line showed:
 - The slow first layer and the Z-hop keep the nozzle from catching the
   first layer's edges. The gouge beside the SCREEN hole on the first arc
   looks like that kind of drag. Wet ASA strings and blobs on those travels.
-- The prime tower takes each colour change's purge, three changes on the
+- The prime tower takes each color change's purge, three changes on the
   way up and one back to filament 1, off the part.
 
 The arc's lettering was 3.3 mm Liberation Sans until 2026-10-31, and its
 0.5 mm strokes printed broken; then 5.6 mm, too long for the words to sit
-centred on their controls. Since 2026-11-01 it is the engraved capitals
-above, 3.8 mm tall with 0.7 mm strokes, and each word is centred over its
+centered on their controls. Since 2026-11-01 it is the engraved capitals
+above, 3.8 mm tall with 0.7 mm strokes, and each word is centered over its
 control again at r 142.6, 10 to 11 mm between the words and about 3 to
 3.5 mm in from the face's edge. The checks `labels_on_face`,
 `labels_clear_of_controls` and `labels_apart` hold that.
@@ -201,7 +201,7 @@ control again at r 142.6, 10 to 11 mm between the words and about 3 to
 | EC11 rotary encoder with push switch, 20 mm D shaft (6 mm), M7 bushing | 1 | Snap off its small locating tab, or the face will not let it sit flat. |
 | 12 mm momentary push button, normally open, metal, flat cap, **no more than 16 mm deep behind the panel, tags included** | 1 | A short-body one: behind the arc's face there is 18 mm to the cover, and 2 mm of that is for the wires to turn off the tags. The common 21 mm button runs into the cover. Not a latching switch: alerts and the idle timer also turn the screen on and off, so a switch that stays down would often point the wrong way. |
 | 5 mm RGB LED, common cathode, diffused | 1 | Diffused looks better behind the lens. |
-| 220 Ω resistors | 3 | One in each colour leg of the LED. |
+| 220 Ω resistors | 3 | One in each color leg of the LED. |
 | 1 kΩ resistors | 4 | One in each switch wire (encoder A, B and push, SCREEN), so a plug put on wrongly can short nothing ([Wire](#wire)). |
 | M3 x 10 screws | 2 | From inside the case, into the arc's pads. |
 | M3 x 5 heat-set inserts | 2 | The same inserts as the rest of the case. |
@@ -213,7 +213,7 @@ control again at r 142.6, 10 to 11 mm between the words and about 3 to
 
 Every control switches to ground, using the Pi's internal pull-ups. Each of
 the seven signal wires has a resistor in it at the arc's end: 220 Ω in each
-of the lamp's three colours, 1 kΩ in each of the four switch wires (with the
+of the lamp's three colors, 1 kΩ in each of the four switch wires (with the
 Pi's roughly 50 kΩ pull-ups a press still reads about 0.07 V, a clean low).
 Only the ground wire has none. All seven signals and
 their ground are on the 40-pin header's last ten pins, physical pins 31 to
@@ -330,7 +330,7 @@ case's checks do. They check that:
   (`labels_near_edge`, `labels_near_controls`, `labels_near_each_other`).
 
 `sh render-views.sh` remakes the pictures in `images/`.
-`python3 make-arc-3mf.py` remakes the two-colour files, after exporting
+`python3 make-arc-3mf.py` remakes the two-color files, after exporting
 `control_arc.stl`, `control_arc_text.stl`, `test_lettering_arc.stl` and
 `test_lettering_arc_text.stl` as binary STL (`dpart` `pod_print`,
 `pod_text_print`, `coupon_print` and `coupon_text_print`).

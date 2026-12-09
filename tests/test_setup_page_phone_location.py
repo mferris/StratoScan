@@ -219,7 +219,7 @@ const out = {};
   out.vagueSent = p.sent.length;
   out.vagueMsg = p.els.locMsg.textContent;
   out.vagueErr = p.els.locMsg.className;
-  // Kilometres out, as with Precise Location off: said so (#109, 2026-12-04).
+  // Kilometers out, as with Precise Location off: said so (#109, 2026-12-04).
   geo.next = { coords: { latitude: HOME.lat, longitude: HOME.lon, accuracy: 2400 } };
   p.sent.length = 0;
   await p.els.phoneLocBtn.onclick();
@@ -325,10 +325,10 @@ check(o.get("vagueSent") == 0, "a fix vaguer than 100 m sends nothing")
 check("250 m" in o.get("vagueMsg", "") and "address" in o.get("vagueMsg", "")
       and "err" in o.get("vagueErr", ""),
       "and says how vague it was, pointing to the address search")
-check("Precise Location" not in o.get("vagueMsg", "x"), "a few hundred metres out says nothing of Precise Location")
+check("Precise Location" not in o.get("vagueMsg", "x"), "a few hundred meters out says nothing of Precise Location")
 check(o.get("roughSent") == 0 and "Precise Location" in o.get("roughMsg", "")
       and "address" in o.get("roughMsg", ""),
-      "kilometres out sends nothing and points to Precise Location, then the address search")
+      "kilometers out sends nothing and points to Precise Location, then the address search")
 check(o.get("edgePosts") == 1, "a fix to within 100 m is used")
 check(o.get("noAccSent") == 0, "a fix with no accuracy is not")
 

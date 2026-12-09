@@ -13,14 +13,14 @@ the rest follows.
 | `front_trim` | bezel in front of the glass, rabbeted so it seats flush. Prints face down, no support (sliced 2026-12-05). `front_trim.stl` is exported rabbet down and face up, so turn it over in the slicer: printed as exported, the inner band starts 1.62 mm up over support. The kitten uses this same ring |
 | `retainer` | ring behind the glass; the glass rests on its front face. Keyed, so it goes in only one way: its relief at the bottom, over the gap in the shelf ([below](#the-retainer-goes-in-one-way-only)). `retainer.stl` is glass face down, the way it prints |
 | `stand` | desk cradle — two ring-arc arms on a plinth with two ridges all the way round, 4mm proud, their undersides sloped at 45° to a small lip like the case's rings (the old 1mm strips printed rough unsupported, and square 4mm ridges needed supports all round). A clip at the back of the plinth, directly under the plug, holds the charger's cable ([below](#the-stand-holds-the-chargers-cable)). **Watch the lips on the first print:** since the clip's notch, the slicer no longer supports the ridges' 0.8 mm lips, and no print has yet shown how they come out (2026-10-30). Print `test_clip` first and look under its lips |
-| `back_plate` | removable back — locating lip, both vent grilles, the trigger board's USB-C window with a pocket for the plug's moulding and two insert holes for its mount, the charger it needs engraved above it, the antenna mount's bolt holes and cable hole, two insert bosses for the regulator's tray, ten cable-tie bridges for its leads and the coax, and two low curbs that keep the slack of the pigtail and the coax on their own sides ([below](#the-regulators-place)). Prints outer face down, supports off |
-| `back_plate_twotone.3mf` | the same plate with its charger label in a second colour: one object, the plate on filament 1 and the lettering (`back_plate_text`) on filament 2. Built by `make-cover-3mf.py` from binary STL exports ([below](#the-label-in-a-second-colour)) |
+| `back_plate` | removable back — locating lip, both vent grilles, the trigger board's USB-C window with a pocket for the plug's molding and two insert holes for its mount, the charger it needs engraved above it, the antenna mount's bolt holes and cable hole, two insert bosses for the regulator's tray, ten cable-tie bridges for its leads and the coax, and two low curbs that keep the slack of the pigtail and the coax on their own sides ([below](#the-regulators-place)). Prints outer face down, supports off |
+| `back_plate_twotone.3mf` | the same plate with its charger label in a second color: one object, the plate on filament 1 and the lettering (`back_plate_text`) on filament 2. Built by `make-cover-3mf.py` from binary STL exports ([below](#the-label-in-a-second-color)) |
 | `antenna_mount` | bolt-on arm carrying the antenna socket (identical to the kitten's) |
 | `antenna_mount_sma` | alternative mount: same flange, arm and counter-tilt, ending in a panel-mount SMA jack instead of a socket cut for one antenna's base |
 | `antenna_mount_twin_8`, `antenna_mount_twin_11` | **the one to print for the FlyCatcher:** same flange and three bolts, ending in a crossbar with two SMA jacks 80 mm apart, for the 1090 and 978 MHz whips; counter-tilted so both stand vertical with their hinges straight. Two styles, for jumpers whose bulkhead body is an 8 mm hex or an 11 mm hex; two parts each, this body and the cover below (`antenna_mount_twin` is whichever `ant_twin_jack_af` names) |
 | `antenna_mount_twin_cover_8`, `antenna_mount_twin_cover_11` | the 3 mm cover that closes the twin body's cable channel, on five M2 screws, with each side's frequency engraved in it (`twin_assembled` and `twin_assembled_11` show both parts on the plate, for pictures only) |
-| `antenna_mount_twin_cover_8_twotone.3mf`, `antenna_mount_twin_cover_11_twotone.3mf` | the same covers with the frequencies in a second colour: one object, the cover on filament 1 and the lettering (`antenna_mount_twin_cover_text_8` / `_11`) on filament 2. Built by `make-cover-3mf.py` from binary STL exports |
-| `test_lettering_plate.3mf`, `test_lettering_cover.3mf` | two-colour test coupons, a 1.2 mm slice of the plate's and the cover's faces round their lettering, about 11 minutes each: print one before a whole plate or cover, to see the slicer lay every letter down whole ([below](#lettering-in-two-colours-print-settings)) |
+| `antenna_mount_twin_cover_8_twotone.3mf`, `antenna_mount_twin_cover_11_twotone.3mf` | the same covers with the frequencies in a second color: one object, the cover on filament 1 and the lettering (`antenna_mount_twin_cover_text_8` / `_11`) on filament 2. Built by `make-cover-3mf.py` from binary STL exports |
+| `test_lettering_plate.3mf`, `test_lettering_cover.3mf` | two-color test coupons, a 1.2 mm slice of the plate's and the cover's faces round their lettering, about 11 minutes each: print one before a whole plate or cover, to see the slicer lay every letter down whole ([below](#lettering-in-two-colors-print-settings)) |
 | `usbc_gauge` | test coupon: a 36 × 18 mm piece of the back plate round the USB-C window, its window, pocket and insert holes exactly the plate's, so the charger's plug can be tried in the trigger board before a whole plate is printed (about ten minutes) |
 | `power_trigger_mount` | the power fix's 12 V trigger board's mount: a sleeve round the board, two crush ribs in its roof holding the board down, on two M3 screws into inserts in the plate, with the board's socket through the plate's USB-C window, so the charger plugs straight into it ([below](#the-power-fix-the-charger-plugs-into-the-trigger-board)) |
 | `power_trigger_stop` | the block behind the trigger board in its mount, locked by two M2 screws through the mount's walls, so the board has no play; keyed, so it goes in only the right way round. Print three: one for the trial fit on `usbc_gauge`, one for the plate and a spare. Its crush ribs are spent once squeezed, so a stop that comes out is never fitted again |
@@ -33,12 +33,12 @@ trying a new material on the rings' slope and lip. `test_clip` is the stand's
 cable clip in a 24 × 33 mm piece of the plinth's back, for trying the
 charger's cable in it before printing the stand (18 minutes, 4 g).
 
-## Lettering in two colours: print settings
+## Lettering in two colors: print settings
 
 The back plate's charger label, the twin antenna covers' frequencies and the
-Retro with Dials' control arc are inlaid in a second colour, and each part
+Retro with Dials' control arc are inlaid in a second color, and each part
 prints face down, so its letters are its first three layers (2026-10-31).
-The first two-colour arc printed with broken letters: SCREEN's C almost gone,
+The first two-color arc printed with broken letters: SCREEN's C almost gone,
 STATUS's S half there, and a pale ring round each word. Its strokes were
 0.5 mm wide, about one first-layer line, and Bambu Studio's default classic
 walls leave out a stroke too narrow for two of them. Sliced with the
@@ -75,12 +75,12 @@ OUT and IN) is drawn in one small stroke font built into the design,
 `gorton_text()`, in the manner of the engraving on 1950s and 60s radar and
 avionics panels: the capitals a pantograph engraver cut with a round cutter
 following a brass template (Gorton's, and the Leroy and MIL-STD-130
-lettering like it). Each letter is a few centre lines, straight or arcs,
+lettering like it). Each letter is a few center lines, straight or arcs,
 swept with a round pen, so every stroke is the same width with round ends
 and joins; the capitals are plain and a little narrow, the C and G open, the
 R's leg straight, the letters spaced wide and the words about one letter's
 width apart (2.4 mm; until 2026-11-01 a word space was twice that, and the
-plate's two halves of each line read as separate labels). The centre lines are drawn in
+plate's two halves of each line read as separate labels). The center lines are drawn in
 the design, not taken from a font, and only the characters the cases use
 exist: A B C D E G H I M N O P R S T U V W Z, 0 1 2 7 8 9 and the hyphen.
 The frequencies' unit is engraved MHZ, in capitals like the rest, and its
@@ -125,8 +125,8 @@ run `tests/test_enclosure_core.py`: check 13 measures every lettering and
 the whole alphabet, strokes 0.7 mm or more and openings 0.8 mm or more, and
 fails anything smaller. The checks in each folder then say whether the
 words still fit their faces. To letter something new, `gorton_text(s, h,
-pen, track)` draws it centred; a character it does not know draws nothing,
-so add its centre lines to `gorton_glyph()` first.
+pen, track)` draws it centered; a character it does not know draws nothing,
+so add its center lines to `gorton_glyph()` first.
 
 The settings, with their names in Bambu Studio 2.08 and the keys in its own
 profiles. Set the first three on the object (right-click it in the object
@@ -147,10 +147,10 @@ the face on the plate, in the print settings; the 3MF does not set them.
 
 What slicing with Bambu Studio 2.08's command line showed:
 
-- Bambu Studio honours the first three settings per object. With Arachne
+- Bambu Studio honors the first three settings per object. With Arachne
   alone, the old cover's first layer laid down much more of its lettering.
 - Elephant-foot compensation acts only on a part's outside edge, not on the
-  edge the two colours share. Sliced with it at 0.15 and at 0, the
+  edge the two colors share. Sliced with it at 0.15 and at 0, the
   lettering's first layer came out the same, and only the face's outline
   grew 0.15 mm a side. It is off so the face's edge prints true.
 - Set per object, first-layer line width and speed did nothing. They work
@@ -162,7 +162,7 @@ What slicing with Bambu Studio 2.08's command line showed:
 - The slow first layer and the Z-hop keep the nozzle from catching the
   first layer's edges. The gouge beside the SCREEN hole on the first arc
   looks like that kind of drag. Wet ASA strings and blobs on those travels.
-- The prime tower takes each colour change's purge, three changes on the
+- The prime tower takes each color change's purge, three changes on the
   way up and one back to filament 1, off the part.
 
 ## Rendering and exporting
@@ -177,7 +177,7 @@ openscad --backend=manifold --export-format binstl \
 Binary STL: the shell is 75,000 facets, which is far smaller as binary than
 as ascii for byte-identical geometry, and every slicer reads both.
 
-The two-colour projects are built from those exports: after exporting
+The two-color projects are built from those exports: after exporting
 `back_plate` and `back_plate_text`, or a cover and its `_text_` part,
 `python3 make-cover-3mf.py back_plate_twotone.3mf` (or a cover's or a
 coupon's 3MF; no name builds them all). `tests/test_enclosure_core.py` (check 12) fails
@@ -257,9 +257,9 @@ this, and it is a positive control: it has to *find* eight open bores.
 ### The locating lip
 
 A rib on the plate's inner face drops into the bore, so the plate lands
-centred and square and stays put while the screws go in, instead of being
+centered and square and stays put while the screws go in, instead of being
 juggled against eight holes at once. The outer top edge is chamfered by
-1.2mm so it finds its own centre rather than catching square.
+1.2mm so it finds its own center rather than catching square.
 
 It is eight arcs, not a ring. A continuous ring at bore diameter is the
 obvious shape and it is unbuildable here: the insert posts span r=102.2–111.2
@@ -282,7 +282,7 @@ comes in through the antenna mount's own cable bore, inside the bolt circle.
 **Since 2026-10-29 the opening is the 12 V trigger board's own** (the power
 fix, [below](#the-power-fix-the-charger-plugs-into-the-trigger-board)): a
 window the shape of the board's socket, a pocket round it in the outer face
-for the plug's moulding, and two insert holes for the board's mount. Until
+for the plug's molding, and two insert holes for the board's mount. Until
 then it took a panel-mount USB-C extension, in an 11 × 8 mm window with two
 M3 holes 16.5 mm apart (slots to 17 mm from 2026-10-13); that extension
 doesn't fit this plate. Print `usbc_gauge`, the 36 × 18 mm piece of the plate
@@ -306,9 +306,9 @@ sliver. The notches also stop the ring turning. Checks: `retainer_clears_bore`,
 
 **The connector is 37 mm lower than it first was** (2026-10-10), at `[60, -51]`, so the power jumper no longer bends against the Pi's USB ports beside the old spot; a check proves a plug there clears the stand with the case leaning back.
 
-**The plug's moulding goes into a pocket** (since 2026-10-10; 14 × 10 mm and
+**The plug's molding goes into a pocket** (since 2026-10-10; 14 × 10 mm and
 1.4 mm deep since 2026-10-29). The trigger board's socket stands 0.4 mm proud
-of the pocket's floor, so a moulding meets the socket and never the plate.
+of the pocket's floor, so a molding meets the socket and never the plate.
 Checks: `usbc_recess_open`, `usbc_recess_web`, `usbc_inserts_clear_pocket`
 (with `usbc_insert_probe_works`).
 
@@ -412,7 +412,7 @@ is at 106.3.
 ### The vents moved
 
 Both grille patterns stay as plain vents, but the upper one moved from
-y=+68 to y=−68. The antenna mount's flange is a 40mm disc centred at y=88 (y=81 since 2026-10-07, see below), so
+y=+68 to y=−68. The antenna mount's flange is a 40mm disc centered at y=88 (y=81 since 2026-10-07, see below), so
 at +68 the grille sat underneath it from y=68 to y=81 — venting into the back
 of a solid disc. `vents_clear_of_mount` holds the new position and
 `vents_were_under_mount` is its paired control, finding the overlap the old
@@ -424,8 +424,8 @@ the regulator's tray's now ([The regulator's place](#the-regulators-place)).
 It keeps its 19 holes, so the same area of intake, but 22 mm higher: its air
 has that much less height to rise through the case before it leaves at the
 top, and nothing now lets air in below the regulator, which loses 1-1.5 W
-there. The nearest holes of the two grilles are 10.1 mm apart, centre to
-centre, so 7 mm of plate between them. The 53-63 °C the Pi ran at with no
+there. The nearest holes of the two grilles are 10.1 mm apart, center to
+center, so 7 mm of plate between them. The 53-63 °C the Pi ran at with no
 fan were measured with the grille at the bottom, so **measure the Pi's and
 the regulator's temperatures again** once a unit is built this way, with the
 panel lit. The 12 V pair crosses the low grille on the decks of two tie
@@ -435,7 +435,7 @@ where it was and finds it under the tray.
 
 ### Side slots: top only, and cut through
 
-The shell's side slots were cut all the way round. At each speaker, three of them ran across the grille. Underneath, six landed on the cradle's retention rails. None of them were vents: each cut was centred on the outer face, so it went only 2.5mm into the 3mm wall.
+The shell's side slots were cut all the way round. At each speaker, three of them ran across the grille. Underneath, six landed on the cradle's retention rails. None of them were vents: each cut was centered on the outer face, so it went only 2.5mm into the 3mm wall.
 
 Now there are nine, across the top between the speakers (`exhaust_a0`..`exhaust_a1`, 30–150°), and they go right through. That gives the fan's air a way out at the top, where warm air goes anyway.
 
@@ -482,12 +482,12 @@ Now each underside slopes at 45° from the wall to a 0.8 mm square lip at the
 outer edge (`rib_lip`). The slope prints on its own, and a lip that small is
 too little for the slicer to support and prints clean. The lip keeps the sharp
 shadow line under each ring; a plain slope loses it, and the rings read as
-moulded bands. From the front nothing changes: each ring's front face is
+molded bands. From the front nothing changes: each ring's front face is
 square and 4 mm deep.
 
 - `rib_slopes_present` finds the slope just below each ring. It finds nothing
   against the square rings.
-- `rib_lip_kept` must come out empty: under the outer half millimetre of each
+- `rib_lip_kept` must come out empty: under the outer half millimeter of each
   ring is air. A full 45° slope fills it.
 - The stand's two plinth ridges have the same profile, and the same pair of
   checks: `plinth_slopes_present` and `plinth_lip_kept`. They sit only 3 mm
@@ -650,7 +650,7 @@ hole to the top of the SMA plugs' zone.
 FlyCatcher's right-hand edge, and nothing on the plate can move either. The
 pigtail's plug, its drop from the plug to the plate, past the height of the
 SMA jacks, and its first 13 mm along the plate, 3 to 4 cm of cable in all,
-come within 20 mm of where an SMA plug could be: the plug's moulding is 8 mm
+come within 20 mm of where an SMA plug could be: the plug's molding is 8 mm
 from the SMA plugs' zone in plan (5 mm from the HAT's corner). That is with
 a jack as high on the edge as one can stand. With both jacks below the edge's
 middle it is about 30 mm, and there is no exception; so measure where yours
@@ -663,8 +663,8 @@ are (below).
   (`hat_envelope`, below), the rim and the posts, leaving room past each end
   for ferruled leads. The lower left is the trigger board's strip; the lower
   right, upright, where the case review first put it, fits the tray alone
-  with under a millimetre to spare, its ends against the Pi and the rim. The
-  bottom centre is the best place, and the low grille was there, so the
+  with under a millimeter to spare, its ends against the Pi and the rim. The
+  bottom center is the best place, and the low grille was there, so the
   grille moved up under the central one ([The vents moved](#the-vents-moved))
   and the tray took the bottom. Within the bottom, the place is the one that
   keeps OUT short of the trigger mount's nearer ear, so the pigtail can turn
@@ -783,7 +783,7 @@ right:
    leads on it, its head on top of the leads, never on the side toward the
    rim, and pull it tight. Each lead should come straight out of its terminal
    onto the saddle, its ferrule clear of the tongue under it. If a lead has
-   to bend up or down more than a millimetre to reach the saddle, your
+   to bend up or down more than a millimeter to reach the saddle, your
    terminals' wire entries are not 2 mm over the board, as on the first unit,
    or your board is not 1.6 mm thick: measure them and set `pwr_reg_term_h`
    and `pwr_reg_pcb_t`.
@@ -922,9 +922,9 @@ panel-mount extension is needed. Three small parts fit the boards.
 
 **The socket goes through the plate** (since 2026-10-29). Until then the
 socket's face sat at the plate's inner face, behind the whole 3 mm plate, so
-a plug's moulding had to go through a 2 mm pocket and an 8 mm tall window in
-a 1 mm web before the plug was home. A moulding a little too big, or a board
-a little off-centre, and it never got there: the power cut out whenever the
+a plug's molding had to go through a 2 mm pocket and an 8 mm tall window in
+a 1 mm web before the plug was home. A molding a little too big, or a board
+a little off-center, and it never got there: the power cut out whenever the
 cable moved. Now:
 
 - **The board's front edge bears on the plate's inner face**, and its socket,
@@ -934,16 +934,16 @@ cable moved. Now:
   locates the socket, and the plate takes the pull of unplugging straight
   from the board's edge, on 1.27 mm of plate below the window.
 - **The pocket in the outer face is 14 × 10 mm and 1.4 mm deep**, its floor
-  0.4 mm behind the socket's face, so a moulding meets the socket and never
-  the plate. The USB-C standard allows a moulding up to 12.35 × 6.5 mm, and
+  0.4 mm behind the socket's face, so a molding meets the socket and never
+  the plate. The USB-C standard allows a molding up to 12.35 × 6.5 mm, and
   real ones run bigger; this takes anything up to about 13.4 × 9.4 mm. The
   floor prints as a bridge over the pocket, and a bridge sags, so a floor
-  level with the socket's face could stop a moulding just short of it again.
+  level with the socket's face could stop a molding just short of it again.
   That leaves 1.6 mm of web round the window, 60 % more than the old 1 mm.
 - **The pocket's floor bridges in two steps** (since 2026-10-29). Without
   the steps, Bambu Studio started the floor with the window's two outlines
   in mid-air, held by nothing, and bridged up to them in short stubs held at
-  one end, so whatever sagged hung into the pocket where a moulding's face
+  one end, so whatever sagged hung into the pocket where a molding's face
   lands. Now the first layer over the pocket is open in a slot as tall as the
   window and as wide as the pocket, so every line of it spans the pocket from
   wall to wall; the second is open in the window's rectangle, so it bridges
@@ -956,28 +956,28 @@ cable moved. Now:
   in engraved capitals 3.8 mm tall that read the right way from behind the
   case (bold, 5 mm until 2026-10-31 and 6 mm until 2026-11-01: [the
   lettering](#the-lettering-engraved-panel-capitals-2026-11-01)). It prints
-  whole in a second colour: [lettering in two
-  colours](#lettering-in-two-colours-print-settings).
+  whole in a second color: [lettering in two
+  colors](#lettering-in-two-colors-print-settings).
   The trigger board asks the charger for 12 V, and one without it, such as
   a 5 V-only Pi-style supply, never starts the radar. The plate prints outer
   face down, so the letters are its first three layers and need no support.
   They stand 1.5 mm above the coupon's 36 × 18 mm patch, so `usbc_gauge` is
   unchanged.
-- <a id="the-label-in-a-second-colour"></a>**The label in a second colour**
+- <a id="the-label-in-a-second-color"></a>**The label in a second color**
   (since 2026-10-31), the way the antenna cover's lettering is: print
   `back_plate_twotone.3mf` instead of `back_plate.stl`. It is one object, the
   plate on filament 1 and the lettering, `back_plate_text`, on filament 2;
-  give filament 2 a colour that stands out from the plate's. Supports off,
+  give filament 2 a color that stands out from the plate's. Supports off,
   outer face down, as the plate always prints. The lettering fills the
-  engraving exactly, so the two colours change only in the first three
+  engraving exactly, so the two colors change only in the first three
   layers, 0.6 mm; above that the plate is all filament 1. Bambu Studio on an
   X1C (0.20 mm, ASA, prime tower on) gives about 2 h 40 min, against 2 h 33
-  min for the one-colour plate. Its settings and its coupon are in
-  [lettering in two colours](#lettering-in-two-colours-print-settings). It swaps filament at the start of each of
+  min for the one-color plate. Its settings and its coupon are in
+  [lettering in two colors](#lettering-in-two-colors-print-settings). It swaps filament at the start of each of
   the three lettering layers and once more, back to filament 1, at the
   fourth; its own summary counts three changes, not the first load. The
   lettering itself is under 0.1 g, and filament 2 comes to about 1.5 g in
-  all, the rest purge and tower, more or less with the colours chosen.
+  all, the rest purge and tower, more or less with the colors chosen.
   The project keeps the plate in its design's frame, with no placement of
   its own, as the 3MFs Bambu Studio's desktop app loads with their
   filaments do; the app puts it on the bed as it opens it (on the command
@@ -1000,8 +1000,8 @@ cable moved. Now:
   into **M3 × 3 heat-set inserts** in the plate, 24 mm apart, so nothing of
   them is in the outer face, and each clamps its ear, 5.5 mm of plastic. They
   used to come from outside, 16.5 mm apart, their heads in the old pocket;
-  with the pocket 1.4 mm deep and wide enough for a moulding, the heads would
-  have stood in the moulding's way. The ear nearer the speaker is under the
+  with the pocket 1.4 mm deep and wide enough for a molding, the heads would
+  have stood in the molding's way. The ear nearer the speaker is under the
   speaker's corner, so use button heads, not socket caps, and M3 × 8 only: an
   M3 × 10 would come out of the plate's outer face.
 - **`power_trigger_stop`** slides into the mount behind the board, and two
@@ -1055,7 +1055,7 @@ To fit it (the plate lying outer face down):
    the slack comes back.
 
 Print `usbc_gauge` first and fit the mount to it the same way: the
-charger's plug must click fully home, its moulding down in the pocket. Go by
+charger's plug must click fully home, its molding down in the pocket. Go by
 the click: a plug that stops without one is not home, however close it looks.
 The coupon is the plate's own geometry round the window, bridge steps and
 all, so a plug that seats there seats in the plate. If it won't click home:
@@ -1072,12 +1072,12 @@ all, so a plug that seats there seats in the plate. If it won't click home:
    would leave the board loose by however far it was out. A plug can then
    push the board back instead of clicking home, so a test with that stop
    proves nothing.
-3. Try another cable, one with a slimmer moulding round its plug.
+3. Try another cable, one with a slimmer molding round its plug.
 
 If it still won't, the plate needs to change, and the coupon is reprinted
-first. A moulding too big for the 14 × 10 mm pocket needs `usbc_recess_w`
+first. A molding too big for the 14 × 10 mm pocket needs `usbc_recess_w`
 and `usbc_recess_h` bigger: `usbc_recess_w` can go to 16.8 mm before the
-inserts lose their 1.6 mm of plate. A moulding that goes into the pocket
+inserts lose their 1.6 mm of plate. A molding that goes into the pocket
 but stops on its floor needs `usbc_seat_margin` up from 0.4 to 0.6 mm, a
 pocket one layer deeper. That is as deep as it goes: the window's wall above
 the floor's two steps is then 1 mm, and the plate the board's front edge
@@ -1124,7 +1124,7 @@ the design allows), `power_socket_clears_window` (the socket, 0.25 mm
 bigger all round, clears the window), `usbc_bridge_steps_open` (the first
 layer over the pocket is open from wall to wall, and the second across the
 window's rectangle), `power_plug_reaches` and `power_moulding_reaches`
-(an 8.4 × 2.6 mm plug shell and a 13.4 × 9.4 mm moulding reach the socket's
+(an 8.4 × 2.6 mm plug shell and a 13.4 × 9.4 mm molding reach the socket's
 face), `power_m3_pass`, `power_m3_inside_plate` (nothing of the screws or
 inserts comes out of the outer face), `usbc_inserts_surrounded`,
 `power_mount_vs_shell`, `power_mount_vs_speakers`,
@@ -1149,7 +1149,7 @@ about the window's edge runs into the roof's ribs (0.16 mm³; without them,
 down meets the tube's floor), `power_edge_strip_works`,
 `power_window_is_close`, `usbc_bridge_steps_held` (from the second layer up
 the slot's ends are solid), `power_plug_probe_works`,
-`power_moulding_probe_works` (a moulding 1 mm bigger than the pocket stops on
+`power_moulding_probe_works` (a molding 1 mm bigger than the pocket stops on
 the outer face), `power_m3_bite`, `usbc_insert_holes_open`,
 `power_speaker_drawing_works`, `power_stop_takes_push`,
 `power_m2_threads_bite`, `power_wire_probe_works`, `power_m2_drivers_reach`
@@ -1245,7 +1245,7 @@ Every screw that gets undone goes into a brass M3 heat-set insert. The holes are
 | Twin antenna mount's cover | 5 | M2 × 3 | M2 × 6 | 3.0 mm holes in the cover seat (for a 3.2 mm knurl; 3.2 if the kit's inserts are the 3.5 mm kind — measure them). The cover's holes are counterbored 4.4 mm × 1.5 mm, so the cap heads stand only 0.5 mm proud (since 2026-10-10) |
 | Speaker bosses (optional) | 8 | M2 × 3 | M2 × 6 | The 2.6 mm pilot takes the speaker's self-tapping screws; drill it to 3.0 for an M2 insert |
 
-**The front posts are new.** They used to be only 2 mm tall: an insert sat in 2 mm of plastic with open air under it and the wall on one side only (measured: a third of the ring round it was solid). Now each post hangs 8 mm below the shelf, merged into the wall, with a 45° cone under it. The cone is centred 2 mm inside the bore, so it meets the wall only from z 46.5 up: its lowest 1.5 mm, from its 1 mm tip at z 45, is a small island in mid-air, and the slicer grows one small tree from the bed to each of the eight tips, about 0.5 cm³ of support a shell in all (checked 2026-10-30). Harmless so far; [For a later shell print](#for-a-later-shell-print) has the change that would remove it. The holes are cut after the whole shell is unioned, so the speaker brackets at 0° and 180° can't fill them.
+**The front posts are new.** They used to be only 2 mm tall: an insert sat in 2 mm of plastic with open air under it and the wall on one side only (measured: a third of the ring round it was solid). Now each post hangs 8 mm below the shelf, merged into the wall, with a 45° cone under it. The cone is centered 2 mm inside the bore, so it meets the wall only from z 46.5 up: its lowest 1.5 mm, from its 1 mm tip at z 45, is a small island in mid-air, and the slicer grows one small tree from the bed to each of the eight tips, about 0.5 cm³ of support a shell in all (checked 2026-10-30). Harmless so far; [For a later shell print](#for-a-later-shell-print) has the change that would remove it. The holes are cut after the whole shell is unioned, so the speaker brackets at 0° and 180° can't fill them.
 
 - `front_inserts_surrounded` proves every front insert has a 1.75 mm ring of plastic all round it for its full length. Run against the old shell, it finds 545 mm³ missing.
 - `front_insert_holes_open` is its positive control.
@@ -1278,14 +1278,14 @@ The FlyCatcher has two antenna inputs, 1090 and 978 MHz, and the Nooelec bundle 
 **Printing:** body flange-down with tree supports (Bambu Support for ABS interface), as the other mounts print. The towers and bar have 6 mm corners and rounded edges, like the cases, rather than a box. The channel, slots, insert holes and jack holes all face up or sideways and need nothing; the towers' outboard ends and the bar's top edge start in mid-air, so the supports go on the face toward the case, where nobody sees the scars. Cover flat, counterbored face down, no support. ASA on a clean Engineering plate, no glue.
 
 **Fitting the cables** (cover off, body held channel-up — or the flange hanging over the bench edge, since the plugs come out of its underside). First mark the two jumpers at both ends, so they can't be swapped later: one band of heat-shrink on the 1090 one, two on the 978 one (2026-10-29).
-1. Push each plug end into the bore at the centre of the channel, straight down the arm and out through the flange — the second plug goes in beside the first cable with a wiggle. Pull each cable through beyond the bore's mouth as far as it goes once the mount has its share, about 28 cm of a 40 cm jumper (it was 10 cm until 2026-10-29). Inside the case the route takes 15 to 19 cm to the jack, depending on how low the jack is on the FlyCatcher's edge, and 2 to 3 cm more is the slack that lets the plate come back 5 cm before the plugs are undone; the rest lies in the jumpers' free run (step 5). A 30 cm jumper gives only about 18 cm: keep one only if, with the plate held 5 cm back, its plug still reaches its jack.
+1. Push each plug end into the bore at the center of the channel, straight down the arm and out through the flange — the second plug goes in beside the first cable with a wiggle. Pull each cable through beyond the bore's mouth as far as it goes once the mount has its share, about 28 cm of a 40 cm jumper (it was 10 cm until 2026-10-29). Inside the case the route takes 15 to 19 cm to the jack, depending on how low the jack is on the FlyCatcher's edge, and 2 to 3 cm more is the slack that lets the plate come back 5 cm before the plugs are undone; the rest lies in the jumpers' free run (step 5). A 30 cm jumper gives only about 18 cm: keep one only if, with the plate held 5 cm back, its plug still reaches its jack.
 2. Lay one cable along the channel to each tower. Hold the jack's hex body with the barrel pointing up its tower and slide it sideways into the open slot until it stops.
 3. Push the jack up with a fingertip through the open channel: the top of the slot is a closed pocket the hex's size, and the barrel comes through the panel when the body is in it. Washer and nut on from the top, finger tight, then a quarter turn with an 8 mm (5/16") spanner — the pocket holds the jack, so nothing inside has to be held. Don't crank it; the panel is 2 mm of ASA. Check the nuts again after a week; ASA relaxes a little.
    Set each whip so its hinge folds towards or away from the wall, not towards the other whip: that's the direction the mount is weakest, so the hinge gives before the panel does, and a folded whip then clears the other tower.
 4. Tidy the cables into the channel and fit the cover: five M2 × 6 into the M2 inserts.
 
-**Lettering in a second colour.** Open the cover's `_twotone.3mf` rather than its STL, and see [lettering in two colours](#lettering-in-two-colours-print-settings) for its settings and its test coupon. Since 2026-11-01 the numbers and MHZ under them are engraved capitals 3.8 mm tall with 0.7 mm strokes, centred under each tower ([the lettering](#the-lettering-engraved-panel-capitals-2026-11-01)); from 2026-10-31 they were 7 mm Liberation Sans Bold, and before that MHz's strokes were 0.45 mm, too thin to print. The lettering is many separate letters, and a slicer splits a multi-lump STL into one part per letter, so picking a colour for "the text" would colour one letter; the project file already has the cover on filament 1 and every letter on filament 2. Change either in the slicer. The cover prints outer face down, so the lettering is its first 0.6 mm, three 0.2 mm layers: a change at the start of each, and one back to filament 1 above them, nothing after. The plain STL still prints the engraved, one-colour cover.
-5. Pass both plugs through the plate's 13 mm hole, bolt the flange on from inside the plate with the three M3 × 8, plug 1090 and 978 into the FlyCatcher, and screw the whips on (the 1090 whip is the shorter one). Inside, tie both jumpers together at the two bridges that lead from the cable hole to the right and down the right-hand side, seen from behind, with 150 × 3.6 mm cable ties. Below the second bridge they run free down the right-hand side, between their curb and the speaker, to the FlyCatcher: fold any spare length back on itself just below the second bridge and take it into that bridge's tie, so only the planned slack runs on to the SMA plugs, on the speaker's side of the curb, never across it. Never leave the spare as a loose loop: the plate stands nearly upright, and a loop that sags below the SMA plugs comes within 20 mm of the 12 V pair at the lower right (since 2026-10-29; [the regulator's place](#the-regulators-place)). That keeps them 20 mm or more from the regulator's leads, which keep to the lower half and the left, and from the Pi's USB-C plug. For an outdoor antenna, screw its coax onto the same barrel instead, and give the coax its own strain relief within a few centimetres of the tower.
+**Lettering in a second color.** Open the cover's `_twotone.3mf` rather than its STL, and see [lettering in two colors](#lettering-in-two-colors-print-settings) for its settings and its test coupon. Since 2026-11-01 the numbers and MHZ under them are engraved capitals 3.8 mm tall with 0.7 mm strokes, centered under each tower ([the lettering](#the-lettering-engraved-panel-capitals-2026-11-01)); from 2026-10-31 they were 7 mm Liberation Sans Bold, and before that MHz's strokes were 0.45 mm, too thin to print. The lettering is many separate letters, and a slicer splits a multi-lump STL into one part per letter, so picking a color for "the text" would color one letter; the project file already has the cover on filament 1 and every letter on filament 2. Change either in the slicer. The cover prints outer face down, so the lettering is its first 0.6 mm, three 0.2 mm layers: a change at the start of each, and one back to filament 1 above them, nothing after. The plain STL still prints the engraved, one-color cover.
+5. Pass both plugs through the plate's 13 mm hole, bolt the flange on from inside the plate with the three M3 × 8, plug 1090 and 978 into the FlyCatcher, and screw the whips on (the 1090 whip is the shorter one). Inside, tie both jumpers together at the two bridges that lead from the cable hole to the right and down the right-hand side, seen from behind, with 150 × 3.6 mm cable ties. Below the second bridge they run free down the right-hand side, between their curb and the speaker, to the FlyCatcher: fold any spare length back on itself just below the second bridge and take it into that bridge's tie, so only the planned slack runs on to the SMA plugs, on the speaker's side of the curb, never across it. Never leave the spare as a loose loop: the plate stands nearly upright, and a loop that sags below the SMA plugs comes within 20 mm of the 12 V pair at the lower right (since 2026-10-29; [the regulator's place](#the-regulators-place)). That keeps them 20 mm or more from the regulator's leads, which keep to the lower half and the left, and from the Pi's USB-C plug. For an outdoor antenna, screw its coax onto the same barrel instead, and give the coax its own strain relief within a few centimeters of the tower.
 
 To replace a cable: back plate off, cover off, nut off, slide the jack out of its slot, pull the plug back up through the bore. The mount stays bolted to the plate.
 
@@ -1439,7 +1439,7 @@ sited antenna saw **14 of the same sky at the same moment** -- so the ability
 to put the antenna somewhere else is worth more than any mount that holds it
 here.
 
-The counter-tilt is the part not to touch. ADS-B is vertically polarised, and
+The counter-tilt is the part not to touch. ADS-B is vertically polarized, and
 `ant_axis_frame()` is what keeps the jack vertical while the case leans back
 18 degrees in its cradle.
 

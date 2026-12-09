@@ -106,7 +106,7 @@ check(ss.client_key(lo, here, "2001:db8:1:2::23", uid=LIGHTTPD) == "2001:db8:1:2
 # ---- through the real handler ---------------------------------------------------------
 reset()
 codes = [login("guess-%d" % i, NEIGHBOUR) for i in range(8)]
-check(codes[-1] == 429, "a neighbour failing on purpose is slowed down (%s)" % codes)
+check(codes[-1] == 429, "a neighbor failing on purpose is slowed down (%s)" % codes)
 check(login("owner-secret-1", OWNER) == 200, "while the owner, on another device, signs in")
 
 reset()

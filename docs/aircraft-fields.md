@@ -11,12 +11,12 @@ Beside the blip, top to bottom:
 
 | Line | Example | When |
 |---|---|---|
-| Callsign, in its altitude colour | `DAL54` | always |
+| Callsign, in its altitude color | `DAL54` | always |
 | Operator badge | `Delta Air Lines`, `Private Aircraft` | always |
 | Seen before | `SEEN ×14` | when seen more than once |
 | Type | `Airbus A330-200` | when known |
 | Altitude · speed | `33,000 ft · 495kt` | always (`On ground`, `--` for no speed) |
-| Route | `Atlanta → Lagos`, `… (unconfirmed)` in the warning colour | when known |
+| Route | `Atlanta → Lagos`, `… (unconfirmed)` in the warning color | when known |
 | Owner | `WHEELS TO WINGS LLC (United States)` | private aircraft, when known |
 
 The app's compact label setting (callsign and altitude only, until tapped) is
@@ -29,7 +29,7 @@ DuckDuckGo for icons.
 | Field | Example |
 |---|---|
 | Photo | planespotters.net, with its credit; the kiosk falls back to a stock photo of the type (its own lookup), every other viewer to a "No photo available" picture |
-| Callsign | in its altitude colour |
+| Callsign | in its altitude color |
 | Operator badge | as on the tag |
 | Type · registration | `Airbus A330-200 · N851NW` (`Unknown type` when not known) |
 | Owner | `Registered to …` (private aircraft) |

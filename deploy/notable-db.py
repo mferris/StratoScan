@@ -16,7 +16,7 @@ online; a failed fetch leaves the previous file in place and backs off.
 Privacy, decided here rather than only in the page, so the file served
 publicly through the Funnel never carries it:
   - "PIA" entries are skipped entirely: those owners enrolled in the FAA's
-    Privacy ICAO Address programme precisely so they are not singled out.
+    Privacy ICAO Address program precisely so they are not singled out.
   - Operator names are kept only for military, government and police
     aircraft, and never for the categories about private individuals
     (famous people, "Oligarch", "Dictator Alert", corporate and vanity).

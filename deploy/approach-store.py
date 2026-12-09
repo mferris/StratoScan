@@ -19,7 +19,7 @@ passed through, so every landing is kept, for good, in a file that stays
 small: only the squares along the approach paths ever fill.
 
 GET  /approaches  -> [[lon, lat, landings], ...], one per square, at its
-                     centre. A page from before the grid reads the third
+                     center. A page from before the grid reads the third
                      number as an altitude and still draws the squares.
 POST /approaches  -> one landing: {"hex": "a1b2c3", "points": [[lon, lat], ...]}
                      (a bare [[lon, lat], ...] from an older page is taken too),
@@ -226,7 +226,7 @@ def add_landing(store, points, hexcode=None, now=None):
 
 
 def to_points(store):
-    """[[lon, lat, landings], ...] at each square's centre."""
+    """[[lon, lat, landings], ...] at each square's center."""
     out = []
     for k, n in store["cells"].items():
         i, j = k.split(",")

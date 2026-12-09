@@ -3,7 +3,7 @@
 
 labels.py is the one copy of what says what an aircraft is. Until the kiosk
 page (roadmap 1.9) and the iPhone app (2.8) read the core feed instead of
-labelling for themselves, their own tables must match it exactly, or the
+labeling for themselves, their own tables must match it exactly, or the
 screens and the alerts disagree -- which is how the military badge came to
 be fixed twice in one day.
 """

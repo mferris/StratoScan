@@ -196,7 +196,7 @@ with contextlib.redirect_stdout(out):
     L._flush_routes()
 check(len(Stub.hits) == 2 and out.getvalue() == "", "asked again after ten minutes; a second 403 is not logged again")
 
-# Retry-After is honoured (above the 30 s floor, below the cap)
+# Retry-After is honored (above the 30 s floor, below the cap)
 Stub.hits.clear(); Stub.mode["routes"] = 429; Stub.retry_after = "1200"
 clock[0] += 600
 with contextlib.redirect_stdout(io.StringIO()):

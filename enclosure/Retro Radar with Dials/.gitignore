@@ -6,7 +6,7 @@
 # They are still generated, not authored. If you change the .scad, re-export
 # and commit both together, or the mesh silently stops matching the source.
 !*.stl
-# The arc's two-colour project, built from two of the STLs (make-arc-3mf.py).
+# The arc's two-color project, built from two of the STLs (make-arc-3mf.py).
 !control_arc_twotone.3mf
 # And the lettering test coupons, a few minutes each (2026-10-31).
 !test_lettering_*.3mf

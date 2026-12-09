@@ -111,7 +111,7 @@ check("keeping sends nothing", "if let c = code {" in ans)
 after = body(rs, "private func afterName(")
 check("the rest of the step is what saveName did before: the hello, then WiFi or pairing",
       "hello(l.base)" in after and "step = .wifi" in after and "offerAndPair()" in after)
-check("a new or cancelled setup forgets the question",
+check("a new or canceled setup forgets the question",
       "airportQuestion = nil" in body(rs, "func start(") and "airportQuestion = nil" in body(rs, "func cancel()"))
 check("the question is the app's own published state, set only inside",
       "@Published private(set) var airportQuestion: AirportQuestion?" in rs)
@@ -151,7 +151,7 @@ check("it is read before the setup network goes",
       before(after, "await readPlace()", "step = .wifi"))
 check("a GET carries no body",
       'if method != "GET" { req.httpBody' in rs)
-check("a new or cancelled setup forgets it",
+check("a new or canceled setup forgets it",
       "settingsPlace = nil" in body(rs, "func start(") and "settingsPlace = nil" in body(rs, "func cancel()"))
 done = body(rv, "private var doneStep")
 check("the Done step shows the address beside the coordinates",

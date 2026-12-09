@@ -1,4 +1,4 @@
-// Colour preview of the two-tone stand. Not a printable part -- this is the
+// Color preview of the two-tone stand. Not a printable part -- this is the
 // picture that says whether the split lands where a cat's markings would.
 use <kitten-enclosure-twotone.scad>
 // `use <>` imports modules and functions but NOT special variables, so the

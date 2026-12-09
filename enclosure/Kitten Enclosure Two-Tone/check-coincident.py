@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Counts triangles that two colour bodies have in common, at identical
+Counts triangles that two color bodies have in common, at identical
 coordinates.
 
 This is the check the volume test could not make. Two parts cut with the
 exact shape of each other form a perfect partition -- zero shared volume,
 which is what the volume test measures and reports as a pass -- while
 sharing a whole surface. A renderer cannot order two faces at the same
-depth, so the slicer preview stipples the seam with the wrong colour and a
+depth, so the slicer preview stipples the seam with the wrong color and a
 white paw arrives speckled black. Nothing about that is visible in a volume
 measurement; it needs the meshes compared face by face.
 

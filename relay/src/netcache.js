@@ -58,7 +58,7 @@
 // fetches (adsb.lol refuses bursts, 420/429 measured on the unit), and a
 // refusal passed on as 503 with a Retry-After rather than retried.
 //
-// Both the cache (Cloudflare's, per data centre) and the upstream fetch can
+// Both the cache (Cloudflare's, per data center) and the upstream fetch can
 // be handed in through env (NET_CACHE, NET_FETCH) so the tests run the
 // real code against a fake of each.
 import { verifyRequest, headerError, readCapped } from './auth.js';
@@ -93,23 +93,23 @@ export const tune = { upstreamGapMs: 250, ownerMs: 6000 };   // tests shorten th
 const ADSBDB = 'https://api.adsbdb.com/v0/aircraft/';
 const USER_AGENT = 'StratoScan-relay/1 (+https://github.com/mferris/StratoScan; one cache for every StratoScan radar)';
 // Cache keys are URLs on our own origin that nothing serves; they only
-// name entries in the data centre's cache.
+// name entries in the data center's cache.
 const CACHE_ORIGIN = 'https://relay.stratoscan.io/_cache/';
 
 // ---- the lattice ------------------------------------------------------------
-// Rows of disc centres every 180/LATTICE_ROWS degrees of latitude (about
+// Rows of disc centers every 180/LATTICE_ROWS degrees of latitude (about
 // 348 nm), and in each row as many columns as fit DISC_SPACING_NM apart at
-// that latitude, so a disc's nearest neighbour is at most ~354 nm away and
+// that latitude, so a disc's nearest neighbor is at most ~354 nm away and
 // every point on Earth is inside at least one 250 nm disc. The unit computes
 // the same lattice (deploy/network-compare.py) and must land on the same
-// centres to four decimals, so the two formulas are kept identical.
+// centers to four decimals, so the two formulas are kept identical.
 const ROW_STEP = 180 / LATTICE_ROWS;
 
 export function latticeCols(lat) {
   return Math.max(1, Math.ceil(21600 * Math.cos(lat * Math.PI / 180) / DISC_SPACING_NM));
 }
 
-// The lattice centre whose cell holds (lat, lon): the nearest one.
+// The lattice center whose cell holds (lat, lon): the nearest one.
 export function latticeCentre(lat, lon) {
   const k = Math.min(LATTICE_ROWS - 1, Math.max(0, Math.floor((lat + 90) / ROW_STEP)));
   const clat = -90 + (k + 0.5) * ROW_STEP;
@@ -268,7 +268,7 @@ function looksRight(d, centre) {
 // real address is dropped. Other fields keep finite, bounded numbers and
 // short strings only. The disc is rewritten only when something changed,
 // which for adsb.lol's own answer is never, so the usual case costs one
-// walk and no re-serialising.
+// walk and no re-serializing.
 const AC_FORMS = {
   flight: /^[A-Z0-9 ]{1,8}$/,
   r: /^[A-Z0-9-]{1,10}$/,

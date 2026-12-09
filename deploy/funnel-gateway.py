@@ -547,7 +547,7 @@ TAR1090_CSP = "; ".join(TAR1090_CSP_DIRECTIVES)
 
 
 def is_tar1090(base):
-    """Whether a normalised path is tar1090's (its page, its files)."""
+    """Whether a normalized path is tar1090's (its page, its files)."""
     return base == "/tar1090" or base.startswith("/tar1090/")
 
 
@@ -712,7 +712,7 @@ class Visits:
         return hashlib.sha256(self._salt + addr.encode() + b"|" + ua.encode()).hexdigest()[:16]
 
     def record(self, method, path, headers):
-        """One public request. `path` is already normalised."""
+        """One public request. `path` is already normalized."""
         is_app = headers.get(APP_HEADER) is not None
         is_page = method == "GET" and path in PAGE_PATHS
         if not (is_app or is_page):

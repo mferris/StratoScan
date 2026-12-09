@@ -354,8 +354,8 @@ def rewrite_readsb_location(lat, lon):
 
     /etc/default/readsb is shell-sourced by root, so this is a command
     execution sink: anything injected here runs as root at boot. The file is
-    tokenised with shlex, only the lat/lon tokens are substituted, values are
-    re-serialised from validated floats (the caller's bytes never reach the
+    tokenized with shlex, only the lat/lon tokens are substituted, values are
+    re-serialized from validated floats (the caller's bytes never reach the
     file), and the result is refused if any token looks like it could break
     out of its quoting.
     """
@@ -408,7 +408,7 @@ def rewrite_readsb_location(lat, lon):
 def strip_readsb_location(text):
     """`text` (an /etc/default/readsb) with every --lat/--lon option removed.
 
-    Same tokenise-and-reserialise discipline as rewrite_readsb_location: this
+    Same tokenize-and-reserialize discipline as rewrite_readsb_location: this
     file is shell-sourced by root. readsb runs fine with no position; the
     page then simply has no home to draw a map around until one is set.
     """
@@ -681,7 +681,7 @@ def connectivity_ok():
 # GATEWAY_POLL_S. Two answers count, and only these:
 #   - a ping, sent out of wlan0 (-I), so a unit with Ethernet plugged in
 #     tests the link it just joined and not the cable;
-#   - the router's entry in wlan0's neighbour table reaching REACHABLE,
+#   - the router's entry in wlan0's neighbor table reaching REACHABLE,
 #     which needs the router to have answered the kernel's own ARP question
 #     (the pings ask it): a router that drops pings but is there.
 # NetworkManager's CONNECTIVITY is not asked. Nothing here sets a checking
@@ -1682,7 +1682,7 @@ def v_country(v):
 
 def list_timezones():
     # run() returns BYTES. Forgetting that produced a list of b"..." here and
-    # a dict of bytes in get_locale(), which json.dumps cannot serialise -- so
+    # a dict of bytes in get_locale(), which json.dumps cannot serialize -- so
     # the handler raised while building its reply and the caller saw an empty
     # response with nothing in the journal to explain it.
     out = run(["timedatectl", "list-timezones"], timeout=15)
@@ -2147,7 +2147,7 @@ def set_location(lat, lon, address=None, source=None):
     in the same file, and never with an address, since one place cannot
     have come from both."""
     # Null Island. A real receiver is never at exactly 0,0, and accepting it
-    # silently centres the radar in the Gulf of Guinea with no clue why.
+    # silently centers the radar in the Gulf of Guinea with no clue why.
     if v_lat(lat) == 0.0 and v_lon(lon) == 0.0:
         raise Err("lat_out_of_range", "0,0 looks like an unset location")
     lat, lon = v_lat(lat), v_lon(lon)
@@ -3193,7 +3193,7 @@ class Server(socketserver.ThreadingUnixStreamServer):
 
 
 def ensure_claim_code():
-    """Regenerate the code that authorises first-time setup.
+    """Regenerate the code that authorizes first-time setup.
 
     Written on every start, so an unclaimed device that has been power-cycled
     gets a fresh one. It is deliberately NOT served over HTTP: behind

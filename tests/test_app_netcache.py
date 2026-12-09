@@ -10,7 +10,7 @@ on a miss it asks adsb.lol itself, as before. A disc is about 400 KB, so the pho
 the relay sends only the aircraft in it.
 
 The relay refuses a disc that is not on its lattice, so the app's lattice
-(ios/Shared/NetLattice.swift) must land on the same centres as the relay's
+(ios/Shared/NetLattice.swift) must land on the same centers as the relay's
 and the unit's. Where swiftc is installed this compiles that file and checks
 it against the unit's lattice (deploy/network-compare.py), which
 tests/test_network_around.py checks against the relay's answers.
@@ -80,7 +80,7 @@ else:
         check(r == [str(nc.LATTICE_ROWS), "%.4f" % nc.LATTICE_ROW_STEP, "%.4f" % nc.LATTICE_SPACING_NM],
               "the same %s rows, row step and spacing as the unit and the relay" % r[0])
         want_c = [["%.4f" % v for v in nc.lattice_centre(lat, lon)] for lat, lon in POINTS]
-        check(cs[:len(POINTS)] == want_c, "the same lattice centre as the unit for %d points across the globe" % len(POINTS))
+        check(cs[:len(POINTS)] == want_c, "the same lattice center as the unit for %d points across the globe" % len(POINTS))
         check(cs[len(POINTS):] == [["%.4f" % v for v in k[1]] for k in KNOWN],
               "and the relay's own answers (relay/src/netcache.js), RDU's among them")
         want_h = []
@@ -92,7 +92,7 @@ else:
         check(any(h != ["none"] for h in hs) and any(h == ["none"] for h in hs), "some views fit one disc and some don't")
         for (lat, lon), w in zip([(35.8776, -78.7875), (60.2, 24.9), (-1.3, 36.8)], ws):
             py = ["%.4f,%.4f" % (c[1], c[2]) for c in nc.lattice_centres(lat, lon, 700)[:8]]
-            check(w == py, "the nearest centres round (%s, %s), in the unit's order" % (lat, lon))
+            check(w == py, "the nearest centers round (%s, %s), in the unit's order" % (lat, lon))
     shutil.rmtree(work, ignore_errors=True)
 
 # ---- the feed asks the relay first, and only what it can answer ----------------

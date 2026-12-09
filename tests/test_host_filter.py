@@ -199,7 +199,7 @@ check(verdict(src="fe80::1", dst="ff02::1", proto="ipv6-icmp") == "accept", "rou
 check(verdict(src="fe80::1", dst="ff02::1:ff00:50", proto="ipv6-icmp") == "accept"
       and verdict(src="::", dst="ff02::1:ff00:50", proto="ipv6-icmp") == "accept"
       and verdict(src=GLOBAL6, dst=RADAR6, proto="ipv6-icmp") == "accept",
-      "neighbour discovery, from a link-local, an unspecified (address check) or a global source")
+      "neighbor discovery, from a link-local, an unspecified (address check) or a global source")
 check(verdict(src=GLOBAL6, state="invalid", proto="ipv6-icmp") == "accept", "ICMPv6 always: ping and path MTU as well")
 check(verdict(src="fe80::1", dst=RADAR_LL, proto="udp", sport=547, dport=546) == "accept"
       and verdict(src=GLOBAL6, dst=RADAR_LL, proto="udp", sport=547, dport=546) == "accept",

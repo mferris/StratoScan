@@ -136,7 +136,7 @@ else if (check=="trim_screws_pass") {
       translate([screw_r*cos(a), screw_r*sin(a), -10]) cylinder(d=3.2, h=30); }
   }
 }
-// The pocket in the outer face for a plug's moulding (2026-10-29: 14 x 10 and
+// The pocket in the outer face for a plug's molding (2026-10-29: 14 x 10 and
 // 1.4 deep round the trigger board's socket; it was the old connector's,
 // 2 mm deep): open to usbc_recess_d from the outer face over its whole
 // footprint (a probe there meets no plate)...
@@ -516,7 +516,7 @@ else if (check=="usbc_open") {            // positive control
 }
 
 // The holes for the trigger board mount's two inserts sit 24 mm apart since
-// 2026-10-29, outside the moulding's pocket. (They were screw holes 16.5 mm
+// 2026-10-29, outside the molding's pocket. (They were screw holes 16.5 mm
 // apart, for the old connector, with 1.6 mm of plate between them and its
 // window.) Grow the pocket by 1.6 mm all round and the insert holes must
 // still miss it: at least 1.6 mm of plate, four perimeters at a 0.4 mm
@@ -697,7 +697,7 @@ else if (check=="plinth_lip_kept") {
 else if (check=="rib_slopes_present") {
   intersection() { ribs(); rib_probe(0.3, 1.3, -2, -1); }
 }
-// And it stops short of the edge: under the outer half millimetre is air, the
+// And it stops short of the edge: under the outer half millimeter is air, the
 // shadow line that keeps the rings looking square. A full 45-degree slope
 // fills it. Fixed numbers, not rib_lip's: a lip of 0 must fail, not shrink the
 // probe to nothing.
@@ -1016,10 +1016,10 @@ if (check=="usbc_bridge_steps_held") intersection() {
 if (check=="power_plug_reaches")      intersection() { power_plug_probe(); union() { back_plate(); power_trigger_mount_placed(); } }
 // ...and the same probe, moved 6 mm up, stops on the plate.
 if (check=="power_plug_probe_works")  intersection() { translate([0, 6, 0]) power_plug_probe(); back_plate(); }
-// So does a moulding the size the pocket is drawn for (2026-10-29): 13.4 x
+// So does a molding the size the pocket is drawn for (2026-10-29): 13.4 x
 // 9.4, the pocket less 0.3 a side, from outside down to the socket's face,
 // meets no plate, no mount and no insert. Until then the socket's face was at
-// the plate's inner face, and a moulding had to go through the web to it.
+// the plate's inner face, and a molding had to go through the web to it.
 // The control: one 1 mm bigger than the pocket each way stops on the outer
 // face.
 module pwr_moulding_probe(w, h) {
@@ -1038,7 +1038,7 @@ if (check=="power_m3_pass")           intersection() { power_m3_probe(head = fal
 // ...each goes 2.5 mm into its insert (this control finds them there)...
 if (check=="power_m3_bite")           intersection() { power_m3_probe(head = false); power_insert_probe(insert_hole_dia); }
 // ...and nothing of a screw or an insert comes out past the plate's outer
-// face, where it could catch a moulding or the stand.
+// face, where it could catch a molding or the stand.
 if (check=="power_m3_inside_plate")   intersection() { union() { power_m3_probe(); power_insert_probe(); } translate([0, 0, -back_plate_t - 50]) cylinder(r = 150, h = 50); }
 // The heads, on the ears, stay under the speaker beside the window (its
 // corner comes down to 8 mm from the plate).
@@ -1443,7 +1443,7 @@ if (check=="routes_port_20mm_from_coax") intersection() {
   translate([0, 0, 0.01]) linear_extrude(height = shell_depth - lip_height) pi_usbc_port2d(lead_coax_gap);
   coax_probe();
 }
-// ...which it would not with a straight plug, its moulding 20 mm long, in the
+// ...which it would not with a straight plug, its molding 20 mm long, in the
 // port: the pigtail's right-angle plug is what makes room for it (the control).
 if (check=="routes_port_probe_works") intersection() {
   translate([0, 0, 0.01]) linear_extrude(height = shell_depth - lip_height) pi_usbc_port2d(lead_coax_gap, out = 20);
@@ -1538,7 +1538,7 @@ module plate_holes_but_label() {
 if (check=="usbc_label_clear_of_holes") intersection() { usbc_label_probe(); plate_holes_but_label(); }
 if (check=="usbc_label_probe_works")    intersection() { usbc_label_probe(-12); plate_holes_but_label(); }
 
-// ---- the label in a second colour (2026-10-31) ----
+// ---- the label in a second color (2026-10-31) ----
 // back_plate_text.stl is the engraving's fill, on filament 2 in
 // back_plate_twotone.3mf, in the plate's own frame. It meets the plate face
 // to face. No overlap: where the lettering is, there is no plate...
@@ -1594,7 +1594,7 @@ front_rail_z = shell_depth/2 + arm_gap/2 - retain_clear - retain_w;   // 39, its
 rear_rail_z  = shell_depth/2 - arm_gap/2 + retain_clear;              // 18
 // The slope is there: just below the front rail, by the wall, is solid...
 if (check=="rail_slope_present")    intersection() { shell(); rail_probe(front_rail_z, 0.3, 1.3, -2, -1); }
-// ...and it stops short of the edge: under the rail's outer half millimetre
+// ...and it stops short of the edge: under the rail's outer half millimeter
 // is air, the shadow line. Fixed numbers, so that a lip of 0 fails.
 if (check=="rail_lip_kept")         intersection() { shell(); rail_probe(front_rail_z, retain_h - 0.55, retain_h - 0.05, -0.45, -0.05); }
 // The rear rail is still square: under it, across its width, is air. The

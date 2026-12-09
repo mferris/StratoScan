@@ -1,6 +1,6 @@
 # Kitten enclosure — two-tone
 
-The round display as a cat's face, in two colours: black stand, **white paws
+The round display as a cat's face, in two colors: black stand, **white paws
 with black toes**, and a **black tail with a white tip**. Ears, whisker-dot
 speaker grilles, and a stand with paws and a curled tail. The bezel is the
 retro case's plain ring (since 2026-12-05; [below](#the-trim-has-no-nose-2026-12-05)).
@@ -14,38 +14,38 @@ validated: the 203.34mm round panel, the Pi's 58×49 standoff pattern, the two
 bulkheads. Only the shape is new, so the two cases are interchangeable on the
 same hardware.
 
-This began as a fork of a single-colour kitten design, which has since been
+This began as a fork of a single-color kitten design, which has since been
 removed — the paws and tail here are about 15% larger than they were in it,
-because at two colours they stop being a silhouette detail and become the
+because at two colors they stop being a silhouette detail and become the
 thing the eye lands on. `stand.stl` is the whole stand as one piece if you
 want it in a single filament.
 
 ## Parts
 
-The head is one colour, or two with its inner ears in a second colour
-([below](#the-inner-ears-in-a-second-colour)):
+The head is one color, or two with its inner ears in a second color
+([below](#the-inner-ears-in-a-second-color)):
 
-| part | colour | what it is |
+| part | color | what it is |
 |---|---|---|
 | `shell` | black | the head — body cylinder plus two ears, and all the internals |
-| `kitten-head-twotone.3mf` | black + a contrast | the same head with the dish in each ear lined in a second colour: one object, `shell_head` (the head less the lining) on filament 1 and `shell_inner_ears` (the lining) on filament 2, built by `make-3mf.py`. Prints back down, as `shell` does |
-| `front_trim` | black, or any colour | the face's bezel ring, with eight screw holes: the retro case's ring exactly, no nose or whisker grooves since 2026-12-05 ([below](#the-trim-has-no-nose-2026-12-05)). Prints face down, no support. `front_trim.stl` is exported as the retro's is, rabbet down and face up, so turn it over in the slicer |
+| `kitten-head-twotone.3mf` | black + a contrast | the same head with the dish in each ear lined in a second color: one object, `shell_head` (the head less the lining) on filament 1 and `shell_inner_ears` (the lining) on filament 2, built by `make-3mf.py`. Prints back down, as `shell` does |
+| `front_trim` | black, or any color | the face's bezel ring, with eight screw holes: the retro case's ring exactly, no nose or whisker grooves since 2026-12-05 ([below](#the-trim-has-no-nose-2026-12-05)). Prints face down, no support. `front_trim.stl` is exported as the retro's is, rabbet down and face up, so turn it over in the slicer |
 | `retainer` | — | ring behind the glass (identical to the retro part), keyed so it goes in only one way: its relief at the bottom, over the gap in the shelf ([below](#so-does-the-retainer)). `retainer.stl` is glass face down, the way it prints |
-| `back_plate` | black | removable back — locating lip, vents, the trigger board's USB-C window with a pocket for the plug's moulding and two insert holes for its mount, the charger it needs engraved above it, the antenna mount's bolt holes and cable hole, two insert bosses for the regulator's tray, ten cable-tie bridges for its leads and the coax, and two low curbs that keep the slack of the pigtail and the coax on their own sides; identical to the retro part. Prints outer face down, supports off |
-| `back_plate_twotone.3mf` | black + a contrast | the same plate with its charger label in a second colour: one object, the plate on filament 1 and the lettering (`back_plate_text`) on filament 2, built by `make-cover-3mf.py`; identical to the retro part ([below](#the-power-fix-the-charger-plugs-into-the-trigger-board)) |
+| `back_plate` | black | removable back — locating lip, vents, the trigger board's USB-C window with a pocket for the plug's molding and two insert holes for its mount, the charger it needs engraved above it, the antenna mount's bolt holes and cable hole, two insert bosses for the regulator's tray, ten cable-tie bridges for its leads and the coax, and two low curbs that keep the slack of the pigtail and the coax on their own sides; identical to the retro part. Prints outer face down, supports off |
+| `back_plate_twotone.3mf` | black + a contrast | the same plate with its charger label in a second color: one object, the plate on filament 1 and the lettering (`back_plate_text`) on filament 2, built by `make-cover-3mf.py`; identical to the retro part ([below](#the-power-fix-the-charger-plugs-into-the-trigger-board)) |
 | `antenna_mount` | black | bolt-on arm carrying the antenna socket |
 | `antenna_mount_sma` | alternative mount: same flange, arm and counter-tilt, ending in a panel-mount SMA jack instead of a socket cut for one antenna's base |
 | `antenna_mount_twin_8`, `antenna_mount_twin_11` | **the one to print for the FlyCatcher:** same flange and three bolts, ending in a crossbar with two SMA jacks 80 mm apart, for the 1090 and 978 MHz whips; counter-tilted so both stand vertical with their hinges straight. Two styles, for jumpers whose bulkhead body is an 8 mm hex or an 11 mm hex; two parts each, this body and the cover below (`antenna_mount_twin` is whichever `ant_twin_jack_af` names) |
 | `antenna_mount_twin_cover_8`, `antenna_mount_twin_cover_11` | the 3 mm cover that closes the twin body's cable channel, on five M2 screws, with each side's frequency engraved in it (`twin_assembled` and `twin_assembled_11` show both parts on the plate, for pictures only) |
-| `test_lettering_plate.3mf`, `test_lettering_cover.3mf` | black + a contrast | two-colour test coupons, a 1.2 mm slice of the plate's and the cover's faces round their lettering, about 11 minutes each, identical to the retro's ([below](#lettering-in-two-colours-print-settings)) |
+| `test_lettering_plate.3mf`, `test_lettering_cover.3mf` | black + a contrast | two-color test coupons, a 1.2 mm slice of the plate's and the cover's faces round their lettering, about 11 minutes each, identical to the retro's ([below](#lettering-in-two-colors-print-settings)) |
 | `usbc_gauge` | — | test coupon: a 36 × 18 mm piece of the back plate round the USB-C window, exactly the plate's, to try the charger's plug in the trigger board before printing a plate |
 | `power_trigger_mount` | — | the power fix's 12 V trigger board's mount, with the board's socket through the USB-C window ([below](#the-power-fix-the-charger-plugs-into-the-trigger-board)); identical to the retro part |
 | `power_trigger_stop` | — | the block behind the trigger board in its mount, on two M2 screws, keyed so it goes in only the right way round; identical to the retro part. Print three: one for the trial fit on `usbc_gauge`, one for the plate and a spare. Its crush ribs are spent once squeezed, so a stop that comes out is never fitted again |
 | `power_regulator_tray` | — | the power fix's 5 V regulator's tray, screwed to two insert bosses at its one place across the bottom of the plate's inner face, a saddle with a cable-tie slot at each open end for the leads, `OUT` and `IN` engraved at its two ends, and a tie groove under each half of its floor (since 2026-10-29); identical to the retro part. Prints floor down, supports off |
 
-The stand is split into five bodies, one per colour region:
+The stand is split into five bodies, one per color region:
 
-| part | colour | what it is |
+| part | color | what it is |
 |---|---|---|
 | `stand_body` | **black** | plinth, cradle arms, keel, and a clip beside the tail's root for the charger's cable ([below](#the-stand-holds-the-chargers-cable)) |
 | `stand_paws` | **white** | both foot pads |
@@ -54,13 +54,13 @@ The stand is split into five bodies, one per colour region:
 
 `kitten-stand-twotone.3mf` is all six of the above in one project file with
 the filaments already assigned — the easiest way in, and the one that avoids
-the multi-lump selection problem described under *Printing it in two colours*.
+the multi-lump selection problem described under *Printing it in two colors*.
 | `stand_tail` | **black** | the tail from root to the white tip |
 | `stand_tail_tip` | **white** | the flicked-up end |
 
 `stand` is the whole stand as one piece, the same shape in a single
-filament — useful if you are not printing in two colours, and it is also the
-reference the five coloured parts are checked against.
+filament — useful if you are not printing in two colors, and it is also the
+reference the five colored parts are checked against.
 
 ## The back comes off, and carries the antenna
 
@@ -74,9 +74,9 @@ ring, and lean back by the same 18°. That is checked rather than asserted:
 exported from each design, the two back plates are 15,410 facets that compare
 equal as sets — the same solid, differing only in triangle order.
 
-A rib on the inner face drops into the bore so the plate lands centred and
+A rib on the inner face drops into the bore so the plate lands centered and
 square and holds itself there while the screws go in, with a 1.2mm chamfer on
-its outer top edge so it finds its own centre. It is eight arcs rather than a
+its outer top edge so it finds its own center. It is eight arcs rather than a
 ring: the insert posts span r=102.2–111.2 against a bore wall at
 r=108.7–111.7, so they straddle the wall and a continuous ring would run
 through all eight. Three checks hold it — `lip_present` as a positive
@@ -87,7 +87,7 @@ The two cable glands are gone, replaced by a single USB-C opening; the
 antenna's coax comes in through the mount's own bore instead. **Since
 2026-10-29 the opening is the 12 V trigger board's own**: a window the shape
 of its socket, a 14 × 10 mm pocket round it in the outer face for the plug's
-moulding, and two insert holes for the board's mount (see the power fix,
+molding, and two insert holes for the board's mount (see the power fix,
 below). It took a panel-mount USB-C extension until then, in an 11 × 8 mm
 window with two M3 holes 16.5 mm apart; that extension doesn't fit this
 plate. Print `usbc_gauge`, the 36 × 18 mm piece of the plate round the
@@ -101,7 +101,7 @@ vertical for clearance, not looks: at 0° one boss reaches y=106.5, into the
 locating lip at 106.3.
 
 The upper vent moved from y=+68 to y=−68. The mount's flange is a 40mm disc
-centred at y=88 (y=81 since 2026-10-07), so at +68 the grille sat underneath it from y=68 to y=81,
+centered at y=88 (y=81 since 2026-10-07), so at +68 the grille sat underneath it from y=68 to y=81,
 venting into the back of a solid disc — which is what prompted this.
 `vents_clear_of_mount` holds the new position, and `vents_were_under_mount`
 is its paired control, finding the overlap the old one had (487 mm³ with the
@@ -112,7 +112,7 @@ regulator's tray's now (see the retro case's README,
 It keeps its 19 holes, so the same area of intake, but 22 mm higher, so its
 air has that much less height to rise through the head, and nothing now lets
 air in below the regulator. The nearest holes of the two vents are 10.1 mm
-apart, centre to centre, 7 mm of plate between them. The Pi's temperatures
+apart, center to center, 7 mm of plate between them. The Pi's temperatures
 were measured with the vent at the bottom: measure them, and the regulator's,
 again once a unit is built this way. The 12 V pair crosses the low vent on
 the decks of two tie bridges, 4.4 mm off the plate, so its holes stay open.
@@ -214,7 +214,7 @@ only print face up, and then its inner band, the part that presses on the
 glass, started 1.62 mm up over support. That support could not be got off
 the printed trim. So the kitten face moved off the trim: `front_trim` is now
 the retro case's ring exactly, with all eight screws, and prints face down,
-flat on the bed, with nothing to support. Print it in a colour of its own if
+flat on the bed, with nothing to support. Print it in a color of its own if
 you like. The old design is in git history.
 
 ## Less support inside the head
@@ -284,19 +284,19 @@ behind the two in the ears all the way down to the collar (the old head lacks
 1,554 mm³ of it). `post_wall_probe_works` is its control: the same probe
 behind the 90° post, which always stood on wall, finds it (160 mm³).
 
-## The inner ears in a second colour
+## The inner ears in a second color
 
 Since 2026-11-01 the head can be printed with its inner ears in a second
-colour. The dish in each ear's front, 2 mm deep and 10 mm in from the ear's
+color. The dish in each ear's front, 2 mm deep and 10 mm in from the ear's
 edge, is exactly as it was (`inner_ear_recess()`); what changes is the
 plastic round it. `shell_inner_ears` lines the dish's floor with 1.0 mm,
 five 0.2 mm layers, and its walls with 0.9 mm, two lines, round its outline
 and along the arc where it meets the face. It is cut out of the head's own
 material, so `shell_head` and `shell_inner_ears` meet face to face, with no
 overlap and no gap, and together are `shell` exactly. Looking into an ear you
-see only the second colour; on the face, the walls' liner shows as a 0.9 mm
+see only the second color; on the face, the walls' liner shows as a 0.9 mm
 outline round each dish's opening. `shell.stl` is unchanged, the head in one
-colour.
+color.
 
 Under the floor's liner, at z 58, at least 5 mm of the head is left before
 the ears' tented hollows (they come no higher than z 53). Along the arc the
@@ -306,9 +306,9 @@ screws and the posts below.
 
 **Printing it.** Open `kitten-head-twotone.3mf`: the head is on filament 1
 and the lining on filament 2, already assigned, so pick the inner ears'
-colour for filament 2. Print it back down with the head's usual support
+color for filament 2. Print it back down with the head's usual support
 (tree supports at 30°). The lining is in the last 15 layers only, from
-z 58 to 61: those layers print in both colours, one change per layer after the
+z 58 to 61: those layers print in both colors, one change per layer after the
 first, 14 in all, and
 every layer below them in filament 1 alone.
 Sliced in Bambu Studio 2.08 for an H2D (two 0.4 mm nozzles, 0.20 mm
@@ -319,13 +319,13 @@ the head and the prime tower sit on the plate.
 
 | | time | filament 1 | filament 2 | changes |
 |---|---|---|---|---|
-| `shell.stl`, one colour | about 7 h 55 min | about 193 g | — | — |
+| `shell.stl`, one color | about 7 h 55 min | about 193 g | — | — |
 | `kitten-head-twotone.3mf`, H2D | about 8 h 18 min | about 196 g | about 3.5 g | 14 nozzle changes |
 | `kitten-head-twotone.3mf`, X1C (one nozzle, AMS) | about 8 h 29 min | about 192 g | about 7.6 g | 14 filament changes |
 
 On the H2D each filament has a nozzle of its own, so a change is a nozzle
 swap, with no filament cut or flushed; the 3 g more of filament 1 is the
-prime tower, and the print takes about 20 minutes longer than in one colour. On a
+prime tower, and the print takes about 20 minutes longer than in one color. On a
 printer with one nozzle each change is a full filament swap, with about 4 g
 of filament 2 purged over the 14 of them; the X1C slice needed the prime
 tower off to fit the head on its 256 mm bed.
@@ -343,7 +343,7 @@ walls on a floor only 0.2 mm thick leave a gap, 1,431 mm³), `recess_grown_probe
 `hollow_probe_works` (the liner lowered 4 mm more meets the hollows) and
 `liner_present`.
 
-## Printing it in two colours
+## Printing it in two colors
 
 The five stand bodies share one coordinate frame, so they occupy their true
 positions relative to each other. That gives you two routes:
@@ -357,16 +357,16 @@ That file exists because loading the STLs separately does not work well, for
 a reason that is not obvious. Three of the bodies are physically several
 disconnected lumps: two paws, two clumps of toes, and eight separate claws,
 because that is what the shapes are. Slicers split a multi-lump mesh into
-separate parts on import, so picking a filament for "the claws" colours **one
+separate parts on import, so picking a filament for "the claws" colors **one
 claw** and leaves the other seven — which looks like the tool ignoring you.
 There is no way to fix that from the STL side; eight claws cannot be one
 connected lump. So the assignment lives in the project file instead.
 
 The filament slots are 1 for the black (body, toes, tail) and 2 for the white
 (paws, tail tip and claws). The claws had slot 3 to themselves until
-2026-10-29, so they could be a third colour; on the paws' white the print
+2026-10-29, so they could be a third color; on the paws' white the print
 needs one filament change fewer in each of the 29 layers they are in. For a
-third colour, pick another filament for them in the slicer, or set
+third color, pick another filament for them in the slicer, or set
 `stand_claws` to 3 in `make-3mf.py`. Change any of them in the slicer.
 
 If you would rather load the STLs by hand anyway: load the first, then "add
@@ -399,17 +399,17 @@ faces.
 The bodies deliberately interfere by 0.3mm (`colour_overlap`) along every
 seam, and the first version of this design got that exactly backwards.
 
-Cutting each part with the precise shape of its neighbour is the tidy answer
+Cutting each part with the precise shape of its neighbor is the tidy answer
 and it is the broken one. It produces a perfect partition — zero shared
 volume — while leaving the two bodies sharing a *surface* at identical
 coordinates. No renderer can decide which of two faces at the same depth is
-in front, so the slicer stipples the seam with the other colour: a white paw
+in front, so the slicer stipples the seam with the other color: a white paw
 arrives speckled black, worst over the buried half of the paw where the
 shared area is largest.
 
 So each part is cut with a slightly inset copy of whatever takes precedence
 over it, leaving a thin shell of shared material instead of a shared surface.
-Nothing is coplanar, and the colour boundary moves by at most 0.15mm — a
+Nothing is coplanar, and the color boundary moves by at most 0.15mm — a
 fifth of a nozzle width, so which body a slicer awards the shell to cannot be
 seen in the print.
 
@@ -419,7 +419,7 @@ and an overlap of identical skin is the very coincidence being avoided.
 There the tip is grown rather than the body shrunk, so over the shared
 stretch the white tip sits 0.15mm proud of the black tail it continues.
 
-## Where the colour goes, and why
+## Where the color goes, and why
 
 - **Paws white, toes black.** The toes are the detail that makes a paw read
   as a paw, and they are small — they need the contrast more than the pad
@@ -482,12 +482,12 @@ that and they silently render at OpenSCAD's defaults, showing a faceting the
 exported mesh does not have — or, worse, validating geometry that is not what
 gets printed.
 
-## Lettering in two colours: print settings
+## Lettering in two colors: print settings
 
 The back plate's charger label, the twin antenna covers' frequencies and the
-Retro with Dials' control arc are inlaid in a second colour, and each part
+Retro with Dials' control arc are inlaid in a second color, and each part
 prints face down, so its letters are its first three layers (2026-10-31).
-The first two-colour arc printed with broken letters: SCREEN's C almost gone,
+The first two-color arc printed with broken letters: SCREEN's C almost gone,
 STATUS's S half there, and a pale ring round each word. Its strokes were
 0.5 mm wide, about one first-layer line, and Bambu Studio's default classic
 walls leave out a stroke too narrow for two of them. Sliced with the
@@ -524,12 +524,12 @@ OUT and IN) is drawn in one small stroke font built into the design,
 `gorton_text()`, in the manner of the engraving on 1950s and 60s radar and
 avionics panels: the capitals a pantograph engraver cut with a round cutter
 following a brass template (Gorton's, and the Leroy and MIL-STD-130
-lettering like it). Each letter is a few centre lines, straight or arcs,
+lettering like it). Each letter is a few center lines, straight or arcs,
 swept with a round pen, so every stroke is the same width with round ends
 and joins; the capitals are plain and a little narrow, the C and G open, the
 R's leg straight, the letters spaced wide and the words about one letter's
 width apart (2.4 mm; until 2026-11-01 a word space was twice that, and the
-plate's two halves of each line read as separate labels). The centre lines are drawn in
+plate's two halves of each line read as separate labels). The center lines are drawn in
 the design, not taken from a font, and only the characters the cases use
 exist: A B C D E G H I M N O P R S T U V W Z, 0 1 2 7 8 9 and the hyphen.
 The frequencies' unit is engraved MHZ, in capitals like the rest, and its
@@ -574,8 +574,8 @@ run `tests/test_enclosure_core.py`: check 13 measures every lettering and
 the whole alphabet, strokes 0.7 mm or more and openings 0.8 mm or more, and
 fails anything smaller. The checks in each folder then say whether the
 words still fit their faces. To letter something new, `gorton_text(s, h,
-pen, track)` draws it centred; a character it does not know draws nothing,
-so add its centre lines to `gorton_glyph()` first.
+pen, track)` draws it centered; a character it does not know draws nothing,
+so add its center lines to `gorton_glyph()` first.
 
 The settings, with their names in Bambu Studio 2.08 and the keys in its own
 profiles. Set the first three on the object (right-click it in the object
@@ -596,10 +596,10 @@ the face on the plate, in the print settings; the 3MF does not set them.
 
 What slicing with Bambu Studio 2.08's command line showed:
 
-- Bambu Studio honours the first three settings per object. With Arachne
+- Bambu Studio honors the first three settings per object. With Arachne
   alone, the old cover's first layer laid down much more of its lettering.
 - Elephant-foot compensation acts only on a part's outside edge, not on the
-  edge the two colours share. Sliced with it at 0.15 and at 0, the
+  edge the two colors share. Sliced with it at 0.15 and at 0, the
   lettering's first layer came out the same, and only the face's outline
   grew 0.15 mm a side. It is off so the face's edge prints true.
 - Set per object, first-layer line width and speed did nothing. They work
@@ -611,7 +611,7 @@ What slicing with Bambu Studio 2.08's command line showed:
 - The slow first layer and the Z-hop keep the nozzle from catching the
   first layer's edges. The gouge beside the SCREEN hole on the first arc
   looks like that kind of drag. Wet ASA strings and blobs on those travels.
-- The prime tower takes each colour change's purge, three changes on the
+- The prime tower takes each color change's purge, three changes on the
   way up and one back to filament 1, off the part.
 
 ## The power fix: the charger plugs into the trigger board
@@ -619,7 +619,7 @@ What slicing with Bambu Studio 2.08's command line showed:
 The same three parts as the retro case, since they fit the shared back plate.
 Since 2026-10-29 the 12 V trigger board's socket goes through the plate: the
 board's front edge bears on the plate's inner face, its socket goes out
-through a window its own shape, and a plug's moulding goes into the pocket
+through a window its own shape, and a plug's molding goes into the pocket
 round it to meet the socket, so the plug goes fully home.
 `power_trigger_mount` holds the board there, on two M3 × 8 button-head
 screws from inside the case into two M3 × 3 inserts in the plate, with two
@@ -638,14 +638,14 @@ prints as a bridge in two steps, which you can see in the pocket: a slot
 right across it, then the window's rectangle, then the window; slice with
 counterbore hole bridging off, the default. Above the pocket the plate says
 which charger the board needs, `USB-C PD 12V 27W`, engraved in its outer
-face so it reads from behind the case. For the label in a second colour
+face so it reads from behind the case. For the label in a second color
 (since 2026-10-31), print `back_plate_twotone.3mf` instead of
 `back_plate.stl`: one object, the plate on filament 1 and the lettering on
-filament 2, which wants a colour that stands out from the plate's. Supports
-off, outer face down as always; the colours change only in the first three
+filament 2, which wants a color that stands out from the plate's. Supports
+off, outer face down as always; the colors change only in the first three
 layers, 0.6 mm, the lettering filling the engraving exactly (the retro
 README has the slice; the settings and a ten-minute coupon are in
-[lettering in two colours](#lettering-in-two-colours-print-settings)). `power_regulator_tray` holds
+[lettering in two colors](#lettering-in-two-colors-print-settings)). `power_regulator_tray` holds
 the 5 V regulator at its one place across the bottom of the plate's inner
 face (since 2026-10-29), screwed down with two M3 × 8 button-head screws
 into M3 × 5 inserts in two bosses on the plate, with a saddle and a cable-tie
@@ -667,7 +667,7 @@ and the speaker, to the FlyCatcher's SMA jacks. Every power lead is 20 mm
 or more from the coax and the SMA plugs but at one place, the Pi's own: its
 USB-C socket is 11 mm from the FlyCatcher's right-hand edge, so the
 pigtail's plug and its drop to the plate, 3 to 4 cm of cable, come within
-20 mm of where an SMA plug could be, the plug's moulding 8 mm from it.
+20 mm of where an SMA plug could be, the plug's molding 8 mm from it.
 Fitting, sizes and checks are in the retro case's README
 ([The power fix](../Retro%20Radar%20Enclosure/README.md#the-power-fix-the-charger-plugs-into-the-trigger-board)
 and [The regulator's place](../Retro%20Radar%20Enclosure/README.md#the-regulators-place)),
@@ -733,7 +733,7 @@ Every screw that gets undone goes into a brass M3 heat-set insert. The holes are
 | Twin antenna mount's cover | 5 | M2 × 3 | M2 × 6 | 3.0 mm holes in the cover seat (for a 3.2 mm knurl; 3.2 if the kit's inserts are the 3.5 mm kind — measure them). Counterbored 4.4 × 1.5 mm from the outer face, as on the retro case, so the cap heads stand about 0.5 mm proud |
 | Speaker bosses (optional) | 8 | M2 × 3 | M2 × 6 | The 2.6 mm pilot takes the speaker's self-tapping screws; drill it to 3.0 for an M2 insert |
 
-**The front posts are new.** They used to be only 2 mm tall: an insert sat in 2 mm of plastic with open air under it and the wall on one side only (measured: a third of the ring round it was solid). Now each post hangs 8 mm below the shelf, merged into the wall, with a 45° cone under it that lands on the wall below. The two at 45° and 135° are inside the ears' openings, where until 2026-10-29 the wall was cut away below the shelf, so they hung free from it; the wall now stands under them too ([above](#the-ears-tented-tops-and-wall-under-the-two-posts-in-them)). Not quite all of each cone is on the wall, though (2026-10-30): it is centred 2 mm inside the bore, so it meets the wall only from z 46.5 up, and its lowest 1.5 mm, from its 1 mm tip at z 45, is a small island in mid-air. The slicer grows one small tree from the bed to each of the eight tips, about 0.5 cm³ of support a shell in all. Harmless so far; the retro case's README has the change a later shell print could make ([For a later shell print](../Retro%20Radar%20Enclosure/README.md#for-a-later-shell-print)). The holes are cut after the whole shell is unioned, so the speaker brackets at 0° and 180° can't fill them.
+**The front posts are new.** They used to be only 2 mm tall: an insert sat in 2 mm of plastic with open air under it and the wall on one side only (measured: a third of the ring round it was solid). Now each post hangs 8 mm below the shelf, merged into the wall, with a 45° cone under it that lands on the wall below. The two at 45° and 135° are inside the ears' openings, where until 2026-10-29 the wall was cut away below the shelf, so they hung free from it; the wall now stands under them too ([above](#the-ears-tented-tops-and-wall-under-the-two-posts-in-them)). Not quite all of each cone is on the wall, though (2026-10-30): it is centered 2 mm inside the bore, so it meets the wall only from z 46.5 up, and its lowest 1.5 mm, from its 1 mm tip at z 45, is a small island in mid-air. The slicer grows one small tree from the bed to each of the eight tips, about 0.5 cm³ of support a shell in all. Harmless so far; the retro case's README has the change a later shell print could make ([For a later shell print](../Retro%20Radar%20Enclosure/README.md#for-a-later-shell-print)). The holes are cut after the whole shell is unioned, so the speaker brackets at 0° and 180° can't fill them.
 
 - `front_inserts_surrounded` proves every front insert has a 1.75 mm ring of plastic all round it for its full length. Run against the old shell, it finds 545 mm³ missing.
 - `front_insert_holes_open` is its positive control.
@@ -769,12 +769,12 @@ The FlyCatcher has two antenna inputs, 1090 and 978 MHz, and the Nooelec bundle 
 **Printing:** body flange-down with tree supports (Bambu Support for ABS interface), as the other mounts print. The towers and bar have 6 mm corners and rounded edges, like the cases, rather than a box. The channel, slots, insert holes and jack holes all face up or sideways and need nothing; the towers' outboard ends and the bar's top edge start in mid-air, so the supports go on the face toward the case, where nobody sees the scars. Cover flat, counterbored face down, no support. ASA on a clean Engineering plate, no glue.
 
 **Fitting the cables** (cover off, body held channel-up — or the flange hanging over the bench edge, since the plugs come out of its underside). First mark the two jumpers at both ends, so they can't be swapped later: one band of heat-shrink on the 1090 one, two on the 978 one (2026-10-29).
-1. Push each plug end into the bore at the centre of the channel, straight down the arm and out through the flange — the second plug goes in beside the first cable with a wiggle. Pull each cable through beyond the bore's mouth as far as it goes once the mount has its share, about 28 cm of a 40 cm jumper (it was 10 cm until 2026-10-29). Inside the case the route takes 15 to 19 cm to the jack, depending on how low the jack is on the FlyCatcher's edge, and 2 to 3 cm more is the slack that lets the plate come back 5 cm before the plugs are undone; the rest lies in the jumpers' free run (step 5). A 30 cm jumper gives only about 18 cm: keep one only if, with the plate held 5 cm back, its plug still reaches its jack.
+1. Push each plug end into the bore at the center of the channel, straight down the arm and out through the flange — the second plug goes in beside the first cable with a wiggle. Pull each cable through beyond the bore's mouth as far as it goes once the mount has its share, about 28 cm of a 40 cm jumper (it was 10 cm until 2026-10-29). Inside the case the route takes 15 to 19 cm to the jack, depending on how low the jack is on the FlyCatcher's edge, and 2 to 3 cm more is the slack that lets the plate come back 5 cm before the plugs are undone; the rest lies in the jumpers' free run (step 5). A 30 cm jumper gives only about 18 cm: keep one only if, with the plate held 5 cm back, its plug still reaches its jack.
 2. Lay one cable along the channel to each tower. Hold the jack's hex body with the barrel pointing up its tower and slide it sideways into the open slot until it stops.
 3. Push the jack up with a fingertip through the open channel: the top of the slot is a closed pocket the hex's size, and the barrel comes through the panel when the body is in it. Washer and nut on from the top, finger tight, then a quarter turn with an 8 mm (5/16") spanner — the pocket holds the jack, so nothing inside has to be held. Don't crank it; the panel is 2 mm of ASA. Check the nuts again after a week; ASA relaxes a little.
    Set each whip so its hinge folds towards or away from the wall, not towards the other whip: that's the direction the mount is weakest, so the hinge gives before the panel does, and a folded whip then clears the other tower.
 4. Tidy the cables into the channel and fit the cover: five M2 × 6 into the M2 inserts.
-5. Pass both plugs through the plate's 13 mm hole, bolt the flange on from inside the plate with the three M3 × 8, plug 1090 and 978 into the FlyCatcher, and screw the whips on (the 1090 whip is the shorter one). Inside, tie both jumpers together at the two bridges that lead from the cable hole to the right and down the right-hand side, seen from behind, with 150 × 3.6 mm cable ties. Below the second bridge they run free down the right-hand side, between their curb and the speaker, to the FlyCatcher: fold any spare length back on itself just below the second bridge and take it into that bridge's tie, so only the planned slack runs on to the SMA plugs, on the speaker's side of the curb, never across it. Never leave the spare as a loose loop: the plate stands nearly upright, and a loop that sags below the SMA plugs comes within 20 mm of the 12 V pair at the lower right (since 2026-10-29; [the regulator's place](../Retro%20Radar%20Enclosure/README.md#the-regulators-place)). That keeps them 20 mm or more from the regulator's leads, which keep to the lower half and the left, and from the Pi's USB-C plug. For an outdoor antenna, screw its coax onto the same barrel instead, and give the coax its own strain relief within a few centimetres of the tower.
+5. Pass both plugs through the plate's 13 mm hole, bolt the flange on from inside the plate with the three M3 × 8, plug 1090 and 978 into the FlyCatcher, and screw the whips on (the 1090 whip is the shorter one). Inside, tie both jumpers together at the two bridges that lead from the cable hole to the right and down the right-hand side, seen from behind, with 150 × 3.6 mm cable ties. Below the second bridge they run free down the right-hand side, between their curb and the speaker, to the FlyCatcher: fold any spare length back on itself just below the second bridge and take it into that bridge's tie, so only the planned slack runs on to the SMA plugs, on the speaker's side of the curb, never across it. Never leave the spare as a loose loop: the plate stands nearly upright, and a loop that sags below the SMA plugs comes within 20 mm of the 12 V pair at the lower right (since 2026-10-29; [the regulator's place](../Retro%20Radar%20Enclosure/README.md#the-regulators-place)). That keeps them 20 mm or more from the regulator's leads, which keep to the lower half and the left, and from the Pi's USB-C plug. For an outdoor antenna, screw its coax onto the same barrel instead, and give the coax its own strain relief within a few centimeters of the tower.
 
 To replace a cable: back plate off, cover off, nut off, slide the jack out of its slot, pull the plug back up through the bore. The mount stays bolted to the plate.
 
@@ -802,12 +802,12 @@ Volume alone is not enough either, which is what the speckled first version
 proved: a shared surface has no volume at all. That is what
 `check-coincident.py` below is for.
 
-Alongside the fit checks on the head and cradle, the colour split adds:
+Alongside the fit checks on the head and cradle, the color split adds:
 
 - `material_lost` — must be **zero**: a region of the one-piece stand that no
-  coloured part claims. That would print as a hole.
+  colored part claims. That would print as a hole.
 - `material_gained`, `paws_vs_toes`, `body_vs_paws`, `tail_vs_tip` — must be
-  **small but non-zero**: these are the colour seams, and zero here means the
+  **small but non-zero**: these are the color seams, and zero here means the
   parts share surfaces instead of overlapping, which is the speckling bug.
   Bounded at 1500mm³, which is 0.15mm of thickness over 10,000mm² of shared
   surface — far more than these parts have.
@@ -871,7 +871,7 @@ for p in shell_head shell_inner_ears; do
            -D "part=\"$p\"" -o "$p.stl" kitten-enclosure-twotone.scad
 done
 python3 make-3mf.py   # kitten-stand-twotone.3mf from the six stand_* meshes, and kitten-head-twotone.3mf
-python3 make-cover-3mf.py   # the covers', the back plate's and the coupons' two-colour 3MFs (test check 12 fails until they are rebuilt)
+python3 make-cover-3mf.py   # the covers', the back plate's and the coupons' two-color 3MFs (test check 12 fails until they are rebuilt)
 ```
 
 **The exporter is not deterministic.** Two consecutive exports of unchanged
@@ -990,7 +990,7 @@ sited antenna saw **14 of the same sky at the same moment** -- so the ability
 to put the antenna somewhere else is worth more than any mount that holds it
 here.
 
-The counter-tilt is the part not to touch. ADS-B is vertically polarised, and
+The counter-tilt is the part not to touch. ADS-B is vertically polarized, and
 `ant_axis_frame()` is what keeps the jack vertical while the case leans back
 18 degrees in its cradle.
 

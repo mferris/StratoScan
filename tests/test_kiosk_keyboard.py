@@ -2,7 +2,7 @@
 """The radar's on-screen keyboard (2026-11-15).
 
 A radar is set up from its own round screen, WiFi password and all, so the
-page draws a keyboard. It was rows of 10, 9 and 7 small keys centred under
+page draws a keyboard. It was rows of 10, 9 and 7 small keys centered under
 each other: it tapered toward the bottom, took about half the screen's
 width, and had no quotes, brackets, comma or semicolon, so some WiFi
 passwords could not be typed on it.

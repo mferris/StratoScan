@@ -564,7 +564,7 @@ def prune_kernels(state, have=None):
     kept). Each kernel is about 190 MB on the card and nothing else removes
     them: the daily updates leave kernels to this program, and on RDU two
     were already kept by 2026-10-14. Removing an older kernel leaves the boot
-    partition alone (its hooks act only when no kernel of that flavour is
+    partition alone (its hooks act only when no kernel of that flavor is
     left), and apt is asked first, so nothing goes but those packages."""
     keep = state.get("keep_kernels")
     running = kernel_base(kernel_release())

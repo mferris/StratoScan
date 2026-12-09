@@ -474,7 +474,7 @@ def fn(start):
 cancelled = fn("func saveName() async {")
 answered = fn("func answerAirport(_ code: String?) {")
 rest = fn("private func afterName(_ mine: Int) async {")
-check("a name step still waiting when its setup is cancelled does nothing more: no location sent, the next setup not moved on",
+check("a name step still waiting when its setup is canceled does nothing more: no location sent, the next setup not moved on",
       "let mine = run" in cancelled and cancelled.count("guard mine == run else { return }") >= 1
       and "sendPhoneLocation(stillWanted:" in cancelled and "guard stillWanted() else { return false }" in rs
       and "await afterName(mine)" in cancelled

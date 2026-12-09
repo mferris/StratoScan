@@ -7,7 +7,7 @@
 // POST /fleet/tailnet/phone           the maintainer marks a phone as theirs, or not (/fleet)
 //
 // A radar built from an image made for giving (/etc/stratoscan/give) asks
-// here during first setup for a pre-authorised, single-use auth key tagged
+// here during first setup for a pre-authorized, single-use auth key tagged
 // tag:stratoscan, joins the maintainer's tailnet with it, and turns its
 // public address (Funnel) on. Nothing secret is on the radar or in the
 // image: anyone can build an image from this public code with the flag set,

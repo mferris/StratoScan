@@ -37,7 +37,7 @@ check("setPointerCapture(" not in code, "the stage never captures the pointer (t
 check("https://api.planespotters.net/pub/photos/hex/" in code, "a browser asks planespotters' API directly")
 check("dp-photo-qr" in code and "SCAN FOR THE PHOTO" in code, "the kiosk shows a QR code of the photo's page")
 check("if (!ON_DEVICE) return null;" in code, "the unit's Commons lookup is the kiosk's own")
-check("Mictronics aircraft database via tar1090-db, ODC-By 1.0" in page, "the aircraft database is credited with its licence")
+check("Mictronics aircraft database via tar1090-db, ODC-By 1.0" in page, "the aircraft database is credited with its license")
 
 print("kiosk core-only checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

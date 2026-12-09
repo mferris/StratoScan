@@ -98,7 +98,7 @@ HEX_RE = re.compile(r"^[0-9a-fA-F]{6}$")
 
 # Closed sets, not free text. Everything stored here is rendered back into the
 # page, and an attacker who reached this endpoint should not be able to park
-# arbitrary strings in it -- so an unrecognised class is dropped, not kept.
+# arbitrary strings in it -- so an unrecognized class is dropped, not kept.
 OPERATORS = ("com", "pri", "mil")
 KINDS = ("heavy", "jet", "prop", "heli", "lta", "unknown")
 COUNTERS = {"total": "t", "nearby": "n", "network": "g"}

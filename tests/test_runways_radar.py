@@ -106,7 +106,7 @@ m.build = lambda lat, lon: built.append((lat, lon))
 # ---- the question Overpass gets -------------------------------------------------
 check(m.runway_centre(*RDU) == (35.9, -78.8), "the receiver is rounded to 0.05 degrees: RDU is asked about as 35.9, -78.8")
 place(*RDU)
-check(m.needs_runways() == (35.9, -78.8), "no outlines yet: fetch them for the rounded centre")
+check(m.needs_runways() == (35.9, -78.8), "no outlines yet: fetch them for the rounded center")
 check(m.main(["offline-map.py", "ensure"]) == 0 and len(asked) == 1, "ensure asks Overpass once")
 req, timeout = asked[0]
 query = urllib.parse.parse_qs(req.data.decode())["data"][0]
@@ -122,7 +122,7 @@ check(query.startswith("[out:json][timeout:25];") and query.endswith("out body;>
 boxes = re.findall(r"\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)", query)
 s, w, n, e = (float(x) for x in boxes[0])
 check(len(boxes) == 2 and boxes[0] == boxes[1], "the same box for both")
-check(abs((s + n) / 2 - 35.9) < 1e-4 and abs((w + e) / 2 + 78.8) < 1e-4, "centred on the rounded position")
+check(abs((s + n) / 2 - 35.9) < 1e-4 and abs((w + e) / 2 + 78.8) < 1e-4, "centered on the rounded position")
 half_lat = (n - s) / 2 * 111320 / 1852
 half_lon = (e - w) / 2 * 111320 * math.cos(math.radians(35.9)) / 1852
 check(abs(half_lat - 22.5) < 0.01 and abs(half_lon - 22.5) < 0.01,
@@ -137,10 +137,10 @@ doc = json.loads(path.read_text(encoding="utf-8"))
 check(doc["type"] == "FeatureCollection" and doc["features"] == FEATURES,
       "index.html's overpassToGeoJSON: lines with aeroway and ref (empty when untagged); a way with one known point, "
       "an apron and an untagged way left out")
-check(doc["centre"] == [35.9, -78.8] and doc["radiusNm"] == 22.5, "it says where and how far: centre [35.9, -78.8], 22.5 nm")
+check(doc["centre"] == [35.9, -78.8] and doc["radiusNm"] == 22.5, "it says where and how far: center [35.9, -78.8], 22.5 nm")
 check(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", doc["built"]) is not None, "when, in UTC: %s" % doc["built"])
 check(doc["source"] == "OpenStreetMap via Overpass" and doc["licence"] == "ODbL 1.0, \u00a9 OpenStreetMap contributors",
-      "and its source and licence, with the copyright sign")
+      "and its source and license, with the copyright sign")
 check(oct(path.stat().st_mode & 0o777) == "0o644", "readable by lighttpd and the core feed")
 check(sorted(p.name for p in path.parent.iterdir()) == ["runways.geojson"], "and nothing half-written left beside it")
 good = path.read_bytes()

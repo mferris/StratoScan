@@ -18,8 +18,8 @@ their sizes, the knob and the lens are the Retro with Dials' own
 (`../Retro Radar with Dials/dial-controls.scad`, which both cases include),
 and so are the wiring and the software. Print the retainer, back plate,
 antenna mount, the power fix's parts and the stand from the kitten folder.
-The head comes in one colour or, as the kitten's does, with the centres of
-its ears in a second colour ([Print](#print)).
+The head comes in one color or, as the kitten's does, with the centers of
+its ears in a second color ([Print](#print)).
 
 | Front | From a desk chair | Side | The collar | Exploded |
 |---|---|---|---|---|
@@ -62,14 +62,14 @@ as something worn, not a plate on the face. The words for SCREEN and RANGE
 stand beside their controls, along the band, not under them: the knob's
 24 mm skirt fills the band's width. STATUS is on the tag, under the jewel.
 
-## The colours
+## The colors
 
 A white kitten with black ears, feet and tail, in a cherry red collar. For
 the head, stand, back plate and antenna cover, load **white as filament 1 and
 black as filament 2**. For the collar and its coupon, load **red as filament 1
 and white as filament 2**.
 
-| Part | Colour | File |
+| Part | Color | File |
 |---|---|---|
 | Head | white | `kitten-head-dials-twotone.3mf` |
 | Inner ears | black | the same file |
@@ -91,15 +91,15 @@ glows.
 
 | File | What | Notes |
 |---|---|---|
-| `kitten-stand-dials-white.3mf` | The stand in this case's colours | The kitten's six stand bodies, unchanged, on filaments that make the table above. Replaces the kitten's `kitten-stand-twotone.3mf`, and prints as it does ([the kitten's README](../Kitten%20Enclosure%20Two-Tone/README.md)). |
+| `kitten-stand-dials-white.3mf` | The stand in this case's colors | The kitten's six stand bodies, unchanged, on filaments that make the table above. Replaces the kitten's `kitten-stand-twotone.3mf`, and prints as it does ([the kitten's README](../Kitten%20Enclosure%20Two-Tone/README.md)). |
 | `stand_body.stl`, `stand_paws.stl`, `stand_toes.stl`, `stand_claws.stl`, `stand_tail.stl`, `stand_tail_tip.stl` | The stand as separate meshes | The kitten folder's files, exported here unchanged so the 3MF's builder finds them. |
-| `kitten-head-dials-twotone.3mf` | The head with the wires' slot, its inner ears in a second colour | Replaces `kitten-head-twotone.3mf`: `shell_head_dials` on filament 1 and `shell_inner_ears` on filament 2. Print it as the [kitten's two-colour head](../Kitten%20Enclosure%20Two-Tone/README.md#the-inner-ears-in-a-second-colour); the slot, under the chin, is nowhere near the ears and changes nothing in how it prints. |
+| `kitten-head-dials-twotone.3mf` | The head with the wires' slot, its inner ears in a second color | Replaces `kitten-head-twotone.3mf`: `shell_head_dials` on filament 1 and `shell_inner_ears` on filament 2. Print it as the [kitten's two-color head](../Kitten%20Enclosure%20Two-Tone/README.md#the-inner-ears-in-a-second-color); the slot, under the chin, is nowhere near the ears and changes nothing in how it prints. |
 | `shell_head_dials.stl`, `shell_inner_ears.stl` | The same as separate meshes | `shell_inner_ears.stl` is the kitten folder's file, exported here unchanged so the 3MF's builder finds it. |
-| `shell_dials.stl` | The head in one colour, with the slot | Replaces `shell.stl`. Print it the same way, in ASA. |
+| `shell_dials.stl` | The head in one color, with the slot | Replaces `shell.stl`. Print it the same way, in ASA. |
 | `front_trim_dials.stl` | The kitten's trim with the collar's flange | Replaces `front_trim.stl`. Prints face down, as the kitten's trim now does ([the kitten's README](../Kitten%20Enclosure%20Two-Tone/README.md#the-trim-has-no-nose-2026-12-05)): the trim's face and the flange's front are one plane, on the bed. The file is exported face up, so turn it over in the slicer. Face down, the flange's countersinks open upward, its wire channel leans at 45°, and the button's 16.6 mm pocket opens on the bed under a 1.62 mm roof. Sliced this way up on 2026-12-05, the only support is a small tree inside that pocket (below): it is hidden behind the collar, but it has to come out for the button's nut to seat, so pick it out of the pocket before fitting the button. |
-| `collar_twotone.3mf` | The collar, with its lettering and two studs in a second colour | Face down, no support. The inlay is the first 0.6 mm. Use the [two-colour settings](../Retro%20Radar%20with%20Dials/README.md#lettering-in-two-colours-print-settings), and print the coupon first. |
-| `test_lettering_collar.3mf` | A two-colour test coupon: a 1.2 mm slice of the collar's face round each word, with its lettering | About 5 minutes, face down. |
-| `collar.stl`, `collar_text.stl` | The collar and its inlay as separate meshes | For a printer without two colours. |
+| `collar_twotone.3mf` | The collar, with its lettering and two studs in a second color | Face down, no support. The inlay is the first 0.6 mm. Use the [two-color settings](../Retro%20Radar%20with%20Dials/README.md#lettering-in-two-colors-print-settings), and print the coupon first. |
+| `test_lettering_collar.3mf` | A two-color test coupon: a 1.2 mm slice of the collar's face round each word, with its lettering | About 5 minutes, face down. |
+| `collar.stl`, `collar_text.stl` | The collar and its inlay as separate meshes | For a printer without two colors. |
 | `test_lettering_collar.stl`, `test_lettering_collar_text.stl` | The coupon as separate meshes | |
 | `../Retro Radar with Dials/knob.stl` | The RANGE knob | The Retro with Dials' file: the same knob. Skirt down, ASA or PETG. |
 | `../Retro Radar with Dials/jewel_lens.stl` | The STATUS lamp's lens | The Retro with Dials' file: the same lens. Clear or translucent PETG, shank down. |
@@ -121,16 +121,16 @@ minute or two and a gram or so with where the part sits on the plate.
 
 | File | Profile | Support | Time | Filament |
 |---|---|---|---|---|
-| `collar_twotone.3mf` | X1C, with the [two-colour settings](../Retro%20Radar%20with%20Dials/README.md#lettering-in-two-colours-print-settings) | none | about 1 h | about 29 g + 0.7 g |
+| `collar_twotone.3mf` | X1C, with the [two-color settings](../Retro%20Radar%20with%20Dials/README.md#lettering-in-two-colors-print-settings) | none | about 1 h | about 29 g + 0.7 g |
 | `test_lettering_collar.3mf` | X1C, the same settings | none | about 5 min | about 1.6 g |
 | `collar.stl` | X1C, Standard | none | about 1 h | about 29 g |
 | `front_trim_dials.stl` | H2S, Standard, face down | 0.3 cm³, all inside the button's pocket (face up it was 3.7 cm³ on the same profile, under the inner band) | about 1 h 13 min | about 39 g |
 | `kitten-head-dials-twotone.3mf` | — | — | — | — |
 
-The head's two-colour file isn't sliced here: the H2D profile's command
+The head's two-color file isn't sliced here: the H2D profile's command
 line crashes on any two-filament file, and the head is too tall for the X1C
-profile. It is the kitten's two-colour head less a 7.5 mm slot, so expect
-the [kitten's figures](../Kitten%20Enclosure%20Two-Tone/README.md#the-inner-ears-in-a-second-colour)
+profile. It is the kitten's two-color head less a 7.5 mm slot, so expect
+the [kitten's figures](../Kitten%20Enclosure%20Two-Tone/README.md#the-inner-ears-in-a-second-color)
 (about 8 h 20 min, 196 g and 3.5 g, on the H2D); open it in the desktop
 app to confirm.
 
@@ -211,7 +211,7 @@ flat bench.
 
 Each is cut on the plane through the case's axis and one control, the face
 up, the head's inside to the right. The bought part behind the face is in
-gold, the stand's front arm in grey.
+gold, the stand's front arm in gray.
 
 | SCREEN | STATUS | RANGE |
 |---|---|---|
@@ -259,7 +259,7 @@ hold their STLs, and its lettering's strokes and gaps are measured with the
 rest (check 13).
 
 `sh render-views.sh` remakes the pictures in `images/`.
-`python3 make-collar-3mf.py` remakes the two-colour files, after exporting
+`python3 make-collar-3mf.py` remakes the two-color files, after exporting
 `collar.stl`, `collar_text.stl`, `test_lettering_collar.stl`,
 `test_lettering_collar_text.stl`, `shell_head_dials.stl`,
 `shell_inner_ears.stl` and the six `stand_*.stl` as binary STL (`dpart`
@@ -279,4 +279,4 @@ rest (check 13).
   the panel, tags included, its nut no more than 16 mm across. The checks
   take it as a 16 mm round 16 mm deep, as the arc's do.
 - **The lamp through the collar.** Nothing has tested how much of the lamp's
-  light a red collar lets through ([The colours](#the-colours)).
+  light a red collar lets through ([The colors](#the-colors)).

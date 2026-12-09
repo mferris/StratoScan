@@ -16,7 +16,7 @@ enum AircraftFeedClient {
         try await fetchFeed(network: false).aircraft
     }
 
-    /// The radar's labelled core feed (/api/aircraft), or readsb's plain
+    /// The radar's labeled core feed (/api/aircraft), or readsb's plain
     /// aircraft.json from a radar that doesn't have it yet.
     /// Marks the app's own requests, so the radar's public-page visitor
     /// counts (roadmap 1.12) show its owner's app apart from visitors.

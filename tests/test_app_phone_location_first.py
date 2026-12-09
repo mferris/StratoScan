@@ -178,10 +178,10 @@ check("a new fix keeps the earlier result and its airport question until it is t
 check("nothing moves on while the airport question is up or the phone is busy",
       name_step.count(".disabled(setup.busy || setup.airportQuestion != nil)") == 4
       and "guard link != nil, !busy, airportQuestion == nil else { return }" in body(rs, "func useThisPhone()"))
-check("a new or cancelled setup forgets the result, the held question and the message",
+check("a new or canceled setup forgets the result, the held question and the message",
       all(x in body(rs, f) for f in ("func start(", "func cancel()")
           for x in ("phoneResult = nil", "pendingAirport = nil", "locationProblem = nil")))
-check("a setup cancelled while waiting for a fix neither sends it nor moves on",
+check("a setup canceled while waiting for a fix neither sends it nor moves on",
       "guard stillWanted() else { return false }" in spl
       and spl.count("guard stillWanted() else { return false }") >= 3
       and "guard mine == run else { return }" in save)

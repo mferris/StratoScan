@@ -2,7 +2,7 @@ import CoreLocation
 import UIKit
 import Foundation
 
-/// Where this phone is, for the radar's "You" marker and "centre on me"
+/// Where this phone is, for the radar's "You" marker and "center on me"
 /// (roadmap 2.7, the map part). This class sends it nowhere. With Public
 /// network on, the view's middle (which can be the phone) goes to adsb.lol,
 /// rounded to about 5 km (NetworkFeed), as the location prompt says (#119).

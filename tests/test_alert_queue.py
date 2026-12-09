@@ -46,7 +46,7 @@ check("speech: () => announcementFor(pl)" in html, "an alert is worded when it i
 check("urgent: true" in html.split("function checkEmergencySquawk")[1][:1500], "an emergency is marked urgent")
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     js = r"""
 let now = 0; const timers = [];

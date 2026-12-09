@@ -64,7 +64,7 @@ check("res && res.ok ? res.json() : (drain(res), null)" in code, "a refused sigh
 
 # The wrapper itself, run under node with a stand-in fetch and clock.
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     block = main[main.index("const nativeFetch"):main.index("\n}\n", main.index("function drain(")) + 3]
     js = r"""
@@ -99,7 +99,7 @@ const window = { fetch: async () => queue.shift() };
     except Exception:
         o = {}
         print(r.stderr[-800:])
-    check(o.get("notYet") is True and o.get("unreadCancelled") is True, "a body nobody reads is cancelled after 10 s, not before")
+    check(o.get("notYet") is True and o.get("unreadCancelled") is True, "a body nobody reads is canceled after 10 s, not before")
     check(o.get("readKept") is True, "a body the page is reading is never touched")
     check(o.get("noBodyFine") is True, "a reply without a body (204) is fine")
     check(o.get("drainNow") is True and o.get("drainNull") is True, "drain() lets a reply go at once, and takes none")

@@ -85,7 +85,7 @@ retainer_h    = 4;            // retainer ring thickness
 // PETG ring in an ASA shell, had to be forced in (2026-10-09): ASA shrinks a
 // little more than PETG, so the bore came out smaller than the ring. 0.4mm a
 // side leaves a slip fit across both materials; the screws, not the bore,
-// centre the ring.
+// center the ring.
 retainer_clear = 0.4;
 lip_height    = 6;            // shell's front lip (glass + retainer seat here)
 
@@ -104,7 +104,7 @@ post_od = 9;                  // outer diameter of each insert post in the shell
 // a third of it. Now each post hangs below the shelf, merged into the wall,
 // deep enough for an M3x5 insert with plastic under it, with a 45-degree
 // cone under the post. Not quite all of the cone is on the wall (2026-10-30):
-// it is centred 2mm inside the bore, so it meets the wall only from z 46.5,
+// it is centered 2mm inside the bore, so it meets the wall only from z 46.5,
 // and its lowest 1.5mm, from a 1mm tip at z 45, is a small island that takes
 // one small tree of support. Harmless so far; the README's "For a later shell
 // print" has the change that would remove it. Screws: M3x14 (through the
@@ -196,7 +196,7 @@ back_insert_d  = 7;    // how deep the heat-set insert hole is drilled: an M3x6 
 
 // ---- Back plate: locating lip ----------------------------------------
 // A rib standing off the plate's inner face that drops into the shell bore,
-// so the plate lands centred and square and holds itself there while the
+// so the plate lands centered and square and holds itself there while the
 // screws go in.
 //
 // It cannot be a continuous ring: the eight insert posts straddle the bore
@@ -231,7 +231,7 @@ back_key_clear = 0.5;               // per side, between the block and the notch
 //
 // Since 2026-10-29 the opening is the 12 V trigger board's own (the power
 // fix, below). The board's front edge bears on the plate's inner face, its
-// socket goes out through a window its own shape, and a plug's moulding goes
+// socket goes out through a window its own shape, and a plug's molding goes
 // into a pocket in the outer face to meet the socket. The window's size and
 // the pocket's depth follow the board's measured sizes, so they are set with
 // them, in "The power fix". Until then the opening took a panel-mount USB-C
@@ -240,25 +240,25 @@ back_key_clear = 0.5;               // per side, between the block and the notch
 //
 // 37 mm below where it was ([60, -14]): the owner's ask, 2026-10-10. At
 // the old spot the power jumper bent hard against the Pi's USB ports; the
-// bottom centre, tried first, did not suit either.
+// bottom center, tried first, did not suit either.
 usbc_cut_pos     = [60, -51];
-// The pocket, for a plug's moulding (2026-10-29). The USB-C standard lets a
-// moulding be up to 12.35 x 6.5 mm, and real ones run bigger: thick strain
+// The pocket, for a plug's molding (2026-10-29). The USB-C standard lets a
+// molding be up to 12.35 x 6.5 mm, and real ones run bigger: thick strain
 // reliefs, braided cables. 14 x 10 takes any that keeps to the standard,
 // with 0.8 mm to spare each side across and 1.7 above and below, and
-// mouldings that don't, up to about 13.4 x 9.4. The owner's went through
+// moldings that don't, up to about 13.4 x 9.4. The owner's went through
 // the old 11 x 8 window.
 usbc_recess_w    = 14;
 usbc_recess_h    = 10;
-usbc_recess_r    = 2.5;    // its corners, as round as a moulding's
+usbc_recess_r    = 2.5;    // its corners, as round as a molding's
 // The trigger board's mount is held by two M3 screws from INSIDE the case,
 // through its ears and into M3 x 3 heat-set inserts pressed into the plate
 // (2026-10-29), so nothing of them is in the outer face, and each screw
 // clamps the ear's whole thickness. 24 mm apart, so each insert keeps 3 mm
 // of plate between it and the pocket. At the old 16.5 mm an M3 head, 5.5 to
-// 6 mm across, reached to within 5.3 mm of the window's centre line, inside
-// the 14 mm a moulding needs: with the pocket only 1.4 mm deep it could
-// neither sit in the pocket nor be sunk out of a moulding's way.
+// 6 mm across, reached to within 5.3 mm of the window's center line, inside
+// the 14 mm a molding needs: with the pocket only 1.4 mm deep it could
+// neither sit in the pocket nor be sunk out of a molding's way.
 usbc_screw_pitch = 24;
 usbc_insert_len  = 3;      // M3 x 3: flush with both faces of the 3 mm plate
 
@@ -401,7 +401,7 @@ base_w = outer_dia*0.86; base_d = 150; base_h = 16;
 // small is under BambuStudio's support threshold, so the underside printed
 // unsupported and rough -- the same failure the case ribs had at 2.2mm,
 // fixed by going to 4mm (rib_h). So these match it: 4mm proud, all the way
-// round, as one band per level so the corners are mitred rather than two
+// round, as one band per level so the corners are mitered rather than two
 // strips butting into each other. Tops stay under z=13, where the cradle
 // arms and keel fuse into the plinth (arm_lift puts them at base_h - 3).
 // Their undersides slope like the case's rings (see plinth_ribs()).
@@ -494,10 +494,10 @@ fan_plate_z0 = wall;   // stands off the floor's top face
 fan_plate_h  = 35;
 fan_plate_w  = 36;
 fan_open_dia = 28;     // throat the fan blows through
-fan_axis_z   = 21;     // opening centre: spans the Pi's component zone
+fan_axis_z   = 21;     // opening center: spans the Pi's component zone
 fan_boss_dia = 6; fan_boss_h = 4; fan_screw_pilot = 2.5;
 fan_grille_dia = 26;
-// Moved from [0, 68]. The antenna mount's flange is a 40mm disc centred at
+// Moved from [0, 68]. The antenna mount's flange is a 40mm disc centered at
 // y=88, so at +68 this grille sat underneath it from y=68 to y=81, venting
 // into the back of a solid disc. Directly opposite it is clear of the
 // flange, the standoffs, the USB-C window and the screw ring.
@@ -508,7 +508,7 @@ fan_grille_dia = 26;
 // intake, but 22 mm higher: its air has that much less height to rise through
 // the case before it leaves at the top, and nothing lets air in below
 // y = -58, where the regulator now sits. The nearest holes of the two grilles
-// are 10.1 mm apart, centre to centre, so 7 mm of plate between them. The
+// are 10.1 mm apart, center to center, so 7 mm of plate between them. The
 // 53-63 C the Pi ran at with no fan were measured with the grille at [0, -68],
 // so measure the Pi's and the regulator's temperatures again once a unit is
 // built this way. It can go no lower: the tray takes the room under it, 2.8 mm
@@ -519,7 +519,7 @@ fan_grille_pos = [6, -46];
 
 exhaust_slot_w = 2.2;
 exhaust_slot_h = 12;
-// Centred in the window between the top of the upper decorative rib and the
+// Centered in the window between the top of the upper decorative rib and the
 // rear cradle arm, rather than at plain mid-depth. At mid-depth the slots ran
 // from z=24.5 and the upper rib band is 22-27, so every slot cut through the
 // rib and came out the other side -- the rib read as broken rather than as a
@@ -637,7 +637,7 @@ module retainer_print() {
 // The front stack where it sits on the shell (2026-10-29): the retainer on
 // the shelf, the glass on the retainer, and the trim on the glass, with its
 // face at z_trim_face. `which` is "retainer", "glass" or "trim" for one of
-// them, so a picture can colour each; anything else gives all three. The
+// them, so a picture can color each; anything else gives all three. The
 // pictures put the trim on the panel's whole 6.45mm depth instead of the
 // 1.62mm glass, and the kitten's sat the retainer inside the shelf; placing
 // the stack here once stops that. The Retro with Dials sets its arc's face
@@ -675,8 +675,8 @@ module intake_grille() {
 module exhaust_slots() {
     for (i = [0:n_exhaust-1]) {
         a = i * 360/n_exhaust;
-        // Centred in the wall, so the cut (wall + 2 deep) breaks out on both
-        // faces. It used to be centred on the OUTER face, which took it only
+        // Centered in the wall, so the cut (wall + 2 deep) breaks out on both
+        // faces. It used to be centered on the OUTER face, which took it only
         // 2.5mm into the 3mm wall: every slot was a blind dent, and the case
         // had no exhaust at all.
         if (a >= exhaust_a0 && a <= exhaust_a1)
@@ -1172,7 +1172,7 @@ module stand() {
 // (or the separate stand accessory, for desk use).
 // ============================================================
 // Eight insert posts standing inside the case at the back, mirroring the
-// front's. They straddle the bore wall -- centred on screw_r, which is 2mm
+// front's. They straddle the bore wall -- centered on screw_r, which is 2mm
 // outboard of the inner face -- so each one merges into the wall rather
 // than standing free.
 module back_posts() {
@@ -1228,7 +1228,7 @@ n_ant_bolts    = 3;
 // 88 -> 81 (2026-10-07): at 88 the 40mm flange reached y=108 and sat over
 // the plate's top screw (0, 106.7), so the plate could not be screwed on
 // with the mount fitted. At 81 the flange ends at 101, 2.9mm short of the
-// screw head's edge. The centre vent reaches only y=27, so nothing below
+// screw head's edge. The center vent reaches only y=27, so nothing below
 // moves. top_screw_clear_of_mount in the checks holds this.
 ant_mount_y        = 81;
 // The socket the antenna's base sits down into, and the rim around it --
@@ -1255,12 +1255,12 @@ ant_mount_y        = 81;
 //
 // Hence ant_relief_*: a clear space below the socket floor for the connector
 // and whatever strain relief comes with it, so the base can come down the
-// last few millimetres instead of resting on its own cable.
+// last few millimeters instead of resting on its own cable.
 ant_base_dia       = 31.25;  // MEASURED, across the flared bottom
 ant_base_clear     = 1.75;   // drops in; no levering, nothing to snap off
 ant_socket_dia     = ant_base_dia + ant_base_clear;   // 33.0
 ant_socket_depth   = 8;
-ant_relief_dia     = 18;     // a little room under the floor, for the moulding
+ant_relief_dia     = 18;     // a little room under the floor, for the molding
 ant_relief_h       = 4;      // on the underside of the base
 
 // THE CABLE LEAVES THE SIDE OF THE BASE, 7.98mm above its bottom -- measured.
@@ -1304,7 +1304,7 @@ ant_plate_hole     = 13;
 // aircraft while a properly sited antenna saw 14 of the same sky.
 //
 // The counter-tilt is the part that must not change. ADS-B is vertically
-// polarised, and ant_axis_frame() is what keeps the jack -- and so whatever
+// polarized, and ant_axis_frame() is what keeps the jack -- and so whatever
 // screws into it -- vertical while the case leans back in its cradle.
 ant_sma_hole    = 6.5;   // 1/4-36 UNS thread measures 6.35mm; this is the panel hole
 ant_sma_panel_t = 3;     // bulkhead jacks are threaded for about 1.5-3mm of panel
@@ -1392,7 +1392,7 @@ module antenna_mount() {
                 cylinder(d1 = ant_socket_dia,
                          d2 = ant_socket_dia + 2*ant_socket_lead,
                          h  = ant_socket_lead + 1);
-            // a little relief under the floor for whatever is moulded into
+            // a little relief under the floor for whatever is molded into
             // the underside of the base
             translate([0, 0, ant_barrel_len - ant_socket_depth - ant_relief_h])
                 cylinder(d=ant_relief_dia, h=ant_relief_h + 0.1);
@@ -1467,7 +1467,7 @@ module antenna_mount_sma() {
 // down the arm -- and could not be assembled: both ends of a jumper are
 // rigid metal about 9mm across and 15-20mm long, and a body that fat cannot
 // turn a right-angle corner inside an 11mm bore (the geometry allows a few
-// millimetres of rigid length there, not twenty). The checks only ever
+// millimeters of rigid length there, not twenty). The checks only ever
 // passed a straight probe down each leg. Found by the owner, printed part
 // in hand.
 //
@@ -1542,10 +1542,10 @@ ant_twin_cbore_h = 1.5;
 function ant_twin_cbore() = ant_twin_cbore_d;
 ant_twin_back_pad  = 4;     // the bar is thicker on its case side behind the flare under the bore's mouth
 ant_twin_back_pad_w = 40;
-// The lettering, inlaid in a second colour (see "Inlaid lettering" at
+// The lettering, inlaid in a second color (see "Inlaid lettering" at
 // usbc_label below), in the engraving font (gorton_text) at lettering_cap
 // since 2026-11-01: each tower's frequency and MHZ under it, two lines
-// ant_twin_label_pitch apart, centred ant_twin_label_y up from the cover's
+// ant_twin_label_pitch apart, centered ant_twin_label_y up from the cover's
 // middle. It was Liberation Sans Bold, 7 mm, until then. MHZ is the
 // modern spelling; panels of the period marked megacycles MC (README).
 ant_twin_label_depth = 0.6;
@@ -1718,7 +1718,7 @@ module antenna_mount_twin_cover(af = ant_twin_jack_af) {
 
 // Each side's frequency, as a solid `h` deep from the outer face (z=0) in:
 // cut from the cover above, and printed on its own as the lettering that
-// fills the engraving in a second colour (antenna_mount_twin_cover_text_*,
+// fills the engraving in a second color (antenna_mount_twin_cover_text_*,
 // 2026-10-10). Mirrored, since the face is read from behind the case.
 module ant_twin_label_solid(af = ant_twin_jack_af, h = ant_twin_label_depth) {
     linear_extrude(height = h) ant_twin_label2d();
@@ -1726,7 +1726,7 @@ module ant_twin_label_solid(af = ant_twin_jack_af, h = ant_twin_label_depth) {
 
 // Both sides' lettering in plan, mirrored as it is cut (2026-10-31: drawn
 // here once, so the test can measure its strokes; see "Inlaid lettering").
-// Each tower's lines are centred under it (2026-11-01; 6 mm inboard while
+// Each tower's lines are centered under it (2026-11-01; 6 mm inboard while
 // the lettering was 7 mm, to clear the screws).
 module ant_twin_label2d() {
     for (s = [-1, 1]) let (i = s > 0 ? 0 : 1) if (ant_twin_labels[i] != "")
@@ -1808,7 +1808,7 @@ module ant_twin_envelopes() {
 // in, and set ant_socket_dia to that. Smallest, not easiest -- the rim is
 // what stops the base falling sideways, so slack is not free.
 module antenna_socket_gauge() {
-    // Half-millimetre steps, bracketing the answer rather than spanning the
+    // Half-millimeter steps, bracketing the answer rather than spanning the
     // whole plausible range: a base reported as "slightly larger than 34"
     // needs 34.5 / 35 / 35.5 / 36 / 36.5, not 34 / 35 / 36 / 37 / 38. Change
     // gauge_from and gauge_step to re-aim it.
@@ -1868,7 +1868,7 @@ module back_key_notch() {
 
 // The single pass-through, cut through the plate from below (2026-10-29):
 // the window the trigger board's socket goes out through, the pocket in the
-// outer face for a plug's moulding, the two bridge steps between them (see
+// outer face for a plug's molding, the two bridge steps between them (see
 // usbc_bridge_layer), and the holes for the two inserts its mount screws
 // into.
 module usbc_cutout() {
@@ -1962,7 +1962,7 @@ module ant_insert_bores() {
 // the USB-C window, cut from back_plate() itself, so its window, pocket and
 // insert holes are the plate's own. Press the two inserts in, screw the
 // trigger board's mount on with the board and its stop in it, and plug the
-// charger's cable in: it must click fully home, its moulding down in the
+// charger's cable in: it must click fully home, its molding down in the
 // pocket, before a whole plate is worth printing. It prints as the plate
 // does, outer face down. It used to carry five sizes of the old connector's
 // window.
@@ -1981,17 +1981,17 @@ module usbc_gauge() {
 // the engraving on 1950s and 60s radar and avionics panels: the lettering a
 // pantograph engraver cut with a round cutter following a brass template
 // (Gorton's, and the Leroy and MIL-STD-130 lettering like it). Each letter
-// is a few centre lines, straight or arcs, swept with a round pen, so every
+// is a few center lines, straight or arcs, swept with a round pen, so every
 // stroke is one width, its ends and joins round; the capitals are plain and
 // geometric, a little narrow, the C and G open, the R's leg straight, and
-// the letters spaced wide. The centre lines are drawn here, not taken from
+// the letters spaced wide. The center lines are drawn here, not taken from
 // any font. Only the characters the cases use are drawn; any other draws
 // nothing (gorton_chars() lists them). The A's apex is a short flat, 0.2 of
 // the grid, not a point: at this size a pointed A's counter is under 0.8 mm
 // across and fills in (check 13).
 //
-// A glyph is [width, [polyline, ...]], its centre lines on a grid whose
-// unit is the centre-line cap height: the baseline's centre line is y = 0,
+// A glyph is [width, [polyline, ...]], its center lines on a grid whose
+// unit is the center-line cap height: the baseline's center line is y = 0,
 // the cap line's y = 1, and x runs from 0 to width. Drawn at cap height h
 // with pen p, the grid unit is h - p, so the strokes' outer edges span
 // exactly h. Arcs are elliptical, from a0 to a1 degrees.
@@ -2035,7 +2035,7 @@ function gorton_chars() = "ABCDEGHIMNOPRSTUVWZ012789-";
 // The grid width of a string's letters before character i; the number of
 // tracks before character i; and the width of the whole string in mm, edge
 // to edge, at cap height h, pen p and track t (the gap between letters'
-// centre-line boxes, in mm). A space takes the track before it but none
+// center-line boxes, in mm). A space takes the track before it but none
 // after it, so the words stand t + 0.4 of the grid apart, about one
 // letter's width, as on engraved panels (2.4 mm at 3.8 mm caps). Until
 // 2026-11-01 a space was 0.5 of the grid with a track on both sides, so
@@ -2067,7 +2067,7 @@ module gorton_text(s, h, p, t, halign = "center", valign = "center") {
 // capitals' height, the pen (every stroke's width) and the gap between
 // letters, in mm. Each part's own sizes below start from these. Why these
 // numbers (README, "Inlaid lettering"): the pen is the narrowest that the
-// slicer, at the two-colour settings, still lays down as two first-layer
+// slicer, at the two-color settings, still lays down as two first-layer
 // lines (a coupon sliced at 0.6 to 1.0 mm, 2026-11-01: 0.7 mm gets two
 // lines of about 0.38 mm across as many strokes as 0.85 mm does, 0.6 mm
 // only one). The cap height is then the least that keeps every counter and
@@ -2081,7 +2081,7 @@ lettering_pen   = 0.7;
 lettering_track = 1.15;
 
 // Inlaid lettering (2026-10-31). Every part with lettering in a second
-// colour prints it face down: the back plate's label here, the twin antenna
+// color prints it face down: the back plate's label here, the twin antenna
 // cover's frequencies and the Retro with Dials' control arc. The letters are
 // the part's first three layers, so each stroke is laid down by the first
 // layer's lines, about 0.42-0.5 mm wide. A stroke much under two lines wide
@@ -2110,7 +2110,7 @@ usbc_label_depth = 0.6;
 usbc_label_pos   = [usbc_cut_pos[0],
                     usbc_cut_pos[1] + usbc_gauge_size[1]/2 + 1.5 + (usbc_label_pitch*(len(usbc_label) - 1) + usbc_label_cap)/2];
 
-// The label's lines, face on as they read, centred on [0, 0].
+// The label's lines, face on as they read, centered on [0, 0].
 module usbc_label2d() {
     for (i = [0 : len(usbc_label) - 1])
         translate([0, ((len(usbc_label) - 1)/2 - i) * usbc_label_pitch])
@@ -2120,7 +2120,7 @@ module usbc_label2d() {
 // Its letters as a solid h deep from the plate's outer face in, mirrored to
 // read from behind: cut from back_plate(), and probed by the checks. Printed
 // on its own too, as the lettering that fills the engraving in a second
-// colour (back_plate_text.stl, in back_plate_twotone.3mf, 2026-10-31), the
+// color (back_plate_text.stl, in back_plate_twotone.3mf, 2026-10-31), the
 // way the antenna cover's lettering is: in the plate's own frame, its first
 // 0.6 mm from the outer face, meeting the plate face to face.
 module usbc_label_solid(h = usbc_label_depth) {
@@ -2129,10 +2129,10 @@ module usbc_label_solid(h = usbc_label_depth) {
 }
 
 // Lettering test coupons (2026-10-31): a 1.2 mm slice of each face round its
-// lettering, cut from the part itself, for a few minutes' two-colour print
+// lettering, cut from the part itself, for a few minutes' two-color print
 // before a whole plate or cover. They print face down as the parts do, so
 // their first three layers are the lettering, and show whether the
-// slicer's settings lay every stroke down whole (see the README's two-colour
+// slicer's settings lay every stroke down whole (see the README's two-color
 // settings). The Retro with Dials has one of its arc too.
 lettering_coupon_t = 1.2;
 module test_lettering_plate() {
@@ -2167,9 +2167,9 @@ module test_lettering_cover() {
 // The socket goes through the plate since 2026-10-29. The owner's power kept
 // cutting out when the cable moved: the plug would not make a good
 // connection. Until then the socket's face sat at the plate's inner face,
-// behind the whole 3 mm plate, so a plug's moulding had to travel through a
+// behind the whole 3 mm plate, so a plug's molding had to travel through a
 // 2 mm pocket and an 11 x 8 window in the 1 mm web before the plug was home.
-// A moulding a little too big, or a board a little off-centre, and it never
+// A molding a little too big, or a board a little off-center, and it never
 // got there. Now:
 //   - The board's front edge bears on the plate's inner face, and its socket,
 //     which stands pwr_trig_proud past that edge, goes out through a window
@@ -2178,7 +2178,7 @@ module test_lettering_cover() {
 //     the pull of unplugging straight from the board's edge: no flange,
 //     nothing printed between them.
 //   - The pocket in the outer face goes past the socket's face, so a
-//     moulding meets the socket and never the plate, and the plug goes fully
+//     molding meets the socket and never the plate, and the plug goes fully
 //     home.
 //   - The mount sits flat on the plate's inner face, level with the board's
 //     front edge. Its two M3 screws come from inside, through its ears, into
@@ -2240,7 +2240,7 @@ module test_lettering_cover() {
 // The ribs in the tube's roof (2026-10-29). The plate and the stop hold the
 // board along its length, but nothing held it from above: it had 0.4 mm of
 // room up and down in the tube, its socket 0.3 either way in the window, and
-// modelled, it could rock about 2.3 degrees about the window's lower edge
+// modeled, it could rock about 2.3 degrees about the window's lower edge
 // before its socket met the roof, its back end rising 0.7 mm up the stop's
 // ribs. Plug and socket move together, so that was not the old fault, but
 // every jiggle of the cable worked the crushed ribs. Now the tube's floor is
@@ -2371,9 +2371,9 @@ pwr_tie_d         = 1.2;
 // for ferruled leads:
 //   - the lower left (from behind) is the trigger mount's strip;
 //   - the lower right, upright, where the case review first put it, fits the
-//     tray alone with under a millimetre to spare, its ends against the Pi and
+//     tray alone with under a millimeter to spare, its ends against the Pi and
 //     the rim, with no room for a lead;
-//   - the bottom centre is the best of all, and the low grille was there, so
+//   - the bottom center is the best of all, and the low grille was there, so
 //     it moved up to just under the central one (fan_grille_pos; the owner's
 //     OK, 2026-10-29).
 // Within the bottom the place is a compromise between three things: the
@@ -2542,7 +2542,7 @@ pwr_tray_label     = ["OUT", "IN"];   // at the +x end, and at the -x end
 pwr_tray_label_cap = lettering_cap;   // their capitals' height, along the tray (4.5 mm in Liberation Sans until 2026-11-01)
 pwr_tray_label_d   = 0.6;             // three 0.2 mm layers
 
-// across the tray, from its long centre line to each boss: each cap's bore just
+// across the tray, from its long center line to each boss: each cap's bore just
 // meets the wall's outer face
 function pwr_tray_cap_y() = pwr_reg_w/2 + pwr_reg_clear + pwr_tray_wall + pwr_tray_boss_od/2 + pwr_tray_cap_clear;
 // the two ears' places in the tray's frame: [along, across]
@@ -2599,7 +2599,7 @@ assert(pwr_tray_boss_od - insert_hole_dia >= 3,
 // tenth or so a side, and ASA shrinks as it cools. The pocket's floor is
 // usbc_seat_margin behind the socket's face: the floor prints as a bridge
 // over the pocket, and a bridge sags, by a layer or more in ASA. Level with
-// the socket's face, a sagging floor would stop a moulding just short of it,
+// the socket's face, a sagging floor would stop a molding just short of it,
 // which is the fault this fixes. That leaves a web of 1.6 mm round the
 // window, 60% more than the old 1 mm.
 usbc_cut_clear    = 0.3;
@@ -2613,7 +2613,7 @@ usbc_recess_d     = back_plate_t - pwr_trig_proud + usbc_seat_margin;   // 1.4
 // two loops in mid-air, held by nothing, then lays the bridge from the
 // pocket's sides up to them in stubs held at one end only: Bambu Studio's
 // slice of the coupon did exactly that. Whatever sags hangs into the pocket
-// where a moulding's face lands, and the floor is only usbc_seat_margin
+// where a molding's face lands, and the floor is only usbc_seat_margin
 // behind the socket's face. So the first layer over the pocket is open in a
 // slot as tall as the window, right across the pocket: every line of that
 // layer spans the pocket from one side wall to the other. The second is open
@@ -2625,12 +2625,12 @@ usbc_recess_d     = back_plate_t - pwr_trig_proud + usbc_seat_margin;   // 1.4
 usbc_bridge_layer = 0.2;
 
 assert(back_plate_t - usbc_recess_d < pwr_trig_proud,
-       "the socket's face must stand past the pocket's floor, or a moulding stops on the plate short of it");
+       "the socket's face must stand past the pocket's floor, or a molding stops on the plate short of it");
 assert(abs(usbc_recess_d/usbc_bridge_layer - round(usbc_recess_d/usbc_bridge_layer)) < 1e-6,
        "the pocket must be a whole number of layers deep, so each bridge step is a layer of its own");
 assert(usbc_cut_h/2 <= usbc_recess_h/2 - usbc_recess_r,
        "the first bridge step's slot must end on the pocket's straight side walls, not in its corners");
-// The limits a reprint for a bigger moulding meets (2026-10-29), so each
+// The limits a reprint for a bigger molding meets (2026-10-29), so each
 // passes at its limit, not just short of it: at usbc_seat_margin = 0.6 or
 // usbc_recess_w = 16.8 the plain sums come out a hair under 1.0, 1.4 and 1.6.
 assert(back_plate_t - usbc_recess_d - 2*usbc_bridge_layer >= 1.0 - 1e-6,
@@ -2659,9 +2659,9 @@ assert(pwr_ear_t >= 2.5,
 assert(pwr_ear_t + pwr_m3_head[1] <= (shell_depth - speaker_d)/2 - 0.5,
        "the ears, and the M3 heads on them, must stay under the speaker beside the window");
 
-// In the plate's frame round the window (its centre at x = y = 0, the
+// In the plate's frame round the window (its center at x = y = 0, the
 // plate's inner face at z = 0, its outer face at z = -back_plate_t, the case
-// inward along +z): the socket is centred in the window with its face at
+// inward along +z): the socket is centered in the window with its face at
 // z = -pwr_trig_proud, in the pocket, and the board lies below it, its front
 // edge on the plate at z = 0. The mount's flat face is on the plate too.
 function pwr_board_y0() = pwr_trig_sock_t/2 - pwr_trig_t;          // the board's underside
@@ -2947,7 +2947,7 @@ module power_wire_probe(dy = 0) {
 
 // A tie's way through, in its own frame (2026-10-29): w wide along x, its
 // walls h tall from z = 0, then two 45-degree slopes up to its apex over the
-// middle, and len long across, along y, centred. As the parts print, z up,
+// middle, and len long across, along y, centered. As the parts print, z up,
 // the slopes are the roof, which needs no support.
 module pwr_tie_tent(w = pwr_tie_slot_w, h = pwr_tie_slot_h, len = 10) {
     rotate([90, 0, 0]) linear_extrude(height = len, center = true)
@@ -3277,9 +3277,9 @@ pi_usbc_at    = 11.2;         // the USB-C socket's middle, from the board's -x 
 // The pigtail's plug (2026-10-29): a right-angle one, its cable leaving
 // across its flat face toward the plate, so the cable comes straight down to
 // the plate beside the HAT's top edge and leaves along it, low and away from
-// the coax. A straight plug's moulding stands about 20 mm out, and the coax's
+// the coax. A straight plug's molding stands about 20 mm out, and the coax's
 // route keeps 20 mm from this one, not from that (routes_port_probe_works).
-pi_usbc_plug  = [12.5, 11];   // its moulding: across, and out from the socket's face
+pi_usbc_plug  = [12.5, 11];   // its molding: across, and out from the socket's face
 pi_usbc_reach = 13;           // along the Pi's top edge from the port to where the pigtail is clear of the plug
 // Where along the HAT's -x edge its SMA plugs can be (2026-10-29): not over
 // its mounting holes, 3.5 mm in from its corners, whose 6 mm keep-outs and
@@ -3297,7 +3297,7 @@ module hat_envelope() {
 function pi_usbc_pos() = [-mount_hole_x/2 - pi_hole_inset + pi_usbc_at, pi_board[1]/2 + pi_side_proud];
 // ...and where the pigtail is its own again, along the Pi's top edge...
 function pi_usbc_reach_pt() = [pi_usbc_pos()[0] + pi_usbc_reach, pwr_5v_top_y];
-// ...the plug's moulding there, grow bigger all round, in plan, out stands
+// ...the plug's molding there, grow bigger all round, in plan, out stands
 // out from the socket's face...
 module pi_usbc_plug2d(grow = 1, out = pi_usbc_plug[1]) {
     p = pi_usbc_pos();
@@ -3311,12 +3311,12 @@ module pi_usbc_plug_zone(grow = 1, out = pi_usbc_plug[1]) {
 // ...and the plug with the pigtail's last run to it: its drop from the plug
 // to the plate, past the SMA jacks' height, and its first 13 mm along the
 // plate, 3 to 4 cm of cable in all. It is the one place a power lead comes
-// within 20 mm of the SMA plugs' zone: the plug's moulding is 7.9 mm from it
+// within 20 mm of the SMA plugs' zone: the plug's molding is 7.9 mm from it
 // in plan, 5 mm from the HAT's corner, since the Pi puts its power socket
 // 11 mm from the HAT's -x edge and nothing on the plate can move it. With
 // both jacks below the edge's middle (hat_sma_span [-23, 0]) it would be
 // 29.6 mm. grow makes it bigger all round, in plan, and out is the plug's
-// moulding.
+// molding.
 module pi_usbc_port2d(grow = 0, out = pi_usbc_plug[1]) {
     offset(r = grow) hull() { pi_usbc_plug2d(1, out); translate(pi_usbc_reach_pt()) circle(d = pwr_5v_lead_d); }
 }
@@ -3510,7 +3510,7 @@ if (part == "front_trim") front_trim();
 else if (part == "retainer") retainer_print();   // glass face down, as it prints
 else if (part == "shell") shell();
 else if (part == "back_plate") back_plate();
-else if (part == "back_plate_text") usbc_label_solid();   // the label's lettering, for a second colour
+else if (part == "back_plate_text") usbc_label_solid();   // the label's lettering, for a second color
 else if (part == "test_lettering_plate") test_lettering_plate();         // the coupons, and their lettering
 else if (part == "test_lettering_plate_text") usbc_label_solid();
 else if (part == "test_lettering_cover") test_lettering_cover();
@@ -3523,7 +3523,7 @@ else if (part == "antenna_mount_twin_11") antenna_mount_twin([11, 11]);      // 
 else if (part == "antenna_mount_twin_cover") antenna_mount_twin_cover();
 else if (part == "antenna_mount_twin_cover_8") antenna_mount_twin_cover([8, 8]);
 else if (part == "antenna_mount_twin_cover_11") antenna_mount_twin_cover([11, 11]);
-else if (part == "antenna_mount_twin_cover_text_8") ant_twin_label_solid([8, 8]);     // the lettering, for a second colour
+else if (part == "antenna_mount_twin_cover_text_8") ant_twin_label_solid([8, 8]);     // the lettering, for a second color
 else if (part == "antenna_mount_twin_cover_text_11") ant_twin_label_solid([11, 11]);
 else if (part == "twin_assembled") { antenna_mount_twin(); ant_twin_cover_placed(); back_plate(); }  // for pictures
 else if (part == "twin_assembled_11") { antenna_mount_twin([11, 11]); ant_twin_cover_placed([11, 11]); back_plate(); }

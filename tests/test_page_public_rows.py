@@ -126,7 +126,7 @@ def text(o):
 
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     for host in LAN:
         o = screens(host, st, year)

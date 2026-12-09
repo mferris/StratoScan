@@ -6,14 +6,14 @@
 # They are still generated, not authored. If you change the .scad, re-export
 # and commit both together, or the mesh silently stops matching the source.
 !*.stl
-# The two-colour cover projects are committed like the meshes (make-cover-3mf.py).
+# The two-color cover projects are committed like the meshes (make-cover-3mf.py).
 !antenna_mount_twin_cover_*_twotone.3mf
-# And the back plate's, its charger label in a second colour (2026-10-31).
+# And the back plate's, its charger label in a second color (2026-10-31).
 !back_plate_twotone.3mf
 # And the stand's, the easiest way to print it (make-3mf.py). It was ignored
 # until 2026-10-29, so no clone had it.
 !kitten-stand-twotone.3mf
 # And the lettering test coupons, a few minutes each (2026-10-31).
 !test_lettering_*.3mf
-# And the head's, its inner ears in a second colour (make-3mf.py, 2026-11-01).
+# And the head's, its inner ears in a second color (make-3mf.py, 2026-11-01).
 !kitten-head-twotone.3mf

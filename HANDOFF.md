@@ -990,17 +990,17 @@ correction moves the blip and not the trail. `TRAIL_SAMPLE_MS` and
 The owner asked for the app's pan and zoom on the radar's own screen too.
 Everything drawn from the radar -- `polarToXY`, the dial (`drawRings`), the
 sweep (`drawSweep`, and the CSS-animated sweep canvas's `transform-origin`)
--- now goes through one `view` object: an offset of the radar's centre from
+-- now goes through one `view` object: an offset of the radar's center from
 the dial's, in canvas px, and a scale (1 = the 20 nm ring at the dial's
 edge). `setView()` applies it, redraws the static layers, moves the map
-(`syncMapToView()`: centre and zoom from the offset and scale) and refreshes
+(`syncMapToView()`: center and zoom from the offset and scale) and refreshes
 the HUD, and arms a 45 s timer that brings the view home. Pointer events on
 the stage do the gestures: one pointer drags, two pinch about their midpoint,
 a wheel zooms about the cursor, a double-click zooms in; a drag of under
 12 px is still a tap, anything more sets `viewTapSuppressed` so the tap
 handler lets it go. The data does not follow the view (the antenna's
 aircraft and the network's near the radar are all there is), so the HUD says
-"NO LOCAL DATA HERE" when the dial's centre is outside the ring. Labels keep
+"NO LOCAL DATA HERE" when the dial's center is outside the ring. Labels keep
 their place on the dial's rim, by bearing from the radar, with longer leader
 lines when the view has moved; that may want revisiting.
 
@@ -1008,7 +1008,7 @@ lines when the view has moved; that may want revisiting.
 report multi-touch (ABS_MT_SLOT and friends; libinput says "touch"), so the
 cause is somewhere between labwc, Chromium (launched with `--disable-pinch`)
 and the page. Rather than guess: + and − buttons beside the gear (a tap is
-one `VIEW_STEP`, 1.5×, about the dial's centre), a ⌂ that appears while
+one `VIEW_STEP`, 1.5×, about the dial's center), a ⌂ that appears while
 the view is away, the + − 0 keys on a laptop, and the HUD shows
 "· 2 FINGERS" while two pointers are down, so a pinch on the panel says
 whether the second finger reaches the page at all. Also: no pointer

@@ -7,7 +7,7 @@ export const HISTORY_PER_UNIT = 120;     // ~30 days at one report per 6 h
 export const STALE_AFTER_S = 13 * 3600;  // two missed reports
 
 // Self-minted keys (security review 2026-11-03, SR-03 and SR-05), until
-// enrolment (#65) decides who may report at all. Any key can still make
+// enrollment (#65) decides who may report at all. Any key can still make
 // first contact, but:
 // - only units heard from in the last ACTIVE_UNIT_S count toward MAX_UNITS,
 //   and the daily cleanup forgets units silent that long (unless they are
@@ -248,7 +248,7 @@ export function cleanKinds(v) {
 }
 
 // A public address for radars the maintainer gives away (#48, 2026-12-05;
-// tailnet.js). Each key is single use, pre-authorised, tagged, and expires
+// tailnet.js). Each key is single use, pre-authorized, tagged, and expires
 // in TAILNET_KEY_EXPIRY_S if unused.
 export const TAILNET_TAG = 'tag:stratoscan';
 export const TAILNET_KEY_EXPIRY_S = 600;

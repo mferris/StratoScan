@@ -4,7 +4,7 @@
 #
 # "The intersection must be empty" is the obvious test and it is wrong here.
 # Wherever two parts share a surface -- which is the entire point of the
-# colour split, since the toes sit in the pads and the tip continues the
+# color split, since the toes sit in the pads and the tip continues the
 # tail -- a boolean leaves a zero-thickness film along that boundary. Those
 # films have thousands of facets and no volume. Judging by facet count calls
 # a correct model broken; judging by volume separates a real interference
@@ -19,7 +19,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 # Must come out with no real volume: a real interference, or a region of the
-# stand that no coloured part claims, which would print as a hole.
+# stand that no colored part claims, which would print as a hole.
 EMPTY="twin_vs_stand_11 twin_slot_takes_jack_11 twin_barrel_through_panel_11 twin_cover_fits_11 twin_cover_pads_clear_jack_11 twin_vs_plate_11 twin_channel_probe_clear_11 twin_screw_probes_clear_11 top_screw_clear_of_twin_11 twin_bore_straight_11 twin_barrel_through_panel twin_cover_pads_clear_jack twin_channel_probe_clear twin_screw_probes_clear top_screw_clear_of_twin top_screw_clear_of_sma top_screw_clear_of_puck twin_vs_plate twin_vs_stand twin_bore_straight twin_slot_takes_jack twin_cover_fits twin_antennas_clear_case usbc_plug_clears_stand usbc_recess_open twin_cover_heads_seat twin_cover_heads_seat_11 twin_cover_text_vs_cover twin_cover_text_vs_cover_11 twin_cover_text_inside twin_cover_text_inside_11 twin_cover_text_room twin_cover_text_room_11 retainer_clears_bore retainer_screws_pass trim_screws_pass front_inserts_surrounded key_fits plate_vs_shell plate_outside_case lip_clears_posts lip_inside_bore
        vents_clear_of_mount no_turret ribs_unbroken mount_vs_plate driver_path_clear sma_mount_vs_plate sma_barrel_fits connector_passes
        exhaust_top_only rivets_clear_of_grilles grille_in_front_of_ribs antenna_clears_case mount_vs_stand sma_mount_vs_stand socket_takes_base connector_has_room cable_slot_open power_mount_vs_plate power_board_held power_plug_reaches power_mount_vs_shell power_mount_vs_speakers power_moulding_reaches speaker_sleeve_hollow rib_lip_kept plinth_lip_kept
@@ -66,9 +66,9 @@ CLEAR="power_stop_slides_home power_stop_key_is_what_blocks"
 JAMMED="power_stop_jam_probe_works"
 CLEAR_MAX_MM3=0.01
 
-# Must come out SMALL but non-zero. These are the colour seams, and they
+# Must come out SMALL but non-zero. These are the color seams, and they
 # overlap on purpose -- see colour_overlap in the .scad. Cutting each part
-# with the exact shape of its neighbour gives zero here and a speckled
+# with the exact shape of its neighbor gives zero here and a speckled
 # preview, because the two bodies then share a surface at identical
 # coordinates and no renderer can order them. So the interesting question is
 # not "is it zero" but "is it still only a seam".

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""deploy/core-feed.py: the labelled feed every screen reads (roadmap 1.8).
+"""deploy/core-feed.py: the labeled feed every screen reads (roadmap 1.8).
 
 Runs the real service on a spare port against fixture files and a fake
 network-compare, with the third-party lookups switched off, and checks what
@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory() as t:
         feed = json.loads(raw)
         net_ac = [a for a in feed["aircraft"] if a["source"] == "network"]
         check([a["hex"] for a in net_ac] == ["c0ffee"], "network aircraft merged; one the antenna heard is not repeated")
-        check(net_ac and net_ac[0]["operator"]["label"] == "JetBlue Airways", "network aircraft labelled the same way")
+        check(net_ac and net_ac[0]["operator"]["label"] == "JetBlue Airways", "network aircraft labeled the same way")
         check(net_ac and net_ac[0]["reg"] == "N3008J" and net_ac[0]["type"]["code"] == "BCS3", "network registration and type kept")
         check(feed["counts"]["notHeard"] == 1, "not-heard count")
         get(port, "/api/aircraft?network=1")

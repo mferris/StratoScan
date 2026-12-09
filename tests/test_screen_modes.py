@@ -77,7 +77,7 @@ except ValueError:
 page = (root / "index.html").read_text()
 defaults = re.search(r"const DEFAULT_ALERT_SETTINGS = \{(.*?)\};", page).group(1)
 check("screenMode: 'sleep'" in defaults and "quietScreen: 'same'" in defaults and "quietSounds: false" in defaults,
-      "the defaults are the behaviour before: sleeps when idle, quiet hours change only the sound")
+      "the defaults are the behavior before: sleeps when idle, quiet hours change only the sound")
 check("if (alertSettings.quietScreen === 'dark') return Date.now() < quietEmergencyUntil;" in page
       and "if (alertSettings.quietScreen === 'dark') return !!alertSettings.quietDarkEmergencies;" in page,
       "dark and silent is silent unless emergencies are let through")

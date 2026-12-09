@@ -132,7 +132,7 @@ test('a radar no phone of the maintainer paired with waits, under a name that sa
   assert.equal(row(e, u).last_ask, before);
 });
 
-test("the maintainer's phone pairing at setup gets the radar one single-use, tagged, pre-authorised key", async () => {
+test("the maintainer's phone pairing at setup gets the radar one single-use, tagged, pre-authorized key", async () => {
   const ts = tailscale();
   const e = env(ts);
   const u = await newUnit(), phone = await newUnit();

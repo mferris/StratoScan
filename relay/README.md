@@ -31,7 +31,7 @@ pairs a phone): the moments it decided a paired phone should hear about.
 There are four kinds: emergency squawks, notable aircraft, low aircraft
 overhead and helicopters. Each carries the aircraft's identity, type,
 altitude, its distance from the unit rounded to half a nautical mile with
-a compass direction, and its track (the direction it's travelling, which it
+a compass direction, and its track (the direction it's traveling, which it
 broadcasts itself). Events are kept for **48 hours** at most (500 per
 unit), only long enough to deliver them. The fleet page shows how many
 arrived, never what they were.
@@ -75,7 +75,7 @@ still says roughly where its unit is ("a helicopter passed within 2
 miles"), which is why events are opt-in and kept so briefly.
 
 For **the shared cache** (`src/netcache.js`, 2026-10-09): nothing per
-unit. The relay keeps, in Cloudflare's per-data-centre cache, the public
+unit. The relay keeps, in Cloudflare's per-data-center cache, the public
 network's aircraft in 250 nm discs on a fixed world lattice (10 seconds)
 and registered owners from adsbdb by aircraft address (7 days). Entries
 are keyed by the thing asked for, never by who asked; a unit that has
@@ -119,7 +119,7 @@ It never shows a location (health reports carry none), phones or alerts. An admi
   before it is stored.
 - An unknown key registers on first contact. The number of units heard from
   in the last 30 days is capped, so this can't grow without bound, and keys
-  that go silent stop counting after a month. Enrolment (#65) is still to
+  that go silent stop counting after a month. Enrollment (#65) is still to
   decide who may report at all.
 - Every request is rate-limited per address before anything else, more
   tightly for anything that can write and for the fleet pages; signed
@@ -140,7 +140,7 @@ It never shows a location (health reports carry none), phones or alerts. An admi
 - Open pairing codes from new radars are capped at 8 per network block and
   500 in all (the oldest go first). A settled radar's code is never pushed
   out. A brand-new radar's code still can be, by a flood from many networks
-  in the minutes before its phone pairs; enrolment (#65) is the real fix.
+  in the minutes before its phone pairs; enrollment (#65) is the real fix.
 - Emergencies and tests from a pairing less than a day old are capped at 5
   an hour, counted for that pairing alone.
 - A daily cron (`scheduled()` in `src/index.js`, `src/cleanup.js`) prunes
@@ -165,7 +165,7 @@ household is a few hundred rows a day at most. Anyone can mint keys, so:
   two days of reports or a day-old pairing, each through the budget.
 - What is left: a patient attacker with many addresses can still settle
   hundreds of keys and then write as fast as the per-key limits allow
-  (one report per 10 minutes, 120 alerts an hour). Only enrolment (#65)
+  (one report per 10 minutes, 120 alerts an hour). Only enrollment (#65)
   closes that; the dashboard rate-limiting rule below is the backstop.
 - Phones sign the same way with their own Ed25519 key (CryptoKit on iOS),
   named in `X-FR-Phone`. A phone can only pair by presenting the code on a
@@ -176,7 +176,7 @@ household is a few hundred rows a day at most. Anyone can mint keys, so:
   cross-site posts.
 - Given radars' public addresses (#48, `src/tailnet.js`): a radar from an
   image built for giving asks `POST /v1/unit/tailnet` for a one-time,
-  pre-authorised `tag:stratoscan` key to the maintainer's tailnet. Its flag
+  pre-authorized `tag:stratoscan` key to the maintainer's tailnet. Its flag
   only asks; the relay hands a key out only when one of the maintainer's
   phones (marked on `/fleet`) paired with it from half an hour before its
   first ask to a day after, or the maintainer approved it on `/fleet`. At

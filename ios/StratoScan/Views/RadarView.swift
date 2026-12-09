@@ -45,7 +45,7 @@ struct RadarView: View {
     private let trailFade: TimeInterval = 5 * 60
     private let trailFloor = 0.25
 
-    // The chosen theme's colours (Palette), read as each frame is drawn.
+    // The chosen theme's colors (Palette), read as each frame is drawn.
     private var pal: Palette { Palette.current }
     private var colorRing: Color { pal.ring }
     private var colorRingBright: Color { pal.ringBright }
@@ -121,7 +121,7 @@ struct RadarView: View {
         viewModel.lastFrameTime = now
 
         // Rings, crosshair and sweep belong to the ground, not the screen: they
-        // centre on the radar and mark real distances from it, so zooming and
+        // center on the radar and mark real distances from it, so zooming and
         // panning carry them along with the map.
         let k = r / CGFloat(viewModel.rangeNm)          // points per nm
         if let ro = viewModel.radarOffset {
@@ -287,7 +287,7 @@ struct RadarView: View {
                              at: CGPoint(x: mx, y: my + 14), anchor: .top)
             }
         }
-        // When the view is centred elsewhere, mark where the radar is.
+        // When the view is centered elsewhere, mark where the radar is.
         if let ro = viewModel.radarOffset, ro.east != 0 || ro.north != 0 {
             let rx = cx + CGFloat(ro.east) * k
             let ry = cy - CGFloat(ro.north) * k

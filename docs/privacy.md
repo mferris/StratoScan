@@ -36,7 +36,7 @@ turn on:
   aircraft, emergencies, helicopters and low aircraft nearby. Each message
   names the aircraft and gives its distance rounded to half a nautical
   mile with a compass direction, and the direction the aircraft is
-  travelling (which it broadcasts itself). It never includes a position.
+  traveling (which it broadcasts itself). It never includes a position.
   The text of an alert passes through the relay (kept up to 48 hours) and
   Apple's push service in the clear, as push notifications do. When the
   alert is about a well-known person's aircraft, that text names the person
@@ -47,7 +47,7 @@ turn on:
   when it's home. It's not on the public page and doesn't go to the relay.
 - **Visitor counts for the public page** (when the radar has one): how many
   page views and visitors, by hour, device type and referring site, kept
-  90 days on the radar for its owner. No cookies. A visitor is recognised
+  90 days on the radar for its owner. No cookies. A visitor is recognized
   for one day by a code made from their address with a key that is thrown
   away at midnight and never written down; only counts are saved. Nothing
   identifies a visitor, and the counts don't leave the radar unless it's in
@@ -65,7 +65,7 @@ turn on:
   the radar's own screens and in the app at home, never on the radar's
   public page. The relay
   sees which disc, flight or aircraft was asked about and keeps none of it
-  against the radar: the discs are fixed areas of the world, not centred on
+  against the radar: the discs are fixed areas of the world, not centered on
   anyone's radar. With reports off, the radar asks those services itself.
 - **Network comparison** (on by default; off in the radar's Map overlays):
   the radar asks adsb.lol for the aircraft near it, sending its location
@@ -99,7 +99,7 @@ turn on:
   page that asked (no referrer).
 - **Runway outlines** (since 2026-10-26): about once a month the radar asks
   OpenStreetMap's Overpass service for the runways and taxiways in a box
-  about 45 nm across, centred on its location rounded to about 5 km. It
+  about 45 nm across, centered on its location rounded to about 5 km. It
   keeps them and hands them to its own screen, its public page and the app,
   so none of those asks Overpass. Overpass sees that area and the radar's
   IP address, like any web request.
@@ -128,7 +128,7 @@ turn on:
 The app reads your radar directly on your home network. To deliver alerts
 it gives the StratoScan relay:
 
-- a random key it generates (so your radars can recognise your phone);
+- a random key it generates (so your radars can recognize your phone);
 - Apple's push-notification address for your phone, and the addresses of
   its lock-screen countdowns;
 - your alert choices: which kinds of alert you want, and whether the nearby
@@ -144,7 +144,7 @@ about 5 km for the public network).
 
 **Your location.** If you tap the location button to see yourself on the
 radar, iOS asks whether the app may use your location while it's open. It
-is used on your phone, to place a "YOU" marker, centre the view and aim the
+is used on your phone, to place a "YOU" marker, center the view and aim the
 compass and Sky view. It is never sent to your radar or the relay. You can
 turn it off at any time in the iPhone's Settings.
 
@@ -172,7 +172,7 @@ briefly). Turning these off withdraws your location from every radar.
 on by default, since 2026-10-08). At home it adds the aircraft your radar
 didn't hear, which the radar itself fetches (above): nothing about you is
 sent. Away from your radar, beyond its 20 nm, or with no radar at all, the
-app shows the aircraft around you from adsb.lol, centred on where you are,
+app shows the aircraft around you from adsb.lol, centered on where you are,
 and the one thing about you that leaves the phone is your location **rounded
 to about 5 km** (0.05°), asked every 5 seconds while that view is open.
 Pan the map somewhere else and the app asks adsb.lol about that place
@@ -193,8 +193,8 @@ your own radar only the middle of the view, rounded to 0.05°, and how far
 the view reaches, and the radar answers from the copy it keeps for its own
 screen (above). Elsewhere, or when the radar can't answer, the app asks the
 StratoScan relay, then adsb.lol, as before. Your phone's position never goes
-to the radar: a view centred on you is asked of the relay and adsb.lol
-only. The map is centred on your exact position on the phone only. Turning the switch off
+to the radar: a view centered on you is asked of the relay and adsb.lol
+only. The map is centered on your exact position on the phone only. Turning the switch off
 stops all of it: the view then shows your radar's aircraft, and nothing
 beyond its ring.
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Builds the collar's two-colour 3MFs: the collar on filament 1 and its
+"""Builds the collar's two-color 3MFs: the collar on filament 1 and its
 inlay (the lettering and the two studs) on filament 2, as one object, and
 the same for the collar's lettering test coupon (2026-11-01). It also builds
-the head with its inner ears in a second colour, as the kitten's. The builder is
+the head with its inner ears in a second color, as the kitten's. The builder is
 the kitten case's make-cover-3mf.py, as the Retro with Dials' arc uses the
 retro case's (same reason: a slicer splits lettering into one part per
-letter, so the colour assignment belongs in the file), so the file has the
+letter, so the color assignment belongs in the file), so the file has the
 structure the desktop app loads: name and extruder per part, no process
 settings.
 
@@ -29,12 +29,12 @@ PROJECTS = {
     "collar_twotone.3mf":          ("collar", [("collar", 1), ("collar_text", 2)]),
     "test_lettering_collar.3mf":   ("collar lettering coupon",
                                     [("test_lettering_collar", 1), ("test_lettering_collar_text", 2)]),
-    # the head with its inner ears in a second colour, as the kitten's
+    # the head with its inner ears in a second color, as the kitten's
     # kitten-head-twotone.3mf, less the wires' slot (2026-11-01):
     # shell_inner_ears.stl is the kitten's lining, exported here unchanged
     "kitten-head-dials-twotone.3mf": ("kitten head with dials",
                                       [("shell_head_dials", 1), ("shell_inner_ears", 2)]),
-    # The stand in this case's colours (2026-11-05), white on filament 1 and
+    # The stand in this case's colors (2026-11-05), white on filament 1 and
     # black on 2: a white body, black foot pads with white toes and black
     # nails, a black tail with a white tip. The kitten's stand 3MF can't do
     # that by swapping its two filaments: it has the tail on the body's

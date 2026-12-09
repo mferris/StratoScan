@@ -143,13 +143,13 @@ import json as _json
 for (lat, lon), want in [((35.8776, -78.7875), (34.8387, -77.6471)), ((51.5, -0.1), (52.2581, -4.7368)),
                          ((-33.9, 151.2), (-34.8387, 148.2353)), ((89.9, 10), (87.0968, 45.0)),
                          ((0, 0), (0.0, 2.9032)), ((40, -74), (40.6452, -76.5957))]:
-    check(nc.lattice_centre(lat, lon) == want, "lattice centre for %s is %s (the relay's)" % ((lat, lon), want))
+    check(nc.lattice_centre(lat, lon) == want, "lattice center for %s is %s (the relay's)" % ((lat, lon), want))
 worst = 0
 for lat10 in range(-899, 900, 37):
     for lon10 in range(-1800, 1800, 43):
         c = nc.lattice_centre(lat10 / 10, lon10 / 10)
         worst = max(worst, nc.haversine(lat10 / 10, lon10 / 10, c[0], c[1])[0])
-check(worst < nc.LATTICE_R_NM, "no point on Earth is farther than %.0f nm from its nearest centre" % worst)
+check(worst < nc.LATTICE_R_NM, "no point on Earth is farther than %.0f nm from its nearest center" % worst)
 
 def covers(lat, lon, discs, reach):
     for k in range(36):
@@ -163,7 +163,7 @@ def covers(lat, lon, discs, reach):
 import math
 c = nc.lattice_centre(35.8, -78.8)
 d, reach = nc.plan_discs(c[0], c[1], 100, lattice=True)
-check(d == [(c[0], c[1], 250)] and reach == 130, "a view at a lattice centre: that one disc, reaching 130")
+check(d == [(c[0], c[1], 250)] and reach == 130, "a view at a lattice center: that one disc, reaching 130")
 d, reach = nc.plan_discs(35.8776, -78.7875, 100, lattice=False)
 check(d == [(35.8776, -78.7875, 130)] and reach == 130, "without the relay, a disc round the view as before")
 ok_all, counts = True, []
@@ -236,7 +236,7 @@ nc.TILE_IN_THREAD = False
 wide = nc.tiles_payload(35.8776, -78.7875, 900, now=7000.0)
 check(wide is not None and wide["discs"] == 16 and wide["answered"] == 16 and len(FakeRelay.asked) == 16 and not asked,
       "a continent-wide view: sixteen lattice discs from the relay")
-check(all(p.count("/") == 5 and p.startswith("/v1/net/disc/") for _, p in FakeRelay.asked), "disc paths carry the centre only; the relay fixes the radius")
+check(all(p.count("/") == 5 and p.startswith("/v1/net/disc/") for _, p in FakeRelay.asked), "disc paths carry the center only; the relay fixes the radius")
 # Not cached yet, and this unit's turn to fetch: adsb.lol itself, then the disc is handed up for the others.
 reset()
 FakeRelay.answer = (404, b'{"error":"not cached","fetch":true}')

@@ -64,7 +64,7 @@ FAIL_MAX_DELAY_S = 900          # nothing ever waits longer than this
 FAIL_ALL_WINDOW_S = 15 * 60     # ...and the backstop's, after this quiet spell
 FAIL_ALL_LIMIT = 50             # failures from every address together...
 FAIL_ALL_DELAY_S = 30           # ...then a wait for everyone new, doubling per failure
-# Addresses that have signed in, exempt from the backstop, so a neighbour
+# Addresses that have signed in, exempt from the backstop, so a neighbor
 # keeping it up slows strangers, never the owner's own devices (SR-25). Kept
 # on disk too, so a restart (every OTA) doesn't reopen the lockout; the file
 # holds keyed hashes, not the addresses.
@@ -464,7 +464,7 @@ def throttled(addr, backstop=True):
 
     Never a permanent lockout: the owner forgetting their password must not
     require re-flashing the device. The global backstop does not hold up an
-    address that has signed in before (GOOD_FORGET_S), so a neighbour with a
+    address that has signed in before (GOOD_FORGET_S), so a neighbor with a
     crowd of addresses slows strangers, never the owner's own devices; and
     backstop=False leaves it out (the radar's own screen, whose caller the
     kernel has already named).

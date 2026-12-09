@@ -19,9 +19,9 @@ import Foundation
 enum RunwayClient {
     private static let overpassURL = URL(string: "https://overpass-api.de/api/interpreter")!
     static let keepFor: TimeInterval = 30 * 86400
-    /// The box is centred on the radar rounded to 0.05° (about 5 km), as every
+    /// The box is centered on the radar rounded to 0.05° (about 5 km), as every
     /// other place the app asks about is, and widened to cover the ring
-    /// anyway: centred exactly, it gave Overpass the radar's position.
+    /// anyway: centered exactly, it gave Overpass the radar's position.
     static let roundingPadNm = 2.5
 
     private static func rounded(_ c: Coordinate) -> Coordinate {
@@ -65,7 +65,7 @@ enum RunwayClient {
 
     /// The radar's copy (/api/runways, core-feed.py), through whichever of
     /// its addresses answers: for its position rounded to 0.05°, and 2.5 nm
-    /// past the ring. Taken when its centre is within 0.05° of this one: the
+    /// past the ring. Taken when its center is within 0.05° of this one: the
     /// position the app has is rounded to 0.01° away from home, and rounding
     /// that again can land one step over. Kept on the phone as Overpass's
     /// answer was. Nil when the radar hasn't one (a radar before #87, or one
@@ -83,7 +83,7 @@ enum RunwayClient {
               let c = doc["centre"] as? [Double], c.count == 2,
               abs(c[0] - centre.lat) <= 0.05 + 1e-9, abs(c[1] - centre.lon) <= 0.05 + 1e-9,
               let features = doc["features"] as? [[String: Any]], !features.isEmpty,
-              // only what the map needs; the radar's notes (when, the licence) stay behind
+              // only what the map needs; the radar's notes (when, the license) stay behind
               let geojson = try? JSONSerialization.data(withJSONObject: ["type": "FeatureCollection", "features": features])
         else { return nil }
         if let url = cacheFile(centre, rangeNm) { try? geojson.write(to: url, options: .atomic) }

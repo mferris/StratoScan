@@ -39,7 +39,7 @@ enum Geo {
     /// Zoom level whose ground scale at `lat` matches `rangeNm` across `pixels`,
     /// so the map's visible extent lines up with the radar's outer ring.
     ///
-    /// 156543.03392 is metres per pixel at zoom 0 for 256-pixel tiles; MapLibre
+    /// 156543.03392 is meters per pixel at zoom 0 for 256-pixel tiles; MapLibre
     /// counts zoom in 512-point tiles, so one level fewer is needed. The kiosk
     /// has always had the "- 1"; this copy didn't, and drew the map at twice
     /// the radar's scale -- Durham, 9 nm from RDU, showed at the 18 nm mark --
@@ -61,7 +61,7 @@ enum Geo {
     }
 
     /// Where `c` lies relative to `centre`, in nm east and north, on a flat
-    /// map drawn at the centre's latitude: exact enough across one view,
+    /// map drawn at the center's latitude: exact enough across one view,
     /// wherever in the world the view is (roadmap 2.23).
     static func localOffset(of c: Coordinate, from centre: Coordinate) -> (east: Double, north: Double) {
         var dLon = c.lon - centre.lon

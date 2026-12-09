@@ -2,7 +2,7 @@
 """The control arc (Retro with Dials, roadmap 5.1, #22): deploy/controls.py,
 its wake-listener routes, the page's keys, and the wiring table.
 
-No GPIO here: the parts that decide things (settings, the lamp's colour, the
+No GPIO here: the parts that decide things (settings, the lamp's color, the
 button's press-or-hold, the listener's toggle) are tested directly; the
 gpiozero and evdev objects only carry their results to the pins.
 
@@ -102,7 +102,7 @@ d = c.Deafness()
 check(d.update(500, 100.0) == 0.0, "busy: not quiet")
 check(d.update(3, 200.0) == 0.0 and d.update(2, 290.0) == 90.0, "quiet time counts from the first quiet reading")
 check(d.update(300, 300.0) == 0.0 and d.update(1, 310.0) == 0.0, "one busy reading starts the count again")
-check(c.scaled("amber", 0.5) == (0.5, 0.225, 0.0), "colours scale with the brightness")
+check(c.scaled("amber", 0.5) == (0.5, 0.225, 0.0), "colors scale with the brightness")
 st = tmp / "stats.json"
 st.write_text(json.dumps({"now": 1000.0, "last1min": {"local": {"accepted": [120, 8]}}}))
 check(c.read_receiver(str(st), now=1030.0) == (128, 30.0), "messages a minute and the statistics' age, from readsb")

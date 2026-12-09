@@ -16,7 +16,7 @@ app brings it to your pocket.
 
 ![StratoScan running on the physical kiosk display](docs/screenshots/kiosk.png)
 
-<sub>Centred on RDU airport. Map: OpenFreeMap © OpenMapTiles, data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).</sub>
+<sub>Centered on RDU airport. Map: OpenFreeMap © OpenMapTiles, data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).</sub>
 
 ## Status
 
@@ -27,10 +27,10 @@ needs are in the [shopping list](docs/SHOPPING.md).
 
 | Area | State |
 |---|---|
-| The radar (kiosk) | Running unattended; updates itself from signed releases. One labelled aircraft feed on the unit for every screen (`/api/aircraft`); drawing cost halved |
+| The radar (kiosk) | Running unattended; updates itself from signed releases. One labeled aircraft feed on the unit for every screen (`/api/aircraft`); drawing cost halved |
 | Phase 4 extras | Done: rewind, notable aircraft, empty-sky screen, spoken announcements, year in review, opt-in FlightAware feeding |
 | Relay (push, fleets, health) | Live on Cloudflare Workers. Fleets: groups of radars with their own administrators, who see health and visit counts, never locations |
-| iPhone and iPad app | Working on a real iPhone: QR pairing, push alerts (about the radar, where you are, or both, including aircraft approaching *you*), widgets, Live Activity (also on CarPlay), home/away switching, the network's aircraft, zoom, a compass, Sky view with tracks, the logbook, weather, colour themes, radar names. Setting up a new radar from the app, one QR code to paired (simulator-tested). A no-radar mode and an iPad layout (simulator-tested) |
+| iPhone and iPad app | Working on a real iPhone: QR pairing, push alerts (about the radar, where you are, or both, including aircraft approaching *you*), widgets, Live Activity (also on CarPlay), home/away switching, the network's aircraft, zoom, a compass, Sky view with tracks, the logbook, weather, color themes, radar names. Setting up a new radar from the app, one QR code to paired (simulator-tested). A no-radar mode and an iPad layout (simulator-tested) |
 | Apple Watch app | Built (glance radar, complications, Smart Stack); waiting for TestFlight to reach a real Watch |
 | Security review | Full scan done 2026-09-28; every finding fixed and verified on the running unit |
 | Factory SD image | Builds and passes its checks in CI; not yet test-flashed or published |
@@ -84,7 +84,7 @@ too.
   longer the receiver runs
 - **Altitude-scaled blips** — a blip grows with altitude, from 0.68x on the
   ground to 1.30x at cruise, so height reads at a glance alongside the
-  existing altitude colour. Deliberately not perspective: a higher aircraft
+  existing altitude color. Deliberately not perspective: a higher aircraft
   is further away and would be smaller if this were about distance
 - **Sighting counts** — every aircraft tracks how many distinct times this
   receiver has picked it up, and how many of those came within the
@@ -156,7 +156,7 @@ too.
   separate passes they made, how many came within two miles, and how much
   of it the antenna heard versus only saw through the network comparison.
   Broken down by operator (commercial / private / military — military
-  recognised from the address block, so a military aircraft flying a
+  recognized from the address block, so a military aircraft flying a
   civil-looking callsign still counts) and by airframe (heavy jets, jets,
   propeller, helicopters), using the same type database that decides each
   blip's shape. Plus all-time records — farthest contact, closest approach,
@@ -177,7 +177,7 @@ too.
 - **"What was that?"** — a rewind button lists the closest passes of the last
   hour and draws the chosen aircraft's track back onto the radar
 - **Notable aircraft** — air ambulances, police, military and historic
-  aircraft are labelled from [plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db),
+  aircraft are labeled from [plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db),
   refreshed weekly on each unit. Labels are neutral, and private owners'
   names are never shown
 - **Empty-sky screen** — after 30 seconds with nothing overhead, a clock,
@@ -212,7 +212,7 @@ scanning a QR code on its screen:
   ring a line on it. Pinch from about a mile out to a continent, drag
   anywhere in the world: inside the ring the aircraft are your radar's,
   beyond it the network's around wherever you look. Away from your radar
-  the view centres on you by itself. Follow an aircraft, or centre on yourself
+  the view centers on you by itself. Follow an aircraft, or center on yourself
 - **Trails** — where each aircraft has been, fading with age, as on the radar
 - **Airline marks** — an airline's logo beside its name on labels, in the
   details and on its alerts, so a commercial flight reads at a glance (fetched
@@ -234,7 +234,7 @@ scanning a QR code on its screen:
   where *you* are, not just the radar; your location is end-to-end
   encrypted to your own radar
 - **Weather and themes** — rain, storms and lightning on the map, and the
-  radar's four colour themes (Daylight by default)
+  radar's four color themes (Daylight by default)
 - **iPad** — a big radar with details alongside, and a wall mode that dims
   at night
 - **No radar yet?** — see live aircraft around you from the public
@@ -436,7 +436,7 @@ guaranteed to cover a long, busy day on its own.
 
 **The enclosure**: [`enclosure/`](enclosure/) has two printable cases for the
 same hardware — the original ship's-instrument look, and one shaped like a
-sitting cat with the round display as its face, printed in two colours. The
+sitting cat with the round display as its face, printed in two colors. The
 instrument case also comes [with dials](enclosure/Retro%20Radar%20with%20Dials/):
 a control arc carrying a RANGE dial, a SCREEN button and a STATUS lamp; and
 the cat [wears the same three controls](enclosure/Kitten%20with%20Dials/) in
@@ -566,14 +566,14 @@ before you do:
   public viewers need them; the kiosk and LAN still write normally. They also
   cap request body size and validate input shape.
 - **Privileged endpoints are refused for public traffic**, and the check
-  normalises the path first. `/wake` (which powers the kiosk's panel on) and
+  normalizes the path first. `/wake` (which powers the kiosk's panel on) and
   `/setup` are listed in `LOCAL_ONLY_PATHS` in
   [`deploy/funnel-gateway.py`](deploy/funnel-gateway.py) and 404 for anything
-  arriving through the tunnel. The normalising matters: an earlier version
+  arriving through the tunnel. The normalizing matters: an earlier version
   compared the raw path, and because lighttpd percent-decodes and collapses
   traversal before routing, `/./wake`, `/x/../wake` and `/%77ake` all reached
   the endpoint anyway. [`tests/test_funnel_gateway_paths.py`](tests/test_funnel_gateway_paths.py)
-  pins the behaviour — run it after touching that filter.
+  pins the behavior — run it after touching that filter.
 - **The setup server is split across a privilege boundary.** The HTTP tier
   runs unprivileged and can only ask a small root helper
   ([`deploy/setupd.py`](deploy/setupd.py)) to perform a closed list of verbs
@@ -735,7 +735,7 @@ destinations is writable, which excludes `allowed_signers` itself — an update
 must not be able to replace the key that vouches for it, or one bad release
 owns the device forever.
 
-Checking is a timer (twice a day, randomised). **Installing is a deliberate
+Checking is a timer (twice a day, randomized). **Installing is a deliberate
 act** from the settings screen or the setup page: a unit that silently
 replaced its own software overnight would be a different thing to give
 somebody. Neither surface ever claims "up to date" for a device that has
@@ -788,7 +788,7 @@ until it restarts, and the updater originally restarted only the kiosk — so a
 security fix to `funnel-gateway.py` was reported installed while the old
 gateway kept running for hours. It now compares each file with the one it
 replaces and restarts exactly the services whose code changed (and restarts
-them again on a rollback). Like any change to `ota.py`, that behaviour starts
+them again on a rollback). Like any change to `ota.py`, that behavior starts
 with the release *after* the one that installs it.
 
 The serial is the commit count, so two releases cut from the same commit carry

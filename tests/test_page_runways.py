@@ -61,7 +61,7 @@ src = "\n".join([
 ])
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     js = r"""
 let now = 0; let timers = [];
@@ -158,7 +158,7 @@ const reset = () => { store.clear(); applied = []; asked = []; timers = []; map 
     check(o.get("newMapAsksAgain") is True, "an answer for a map since replaced is kept, not drawn on the new one")
     check(o.get("cachedDrawn") is True and o.get("cachedElsewhereNot") is True,
           "the kept copy is drawn at once, unless it was built for somewhere else")
-    check(o.get("oldCopyDrawn") is True, "a copy kept before #87, with no centre, is drawn as before")
+    check(o.get("oldCopyDrawn") is True, "a copy kept before #87, with no center, is drawn as before")
 
 print("page runway checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

@@ -107,7 +107,7 @@ src = "\n".join([
 ])
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     js = r"""
 class Element {

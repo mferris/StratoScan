@@ -88,7 +88,7 @@ USB_SETTLE_S = 6
 # minutes apart cost about seven minutes of NO SIGNAL before the power cycle
 # that does. So a radio that is missing goes straight to the power cycle.
 # Only RTL2832U radios (the FlyCatcher, FlightAware's Pro Stick) are
-# recognised, and only on a unit where one has been seen since boot: a unit
+# recognized, and only on a unit where one has been seen since boot: a unit
 # with some other receiver keeps the usual order.
 USB_DEVICES = "/sys/bus/usb/devices"
 RTL_SDR_IDS = {("0bda", "2832"), ("0bda", "2838")}

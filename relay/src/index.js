@@ -522,7 +522,7 @@ const phoneCount = async (db, unit) =>
 // 2026-10-12, from Codex's scan). The signature binds the time, method,
 // path and body, but for the five minutes it stays fresh an identical copy
 // was accepted again: replaying a radar's pairing offer after the radar had
-// cancelled it brought the cancelled code back. Each signature is now kept
+// canceled it brought the canceled code back. Each signature is now kept
 // until it could no longer be fresh, and a second use is refused.
 // Heartbeats and events have their own ordering guard (last_ts) and don't
 // come through here.

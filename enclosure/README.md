@@ -44,6 +44,6 @@ they are generated. Change a `.scad` and both must be re-exported and
 committed together, or the mesh quietly stops matching the source it claims to
 come from.
 
-A single-colour kitten design lived here too and has been removed; the
+A single-color kitten design lived here too and has been removed; the
 two-tone one supersedes it, and `stand.stl` in that folder is the whole stand
 in one piece if you do not want two filaments.

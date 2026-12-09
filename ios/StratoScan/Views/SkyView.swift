@@ -45,7 +45,7 @@ struct SkyView: View {
     /// the sky overhead, so Sky view offers the ones around the phone.
     private static let awayNm = 3.0
     /// A label's frame (room for callsign, type, altitude and range); its
-    /// ring's centre sits 11 pt below the top.
+    /// ring's center sits 11 pt below the top.
     private static let labelSize = CGSize(width: 180, height: 88)
     private static let ringAnchor = UnitPoint(x: 0.5, y: 11 / 88)
 
@@ -439,7 +439,7 @@ struct SkyView: View {
                         // the aircraft being found: a white double ring
                         if p.hex == focus {
                             Circle().stroke(Self.findColour, lineWidth: 3.5).frame(width: 38, height: 38)
-                                .offset(y: -8)      // centred on the aircraft's own ring (11 pt down)
+                                .offset(y: -8)      // centered on the aircraft's own ring (11 pt down)
                                 .shadow(color: .black.opacity(0.8), radius: 2)
                         }
                         Circle().stroke(Palette.classic.altColor(p.alt), lineWidth: 2).frame(width: 22, height: 22)
@@ -466,7 +466,7 @@ struct SkyView: View {
                 .buttonStyle(.plain)
                 .opacity(p.isNetwork ? 0.65 : 1)
                 .rotationEffect(motion.upright, anchor: Self.ringAnchor)
-                // put the ring's centre, not the frame's, on the aircraft
+                // put the ring's center, not the frame's, on the aircraft
                 .offset(y: Self.labelSize.height / 2 - 11)
                 .position(pt)
                 .accessibilityLabel("\(p.cs), \(p.typeLabel.map { "\($0), " } ?? "")\(PlaneState.altLabel(p.alt)), \(String(format: "%.1f", range)) nautical miles")

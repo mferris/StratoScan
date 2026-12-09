@@ -37,7 +37,7 @@ check(re.search(r'"low_overhead": 30 \* 60', events) is not None and "30 * 60 * 
       "the panel waits as long as the phone does (30 minutes)")
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     js = r"""
 let clock = 1_800_000_000_000;

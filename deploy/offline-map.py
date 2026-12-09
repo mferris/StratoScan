@@ -34,10 +34,10 @@ fetches only them.
 
 Privacy: the tiles cover an area around the house, and the directory is
 reachable through the public Funnel like the rest of the web root. So the
-centre is rounded to 2 decimal places (~1 km) before anything is built or
+center is rounded to 2 decimal places (~1 km) before anything is built or
 stored -- the same precision funnel-gateway.py already publishes -- and
 setupd's "Erase everything" deletes the directory. The runways' box is
-centred on the receiver rounded to 0.05 degrees (~5 km), as the app's is,
+centered on the receiver rounded to 0.05 degrees (~5 km), as the app's is,
 and widened to cover the ring anyway.
 """
 import concurrent.futures
@@ -100,7 +100,7 @@ OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 OVERPASS_USER_AGENT = ("StratoScan/1.0 (+https://github.com/mferris/StratoScan; "
                        "runway outlines for a home ADS-B display, once a month)")
 RUNWAY_RADIUS_NM = 22.5
-RUNWAY_STEP = 20            # the centre is rounded to 1/20 degree (0.05, ~5 km)
+RUNWAY_STEP = 20            # the center is rounded to 1/20 degree (0.05, ~5 km)
 RUNWAYS_REFRESH_S = 30 * 86400
 RUNWAYS_RETRY_S = 3600      # after Overpass failed: a shared, often busy service
 RUNWAYS_EMPTY_RETRY_S = 86400   # after it found none: there may truly be none
@@ -416,7 +416,7 @@ def build(lat, lon):
         if where:
             located.append(((z, x, y), where))
 
-    # One request per run of neighbouring tiles rather than one per tile: the
+    # One request per run of neighboring tiles rather than one per tile: the
     # archive is clustered by Hilbert order, so a small area is mostly a few
     # contiguous stretches. Kind to the host, and much faster on a Pi.
     located.sort(key=lambda t: t[1][0])
@@ -638,7 +638,7 @@ def runways_due(centre, now=None):
 
 
 def needs_runways(now=None):
-    """The rounded centre to fetch outlines for, or None: none due, no
+    """The rounded center to fetch outlines for, or None: none due, no
     location yet, or a recent failure (an hour; a day after an empty answer)."""
     now = now or time.time()
     try:

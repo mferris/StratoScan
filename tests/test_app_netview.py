@@ -15,7 +15,7 @@ it has is drawn, partial or still filling in; refused, late, not its answer,
 too old, or nothing yet, and that round goes to the relay, then adsb.lol, as
 before. A view far from home, a radar that isn't answering, the demo, and
 Sky view's aircraft round the phone are as they were. The phone's position
-never goes to the radar: a view centred on the phone is not asked of it.
+never goes to the radar: a view centered on the phone is not asked of it.
 
 The first part reads the app's Swift. Where swiftc is installed the second
 compiles the network code and runs it against a local stand-in radar, with a

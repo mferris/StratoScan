@@ -242,7 +242,7 @@ struct AircraftDetailView: View {
             photo = got
         }
         // The picture itself, with a time limit (#86, 2026-10-26): AsyncImage
-        // has none of its own, and the grey box could wait a minute on the
+        // has none of its own, and the gray box could wait a minute on the
         // CDN. One that doesn't come is the "No photo available" box.
         guard let p = photo, p.found else { return }
         if let s = p.thumbLarge ?? p.thumb, let url = URL(string: s),

@@ -64,7 +64,7 @@ check(s["landings"] == 4 and counts[-1] == 4 and counts.count(3) == cells_one - 
 pts = m.to_points(s)
 check(len(pts) == len(s["cells"]) and all(len(p) == 3 for p in pts), "GET gives [lon, lat, landings] per square")
 check(max(p[2] for p in pts) == 4 and all(abs(p[0] - RDU[0]) < 0.2 and abs(p[1] - RDU[1]) < 0.2 for p in pts),
-      "at the squares' centres")
+      "at the squares' centers")
 
 # every landing is kept: 10,000 landings later the store is still small
 s = m.fresh_store()

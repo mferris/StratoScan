@@ -3,7 +3,7 @@
 //
 // Not "empty": run these with `sh run-checks.sh`, which measures the volume
 // of what each produces. Wherever two parts share a surface -- which is the
-// whole point of the colour split -- a boolean leaves a zero-thickness film
+// whole point of the color split -- a boolean leaves a zero-thickness film
 // along that boundary, with thousands of facets and no volume. Judging by
 // facet count calls a correct model broken.
 //
@@ -31,7 +31,7 @@ cradle_id=outer_dia+2; cradle_od=cradle_id+26; arm_gap=26; arm_w=16;
 base_h=16; stand_angle=18;
 // Restated because `use <>` imports modules and functions but NOT variables.
 // These must track the design file: paws and tail are bigger here than in
-// the single-colour version, and a stale value here would check the old
+// the single-color version, and a stale value here would check the old
 // geometry and pass.
 paw_x=46; paw_h=18;
 n_toes=4; toe_dia=13.5; toe_splay=21; claw_len=6.5;
@@ -55,7 +55,7 @@ back_post_h=9; ant_bolt_pcd=30; n_ant_bolts=3; ant_flange_d=40;
 // The USB-C window moved to [60,-51] on 2026-10-10 and this copy didn't,
 // so usbc_open probed the old spot and failed from then (found 2026-10-13).
 // Since 2026-10-29 it is the trigger board's socket's window, with a pocket
-// for a plug's moulding and two insert holes beside it.
+// for a plug's molding and two insert holes beside it.
 usbc_cut_pos=[60,-51]; usbc_cut_w=9.54; usbc_cut_h=3.86; usbc_cut_r=1.93; usbc_screw_pitch=24;
 usbc_recess_w=14; usbc_recess_h=10; usbc_recess_r=2.5; usbc_recess_d=1.4; insert_hole_dia=4.0; usbc_insert_len=3;
 usbc_bridge_layer=0.2;
@@ -74,7 +74,7 @@ if (check=="ear_vs_post") {
 // band with a +0.01 fudge on its outer diameter, which reported a 0.06mm
 // "interference" that was nothing but the 96-gon's flats dipping inside
 // the true radius at the shared boundary -- a measurement artifact, not
-// geometry. Posts stop at r=111.17, half a millimetre inside the wall, so
+// geometry. Posts stop at r=111.17, half a millimeter inside the wall, so
 // probing them directly has real clearance and no boundary ambiguity.
 if (check=="recess_vs_post") {
   intersection() {
@@ -142,11 +142,11 @@ else if (check=="ears_vs_cradle") {
     translate([0,0,arm_lift]) rotate([90-stand_angle,0,0]) translate([0,0,-shell_depth/2]) ears_solid();
   }
 }
-// The five colour bodies must add back up to exactly the one-piece stand,
+// The five color bodies must add back up to exactly the one-piece stand,
 // with nothing left over and nothing missing. Both directions are checked
 // because each catches a different mistake: material_lost finds a region no
 // part claims (a hole in the print), material_gained finds a region two
-// parts both claim (an overlap, where which colour wins depends on the
+// parts both claim (an overlap, where which color wins depends on the
 // slicer's load order).
 else if (check=="material_lost") {
   difference() { stand(); stand_colour_parts(); }
@@ -154,11 +154,11 @@ else if (check=="material_lost") {
 else if (check=="material_gained") {
   difference() { stand_colour_parts(); stand(); }
 }
-// Overlap between any two coloured bodies, checked pairwise rather than
+// Overlap between any two colored bodies, checked pairwise rather than
 // against the whole, since a body cannot overlap itself and the union above
 // would hide a mutual overlap inside the total.
 else if (check=="paws_vs_toes")     { intersection() { part_stand_paws(); part_stand_toes(); } }
-// The claws are a colour body like any other, so they overlap the toes they
+// The claws are a color body like any other, so they overlap the toes they
 // grow out of by colour_overlap and must not share a surface with them.
 else if (check=="claws_vs_toes")    { intersection() { part_stand_toes(); part_stand_claws(); } }
 // ...and they must actually STAND OFF the toes. A claw entirely buried in
@@ -621,7 +621,7 @@ if (check=="usbc_open") {
 
 
 // The holes for the trigger board mount's two inserts sit 24 mm apart since
-// 2026-10-29, outside the moulding's pocket. (They were screw holes 16.5 mm
+// 2026-10-29, outside the molding's pocket. (They were screw holes 16.5 mm
 // apart, for the old connector, with 1.6 mm of plate between them and its
 // window.) Grow the pocket by 1.6 mm all round and the insert holes must
 // still miss it: at least 1.6 mm of plate, four perimeters at a 0.4 mm
@@ -652,7 +652,7 @@ if (check=="usbc_insert_probe_works") {
           cylinder(d = insert_hole_dia, h = back_plate_t + 2);
   }
 }
-// The pocket in the outer face for a plug's moulding (2026-10-29: 14 x 10 and
+// The pocket in the outer face for a plug's molding (2026-10-29: 14 x 10 and
 // 1.4 deep round the trigger board's socket): open to usbc_recess_d from the
 // outer face over its whole footprint (a probe there meets no plate)...
 if (check=="usbc_recess_open") {
@@ -991,10 +991,10 @@ if (check=="usbc_bridge_steps_held") intersection() {
 if (check=="power_plug_reaches")      intersection() { power_plug_probe(); union() { back_plate(); power_trigger_mount_placed(); } }
 // ...and the same probe, moved 6 mm up, stops on the plate.
 if (check=="power_plug_probe_works")  intersection() { translate([0, 6, 0]) power_plug_probe(); back_plate(); }
-// So does a moulding the size the pocket is drawn for (2026-10-29): 13.4 x
+// So does a molding the size the pocket is drawn for (2026-10-29): 13.4 x
 // 9.4, the pocket less 0.3 a side, from outside down to the socket's face,
 // meets no plate, no mount and no insert. Until then the socket's face was at
-// the plate's inner face, and a moulding had to go through the web to it.
+// the plate's inner face, and a molding had to go through the web to it.
 // The control: one 1 mm bigger than the pocket each way stops on the outer
 // face.
 module pwr_moulding_probe(w, h) {
@@ -1013,7 +1013,7 @@ if (check=="power_m3_pass")           intersection() { power_m3_probe(head = fal
 // ...each goes 2.5 mm into its insert (this control finds them there)...
 if (check=="power_m3_bite")           intersection() { power_m3_probe(head = false); power_insert_probe(insert_hole_dia); }
 // ...and nothing of a screw or an insert comes out past the plate's outer
-// face, where it could catch a moulding or the stand.
+// face, where it could catch a molding or the stand.
 if (check=="power_m3_inside_plate")   intersection() { union() { power_m3_probe(); power_insert_probe(); } translate([0, 0, -back_plate_t - 50]) cylinder(r = 150, h = 50); }
 // The heads, on the ears, stay under the speaker beside the window (its
 // corner comes down to 8 mm from the plate).
@@ -1418,7 +1418,7 @@ if (check=="routes_port_20mm_from_coax") intersection() {
   translate([0, 0, 0.01]) linear_extrude(height = shell_depth - lip_height) pi_usbc_port2d(lead_coax_gap);
   coax_probe();
 }
-// ...which it would not with a straight plug, its moulding 20 mm long, in the
+// ...which it would not with a straight plug, its molding 20 mm long, in the
 // port: the pigtail's right-angle plug is what makes room for it (the control).
 if (check=="routes_port_probe_works") intersection() {
   translate([0, 0, 0.01]) linear_extrude(height = shell_depth - lip_height) pi_usbc_port2d(lead_coax_gap, out = 20);
@@ -1513,7 +1513,7 @@ module plate_holes_but_label() {
 if (check=="usbc_label_clear_of_holes") intersection() { usbc_label_probe(); plate_holes_but_label(); }
 if (check=="usbc_label_probe_works")    intersection() { usbc_label_probe(-12); plate_holes_but_label(); }
 
-// ---- the label in a second colour (2026-10-31) ----
+// ---- the label in a second color (2026-10-31) ----
 // back_plate_text.stl is the engraving's fill, on filament 2 in
 // back_plate_twotone.3mf, in the plate's own frame. It meets the plate face
 // to face. No overlap: where the lettering is, there is no plate...
@@ -1569,7 +1569,7 @@ front_rail_z = shell_depth/2 + arm_gap/2 - retain_clear - retain_w;   // 39, its
 rear_rail_z  = shell_depth/2 - arm_gap/2 + retain_clear;              // 18
 // The slope is there: just below the front rail, by the wall, is solid...
 if (check=="rail_slope_present")    intersection() { shell(); rail_probe(front_rail_z, 0.3, 1.3, -2, -1); }
-// ...and it stops short of the edge: under the rail's outer half millimetre
+// ...and it stops short of the edge: under the rail's outer half millimeter
 // is air, the shadow line. Fixed numbers, so that a lip of 0 fails.
 if (check=="rail_lip_kept")         intersection() { shell(); rail_probe(front_rail_z, retain_h - 0.55, retain_h - 0.05, -0.45, -0.05); }
 // The rear rail is still square: under it, across its width, is air. The
@@ -1721,7 +1721,7 @@ if (check=="stand_clip_grips")       intersection() { stand(); clip_cable(stand_
 // of the mouth, so it snaps in and stays.
 if (check=="stand_clip_snaps")       intersection() { stand(); clip_cable(stand_cable_d, 1); }
 
-// ---- the inner ears in a second colour (2026-11-01) ----------------------
+// ---- the inner ears in a second color (2026-11-01) ----------------------
 // The dish recessed into each ear's front, inner_ear_recess(), is kept as it
 // was; shell_inner_ears() lines its floor and walls, cut from the head, and
 // shell_head() is the head less that lining. Restated, as above.
@@ -1747,9 +1747,9 @@ module below_face() { translate([-400, -400, -1]) cube([800, 800, shell_depth + 
 
 // The two parts meet with no overlap...
 if (check=="liner_vs_head")            intersection() { shell_inner_ears(); shell_head(); }
-// ...and together they are the one-colour head, with nothing lost.
+// ...and together they are the one-color head, with nothing lost.
 if (check=="head_and_liner_are_shell") difference() { shell(); shell_head(); shell_inner_ears(); }
-// No head colour shows in the dish: nothing of shell_head() lies within
+// No head color shows in the dish: nothing of shell_head() lies within
 // 0.8 mm of it, below or beside, 0.1 mm inside the 0.9 mm walls' liner.
 if (check=="no_head_in_recess")        intersection() { shell_head(); recess_skin(0.8); }
 // ...and the lining has no gap: every bit of the head within 0.8 mm of the

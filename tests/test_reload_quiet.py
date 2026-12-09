@@ -48,10 +48,10 @@ check("window.addEventListener('pagehide', carryAlerts)" in html, "alerts are ca
 create = html.split("planes.set(n.hex, {")[1][:900]
 check("carriedAlerts.planes.get(n.hex)" in create, "a reloaded page restores an aircraft's alert flags when it first sees it")
 
-# The behaviour, run under node
+# The behavior, run under node
 block = "//" + html.split("// ---- A reload waits for a quiet moment")[1].split("const spokenBuffers")[0]
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     js = r"""
 let now = 0; const timers = [];

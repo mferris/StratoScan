@@ -2,14 +2,14 @@
 """
 What an aircraft is: the one copy of the tables and rules that label it.
 
-Shared by core-feed.py (the labelled feed every screen reads, roadmap 1.8)
+Shared by core-feed.py (the labeled feed every screen reads, roadmap 1.8)
 and events.py (alerts), so a label can't differ between the radar, the
 phone and an alert. Moved here from events.py, where they were copied from
 index.html; tests/test_labels.py keeps them identical to the page's own
 copies until the page reads the feed instead (roadmap 1.9).
 
   operator(hex, flight)  who is flying it: military / airline / private /
-                         unknown ("Identifying..."), with a label and a colour
+                         unknown ("Identifying..."), with a label and a color
   TypeDb                 registration and type from tar1090's aircraft database
   NotableDb              plane-alert-db's notable list (notable-db.py keeps it)
 """
@@ -58,7 +58,7 @@ NOTABLE_TYPES = {
     "P51": "P-51 Mustang", "B29": "B-29 Superfortress", "SPIT": "Supermarine Spitfire",
 }
 
-# plane-alert-db's category names are in-jokes, and a few pass judgement on
+# plane-alert-db's category names are in-jokes, and a few pass judgment on
 # people; an event only ever carries the neutral description.
 NOTABLE_LABELS = {
     "Aerial Firefighter": "Firefighting aircraft", "Aerobatic Teams": "Aerobatic display team",
@@ -71,12 +71,12 @@ NOTABLE_LABELS = {
     "Football": "Sports team aircraft", "GAF": "German Air Force", "Gas Bags": "Balloon or airship",
     "Governments": "Government aircraft", "Gunship": "Attack aircraft", "Head of State": "Head of state aircraft",
     "Hired Gun": "Military contractor", "Historic": "Historic aircraft",
-    "Jesus he Knows me": "Religious organisation aircraft", "Joe Cool": "Notable aircraft",
+    "Jesus he Knows me": "Religious organization aircraft", "Joe Cool": "Notable aircraft",
     "Jump Johnny Jump": "de Havilland Chipmunk", "Nuclear": "Nuclear emergency support",
     "Oligarch": "VIP private jet", "Other Air Forces": "Air force", "Other Navies": "Navy",
     "Oxcart": "Surveillance aircraft", "Perfectly Serviceable Aircraft": "Skydiving aircraft",
     "Police Forces": "Police aircraft", "Ptolemy would be proud": "Aerial survey aircraft",
-    "Quango": "International organisation (NATO, UN…)", "Radiohead": "Presidential or VIP transport",
+    "Quango": "International organization (NATO, UN…)", "Radiohead": "Presidential or VIP transport",
     "RAF": "Royal Air Force", "Royal Aircraft": "Royal Family aircraft", "Royal Navy Fleet Air Arm": "Royal Navy",
     "Special Forces": "Special operations aircraft", "Toy Soldiers": "Army aircraft", "UAV": "Drone (UAV)",
     "UK National Police Air Service": "Police aircraft (UK NPAS)", "Ukraine": "Ukrainian aircraft",

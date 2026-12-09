@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS phone_locations (
 CREATE TABLE IF NOT EXISTS fleets (
   id           TEXT PRIMARY KEY,
   name         TEXT NOT NULL,
-  invite_hash  TEXT NOT NULL,   -- SHA-256 of the normalised invite code
+  invite_hash  TEXT NOT NULL,   -- SHA-256 of the normalized invite code
   created      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS fleets_invite ON fleets (invite_hash);

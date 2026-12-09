@@ -14,7 +14,7 @@ final class RadarViewModel: ObservableObject {
     // The same outer ring as the kiosk (index.html RANGE_NM), so the phone
     // and the radar count the same aircraft -- whatever the view is zoomed to.
     let ringNm: Double = 20
-    /// How far the view reaches from its centre: pinch from about a mile, to
+    /// How far the view reaches from its center: pinch from about a mile, to
     /// see which street an aircraft is over, out to a continent (roadmap 2.9,
     /// 2.23). Past the radar's ring the aircraft come from the public network.
     @Published var rangeNm: Double = 20
@@ -22,7 +22,7 @@ final class RadarViewModel: ObservableObject {
     static let maxRangeNm = 2000.0
     /// An aircraft to keep in the middle of the view, chosen from its details.
     @Published var followHex: String? { didSet { if followHex != nil { centreOnMe = false } } }
-    /// Centre the view on this phone instead of the radar (roadmap 2.7).
+    /// Center the view on this phone instead of the radar (roadmap 2.7).
     @Published var centreOnMe = false { didSet { if centreOnMe { followHex = nil } } }
     /// Where this phone is, when the owner has asked to be shown. Stays on the phone.
     @Published var me: Coordinate?
@@ -35,13 +35,13 @@ final class RadarViewModel: ObservableObject {
     /// around the phone from the public network (roadmap 2.13).
     @Published var hasRadar = true
     /// Off the view's resting place. Without a radar that place is the
-    /// phone, so being centred on it is not "zoomed" (#121): RESET VIEW came
+    /// phone, so being centered on it is not "zoomed" (#121): RESET VIEW came
     /// up for the welcome's "live aircraft around you" alone.
     var isZoomed: Bool { abs(rangeNm - ringNm) > 0.01 || panCentre != nil || followHex != nil || (centreOnMe && !restsOnPhone) }
     /// With no radar and no demo the view's resting place is the phone; the
     /// demo rests on its recording's place, as a radar does on its own.
     var restsOnPhone: Bool { !hasRadar && !isDemo }
-    /// Following an aircraft or the phone: the centre is theirs, not the owner's.
+    /// Following an aircraft or the phone: the center is theirs, not the owner's.
     var centreIsLocked: Bool { followHex != nil || (centreOnMe && me != nil) }
 
     func setRange(_ nm: Double) { rangeNm = min(Self.maxRangeNm, max(Self.minRangeNm, nm)) }
@@ -71,7 +71,7 @@ final class RadarViewModel: ObservableObject {
 
     /// Zoom to `nm`, keeping the spot at `anchor` where it is on screen, the
     /// way Maps does. `anchor` is measured from the middle of the view in
-    /// radii (x right, y down); `from` is the range and centre when the pinch
+    /// radii (x right, y down); `from` is the range and center when the pinch
     /// began. Around the middle when the view is following something.
     func zoom(to nm: Double, anchor: CGPoint, from: (range: Double, centre: Coordinate)) {
         let newRange = min(Self.maxRangeNm, max(Self.minRangeNm, nm))
@@ -81,7 +81,7 @@ final class RadarViewModel: ObservableObject {
         panCentre = Geo.moved(spot, east: -Double(anchor.x) * newRange, north: Double(anchor.y) * newRange)
     }
 
-    /// Move the view's centre: a drag lets go of anything it was following.
+    /// Move the view's center: a drag lets go of anything it was following.
     func pan(to c: Coordinate) {
         // Nowhere to move from yet (no radar, no location): a drag started
         // at 0°N 0°E and left the view in the sea off Africa, the
@@ -92,7 +92,7 @@ final class RadarViewModel: ObservableObject {
         panCentre = c
     }
 
-    /// The view's centre on the ground: the followed aircraft, the phone, the
+    /// The view's center on the ground: the followed aircraft, the phone, the
     /// spot the owner moved to, or the radar.
     var viewCentre: Coordinate {
         if let h = followHex, let p = planes[h] ?? viewNetwork[h], let c = p.displayCoordinate { return c }
@@ -106,7 +106,7 @@ final class RadarViewModel: ObservableObject {
 
     /// The view has somewhere to be. Without a radar it has none until the
     /// phone's location arrives or the owner moves the map: until then its
-    /// centre was 0°N 0°E, in the sea off Africa, and the public network was
+    /// center was 0°N 0°E, in the sea off Africa, and the public network was
     /// asked for the aircraft there (2026-11-15).
     var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil }
 
@@ -168,7 +168,7 @@ final class RadarViewModel: ObservableObject {
     /// when the phone is back within the ring.
     @Published private(set) var awayCentred = false
     /// The app would like to know where the phone is: with the network on,
-    /// it is what tells "away" from "home" and centres the view on you. Not
+    /// it is what tells "away" from "home" and centers the view on you. Not
     /// while the first fetch is still being waited for, so a launch at home
     /// never asks for location.
     var wantsLocation: Bool {
@@ -405,7 +405,7 @@ final class RadarViewModel: ObservableObject {
         Task { await loadHome() }
     }
 
-    /// No radar: the sky around the phone from the public network, centred on
+    /// No radar: the sky around the phone from the public network, centered on
     /// you (roadmap 2.13). The one switch, on, and the view on the phone.
     func showAroundMe() {
         if DemoFeed.isOn { setDemo(false) }
@@ -505,7 +505,7 @@ final class RadarViewModel: ObservableObject {
     /// the radar keeps for its own screen. Not for a view that would say
     /// where the phone is: the phone's position never goes to the radar, and
     /// around it the relay and adsb.lol are asked, rounded, as before. That
-    /// is a view centred on the phone, and, with the phone away from home,
+    /// is a view centered on the phone, and, with the phone away from home,
     /// any view it is inside: a small drag clears centreOnMe and leaves the
     /// middle beside the phone (review, 2026-10-26). At home the phone is
     /// where the radar is, which the radar knows already.

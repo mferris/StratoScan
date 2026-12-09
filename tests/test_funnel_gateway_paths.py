@@ -7,7 +7,7 @@ three bypasses were live-exploitable against the deployed device: /./wake,
 display) instead of 404, reachable by anyone holding the public Funnel URL.
 
 lighttpd percent-decodes and collapses traversal before routing, so the
-gateway must normalise to the same form the upstream will act on BEFORE
+gateway must normalize to the same form the upstream will act on BEFORE
 deciding. Run: python3 tests/test_funnel_gateway_paths.py
 """
 import importlib.util
@@ -98,7 +98,7 @@ def main():
         if required not in fg.LOCAL_ONLY_PATHS:
             failures.append(f"{required} missing from LOCAL_ONLY_PATHS")
 
-    # Asserts the behaviour, not the literal list: a sub-path like
+    # Asserts the behavior, not the literal list: a sub-path like
     # /sightings/stats is covered by its parent's prefix rule and is never
     # going to appear in READ_ONLY_PUBLIC_PATHS by name. What matters is that
     # a public write to it is refused.
@@ -111,7 +111,7 @@ def main():
     # setup-server.py refuses any request carrying it, which is worth nothing
     # unless both halves hold. Before the fix the gateway set nothing, so the
     # only way the header ever appeared was a client supplying it -- which
-    # made a defence into a self-inflicted denial of service.
+    # made a defense into a self-inflicted denial of service.
     marker_checks = 0
 
     sent = fg.forward_headers([("Host", "x"), ("Accept", "*/*")])

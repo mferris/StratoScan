@@ -12,7 +12,7 @@ A new unit could not join its home WiFi from the setup page or the panel:
 
 These check, with nmcli, ping, ip and journalctl stood in for:
   - setupd waits for the router (gateway_answers), and only a ping out of
-    wlan0 or the router's neighbour entry counts;
+    wlan0 or the router's neighbor entry counts;
   - `nmcli connection up` is bounded, and its timeout rolls back cleanly;
   - a join can keep itself (confirm) in the same call;
   - a failed join goes back to the setup network once, not twice, and a

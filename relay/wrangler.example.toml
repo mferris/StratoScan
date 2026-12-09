@@ -21,7 +21,7 @@ database_id = "00000000-0000-0000-0000-000000000000"
 [triggers]
 crons = ["17 4 * * *"]
 
-# Request rate limits (SR-04), counted by Cloudflare in each data centre.
+# Request rate limits (SR-04), counted by Cloudflare in each data center.
 # Each namespace_id is any number you choose, unique in your account; the
 # limits match RATES in src/ratelimit.js. Without these the relay counts the
 # same limits in memory, per machine, which stops bursts but not a spread-out

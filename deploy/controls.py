@@ -36,7 +36,7 @@ of the header (or the FlyCatcher's pass-through), the same on every unit:
     39 ground   (empty)          40 GPIO 21  encoder push
 
 Every wire but the ground has a resistor in it at the arc's end (220 ohms
-in each lamp colour, 1 kohm in each switch wire), so a plug put on wrongly,
+in each lamp color, 1 kohm in each switch wire), so a plug put on wrongly,
 turned round or shifted along the header, joins no two pins with less than
 220 ohms between them; turned round, with this layout, no switch or ground
 wire even lands on a lamp output. tests/test_controls.py checks both. Wiring: enclosure/Retro Radar with

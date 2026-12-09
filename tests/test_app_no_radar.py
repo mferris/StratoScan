@@ -6,7 +6,7 @@ public adsb.lol network (roadmap 2.13). Five things were wrong with it there:
 
 - Sky view opened on an empty sky: the network's aircraft were only asked for
   "away from the radar", and with no radar there was nothing to be away from;
-- the header said "FINDING YOU..." until the centre-on-me button was tapped,
+- the header said "FINDING YOU..." until the center-on-me button was tapped,
   with the map already on the phone;
 - with location refused, the view sat at 0 N 0 E with no word of why, and the
   network was asked for the aircraft there;

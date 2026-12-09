@@ -89,7 +89,7 @@ check(ca["counts"]["heard"] > 0 and ca["counts"]["notHeard"] > 0, "the ring has 
 check(ca["counts"] == cb["counts"], "the core feed's ring counts are the same from both: %s and %s" % (ca["counts"], cb["counts"]))
 check(json.dumps(ca, sort_keys=True) == json.dumps(cb, sort_keys=True), "and so is the whole /api/aircraft answer")
 c = (35.88, -78.79)
-check(getattr(cf, "ring_centre", lambda h: None)(A) == c, "the ring is centred on the rounded position")
+check(getattr(cf, "ring_centre", lambda h: None)(A) == c, "the ring is centered on the rounded position")
 inside = sum(1 for a in antenna if cf._nm(c[0], c[1], a["lat"], a["lon"]) <= cf.RING_NM)
 check(ca["counts"]["heard"] == inside, "and counts what is within 20 nm of it (%d)" % inside)
 check(getattr(cf, "ring_centre", lambda h: 0)(None) is None, "no receiver position: no ring")

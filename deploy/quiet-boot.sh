@@ -2,7 +2,7 @@
 # Boot straight to StratoScan: from power-on to the radar the screen shows
 # the StratoScan picture (deploy/boot-splash/splash.png) and nothing else.
 #
-#   firmware   disable_splash=1 in config.txt: no colour test pattern
+#   firmware   disable_splash=1 in config.txt: no color test pattern
 #   kernel     console on tty3, no Raspberry Pi logo, no cursor, quiet
 #   plymouth   Raspberry Pi OS's own "pix" theme, with our picture and our
 #              script (no status text). Both are swapped with dpkg-divert, so an upgrade of
@@ -58,7 +58,7 @@ firmware() {
     echo "  firmware splash: already off"
   else
     keep_orig "$f"
-    printf '\n[all]\n# StratoScan: no colour splash at power-on\ndisable_splash=1\n' >> "$f"
+    printf '\n[all]\n# StratoScan: no color splash at power-on\ndisable_splash=1\n' >> "$f"
     echo "  firmware splash: off (after a reboot)"
   fi
 }

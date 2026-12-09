@@ -64,7 +64,7 @@ def main():
     # draws behind the cover and reports at once.
     GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, UNCOVERED_PX)
     # The picture is the window's background, placed where the page and
-    # swaybg place it: centred on the whole screen, in whole pixels. As a
+    # swaybg place it: centered on the whole screen, in whole pixels. As a
     # child widget it would hold the window at its own 1080 px width and
     # undo the uncovered column above.
     _, iw, ih = GdkPixbuf.Pixbuf.get_file_info(PICTURE)

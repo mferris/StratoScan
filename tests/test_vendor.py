@@ -40,7 +40,7 @@ for name in ("maplibre-gl.mjs", "maplibre-gl-worker.mjs"):
     head = (ROOT / "vendor" / name).read_text(errors="replace")[:400]
     ver = doc["files"][name]["version"]
     check(f"v{ver}/LICENSE" in head and "@license 3-Clause BSD" in head,
-          f"{name} really is MapLibre {ver}, with its licence header intact")
+          f"{name} really is MapLibre {ver}, with its license header intact")
     check("sourceMappingURL" not in (ROOT / "vendor" / name).read_text(errors="replace")[-300:],
           f"{name} asks for no source map (not shipped, so it would only be a 404)")
 for gid, acc in doc.get("accepted_advisories", {}).items():
@@ -84,7 +84,7 @@ check((ROOT / "vendor" / "maplibre-gl-worker.mjs").exists(), "its worker ships b
 check(not (ROOT / "vendor" / "maplibre-gl.js").exists(), "the 5.x file is gone")
 
 # no HTML reaches MapLibre (its DOM.sanitize had GHSA-jrc7-96c5-q579 to 6.4.0)
-check("attributionControl: false" in html, "MapLibre's credits control is off (it sanitises provider HTML)")
+check("attributionControl: false" in html, "MapLibre's credits control is off (it sanitizes provider HTML)")
 check("maplibregl.Popup" not in html and "setHTML(" not in html, "the page has no MapLibre popups or HTML")
 check("function renderMapCredits()" in html and "innerHTML" not in html.split("function renderMapCredits()")[1].split("\n}\n")[0],
       "the page draws the credits itself, without innerHTML")

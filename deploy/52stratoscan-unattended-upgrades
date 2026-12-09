@@ -28,7 +28,7 @@ Unattended-Upgrade::Origins-Pattern {
 // Held back: anything that can leave a unit in someone else's house unable
 // to boot, off the network, or with the kiosk broken -- with no one there who
 // can fix it. These need a tested, deliberate update, not an unattended one.
-//   chromium   kiosk flags and GPU behaviour change between releases; a bad
+//   chromium   kiosk flags and GPU behavior change between releases; a bad
 //              one leaves the radar windowed or frozen
 //   kernel, boot firmware, EEPROM   a bad one is an unbootable unit
 //   firmware-  the WiFi chip's firmware; a bad one is an unreachable unit

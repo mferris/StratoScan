@@ -4,7 +4,7 @@
 #
 # "The intersection must be empty" is the obvious test and it is wrong here.
 # Wherever two parts share a surface -- which is the entire point of the
-# colour split, since the toes sit in the pads and the tip continues the
+# color split, since the toes sit in the pads and the tip continues the
 # tail -- a boolean leaves a zero-thickness film along that boundary. Those
 # films have thousands of facets and no volume. Judging by facet count calls
 # a correct model broken; judging by volume separates a real interference
@@ -19,7 +19,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 # Must come out with no real volume: a real interference, or a region of the
-# stand that no coloured part claims, which would print as a hole.
+# stand that no colored part claims, which would print as a hole.
 EMPTY="twin_vs_stand_11 twin_slot_takes_jack_11 twin_barrel_through_panel_11 twin_cover_fits_11 twin_cover_pads_clear_jack_11 twin_vs_plate_11 twin_channel_probe_clear_11 twin_screw_probes_clear_11 top_screw_clear_of_twin_11 twin_bore_straight_11 twin_barrel_through_panel twin_cover_pads_clear_jack twin_channel_probe_clear twin_screw_probes_clear top_screw_clear_of_twin top_screw_clear_of_sma top_screw_clear_of_puck twin_vs_plate twin_vs_stand twin_bore_straight twin_slot_takes_jack twin_cover_fits twin_antennas_clear_case front_inserts_surrounded key_fits mount_vs_plate driver_path_clear sma_mount_vs_plate sma_barrel_fits ear_vs_post recess_vs_post whisker_through head_in_cradle
        tail_over_paw tail_vs_left_paw tail_vs_head paws_vs_head ears_vs_cradle
        trim_screws_pass
@@ -71,9 +71,9 @@ CLEAR="power_stop_slides_home power_stop_key_is_what_blocks"
 JAMMED="power_stop_jam_probe_works"
 CLEAR_MAX_MM3=0.01
 
-# Must come out SMALL but non-zero. These are the colour seams, and they
+# Must come out SMALL but non-zero. These are the color seams, and they
 # overlap on purpose -- see colour_overlap in the .scad. Cutting each part
-# with the exact shape of its neighbour gives zero here and a speckled
+# with the exact shape of its neighbor gives zero here and a speckled
 # preview, because the two bodies then share a surface at identical
 # coordinates and no renderer can order them. So the interesting question is
 # not "is it zero" but "is it still only a seam".
@@ -87,7 +87,7 @@ MAX_MM3=1.0    # a film is 0.0; a paw is ~27000. Anything between is real.
 # A seam is the shared area times colour_overlap/2, i.e. 0.15mm of thickness.
 # Even 10,000mm2 of shared surface -- far more than these parts have -- comes
 # to 1500mm3. Past that it is not a seam, it is two parts genuinely occupying
-# the same space, and which colour wins stops being invisible.
+# the same space, and which color wins stops being invisible.
 MAX_SEAM_MM3=1500
 
 vol_of() {
@@ -127,7 +127,7 @@ for c in $EMPTY; do
     fi
 done
 
-echo "Colour seams — must be present but thin (under ${MAX_SEAM_MM3} mm3):"
+echo "Color seams — must be present but thin (under ${MAX_SEAM_MM3} mm3):"
 for c in $SEAM; do
     out="$TMP/$c.stl"
     "$SCAD" --backend=manifold -D "check=\"$c\"" -o "$out" "$DIR/checks.scad" >/dev/null 2>&1 || true
@@ -250,11 +250,11 @@ for c in $TRAY_FOUND; do
     fi
 done
 
-# The inner ears in a second colour (2026-11-01): shell_inner_ears() lines
+# The inner ears in a second color (2026-11-01): shell_inner_ears() lines
 # the dish in each ear's front, its floor 1.0 mm and its walls 0.9 mm, carved
 # out of the head; shell_head() is the head less it. EAR_EMPTY must come out
 # with no real volume: the two parts do not overlap and together are the
-# one-colour head; no head lies within 0.8 mm of the dish, and all of the head
+# one-color head; no head lies within 0.8 mm of the dish, and all of the head
 # that does is the liner; nothing fills the dish and no room opens round it;
 # the liner keeps 3 mm of head between it and the ears' hollows, and 1 mm
 # from the trim's screws. EAR_FOUND are their controls and must find real
@@ -332,7 +332,7 @@ done
 # zero shared volume and still stipple the preview. Compared face by face, on
 # the exported meshes, with each body's lumps counted and, since 2026-10-29,
 # each lump's lowest point, which must be on the bed.
-echo "Colour bodies — no coincident faces, the right lumps, every lump on the bed:"
+echo "Color bodies — no coincident faces, the right lumps, every lump on the bed:"
 if python3 "$DIR/check-coincident.py" >"$TMP/coin.txt" 2>&1; then
     grep -c PASS "$TMP/coin.txt" | sed 's/^/  all /;s/$/ clean/'
 else

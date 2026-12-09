@@ -58,7 +58,7 @@ check('"network": net,' in onboard and '"claimed": bool(st.get("claimed"))' in o
       "GET /onboard carries the network status on a claimed radar too")
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     state_fn = between(html, "function netStatusState()", "\n}\n")
     js = r"""

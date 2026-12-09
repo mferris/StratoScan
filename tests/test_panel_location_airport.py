@@ -143,7 +143,7 @@ def run(scenario, store_init="[]"):
 
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     S = json.dumps(STALE)
 

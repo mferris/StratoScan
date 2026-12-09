@@ -49,11 +49,11 @@ check(len(pts) == 2 and pts[0][2] == -78.90 and pts[-1][2] == round(-78.90 + 0.0
 for i in range(1, 6):
     t.note("abc123", [1045.0 + 5 * i, 35.80 + 0.01 * i, -78.81, 35000])
 check(len(t.d["abc123"]) == 3, "a turn keeps its corner")
-# a climb along a straight line keeps its points: altitude changes the colour
+# a climb along a straight line keeps its points: altitude changes the color
 c = cf.Trails()
 for i in range(6):
     c.note("cl1mb0", [2000.0 + 5 * i, 35.80, -78.90 + 0.005 * i, 2000 + 500 * i])
-check(len(c.d["cl1mb0"]) == 6, "a climb on a straight line keeps its points (the colour follows altitude)")
+check(len(c.d["cl1mb0"]) == 6, "a climb on a straight line keeps its points (the color follows altitude)")
 # nothing new: same position, or an older time
 n = len(c.d["cl1mb0"])
 c.note("cl1mb0", [2025.0, 35.80, -78.90 + 0.025, 4500])

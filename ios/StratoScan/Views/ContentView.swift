@@ -34,7 +34,7 @@ struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// iPad (#39): a full-screen radar with no controls, the screen kept awake.
     @AppStorage("stratoscan.wallMode") private var wallMode = false
-    /// The colour theme (#43): Daylight unless chosen otherwise.
+    /// The color theme (#43): Daylight unless chosen otherwise.
     @AppStorage(Palette.storageKey) private var themeID = Palette.daylight.id
     private var pal: Palette { Palette.named(themeID) }
     /// Weather on the map (#42): as the radar's defaults, storms on, lightning off.
@@ -113,7 +113,7 @@ struct ContentView: View {
                             Button { wallMode = false } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "arrow.down.right.and.arrow.up.left")
-                                    // the words only where they clear the centred
+                                    // the words only where they clear the centered
                                     // logo: a narrow Split View window keeps the icon
                                     if wallHintShown && geo.size.width >= 600 {
                                         Text("LEAVE WALL MODE")
@@ -146,10 +146,10 @@ struct ContentView: View {
                                 .topBarIcon(pal)
                         }
                         .accessibilityLabel("Labels: \(viewModel.labelMode.rawValue)")
-                        // Centre on me, as in Apple Maps: the "YOU" dot shows
+                        // Center on me, as in Apple Maps: the "YOU" dot shows
                         // whenever location is on (this, the compass, Sky view
                         // or "Approaching me" can turn it on); this button
-                        // centres the view on it, and back on the radar. Away
+                        // centers the view on it, and back on the radar. Away
                         // from the radar it is the switch between the sky
                         // around you and your radar's (roadmap 2.21).
                         Button {
@@ -163,8 +163,8 @@ struct ContentView: View {
                             Image(systemName: viewModel.onPhone ? "location.fill" : "location")
                                 .topBarIcon(pal, tint: viewModel.onPhone ? Color(hex: "#93c5fd") : nil)
                         }
-                        .accessibilityLabel(viewModel.hasRadar && viewModel.centreOnMe ? "Centre on the radar" : "Centre on me")
-                        .help(viewModel.hasRadar ? "Centre on me, or back on the radar" : "Back to the aircraft around you")
+                        .accessibilityLabel(viewModel.hasRadar && viewModel.centreOnMe ? "Center on the radar" : "Center on me")
+                        .help(viewModel.hasRadar ? "Center on me, or back on the radar" : "Back to the aircraft around you")
                         // Sky view: the aircraft over the camera image (roadmap 2.5).
                         Button { skyFocus = nil; showSky = true } label: {
                             Image(systemName: "binoculars")
@@ -466,7 +466,7 @@ struct ContentView: View {
     }
 
     /// The map's credit (#120), where MapLibre's ⓘ was: OpenStreetMap's
-    /// licence asks for it to be seen, and the weather layers' terms for
+    /// license asks for it to be seen, and the weather layers' terms for
     /// theirs while they show. A tap opens the full credits.
     private var mapCredit: some View {
         // one source to a line, so none is ever cut short (RealEarth's
@@ -542,11 +542,11 @@ struct ContentView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showSky = true }
     }
 
-    /// The logo sits centred between the top bar's two groups of buttons. On
+    /// The logo sits centered between the top bar's two groups of buttons. On
     /// an iPhone the left group (labels, location, Sky view: three buttons on
     /// discs, 44 pt each) reached into it (2026-10-13: "the binoculars
     /// overlaps the StratoScan icon"). So it is sized to the gap that is left
-    /// on both sides of the centre, and on a phone so narrow that it would be
+    /// on both sides of the center, and on a phone so narrow that it would be
     /// too small to read, it moves below the buttons instead.
     /// The gap between the top bar's buttons.
     static let barSpacing: CGFloat = 8
@@ -557,7 +557,7 @@ struct ContentView: View {
         // the wider group: three discs and the two gaps between them (the
         // gaps were left out, and the binoculars covered the logo's edge)
         let group: CGFloat = 3 * 44 + 2 * Self.barSpacing
-        let gap = width - 2 * (group + 8)              // centred: clear of it on both sides
+        let gap = width - 2 * (group + 8)              // centered: clear of it on both sides
         let fit = gap / StratoScanLogo.widthPerHeight
         if fit >= full { return (full, false) }
         if fit >= 22 { return (fit, false) }        // the wordmark still about 9 pt high
@@ -665,7 +665,7 @@ struct ContentView: View {
         }
         if !viewModel.hasRadar && !viewModel.isDemo {
             // Without a radar the view rests on the phone. It said "FINDING
-            // YOU…" for as long as the centre-on-me button was untouched,
+            // YOU…" for as long as the center-on-me button was untouched,
             // with the map already on the phone (2026-11-15).
             if let moved = viewModel.panCentre { return place(moved) }
             if viewModel.me != nil { return "AROUND YOU · " + rangeText }
@@ -749,7 +749,7 @@ struct ContentView: View {
             }
             .padding(.horizontal, 24).padding(.bottom, pad)
         } else if viewModel.source == .network {
-            // the network's data, and its licence's credit
+            // the network's data, and its license's credit
             // Said first, and in a word: whose aircraft these are. Without a
             // radar they are the public network's, around the phone or
             // wherever the map was moved to.
@@ -757,7 +757,7 @@ struct ContentView: View {
                 : (!viewModel.connected && !viewModel.beyondRadar ? "YOUR RADAR IS OUT OF REACH" : "BEYOND YOUR RADAR")
             let covered = NetworkFeed.discs(around: viewModel.viewCentre, halfNm: viewModel.rangeNm).coveredNm
             let reach = covered < viewModel.rangeNm ? " · WITHIN \(Int(covered)) NM OF THE MIDDLE" : ""
-            // read as easily as the header's lines: in the dim colour it
+            // read as easily as the header's lines: in the dim color it
             // was lost on a dark map
             Text("\(why) · DATA © ADSB.LOL (ODbL)\(reach)")
                 .font(mono).tracking(2).foregroundColor(pal.text.opacity(0.85)).shadow(color: pal.bg.opacity(0.9), radius: 2)
@@ -887,11 +887,11 @@ private struct WelcomeView: View {
 }
 
 
-/// A control on the map's top bar. It used to be the theme's dim text colour
-/// straight on the map, and on a grey map (the Classic theme over the map's
-/// own colour filter) the icons and the location line vanished altogether
+/// A control on the map's top bar. It used to be the theme's dim text color
+/// straight on the map, and on a gray map (the Classic theme over the map's
+/// own color filter) the icons and the location line vanished altogether
 /// (2026-10-12: "the buttons across the top are gone"). A disc of the theme's
-/// background behind each one, and the theme's full text colour, keep them
+/// background behind each one, and the theme's full text color, keep them
 /// visible on any map in any theme.
 private struct TopBarIcon: ViewModifier {
     let pal: Palette
@@ -953,7 +953,7 @@ struct ClearOfScreenCorners: ViewModifier {
         GeometryReader { g in
             content.padding(Self.extra(g.safeAreaInsets))
                 // a reader puts what it holds at its top left: the logo,
-                // narrower than the screen, stays centred
+                // narrower than the screen, stays centered
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }

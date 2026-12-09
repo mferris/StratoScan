@@ -1,7 +1,7 @@
 # StratoScan's boot splash script, installed over Raspberry Pi OS's
 # /usr/share/plymouth/themes/pix/pix.script (diverted, like splash.png, by
-# deploy/quiet-boot.sh). It draws the picture, centred on the picture's own
-# background colour, and nothing else: the original also printed systemd's
+# deploy/quiet-boot.sh). It draws the picture, centered on the picture's own
+# background color, and nothing else: the original also printed systemd's
 # start-up messages along the bottom of the screen.
 bg_r = 10 / 255; bg_g = 13 / 255; bg_b = 15 / 255;    # #0a0d0f, as splash.png
 Window.SetBackgroundTopColor(bg_r, bg_g, bg_b);

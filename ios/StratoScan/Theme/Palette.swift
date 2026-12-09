@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The radar's colour themes, in the app (#43). The same four as the kiosk,
-/// with its colours: each is index.html's `[data-theme]` block. Daylight is
+/// The radar's color themes, in the app (#43). The same four as the kiosk,
+/// with its colors: each is index.html's `[data-theme]` block. Daylight is
 /// the default, as on the kiosk, and first in the list. Chosen in Settings and
 /// kept on the phone; the Watch and widgets stay dark.
 struct Palette: Identifiable, Equatable {
@@ -21,7 +21,7 @@ struct Palette: Identifiable, Equatable {
     enum MapFilter: Equatable {
         /// brightness multiplied, saturation scaled
         case tone(brightness: Double, saturation: Double)
-        /// the Retro Radar's green phosphor: inverted, grey, tinted green
+        /// the Retro Radar's green phosphor: inverted, gray, tinted green
         case phosphor
     }
 
@@ -38,7 +38,7 @@ struct Palette: Identifiable, Equatable {
         mapLabel: Color(hex: "#1a2426"), mapHalo: Color(hex: "#f3f8f6"), mapWater: Color(hex: "#1d5fa8"))
 
     static let classic = Palette(
-        id: "classic", name: "Classic", detail: "The original look: dark background, warm accent colours", dark: true,
+        id: "classic", name: "Classic", detail: "The original look: dark background, warm accent colors", dark: true,
         bg: Color(hex: "#0a0d0f"), ring: Color(hex: "#1c3236"), ringBright: Color(hex: "#2a4a4f"),
         // brighter than the kiosk's #3d5a5f: zoomed in, the app's ring labels sit over busy streets
         ringLabel: Color(hex: "#7d9ca1"), crosshair: Color(hex: "#16282b"), compass: Color(hex: "#4a6b70"),
@@ -51,7 +51,7 @@ struct Palette: Identifiable, Equatable {
 
     static let highContrast = Palette(
         id: "highcontrast", name: "High Contrast",
-        detail: "For low vision and colour blindness: true black, colour-blind-safe accents (Okabe–Ito)", dark: true,
+        detail: "For low vision and color blindness: true black, color-blind-safe accents (Okabe–Ito)", dark: true,
         bg: .black, ring: Color(hex: "#3a3a3a"), ringBright: Color(hex: "#6e6e6e"),
         ringLabel: Color(hex: "#cfcfcf"), crosshair: Color(hex: "#4a4a4a"), compass: Color(hex: "#f2f2f2"),
         sweep: Color(hex: "#ffd400"), textDim: Color(hex: "#d8d8d8"), text: .white,
@@ -77,7 +77,7 @@ struct Palette: Identifiable, Equatable {
     /// The chosen theme. Read where drawing happens, so a change shows at once.
     static var current: Palette { named(UserDefaults.standard.string(forKey: storageKey)) }
 
-    /// Altitude colours, as on the radar: low, middle, high, and the ground.
+    /// Altitude colors, as on the radar: low, middle, high, and the ground.
     func altColor(_ alt: Altitude) -> Color {
         switch alt {
         case .ground, .unknown: return ground

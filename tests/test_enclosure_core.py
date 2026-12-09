@@ -38,9 +38,9 @@ VARIANTS = {
         "test_lettering_arc.stl": "coupon_print", "test_lettering_arc_text.stl": "coupon_text_print"}),
     # the kitten with the same three controls in a collar under its chin
     # (2026-11-01); its knob and lens are the Retro with Dials' files. Its
-    # head comes in one colour or two, as the kitten's: the head less its
+    # head comes in one color or two, as the kitten's: the head less its
     # ears' lining, with the slot, and the kitten's lining itself. Its stand's
-    # six bodies are the kitten's, for its own colours' 3MF (2026-11-05).
+    # six bodies are the kitten's, for its own colors' 3MF (2026-11-05).
     "Kitten with Dials": ("kitten-dials.scad", KITTEN, {
         "stand_body.stl": "stand_body", "stand_paws.stl": "stand_paws", "stand_toes.stl": "stand_toes",
         "stand_claws.stl": "stand_claws", "stand_tail.stl": "stand_tail", "stand_tail_tip.stl": "stand_tail_tip",
@@ -49,17 +49,17 @@ VARIANTS = {
         "collar.stl": "collar_print", "collar_text.stl": "collar_text_print",
         "test_lettering_collar.stl": "coupon_print", "test_lettering_collar_text.stl": "coupon_text_print"}),
 }
-# A variant's own two-colour 3MFs, built by its own script, which reuses a
+# A variant's own two-color 3MFs, built by its own script, which reuses a
 # full design's builder (check 12).
 VARIANT_3MF_SCRIPTS = {"Retro Radar with Dials": "make-arc-3mf.py", "Kitten with Dials": "make-collar-3mf.py"}
 # A full design's own print files, beyond the shared ones: (its folder) ->
 # {file: the part that makes it}. They are checked like a variant's (check 8):
 # in git, and the shape their design makes today. The kitten head with its
-# inner ears in a second colour (2026-11-01): the one-colour head, and the
+# inner ears in a second color (2026-11-01): the one-color head, and the
 # head less its ears' lining and the lining, which together are it.
 FULL_OWN_PRINTS = {"Kitten Enclosure Two-Tone": {
     "shell.stl": "shell", "shell_head.stl": "shell_head", "shell_inner_ears.stl": "shell_inner_ears"}}
-# A full design's own two-colour 3MFs, built by its own script from its own
+# A full design's own two-color 3MFs, built by its own script from its own
 # STLs (check 12): the kitten head's, by the script that builds the stand's.
 FULL_3MF_SCRIPTS = {"Kitten Enclosure Two-Tone": "make-3mf.py"}
 # Print files for the parts every case shares. Each full design's folder ships
@@ -174,7 +174,7 @@ SHARED_CUTS = {
 
 
 def modules(path):
-    """name -> normalised body, for every module and function in a .scad file."""
+    """name -> normalized body, for every module and function in a .scad file."""
     src = path.read_text()
     out = {}
     for m in re.finditer(r'^(module|function)\s+([A-Za-z_]\w*)\s*\(', src, re.M):
@@ -694,7 +694,7 @@ def threemf_parts(path):
     return parts, ([float(x) for x in tf.split()] if tf else None)
 
 
-# The structure of a two-colour 3MF that Bambu Studio's desktop app loads
+# The structure of a two-color 3MF that Bambu Studio's desktop app loads
 # with its filaments in place: the control arc's, as built before 2026-10-31
 # and printed. Anything more in Metadata/model_settings.config (per-object
 # process settings, 2026-10-31) made the app say "The 3mf file has invalid
@@ -719,7 +719,7 @@ THREEMF_PART_KEYS = {"name", "extruder"}
 
 
 def threemf_structure(source):
-    """What in a two-colour 3MF (a path or a file object) goes beyond the
+    """What in a two-color 3MF (a path or a file object) goes beyond the
     structure the desktop app loads, as a list of sentences: none if it is
     that structure."""
     import xml.etree.ElementTree as ET
@@ -825,14 +825,14 @@ THREEMF_CONTROLS = [
 
 
 def two_colour_projects():
-    """Check 12: every two-colour 3MF that make-cover-3mf.py builds still
+    """Check 12: every two-color 3MF that make-cover-3mf.py builds still
     holds its STLs, on their filaments, in every full design's folder, and
     so does every one a variant's own script builds; and each has the
     structure Bambu Studio's desktop app loads with its filaments."""
     import importlib.util
     failures, checks = [], 0
 
-    # 12. A two-colour 3MF is the same meshes as its STLs (2026-10-31).
+    # 12. A two-color 3MF is the same meshes as its STLs (2026-10-31).
     #     Checks 7 and 8 compare STLs only, and check 10 reads a 3MF's meshes
     #     only for their edges, so a back plate re-exported without its 3MF
     #     rebuilt would leave the 3MF, the file the README says to print,
@@ -847,7 +847,7 @@ def two_colour_projects():
     #     Dials' make-arc-3mf.py had been calling the builder the old way,
     #     and nothing ran it. So are a full design's own (FULL_3MF_SCRIPTS,
     #     its script's PROJECTS) since 2026-11-01: the kitten head's, its
-    #     inner ears in a second colour, from make-3mf.py; that script is not
+    #     inner ears in a second color, from make-3mf.py; that script is not
     #     the shared make-cover-3mf.py, so it is not compared between folders.
     #     The builder stands each object on z 0 by
     #     moving its meshes together, so a part is compared with its STL
@@ -954,7 +954,7 @@ def two_colour_projects():
     return failures, checks
 
 
-# Every lettering inlaid in a second colour, face down (check 13): its
+# Every lettering inlaid in a second color, face down (check 13): its
 # design, the variable that silences the design's own part switch, and the
 # module that draws the lettering in plan. The shared modules are the same
 # in both full designs (checks 1-3), so the retro's stand for the kitten's.
@@ -971,7 +971,7 @@ LETTERING = {
         "gorton_text(gorton_chars(), lettering_cap, lettering_pen, lettering_track);"),
 }
 # 0.7 mm since 2026-11-01 (1.0 before, then 0.85 briefly): the engraving
-# font's pen. Sliced at the README's two-colour settings (first layer
+# font's pen. Sliced at the README's two-color settings (first layer
 # 0.42 mm, Arachne), strokes 0.7 to 1.0 mm wide are laid down as two
 # first-layer lines across about three quarters of their cross-sections,
 # covering about 95% of the letters, as the 1.0 mm Liberation Sans
@@ -1052,7 +1052,7 @@ def lettering_widths():
     import os
     import tempfile
     failures, checks = [], 0
-    # 13. Lettering inlaid face down in a second colour is the part's first
+    # 13. Lettering inlaid face down in a second color is the part's first
     #     three layers, laid down by first-layer lines about 0.5 mm wide.
     #     The control arc's 3.3 mm lettering had 0.5 mm
     #     strokes, and printed with its C almost gone and its S half there

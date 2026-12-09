@@ -5,12 +5,12 @@ import Foundation
 /// fetch and share (#68). The relay refuses a disc that is not on its
 /// lattice, so the formulas here are kept identical to its own; the test
 /// (tests/test_app_netcache.py) compiles this file and checks it lands on
-/// the relay's centres.
+/// the relay's centers.
 ///
-/// Rows of centres every 180/rows degrees of latitude (about 348 nm), and
+/// Rows of centers every 180/rows degrees of latitude (about 348 nm), and
 /// in each row as many as fit `spacingNm` apart, so every point on Earth is
 /// inside at least one disc and never more than ~248 nm from its nearest
-/// centre.
+/// center.
 enum NetLattice {
     struct Centre: Equatable { let lat: Double; let lon: Double }
 
@@ -25,7 +25,7 @@ enum NetLattice {
         max(1, Int((21600 * cos(lat * .pi / 180) / spacingNm).rounded(.up)))
     }
 
-    /// The centre whose cell holds (lat, lon).
+    /// The center whose cell holds (lat, lon).
     static func centre(_ lat: Double, _ lon: Double) -> Centre {
         let k = min(rows - 1, max(0, Int(floor((lat + 90) / rowStep))))
         let clat = -90 + (Double(k) + 0.5) * rowStep
@@ -34,7 +34,7 @@ enum NetLattice {
         return Centre(lat: round4(clat), lon: round4(-180 + (Double(j) + 0.5) * dlon))
     }
 
-    /// Centres within `withinNm` of a point, nearest first.
+    /// Centers within `withinNm` of a point, nearest first.
     static func centres(_ lat: Double, _ lon: Double, within withinNm: Double) -> [(nm: Double, centre: Centre)] {
         var out: [(nm: Double, centre: Centre)] = []
         var seen = Set<String>()

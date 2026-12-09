@@ -51,11 +51,11 @@ check("police keeps its operator", ac["a00002"][2] == "City Police")
 check("a civilian air ambulance keeps no operator name", ac["a00001"][2] == "")
 check("a famous person's jet keeps no name", ac["a00003"][2] == "")
 check("an 'Oligarch' entry keeps no name", ac["a00004"][2] == "")
-check("a person-centred category drops the name even when government-registered", ac["a00006"][2] == "")
+check("a person-centered category drops the name even when government-registered", ac["a00006"][2] == "")
 check("PIA aircraft never appear", "a00005" not in ac)
 check("a malformed hex is dropped", all(len(h) == 6 for h in ac))
 check("hexes are lower-cased", "ae1234" in ac and "AE1234" not in ac)
-check("the licence is recorded in the file", doc["license"] == "ODbL-1.0")
+check("the license is recorded in the file", doc["license"] == "ODbL-1.0")
 
 # ---- a truncated upstream file must not replace a good list ---------------
 nd.SOURCE_URL = "file://" + os.path.join(tmp, "tiny.csv")

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// About & credits: required attributions and licences for what the app
+/// About & credits: required attributions and licenses for what the app
 /// uses (see THIRD_PARTY_NOTICES.md in the repository).
 struct CreditsView: View {
     private var version: String {
@@ -14,14 +14,14 @@ struct CreditsView: View {
             Section {
                 Text("StratoScan shows the aircraft your own StratoScan radar hears, and sends you its alerts.")
                 LabeledContent("Version", value: version)
-                Link("Source code (MIT licence)", destination: URL(string: "https://github.com/mferris/StratoScan")!)
+                Link("Source code (MIT license)", destination: URL(string: "https://github.com/mferris/StratoScan")!)
             } footer: {
                 Text("StratoScan™ and the StratoScan logo are trademarks of Michael Ferris. © 2026 Michael Ferris.")
             }
 
             Section("Map") {
                 credit("Map data © OpenStreetMap contributors",
-                       "Available under the Open Database Licence.", "https://www.openstreetmap.org/copyright")
+                       "Available under the Open Database License.", "https://www.openstreetmap.org/copyright")
                 credit("Map style and tiles: OpenFreeMap © OpenMapTiles",
                        nil, "https://openfreemap.org/")
                 credit("Runways: OpenStreetMap data via the Overpass API",
@@ -39,7 +39,7 @@ struct CreditsView: View {
                 credit("Aircraft types and registrations: Mictronics aircraft database via tar1090-db (ODC-By 1.0), read from your radar",
                        nil, "https://github.com/wiedehopf/tar1090-db")
                 credit("Aircraft your radar didn't hear: network data © ADSB.lol contributors",
-                       "Available under the Open Database Licence.", "https://www.adsb.lol/")
+                       "Available under the Open Database License.", "https://www.adsb.lol/")
                 credit("Registered owners of private aircraft from adsbdb",
                        nil, "https://www.adsbdb.com/")
             }

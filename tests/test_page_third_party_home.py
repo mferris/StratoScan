@@ -134,7 +134,7 @@ src = "\n".join([
 ])
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     js = r"""
 let home = null;
@@ -176,9 +176,9 @@ async function everything(h) {
         o = {}
         print(r.stdout[-800:], r.stderr[-1500:])
     rdu = o.get("rdu") or []
-    check(o.get("probes") == 17, f"the lightning alert still probes the centre and two rings of eight ({o.get('probes')} probes)")
+    check(o.get("probes") == 17, f"the lightning alert still probes the center and two rings of eight ({o.get('probes')} probes)")
     check(any("realearth.ssec.wisc.edu" in u and "lat=35.9000&lon=-78.8000" in u for u in rdu),
-          "the centre probe is the radar's 0.05-degree square, not the antenna")
+          "the center probe is the radar's 0.05-degree square, not the antenna")
     check(any("api.open-meteo.com" in u and "latitude=35.90&longitude=-78.80" in u for u in rdu),
           "the weather is asked for the same square")
     check(len(rdu) == 20 and o.get("same") is True,

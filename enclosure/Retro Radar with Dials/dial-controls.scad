@@ -53,7 +53,7 @@ jewel_shank_d  = 11.9;
 jewel_shank_h  = ctl_face_t + 0.4;
 led_d          = 5.1;   // 5 mm RGB LED, pushed into the shank
 
-// ---------- picture colours ----------
+// ---------- picture colors ----------
 c_knob   = "#1B1C1D";
 c_label  = "#E9E2CC";
 c_chrome = "#B9BEC2";

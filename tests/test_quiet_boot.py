@@ -2,7 +2,7 @@
 """Boot straight to StratoScan (2026-10-11): deploy/quiet-boot.sh.
 
 From power-on to the radar the panel should show the StratoScan picture and
-nothing else: no firmware colour splash, no Raspberry Pi boot splash, no
+nothing else: no firmware color splash, no Raspberry Pi boot splash, no
 kernel text, no desktop or taskbar. The script edits text files that decide
 whether the unit boots at all (cmdline.txt is one line, and a broken one is
 an SD card in a card reader), so its text edits are run here against copies.
@@ -94,14 +94,14 @@ check("/usr/bin/kanshi &" in lines, "kanshi still sets the display up")
 check("/usr/bin/lxsession-xdg-autostart" in lines,
       "XDG autostart still runs (autotouch, the power key, the session environment the kiosk needs)")
 
-# the picture: the panel's size, and the colour the page's splash uses
+# the picture: the panel's size, and the color the page's splash uses
 png = (D / "boot-splash" / "splash.png").read_bytes()
 w, h = struct.unpack(">II", png[16:24])
 check((w, h) == (1080, 1080), "splash.png is 1080 x 1080 (it is %d x %d)" % (w, h))
 html = (ROOT / "index.html").read_text()
 check("#splash { background: #0a0d0f; }" in html, "the page's splash has the picture's background")
-check("#0a0d0f" in (D / "boot-splash" / "make-splash.sh").read_text(), "and the picture is made on that colour")
-check("#0a0d0f" in a, "and swaybg fills round it with the same colour")
+check("#0a0d0f" in (D / "boot-splash" / "make-splash.sh").read_text(), "and the picture is made on that color")
+check("#0a0d0f" in a, "and swaybg fills round it with the same color")
 
 # the installer runs it, and the script is careful
 inst = (D / "install-setup-server.sh").read_text()
@@ -116,7 +116,7 @@ code = "\n".join(l for l in ps.splitlines() if not l.lstrip().startswith("#"))
 check("SetUpdateStatusFunction" not in code and "Image.Text" not in code,
       "the splash script prints no start-up messages")
 check("Image(\"splash.png\")" in code and "Sprite(image)" in code, "it draws the picture")
-check("10 / 255" in code and "13 / 255" in code and "15 / 255" in code, "on the picture's own background colour")
+check("10 / 255" in code and "13 / 255" in code and "15 / 255" in code, "on the picture's own background color")
 
 # ---- the boot cover: the picture above Chromium until the page paints ----
 import importlib.util

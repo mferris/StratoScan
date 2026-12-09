@@ -481,7 +481,7 @@ check(tb.startswith("dtparam=audio=on") and tb.rstrip().endswith("os_prefix=stra
 check("os_prefix" not in (boot / "config.txt").read_text(), "config.txt itself is untouched")
 check(st["trial"]["expect"] == "6.12.47+rpt-rpi-2712"
       and st["trial"]["images"] == ["linux-headers-6.12.47+rpt-rpi-2712", "linux-image-6.12.47+rpt-rpi-2712"],
-      "the trial expects the new kernel of this radar's flavour, and knows its packages by their /usr/lib path")
+      "the trial expects the new kernel of this radar's flavor, and knows its packages by their /usr/lib path")
 check(world.ran("systemctl", "reboot", "--reboot-argument=0 tryboot"),
       "and reboots once onto it, in the form systemd 257 accepts")
 world.calls.clear()

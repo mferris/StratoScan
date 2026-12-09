@@ -38,7 +38,7 @@ async function signed(unit, body, { ts = clock, path = '/v1/heartbeat', method =
   });
 }
 
-// A stand-in for the data centre's cache: honours s-maxage against the test clock.
+// A stand-in for the data center's cache: honors s-maxage against the test clock.
 function fakeCache() {
   const store = new Map();
   const ttlOf = h => Number((/s-maxage=(\d+)/.exec(h.get('Cache-Control') || '') || [])[1] || 0);
@@ -95,23 +95,23 @@ function nm(lat1, lon1, lat2, lon2) {
   return 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-test('the lattice leaves no gap: every point is inside its nearest disc, and centres are shareable', () => {
+test('the lattice leaves no gap: every point is inside its nearest disc, and centers are shareable', () => {
   assert.equal(LATTICE_ROWS, 31);
   let worst = 0;
   for (let lat = -89.9; lat <= 89.9; lat += 3.7) {
     for (let lon = -180; lon < 180; lon += 4.3) {
       const c = latticeCentre(lat, lon);
       assert.ok(isLatticeCentre(c.lat, c.lon), `${c.lat},${c.lon} is on the lattice`);
-      assert.deepEqual(latticeCentre(c.lat + 1e-5, c.lon - 1e-5), c, 'a centre maps to itself');
+      assert.deepEqual(latticeCentre(c.lat + 1e-5, c.lon - 1e-5), c, 'a center maps to itself');
       worst = Math.max(worst, nm(lat, lon, c.lat, c.lon));
     }
   }
-  assert.ok(worst < DISC_R_NM, `the farthest point from its centre is ${worst.toFixed(0)} nm, inside the 250 nm disc`);
-  assert.ok(!isLatticeCentre(35.8776, -78.7875), 'a radar\'s own position is not a lattice centre');
+  assert.ok(worst < DISC_R_NM, `the farthest point from its center is ${worst.toFixed(0)} nm, inside the 250 nm disc`);
+  assert.ok(!isLatticeCentre(35.8776, -78.7875), 'a radar\'s own position is not a lattice center');
   const row = latticeCentre(35.8, -78.8);
   const next = latticeCentre(35.8, -78.8 + 360 / latticeCols(row.lat));
   const gap = nm(row.lat, row.lon, next.lat, next.lon);
-  assert.ok(gap <= DISC_SPACING_NM + 1 && gap > 300, `neighbours ${gap.toFixed(0)} nm apart`);
+  assert.ok(gap <= DISC_SPACING_NM + 1 && gap > 300, `neighbors ${gap.toFixed(0)} nm apart`);
 });
 
 test('a disc is fetched by one reporting unit and served to every other that asks', async () => {
@@ -156,7 +156,7 @@ test('a lease that produced nothing expires, so the disc is not stuck', async ()
   assert.equal(big.status, 413);
 });
 
-test('only lattice centres are discs; the refusal says which is nearest', async () => {
+test('only lattice centers are discs; the refusal says which is nearest', async () => {
   const e = envOf(() => DISC);
   const u = await newUnit(); await reporting(e, u);
   const r = await ask(e, u, '/v1/net/disc/35.8776/-78.7875');

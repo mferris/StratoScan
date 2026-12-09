@@ -247,7 +247,7 @@ shown = [r["what"] for r in body.get("screenChanges", [])]
 check("Tailscale sign-in started" in shown,
       "a Tailscale sign-in stays listed however many changes follow it: %s" % shown)
 check(not [w for w in shown if "Pairing" in w or "paired" in w],
-      "a pairing code shown and cancelled, with no phone pairing, is not noted as a pairing")
+      "a pairing code shown and canceled, with no phone pairing, is not noted as a pairing")
 rows = body.get("screenChanges", [])
 check(len(shown) == len(set(shown)) == 3 and body.get("screenChangesHidden") == 0
       and max(r.get("times") or 1 for r in rows) == 12,
@@ -325,7 +325,7 @@ check(code == 200 and "reset_full" in verbs, "claimed: Erase everything works wi
 reset_throttle()
 
 # ---- the LAN's failures never hold up the screen (SR-25 follow-up) -------------------
-# A neighbour failing /setup sign-ins from many addresses raises the global
+# A neighbor failing /setup sign-ins from many addresses raises the global
 # backstop. The kernel has already said this caller is the kiosk, so the
 # screen keeps only its own count: a right code or password still works.
 def flood():
@@ -379,7 +379,7 @@ for action in ("start", "remove"):
     check(code == 200 and verbs, f"claimed: pair {action} asks no admin password")
     verbs.clear()
 code, _, _ = ask("POST", "/onboard/pair", {"action": "cancel"})
-check(code == 200 and "pair_cancel" in verbs, "cancelling a pairing needs nothing")
+check(code == 200 and "pair_cancel" in verbs, "canceling a pairing needs nothing")
 code, _, _ = ask("GET", "/onboard/pair", origin=None)
 check(code == 200, "nor does its status")
 

@@ -65,12 +65,12 @@ button_a   = 52.5;
 // the 18.1 mm cavity behind the face for the wires to turn off the tags
 // (2026-10-29); the common 21 mm button would run through the 2.5 mm cover
 // (checks.scad: button_21mm_meets_cover).
-// The lettering round the outer edge, inlaid in a second colour like the
+// The lettering round the outer edge, inlaid in a second color like the
 // antenna cover's (see "Inlaid lettering" in the retro file), in the retro
 // file's engraving font (gorton_text) at its lettering_cap, each word
-// centred over its control (2026-11-01). It was size 3.3 Liberation Sans
+// centered over its control (2026-11-01). It was size 3.3 Liberation Sans
 // until 2026-10-31, whose 0.5 mm strokes printed broken, and then 5.6
-// fattened, too long to centre on the controls; the engraving font's
+// fattened, too long to center on the controls; the engraving font's
 // strokes are one pen wide at any size, so the words are small again. They are
 // straight, so their ends stand further out than their middles; at r 142.6
 // they keep 1 mm inside the face's edge and clear of the knob's skirt
@@ -139,7 +139,7 @@ module radial_teardrop(a, z, d, r0, r1, point = 1) {
             rotate([0, 0, point > 0 ? 180 : 0]) hull() { circle(d = d, $fn = 32); translate([d/2*sqrt(2)/1.0, 0]) circle(d = 0.01); }
 }
 
-// tangential lettering on the face, centred on angle a
+// tangential lettering on the face, centered on angle a
 module label2d(a, s) {
     rotate([0, 0, a - 90]) translate([0, label_r])
         gorton_text(s, label_cap, lettering_pen, lettering_track);
@@ -196,14 +196,14 @@ module pod() {
             cylinder(d = enc_hole, h = pod_face_t + 2, $fn = 48);
             cylinder(d = enc_relief, h = 1 + pod_face_t - enc_panel, $fn = 48);   // thin the face from inside
         }
-        // the lettering, sunk into the face for the second colour
+        // the lettering, sunk into the face for the second color
         translate([0, 0, pod_z1 - label_depth]) linear_extrude(height = label_depth + 1) inlay2d();
         // pilot holes for the cover screws
         for (a = [pod_a0, pod_a1]) translate(concat(polar(pod_r_mid, a), [pod_z0 - 1])) cylinder(d = cover_screw_pilot, h = 12, $fn = 24);
     }
 }
 
-// what is inlaid in the second colour: the lettering, and a rivet dot in each
+// what is inlaid in the second color: the lettering, and a rivet dot in each
 // round end, echoing the drum's rivets (flat, because the arc prints face down)
 module inlay2d() {
     labels2d();
@@ -262,7 +262,7 @@ module shell_dials() {
 // ============================================================
 // pictures (the knob and the lens are in dial-controls.scad)
 // ============================================================
-c_body  = "#7A877D";   // instrument grey-green
+c_body  = "#7A877D";   // instrument gray-green
 c_trim  = "#26292A";
 
 // the screen, for the picture only: a dark scope with rings and a sweep, just

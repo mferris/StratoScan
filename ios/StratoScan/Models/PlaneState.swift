@@ -39,7 +39,7 @@ final class PlaneState: Identifiable {
     var lastSeen: Date = Date()
     /// Reported by a public network, not heard by this radar (roadmap 2.8).
     var isNetwork = false
-    /// From the network around the view's centre (roadmap 2.23), rather than
+    /// From the network around the view's center (roadmap 2.23), rather than
     /// from the radar's own feed.
     var fromView = false
     /// Route, registration and owner as the core feed has them, if it does.
@@ -52,7 +52,7 @@ final class PlaneState: Identifiable {
     var band: String?
     var rare: FeedRare?
     var sightings: FeedSightings?
-    /// True when the core feed labelled this aircraft, so the app needn't.
+    /// True when the core feed labeled this aircraft, so the app needn't.
     var fromFeed = false
 
     /// Where it has been: its reported positions, for the trail on the radar
@@ -92,10 +92,10 @@ final class PlaneState: Identifiable {
     var labelOffX: CGFloat?
     var labelOffY: CGFloat?
     /// The room a tag keeps, grown at once and shrunk only by a lot (#122):
-    /// a speed going from 99 to 100 kt and back must not push a neighbour
+    /// a speed going from 99 to 100 kt and back must not push a neighbor
     /// out and let it back in at every poll.
     var labelRoom: CGSize?
-    /// Off the screen or unlabelled: it starts afresh when it is back.
+    /// Off the screen or unlabeled: it starts afresh when it is back.
     func clearLabel() { labelX = nil; labelY = nil; labelSlot = nil; labelOffX = nil; labelOffY = nil; labelRoom = nil }
 
     /// Where it was before this phone saw it, from the radar's own trail
@@ -171,7 +171,7 @@ final class PlaneState: Identifiable {
         lastSeen = Date()
     }
 
-    /// The chosen theme's altitude colour (see Palette).
+    /// The chosen theme's altitude color (see Palette).
     static func altColor(_ alt: Altitude) -> Color { Palette.current.altColor(alt) }
 
     /// Altitude as the kiosk writes it (formatAltitude in index.html, #77).

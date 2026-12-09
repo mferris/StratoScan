@@ -51,7 +51,7 @@ fetch, asked = upstream()
 got = pp.representative_photo("Cessna 172 Skyhawk", fetch)
 check("a Commons lead image is found", got and got["found"] and got["thumb"] == THUMB)
 check("credited to its author, as text", got and got["artist"] == "Pat Smith")
-check("with its licence", got and got["license"] == "CC BY-SA 4.0")
+check("with its license", got and got["license"] == "CC BY-SA 4.0")
 check("linked to its Commons file page", got and got["page"] == "https://commons.wikimedia.org/wiki/File:Cessna_172S_%28N123%29.jpg")
 check("the search asks for the type", asked and asked[0].endswith("Cessna%20172%20Skyhawk"))
 check("the summary asks for the article found", len(asked) > 1 and asked[1] == pp.WIKI_SUMMARY + "Cessna_172")
@@ -59,7 +59,7 @@ check("the summary asks for the article found", len(asked) > 1 and asked[1] == p
 local = "https://upload.wikimedia.org/wikipedia/en/a/ab/Poster.jpg"
 check("a file on English Wikipedia (maybe non-free) is not used",
       pp.representative_photo("x", upstream(thumb=local)[0]) == {"found": False})
-check("nor one without a licence", pp.representative_photo("x", upstream(licence=None)[0]) == {"found": False})
+check("nor one without a license", pp.representative_photo("x", upstream(licence=None)[0]) == {"found": False})
 check("nor plain http", pp.representative_photo("x", upstream(thumb=THUMB.replace("https", "http"))[0]) == {"found": False})
 check("no article is no photo", pp.representative_photo("x", upstream(hits=False)[0]) == {"found": False})
 check("an unknown author says so", pp.representative_photo("x", upstream(artist="")[0])["artist"] == "Unknown")

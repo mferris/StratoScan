@@ -11,7 +11,7 @@
 //
 // With Cloudflare's Workers Rate Limiting bindings configured (see
 // wrangler.example.toml) the counts are kept by Cloudflare for each data
-// centre. Without them -- or if a binding ever fails -- the same limits are
+// center. Without them -- or if a binding ever fails -- the same limits are
 // counted in this isolate's memory, which stops a burst at one machine but
 // not a spread-out flood; a rate-limiting rule on the relay's domain is the
 // owner's backstop for that, and for floods of /health, which use up the

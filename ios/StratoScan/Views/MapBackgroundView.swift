@@ -18,7 +18,7 @@ struct MapBackgroundView: UIViewRepresentable {
     let center: Coordinate
     let zoom: Double
     let runwayGeoJSON: Data?
-    /// The theme: its place-name colours (dark-on-light for Daylight).
+    /// The theme: its place-name colors (dark-on-light for Daylight).
     var palette: Palette = .classic
     /// Weather (#42), as on the radar's screen: precipitation radar from
     /// RainViewer (on by default), satellite lightning from RealEarth (off by
@@ -129,7 +129,7 @@ struct MapBackgroundView: UIViewRepresentable {
             guard let (data, _) = try? await URLSession.bounded.data(for: URLRequest(url: Self.rainViewerAPI, timeoutInterval: 8)),
                   let maps = try? JSONDecoder().decode(Maps.self, from: data),
                   let latest = maps.radar.past.last else { return }
-            // colour scheme 6 (NEXRAD's green-yellow-red), smoothed, snow shown
+            // color scheme 6 (NEXRAD's green-yellow-red), smoothed, snow shown
             let url = "\(maps.host)\(latest.path)/256/{z}/{x}/{y}/6/1_1.png"
             await MainActor.run {
                 guard self.storms, url != self.stormURL, let style = self.map?.style else { return }

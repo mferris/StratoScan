@@ -1,7 +1,7 @@
 # Source code for the StratoScan factory image
 
 The factory image is Raspberry Pi OS with StratoScan installed on top. It
-contains software under the GNU GPL and other copyleft licences. As its
+contains software under the GNU GPL and other copyleft licenses. As its
 distributor, the StratoScan project offers the corresponding source as
 follows.
 

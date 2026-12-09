@@ -133,9 +133,9 @@ check("$('joinBtn').disabled = false;" in join.split("catch (e)")[1], "and the b
 check("Reload this page to try again." in function(setup_js, "async function boot()"),
       "a first answer that never came says to reload, not a bare error")
 
-# ---- the behaviour, run under node ---------------------------------------------------------
+# ---- the behavior, run under node ---------------------------------------------------------
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
     print("page timeout checks passed" if not fails else "%d FAILED" % fails)
     sys.exit(1 if fails else 0)
 

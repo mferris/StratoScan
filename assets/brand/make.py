@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes the StratoScan brand SVGs from one definition of the mark.
 
-The mark ("Climb", Stratosphere colours): a radar scope with its sweep, and
-three blips climbing toward it, changing colour with height -- green near the
+The mark ("Climb", Stratosphere colors): a radar scope with its sweep, and
+three blips climbing toward it, changing color with height -- green near the
 ground, cyan, then white where the air runs out. Below about 32 px it drops to
 two larger blips and a heavier ring, or the dots merge into a smudge.
 
@@ -27,8 +27,8 @@ INK = "#0a1a3a"
 
 
 def mark(small=False, mono=None, tint=None):
-    """The symbol's shapes in a 100x100 box. mono: one colour for everything
-    (sweep fill kept faint); tint: grey levels for iOS's tinted icon."""
+    """The symbol's shapes in a 100x100 box. mono: one color for everything
+    (sweep fill kept faint); tint: gray levels for iOS's tinted icon."""
     c = lambda colour, grey: mono or (grey if tint else colour)
     if small:
         return (
@@ -65,7 +65,7 @@ def icon(body_fn, background):
 def wordmark_paths(font_path, text_colours, cap_height, tm=True):
     """'Strato' and 'Scan' outlined from the font, scaled so capitals are
     cap_height tall, then a small trademark sign (TM) at cap height in the
-    first part's colour. Returns (svg_body, width).
+    first part's color. Returns (svg_body, width).
 
     The TM is part of the wordmark so it travels with the name wherever the
     logo is shown: the radar's screen, the setup page, the README, the apps.
@@ -89,8 +89,8 @@ def wordmark_paths(font_path, text_colours, cap_height, tm=True):
             # font units are y-up; SVG is y-down, baseline at y=0
             glyphs[name].draw(TransformPen(pen, (s, 0, 0, -s, x, 0)))
             x += glyphs[name].width * s
-        # ".name" means a class for the page's CSS to colour (the inline logo
-        # follows the kiosk's themes); anything else is a fill colour
+        # ".name" means a class for the page's CSS to color (the inline logo
+        # follows the kiosk's themes); anything else is a fill color
         paint = f'class="{colour[1:]}"' if colour.startswith(".") else f'fill="{colour}"'
         out.append(f'<path {paint} d="{pen.getCommands()}"/>')
     if tm:
@@ -157,11 +157,11 @@ def main():
     write("icon.svg", icon(mark(), SKY))
     write("icon-small.svg", svg(f'<rect width="100" height="100" fill="{SKY}"/>' + mark(small=True)))
     write("icon-dark.svg", icon(mark(), None))            # iOS draws its own dark background
-    write("icon-tinted.svg", icon(mark(tint=True), None))  # grey levels; iOS applies the tint
+    write("icon-tinted.svg", icon(mark(tint=True), None))  # gray levels; iOS applies the tint
 
     inline = None
     if a.font:
-        # For pages: the words take the page's colours (.ss-strato, .ss-scan)
+        # For pages: the words take the page's colors (.ss-strato, .ss-scan)
         words, width = wordmark_paths(a.font, [("Strato", ".ss-strato"), ("Scan", ".ss-scan")], cap_height=42)
         w = round(116 + width + 4)
         inline = (f'<svg class="ss-logo" viewBox="0 0 {w} 100" role="img" aria-label="StratoScan">'

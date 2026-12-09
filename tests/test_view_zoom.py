@@ -37,7 +37,7 @@ block = html[start:end]
 check("VIEW_MAX_EAST_NM" in block and "VIEW_MAX_LAT" in block, "the view's limits are the world map's edges")
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     js = r"""
 const W = 1080, CX = 540, CY = 540, R = 500, RANGE_NM = 20;
@@ -57,7 +57,7 @@ function at(x, y) {
   return { lat, lon: home.lon + east / (60 * Math.cos(lat * Math.PI / 180)) };
 }
 function drift(a, b) { return Math.hypot((a.lat - b.lat) * 60, (a.lon - b.lon) * 60 * Math.cos(a.lat * Math.PI / 180)); }
-// Pan so the view is centred on (lat, lon), as viewCentreLatLon reads it.
+// Pan so the view is centered on (lat, lon), as viewCentreLatLon reads it.
 function centreOn(lat, lon, sc) {
   const pxPerNm = R * sc / RANGE_NM;
   let dl = lon - home.lon; if (dl > 180) dl -= 360; if (dl < -180) dl += 360;

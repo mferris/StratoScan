@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Builds the control arc's two-colour 3MFs: the arc on filament 1 and its
+"""Builds the control arc's two-color 3MFs: the arc on filament 1 and its
 lettering on filament 2, as one object, and the same for the arc's lettering
 test coupon (2026-10-31). The builder is the retro case's make-cover-3mf.py
 (same reason: a slicer splits lettering into one part per letter, so the
-colour assignment belongs in the file), so the file has the structure the
+color assignment belongs in the file), so the file has the structure the
 desktop app loads: name and extruder per part, no process settings.
 
 The arc prints face down, so the lettering is its first 0.6 mm.

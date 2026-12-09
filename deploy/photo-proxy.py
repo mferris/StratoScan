@@ -114,7 +114,7 @@ def type_label(path):
 
 def representative_photo(label, fetch=get_json):
     """Wikipedia's lead image for the type, with its Commons credit; found
-    False if there's none, it isn't on Commons, or it has no licence; None
+    False if there's none, it isn't on Commons, or it has no license; None
     if it couldn't ask, the three questions within TYPE_BUDGET_S in all."""
     deadline = time.monotonic() + TYPE_BUDGET_S
 

@@ -33,7 +33,7 @@
 // below the retainer. That slot is the only change to the shell.
 //
 // Coordinates are the kitten's: Z is the case axis (front = +Z), +Y up,
-// +X to the right when you face the screen. The collar is centred on 270,
+// +X to the right when you face the screen. The collar is centered on 270,
 // straight down.
 // ============================================================
 
@@ -78,14 +78,14 @@ col_z1     = col_z0 + col_room + ctl_face_t;   // 84.12, the face
 // collar_clears_stand_by_8), the tag's back being nearest.
 col_r_back = 138.5;
 col_r_face = 141;
-// The band's two round ends are centred here; with the ends it runs from
+// The band's two round ends are centered here; with the ends it runs from
 // about 212 to 328 degrees, over the cradle's front arm (205-335) and up the
 // cheeks, where the face has room for the button and the knob beyond the paws.
 col_a0     = 218;
 col_a1     = 322;
 // The tag: a round tag hanging from the collar at 270, between the paws,
 // carrying the STATUS lamp. Its sides lean out as it comes forward, an
-// oblique cone from (centre r, radius) at the back to the same at the face:
+// oblique cone from (center r, radius) at the back to the same at the face:
 // its back's lowest point stays 3.5 mm above the plinth, its face hangs
 // lower, past the plinth's front edge, 13 mm above the desk.
 col_tag_back = [127, 10];
@@ -115,7 +115,7 @@ col_screen   = [228, 126.5];
 col_status   = [270, 129];
 col_range    = [312, 127.2];
 // The lettering, in the shared engraving font at the shared size
-// (lettering_cap), inlaid 0.6 mm in a second colour, upright: SCREEN and
+// (lettering_cap), inlaid 0.6 mm in a second color, upright: SCREEN and
 // RANGE along the band beside their controls, on the side towards the tag,
 // since the knob's 24 mm skirt fills the band's width; STATUS on the tag,
 // under the jewel. [angle, radius, word]
@@ -175,7 +175,7 @@ col_step = 0.5;   // the band's angular step, in degrees
 function col_angles(a0, a1) = [for (i = [0 : ceil((a1 - a0) / col_step)]) min(a1, a0 + i * col_step)];
 
 // An annular band from r0 to r1 between the angles a0 and a1, with round
-// ends centred on them, in plan; with narrow, its outer edge comes in over
+// ends centered on them, in plan; with narrow, its outer edge comes in over
 // the paws as the collar's does (col_n).
 module col_band2d(r0, r1, a0 = col_a0, a1 = col_a1, narrow = false) {
     rc = (r1 - r0)/2;  rm = (r0 + r1)/2;
@@ -222,14 +222,14 @@ function col_status() = polar(col_status[1], col_status[0]);
 function col_range()  = polar(col_range[1], col_range[0]);
 
 // one word, upright under the chin: its baseline along the circle of radius
-// r, centred on angle a
+// r, centered on angle a
 module col_label2d(l) {
     rotate([0, 0, l[0] - 270]) translate([0, -l[1]])
         gorton_text(l[2], lettering_cap, lettering_pen, lettering_track);
 }
 module col_labels2d() { for (l = col_labels) col_label2d(l); }
 
-// what is inlaid in the second colour: the lettering and the two studs
+// what is inlaid in the second color: the lettering and the two studs
 module col_studs2d() {
     for (a = [col_a0, col_a1]) translate(polar((col_r_in + col_r_face)/2, a)) circle(d = col_stud_d, $fn = 32);
 }
@@ -296,7 +296,7 @@ module collar() {
             button_hole_cut(col_screen());
             encoder_hole_cut(col_range());
         }
-        // the inlay, sunk into the face for the second colour
+        // the inlay, sunk into the face for the second color
         translate([0, 0, col_z1 - col_label_depth]) linear_extrude(height = col_label_depth + 1) col_inlay2d();
     }
 }
@@ -363,7 +363,7 @@ module front_trim_dials_placed() {
 module col_wire_slot() rotate([0, 0, col_wire_a])
     translate([R_head - wall - 1, -col_slot_w/2, col_slot_z0]) cube([wall + 2, col_slot_w, shell_depth - col_slot_z0 + 1]);
 module shell_dials() difference() { shell(); col_wire_slot(); }
-// The head in two colours, as the kitten's (2026-11-01): the kitten's
+// The head in two colors, as the kitten's (2026-11-01): the kitten's
 // shell_head() with the same slot, on filament 1, and the kitten's
 // shell_inner_ears(), unchanged, on filament 2. The slot, at 263 degrees
 // under the chin, is nowhere near the ears, so the two still meet face to
@@ -373,7 +373,7 @@ module shell_head_dials() difference() { shell_head(); col_wire_slot(); }
 // ============================================================
 // pictures
 // ============================================================
-// The colours, as the README's table gives them (2026-11-05): a white kitten
+// The colors, as the README's table gives them (2026-11-05): a white kitten
 // with black inner ears, foot pads, nails and tail, white toes and a white
 // tail tip, in a cherry red collar with white lettering and a white knob.
 // Only the pictures use these: the filaments are set in the slicer.
@@ -384,7 +384,7 @@ c_face   = c_white;
 c_collar = "#C8102E";
 // These two are first assigned in dial-controls.scad (black and cream, for the
 // retro), so OpenSCAD works them out up there, before c_white and c_black
-// exist: they have to be written out, or they come out with no colour at all.
+// exist: they have to be written out, or they come out with no color at all.
 c_knob   = "#F1F0EB";
 c_label  = "#F1F0EB";
 c_glass  = "#08140E";
@@ -403,7 +403,7 @@ module collar_controls() {
     color(c_label) collar_text();
 }
 
-c_ear    = c_black;     // the inner ears' second colour, in the pictures
+c_ear    = c_black;     // the inner ears' second color, in the pictures
 module head_dials_assembled(twotone = false) {
     if (twotone) { color(c_head) shell_head_dials(); color(c_ear) shell_inner_ears(); }
     else color(c_head) shell_dials();
@@ -451,7 +451,7 @@ module bought_parts() translate([0, 0, col_z1 - ctl_face_t]) {
 
 // A section through one control, at angle a: the head, the trim and the
 // collar cut on the plane through the case's axis and the control, near
-// the collar, each in its colour, with the bought part behind the face;
+// the collar, each in its color, with the bought part behind the face;
 // seen from the side, the face up.
 module section_cut(a) rotate([0, 0, a]) translate([92, -60, 38]) cube([75, 60, 80]);
 module section_at(a) {
@@ -461,7 +461,7 @@ module section_at(a) {
     color(c_face)   intersection() { front_trim_dials_placed(); section_cut(a); }
     color(c_collar) intersection() { collar(); section_cut(a); }
     color(c_label)  intersection() { collar_text(); section_cut(a); }
-    // the controls, each coloured after it is cut, so its cut face is too
+    // the controls, each colored after it is cut, so its cut face is too
     translate([0, 0, col_z1]) {
         color(c_knob)   intersection() { translate([0, 0, knob_standoff]) translate(col_range()) knob(); translate([0, 0, -col_z1]) section_cut(a); }
         color(c_chrome) intersection() { translate(col_screen()) { cylinder(d = 14, h = 1.6, $fn = 64); cylinder(d = 10, h = 2.4, $fn = 64); }
@@ -480,7 +480,7 @@ module inverse_posed_k() {
 
 if (dpart == "none") {}   // for checks.scad, which includes this file
 else if (dpart == "shell_dials") shell_dials();
-else if (dpart == "shell_head_dials") shell_head_dials();     // the two-colour head, filament 1
+else if (dpart == "shell_head_dials") shell_head_dials();     // the two-color head, filament 1
 else if (dpart == "shell_inner_ears") shell_inner_ears();     // the kitten's ears' lining, filament 2
 // The trim in its own frame, as front_trim.stl is exported: rabbet and
 // flange down, face up. Since 2026-12-05 it has no nose and prints the
@@ -492,7 +492,7 @@ else if (dpart == "collar_print") translate([0, 0, col_z1]) rotate([180, 0, 0]) 
 else if (dpart == "collar_text_print") translate([0, 0, col_z1]) rotate([180, 0, 0]) collar_text();
 else if (dpart == "coupon_print") translate([0, 0, col_z1]) rotate([180, 0, 0]) test_lettering_collar();
 else if (dpart == "coupon_text_print") translate([0, 0, col_z1]) rotate([180, 0, 0]) test_lettering_collar_text();
-// the stand's six bodies, the kitten's own, for this case's colours' 3MF
+// the stand's six bodies, the kitten's own, for this case's colors' 3MF
 else if (dpart == "stand_body") part_stand_body();
 else if (dpart == "stand_paws") part_stand_paws();
 else if (dpart == "stand_toes") part_stand_toes();
@@ -501,7 +501,7 @@ else if (dpart == "stand_tail") part_stand_tail();
 else if (dpart == "stand_tail_tip") part_stand_tail_tip();
 else if (dpart == "collar") collar();
 else if (dpart == "in_stand") in_stand_dials();
-// the head in two colours in its stand, for the pictures
+// the head in two colors in its stand, for the pictures
 else if (dpart == "in_stand_twotone") in_stand_dials(true);
 else if (dpart == "closeup") {
     intersection() {

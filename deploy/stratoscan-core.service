@@ -1,5 +1,5 @@
 [Unit]
-Description=StratoScan core feed: one labelled aircraft list for every screen (roadmap 1.8)
+Description=StratoScan core feed: one labeled aircraft list for every screen (roadmap 1.8)
 After=network-online.target lighttpd.service readsb.service
 Wants=network-online.target
 

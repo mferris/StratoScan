@@ -44,7 +44,7 @@ check(not ss.throttled(ATTACKER), "the attacker's wait ends on its own (20 min l
 check(ATTACKER not in ss._fail, "and a quiet address is forgotten")
 
 # The backstop: many addresses failing together slow every newcomer, briefly,
-# but never an address that has signed in before: a neighbour with a crowd of
+# but never an address that has signed in before: a neighbor with a crowd of
 # addresses must not keep the owner out (security review 2026-11-03, SR-25).
 NEWCOMER = "192.168.1.77"
 for i in range(ss.FAIL_ALL_LIMIT):

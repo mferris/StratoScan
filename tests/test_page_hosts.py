@@ -64,7 +64,7 @@ fonts = re.search(r"^const WEB_FONTS_URL = .*?\n\}\n", code, re.M | re.S)
 check(public_line and fonts and "if (!PUBLIC_PAGE) {" in fonts.group(0),
       "the web fonts are added only when the page is not the public one")
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 elif public_line and fonts:
     # The page's own lines, with a stand-in document that records each
     # property set on the <link>, in order, and what is added to <head>.

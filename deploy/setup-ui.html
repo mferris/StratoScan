@@ -104,7 +104,7 @@
   <!-- location -->
   <div class="card">
     <h2>Receiver location <span class="tick hide" id="tickLoc">✓</span></h2>
-    <p class="note">Where the antenna physically is. Used to centre the radar.
+    <p class="note">Where the antenna physically is. Used to center the radar.
       Kept on the device; if you later publish a public page, the position it
       shows is rounded to about half a mile.</p>
     <!-- What is saved now, with the address it was picked from when there is
@@ -363,7 +363,7 @@
     </div>
   </div>
   <p class="note" style="text-align:center;margin:24px 0 8px;opacity:.7">StratoScan™ and the StratoScan logo are
-    trademarks of Michael Ferris. © 2026 Michael Ferris. The software is open source under the MIT licence.</p>
+    trademarks of Michael Ferris. © 2026 Michael Ferris. The software is open source under the MIT license.</p>
 </div>
 
 <script>
@@ -705,7 +705,7 @@ $('joinBtn').onclick = async () => {
 };
 
 // The sign comes from the hemisphere picker, never from a guess. A typed
-// minus is still honoured -- someone pasting "-78.7875" gets what they meant
+// minus is still honored -- someone pasting "-78.7875" gets what they meant
 // -- by moving the picker to match, so the field and the picker never
 // disagree about what is being sent.
 function syncHemi(inputId, selId, negLetter) {
@@ -836,7 +836,7 @@ async function saveLocation(body) {
 // radar's https setup address and nowhere else. One fix, asked for only on a
 // tap; a fix vaguer than 100 m would put the radar on the wrong street, so it
 // is refused and the address search offered instead. The position goes only
-// to the radar, rounded to the 5 places it keeps (about a metre).
+// to the radar, rounded to the 5 places it keeps (about a meter).
 const PHONE_FIX_MAX_M = 100;
 const canUsePhone = () => !!window.isSecureContext && !!navigator.geolocation &&
   typeof navigator.geolocation.getCurrentPosition === 'function';
@@ -880,7 +880,7 @@ async function phoneLocate() {
   }
   if (!(typeof c.accuracy === 'number' && c.accuracy <= PHONE_FIX_MAX_M)) {
     const m = typeof c.accuracy === 'number' ? ' (to within ' + Math.round(c.accuracy) + ' m)' : '';
-    // A kilometre or more out is what a phone gives with Precise Location
+    // A kilometer or more out is what a phone gives with Precise Location
     // off for the browser, which no window or doorstep fixes (#109, 2026-12-04).
     const rough = typeof c.accuracy === 'number' && c.accuracy >= 1000;
     return show($('locMsg'), 'err', 'This phone only knows roughly where it is' + m +

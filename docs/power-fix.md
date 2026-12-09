@@ -147,8 +147,8 @@ question.
   play. No extension is needed. Above the socket the plate says which
   charger it needs, `USB-C PD 12V 27W`, engraved in its outer face (plates
   printed since 2026-10-29); `back_plate_twotone.3mf` prints it in a second
-  colour (since 2026-10-31; its settings and a ten-minute coupon are in the
-  case README's "Lettering in two colours: print settings"). To fit them, with the plate outer face down:
+  color (since 2026-10-31; its settings and a ten-minute coupon are in the
+  case README's "Lettering in two colors: print settings"). To fit them, with the plate outer face down:
   1. Press an M3 × 3 insert into each hole beside the window, from the inner
      face, with the outer face on a flat board, until it stops on the board.
   2. Solder the 12 V pair to the trigger board.
@@ -273,7 +273,7 @@ question.
      tray, not on the screw. Each lead should run straight from its terminal
      onto the saddle. The saddles are set for leads that leave the terminals
      2 mm over the board, as the first unit's do, on a 1.6 mm board; if a
-     lead has to bend more than a millimetre up or down to reach its saddle,
+     lead has to bend more than a millimeter up or down to reach its saddle,
      measure your regulator's terminals and board.
   5. Tie the 12 V pair at its four bridges and the pigtail at its four, as
      the routes above say, each tie's head on top, except at the pigtail's

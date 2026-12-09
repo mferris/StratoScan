@@ -4,7 +4,7 @@ through one quiet reload (#105, 2026-12-04).
 
 Seen on a set-up radar: the location was changed from the setup page,
 receiver.json served the new place within seconds, and the panel kept the
-old centre until the kiosk was restarted.
+old center until the kiosk was restarted.
 
 The page's own re-check is run under node with a stand-in fetch, clock,
 location and localStorage, so this tests what the page does.
@@ -37,14 +37,14 @@ recheck = html.split("function recheckHome(")[1].split("// ---- end of the locat
 check("cache: 'no-store'" in recheck and "timeLimit(LOCAL_TIMEOUT_MS)" in recheck,
       "it asks with the same time limit and no cache as loadHome")
 
-# The behaviour, run under node
+# The behavior, run under node
 block = ("//" + html.split("// ---- A reload waits for a quiet moment")[1].split("const spokenBuffers")[0]
          + "\nconst HOME_CACHE_KEY = 'stratoscan_home_v1';\n"
          + "function cachedHome()" + html.split("function cachedHome()")[1].split("function useCachedHome")[0]
          + "//" + html.split("// ---- A location change reaches a running page")[1].split("// ---- end of the location re-check")[0])
 
 if not shutil.which("node"):
-    print("skip behaviour checks (no node)")
+    print("skip behavior checks (no node)")
 else:
     def run(scenario, override="null"):
         js = r"""

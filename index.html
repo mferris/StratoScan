@@ -160,7 +160,7 @@
      background reaches similar brightness in the same hue family. Brought
      down to 0.78/1.25/5.5 so the map has a clear ceiling under the blips'
      floor -- confirmed side by side, not assumed: three reference blips
-     (one per altitude colour) drawn over live map clutter are visibly
+     (one per altitude color) drawn over live map clutter are visibly
      cleaner against the calmer version, and the same map still reads as
      "black screen, green traces", not "map with the saturation turned
      down" -- city labels and roads are dimmer, not gone. */
@@ -271,7 +271,7 @@
      generic canvas rule above gives every canvas the bezel ring and inset
      shade, so these opt out of it -- two more copies would darken the dial.
      The sweep is a sprite drawn once and turned by a CSS transform, which the
-     compositor does on the GPU without re-rasterising anything; its wrapper
+     compositor does on the GPU without re-rasterizing anything; its wrapper
      clips the rotating square to the dial so the corners never overflow. */
   .radar-layer {
     position: absolute;
@@ -286,7 +286,7 @@
   /* #compassLayer comes after #tags in the markup, so it paints over the labels
      and under the panels, network pill and buttons that come after it */
   #radarSweep {
-    /* Sized and placed by drawSweep(): the dial at home, larger and centred
+    /* Sized and placed by drawSweep(): the dial at home, larger and centered
        on the radar while the view is panned, so the wedge is never cut by
        the canvas's own edge. The clip round it hides the rest. */
     position: absolute;
@@ -341,7 +341,7 @@
   }
   #emptySky.show { opacity: 1; }
   /* The StratoScan logo (assets/brand; written in by make.py): the words take
-     the theme's colours, the mark keeps its own sky tile. */
+     the theme's colors, the mark keeps its own sky tile. */
   .ss-logo .ss-strato { fill: var(--text); }
   .ss-logo .ss-scan { fill: #5ee7ff; }
   html[data-theme="daylight"] .ss-logo .ss-scan { fill: #0e7fa3; }
@@ -361,7 +361,7 @@
   /* The same picture the unit shows from power-on (deploy/boot-splash/
      splash.png: the logo-on-dark artwork on the dark theme's background),
      whatever theme is chosen, so the boot splash hands over to the page
-     without a change of colour. */
+     without a change of color. */
   #splash { background: #0a0d0f; }
   #splash .ss-logo .ss-strato { fill: #ffffff; }
   #splash .ss-logo .ss-scan { fill: #5ee7ff; }
@@ -458,7 +458,7 @@
      within AIRPORT_PROXIMITY_NM). */
   /* The rare-aircraft reason, in the detail panel. Uses the same accent as
      the landing/takeoff ring so "the app is pointing at something" reads
-     consistently, rather than introducing a fourth alert colour. */
+     consistently, rather than introducing a fourth alert color. */
   .dp-field.dp-rare { grid-column: 1 / -1; }
   .dp-field.dp-rare .dp-value { color: var(--airport-highlight); }
 
@@ -643,7 +643,7 @@
     max-height: 220px;
     object-fit: cover;
   }
-  /* Over the photo, so its colours are fixed rather than the theme's: the
+  /* Over the photo, so its colors are fixed rather than the theme's: the
      daylight themes' dark text on this always-dark box was unreadable.
      Lower right, above the credit strip, out of the aircraft's way (a
      representative photo never carries the QR code that sits there). */
@@ -700,7 +700,7 @@
      edge as possible," same as labels already sometimes overlap each
      other during heavy traffic -- the button still renders on top
      (z-index below) and stays tappable either way. */
-  /* Connectivity, bottom-centre, mirroring the .hud block at the top. Always
+  /* Connectivity, bottom-center, mirroring the .hud block at the top. Always
      present rather than only-on-failure like .status above it: the question
      this answers is "is it working?", and a thing that is invisible when
      healthy cannot answer that -- you can never tell working from broken-and-
@@ -774,7 +774,7 @@
      controller makes of a pinch; a laptop has +, - and 0 as well. */
   #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn {
     position: absolute;
-    left: calc(5% + 5px);              /* centred under the gear (58px wide at 5%) */
+    left: calc(5% + 5px);              /* centered under the gear (58px wide at 5%) */
     width: 48px;
     height: 48px;
     border-radius: 50%;
@@ -806,7 +806,7 @@
   #lockBtn .closed, #lockBtn.on .open { display: none; }
   #lockBtn.on .closed { display: block; }
   #zoomInBtn:active, #zoomOutBtn:active, #homeBtn:active, #lockBtn:active { color: var(--text); }
-  /* Follow this aircraft: the view stays centred on it, zoomed, until home. */
+  /* Follow this aircraft: the view stays centered on it, zoomed, until home. */
   #detailPanel .dp-follow {
     position: absolute;
     top: 12px;
@@ -939,8 +939,8 @@
   #settingsPanel .sp-row.disabled { opacity: 0.45; }
   #settingsPanel .sp-row.disabled .sp-sub { color: var(--bad); }
   /* Read at arm's length on a 7-inch round panel (1080 px, about 6 px a
-     millimetre): the names were 12.5 px and the notes under them 9.6 px in
-     the dim colour, too small to read there (2026-12-06). Now about 17 and
+     millimeter): the names were 12.5 px and the notes under them 9.6 px in
+     the dim color, too small to read there (2026-12-06). Now about 17 and
      13 px, the notes a little brighter, with the panel wider to hold them.
      Raised again the same day to the scale above (24 and 19 px), the notes
      brighter still. */
@@ -949,7 +949,7 @@
   #settingsPanel .sp-sub b { color: var(--text); }
   /* The remote-access sign-in address: one long token, broken anywhere. */
   #settingsPanel .sp-url { padding: 10px 0; font-size: var(--sp-fs-label); color: var(--mid); word-break: break-all; }
-  /* The trademark and licence footnote under the main menu. */
+  /* The trademark and license footnote under the main menu. */
   #settingsPanel .sp-footnote { padding: 16px 0 4px; opacity: .8; line-height: 1.5; }
   /* The pairing code: always dark-on-white whatever the theme, since that is
      what phone cameras read best, with a quiet zone of its own. */
@@ -1117,7 +1117,7 @@
   }
   #settingsPanel .sp-theme-row:first-of-type { border-top: none; }
   /* Class-based, not positional. It was `> div:nth-child(2)`, which only
-     worked by coincidence for the colour-theme row's three children
+     worked by coincidence for the color-theme row's three children
      (swatch, label, radio) -- the label happens to be 2nd there. Any row
      with a different child count hits something else: the volume and
      sound-theme rows have two children, so position 2 was the RADIO, which
@@ -1305,7 +1305,7 @@
   }
   #kbd.show { display: flex; }
   /* Room for two lines of typing from the start: grown one line at a time,
-     the block (centred) moved every key down under the finger at the 50th
+     the block (centered) moved every key down under the finger at the 50th
      character of an address or a long WiFi password. */
   #kbdField {
     width: 80%;
@@ -1346,7 +1346,7 @@
      entirely. Rows are now real containers. */
   /* Laid out as a phone's keyboard is (2026-11-15): every row the same
      width, the third flanked by shift and delete, a wide space bar. It was
-     rows of 10, 9 and 7 small keys centred under each other, so it tapered
+     rows of 10, 9 and 7 small keys centered under each other, so it tapered
      toward the bottom and took barely half the screen's width. The block is
      80% of the round panel's width, which leaves it 60% of the height
      inside the circle; it takes about 42%. Keys grow from units (--u), so a
@@ -1430,7 +1430,7 @@
     inset: -16px -20px;
   }
   /* Back: a button, not a whisper. It was dim, small text tucked into the
-     corner, easy to miss (2026-10-04). Now a pill in the normal text colour,
+     corner, easy to miss (2026-10-04). Now a pill in the normal text color,
      on its own line above the heading, clear of the close button. */
   #settingsPanel .sp-back {
     position: relative;
@@ -1525,7 +1525,7 @@
 // fire-and-forget posts, and error replies nobody reads, left a few a minute:
 // the renderer's shared memory grew 6-10 MB a minute and the shm guard
 // reloaded the page every ~80 minutes (the StratoScan picture flashing up). So
-// a body still unread 10 s after its response arrived is cancelled; every
+// a body still unread 10 s after its response arrived is canceled; every
 // reader in this page starts reading at once.
 const nativeFetch = window.fetch.bind(window);
 const UNREAD_BODY_MS = 10000;
@@ -1597,7 +1597,7 @@ try {
 
 // ---- Config ------------------------------------------------------
 // The unit's core feed (roadmap 1.8, 1.9, #33): the aircraft readsb hears,
-// already labelled -- operator by the shared labels.py, route and owner
+// already labeled -- operator by the shared labels.py, route and owner
 // looked up on the unit and cached there -- so this page asks nothing else
 // for them. The default since 2026-10-04, after days beside the old path and
 // a side-by-side check on RDU's public page (same aircraft, routes and
@@ -1758,7 +1758,7 @@ const LEADER_BASE_OPACITY = 0.55; // matches #leaders line's CSS opacity -- scal
 // drew the guessed line and then a hard vertex back to the truth, and
 // sampling the eased drawn position every 250ms (which replaced it) recorded
 // the swing itself, so trails looked jagged behind aircraft that were flying
-// smoothly, antenna and network alike. The fixes are accurate to metres, and
+// smoothly, antenna and network alike. The fixes are accurate to meters, and
 // a line through them is the path actually flown; the gap from the last fix
 // to the blip is one live segment, redrawn each frame and never stored (see
 // strokeTrail), so a correction moves the blip, not the trail.
@@ -1998,7 +1998,7 @@ const SWEEP_RADIUS = W / 2; // the sweep wedge/line fills the whole dial, not ju
 
 // ---- the view: pan and zoom on the panel (roadmap 2.23) -------------------
 // Everything drawn from the radar -- polarToXY, the dial, the sweep -- goes
-// through this: where the radar's centre sits relative to the dial's, in
+// through this: where the radar's center sits relative to the dial's, in
 // canvas px, and a scale (1 = the 20nm ring at the dial's edge). A finger
 // drag moves it, a pinch (or a mouse wheel, on a laptop) zooms it about the
 // fingers, and after VIEW_RESET_MS without a touch it comes home by itself:
@@ -2010,7 +2010,7 @@ const view = { ox: 0, oy: 0, scale: 1 };
 const VIEW_MIN_SCALE = 0.01, VIEW_MAX_SCALE = 12, VIEW_RESET_MS = 45 * 1000;   // 0.01: the whole world across the dial
 let viewResetTimer = null;
 function viewIsHome() { return view.ox === 0 && view.oy === 0 && view.scale === 1; }
-// Where the radar's centre is drawn, and the ring's radius, for this view.
+// Where the radar's center is drawn, and the ring's radius, for this view.
 function viewCentre() { return { x: CX + view.ox, y: CY + view.oy, r: R * view.scale }; }
 // How far the view may wander: to the edges of the world map, not a number of
 // screen pixels. It was pixels (two dials, or 1.5 rings), from before the
@@ -2057,7 +2057,7 @@ function setView(ox, oy, scale) {
 // off it far away: over France a pinch moved the place under the fingers
 // 114 km across the map even with the edges fixed (2026-10-14). So past
 // MAP_ANCHOR_NM the place under the fingers is read off the map, and the new
-// centre put where the map, at the new zoom, shows that place under them.
+// center put where the map, at the new zoom, shows that place under them.
 const MAP_ANCHOR_NM = 150;
 const mercX = lon => (lon + 180) / 360;
 const mercY = lat => { const t = Math.sin(lat * Math.PI / 180); return 0.5 - Math.log((1 + t) / (1 - t)) / (4 * Math.PI); };
@@ -2073,9 +2073,9 @@ function zoomViewAboutOnMap(sc, mx, my) {
   const box = map.getContainer().getBoundingClientRect();
   const fx = rect.left + mx * kCss - box.left, fy = rect.top + my * kCss - box.top;   // the fingers, on the map
   const under = map.unproject([fx, fy]);
-  const dx = fx - box.width / 2, dy = fy - box.height / 2;   // from the map's centre, which is the view's
+  const dx = fx - box.width / 2, dy = fy - box.height / 2;   // from the map's center, which is the view's
   let lat = under.lat, lon = under.lng;
-  for (let i = 0; i < 2; i++) {          // the map's zoom depends a little on the centre's latitude
+  for (let i = 0; i < 2; i++) {          // the map's zoom depends a little on the center's latitude
     const world = 512 * Math.pow(2, zoomForRange(RANGE_NM / sc, lat, R * kCss));
     lon = mercLon(mercX(under.lng) - dx / world);
     lat = mercLat(mercY(under.lat) - dy / world);
@@ -2359,7 +2359,7 @@ function drawBlipShape(c, kind) {
 // shadowBlur was the costliest thing this page drew. On the Pi's GPU every
 // blurred shape is its own offscreen blur pass, on every frame, and shrinking
 // the moving-things canvas to 1px took the GPU process from ~96% of a core to
-// ~21% (#35). A glowing shape only changes when its colour or size does, so
+// ~21% (#35). A glowing shape only changes when its color or size does, so
 // each one is drawn once, glow and all, into a small canvas, and a frame just
 // stamps copies: the same pixels, no blur per frame.
 const glowSprites = new Map();
@@ -2373,7 +2373,7 @@ function glowSprite(key, extent, blur, draw) {
   c.translate(half, half);
   draw(c);
   s.half = half;
-  if (glowSprites.size > 300) glowSprites.clear();   // colours follow the theme; don't grow forever
+  if (glowSprites.size > 300) glowSprites.clear();   // colors follow the theme; don't grow forever
   glowSprites.set(key, s);
   return s;
 }
@@ -2526,7 +2526,7 @@ function approachConfirmAltFt() { return AIRPORT.elevFt + 3000; }
 // touch-and-go: on RDU that filled the land round the field with squares and
 // buried the approach paths. A point counts when the plane is not climbing and
 // is heading within APPROACH_MAX_OFF_DEG of the field, or is close in, where
-// the runways lie off to the side of the field's centre. Helicopters never
+// the runways lie off to the side of the field's center. Helicopters never
 // count: they do not fly the corridors.
 const APPROACH_MAX_OFF_DEG = 60;
 const APPROACH_ANY_HEADING_NM = 1.5;
@@ -2566,7 +2566,7 @@ const APPROACH_STORE_URL = '/approaches';
 // the same way, floor(x / CELL + 0.5), so the two always agree.
 const APPROACH_CELL_DEG = 0.002;
 
-let approachCells = new Map(); // "i,j" -> [lon, lat, landings] at the square's centre, shared across viewers
+let approachCells = new Map(); // "i,j" -> [lon, lat, landings] at the square's center, shared across viewers
 
 function approachCellOf(lon, lat) {
   return `${Math.floor(lat / APPROACH_CELL_DEG + 0.5)},${Math.floor(lon / APPROACH_CELL_DEG + 0.5)}`;
@@ -2975,7 +2975,7 @@ async function fetchOfflineMeta() {
   }
 }
 
-// Colours follow the online style's light basemap (cream land, mid-blue
+// Colors follow the online style's light basemap (cream land, mid-blue
 // water, darker road casings) on purpose: every theme's --map-filter was
 // tuned against that polarity, Retro Radar's invert() above all, so a
 // fallback drawn any other way would look wrong under every theme but one.
@@ -3419,8 +3419,8 @@ window.addEventListener('resize', () => {
   syncMapToView();
 });
 
-// The map under the dial follows the view (roadmap 2.23): its centre is
-// wherever the dial's centre has been dragged to, in nm from the radar at the
+// The map under the dial follows the view (roadmap 2.23): its center is
+// wherever the dial's center has been dragged to, in nm from the radar at the
 // view's scale, and its zoom matches the ring's size on screen.
 function viewCentreLatLon() {
   const nmPerPx = RANGE_NM / (R * view.scale);
@@ -3520,7 +3520,7 @@ setInterval(refreshViewFeed, VIEW_FEED_MS);
 // local data where it is looking (the antenna's picture ends at the ring).
 let viewFingers = 0;      // pointers on the stage during a gesture; the HUD says when there are two
 let viewLocked = false;   // the lock button: the view stays where it is, no return after 45 s
-let followHex = null;     // the aircraft the view is kept centred on, from its detail panel
+let followHex = null;     // the aircraft the view is kept centered on, from its detail panel
 function viewRangeText() {
   const nm = RANGE_NM / view.scale;
   const t = (nm >= 5 ? nm.toFixed(0) : nm.toFixed(1)) + 'NM';
@@ -3903,9 +3903,9 @@ async function checkLightningNearby() {
   // asked at all there (2026-10-26).
   if (!home || !alertSettings.lightningAlert || !lightningCovers(home) || lightningChecking) return;
   const radius = lightningAlerted ? LIGHTNING_ALERT_CLEAR_RADIUS_NM : LIGHTNING_ALERT_RADIUS_NM;
-  // Every point is worked out from the rounded centre, never from `home`: the
+  // Every point is worked out from the rounded center, never from `home`: the
   // rings are symmetric, so rings round the exact position would give it
-  // away even with the centre probe rounded (2026-10-26).
+  // away even with the center probe rounded (2026-10-26).
   const area = homeArea();
   const points = [[area.lat, area.lon]];
   for (const r of [radius / 2, radius]) {
@@ -4486,7 +4486,7 @@ try {
   // corrupt/unavailable storage -- default theme stands
 }
 
-// Redraw what does not move: after a theme change (new colours), and once the
+// Redraw what does not move: after a theme change (new colors), and once the
 // web fonts arrive -- drawn before then, the ring labels and compass letters
 // would keep the fallback font for good, since nothing redraws them per frame
 // any more.
@@ -4675,7 +4675,7 @@ function emergencyThroughQuiet() {
 // (2026-10-11) Three choices, as phones and smart displays split them:
 // what the screen does all day (screenMode), what it does in quiet hours
 // (quietScreen), and whether quiet hours are silent (quietSounds). The
-// defaults are the behaviour before: sleeps when idle, quiet hours change
+// defaults are the behavior before: sleeps when idle, quiet hours change
 // only the sound. The page works the mode out; the radar's wake listener
 // (deploy/wake-listener.py) acts on it.
 function screenModeNow() {
@@ -4937,7 +4937,7 @@ function speak(text, delayMs = 1100) {
 // The same three events, in two voices. Which one plays is a setting, because
 // the device has no way to know what it is wearing: the case is a printed
 // shell with no electrical identity, so a kitten cannot announce itself. The
-// colour theme is a separate choice for the same reason and is left alone --
+// color theme is a separate choice for the same reason and is left alone --
 // somebody may well want the cat noises with the classic look.
 //
 // Each theme supplies the same three generators, so adding a third is a table
@@ -5029,7 +5029,7 @@ preloadSoundTheme(soundTheme());
 // says whether this boot was a power-on (setup-server boot_info: the Pi's
 // HADPOR reset flag); the page plays it once per boot, in the first minutes,
 // through the same volume, mute and quiet hours as every other sound.
-// Synthesised here, so there is no recording to license: engine roar
+// Synthesized here, so there is no recording to license: engine roar
 // (low-passed noise) swelling over a climbing turbine whine, then easing off
 // as it climbs away.
 const BOOT_SOUND_KEY = 'stratoscan.bootSoundFor';
@@ -5159,7 +5159,7 @@ function previewStartupSound() {
   playStartupSound();
 }
 
-// One note of the chime. Synthesised too, so again nothing to license: a sine
+// One note of the chime. Synthesized too, so again nothing to license: a sine
 // at f with two quieter overtones a little off the harmonics, which die away
 // first, as a struck chime's do. Struck in 4 ms, rung out over 1.5 s. A note
 // peaks at 0.18 (0.2 for the chime's louder second note), below the classic
@@ -5487,7 +5487,7 @@ function enrichGhost(t) {
 }
 
 // A ghost holds the same facts a local contact does, under different names.
-// Statistics should not care which antenna heard an aeroplane, so reshape it
+// Statistics should not care which antenna heard an airplane, so reshape it
 // once here rather than teaching classifySighting about two record layouts.
 function classifyGhost(t) {
   if (!t) return;
@@ -5846,7 +5846,7 @@ function renderNetStatus() {
 // list, and it is deliberately a conservative subset: a missing range costs
 // a missed alert, while a wrong range costs a false one, so erring toward
 // omission is the safe direction. Measured against this receiver's own
-// catalogue of 384 aircraft it matched exactly one (ae206d, a US military
+// catalog of 384 aircraft it matched exactly one (ae206d, a US military
 // address) -- about 1 in 400, which is the rate a rarity alert wants.
 const MILITARY_HEX_RANGES = [
   [0x33ff00, 0x33ffff, 'Italian military'],
@@ -5890,7 +5890,7 @@ const NOTABLE_TYPES = new Map([
 
 // "Never seen here before" is the most appealing reason and the least usable
 // one early on: measured against the live store, 70% of all sighting events
-// were still first-ever sightings, because the catalogue only held 384
+// were still first-ever sightings, because the catalog only held 384
 // aircraft. Firing on 7 of every 10 planes is not a rarity alert. So this
 // reason stays switched off until the receiver has met enough traffic for
 // "new" to actually mean something; the settings row says so while it waits.
@@ -5904,7 +5904,7 @@ let lastRareAlertAt = -Infinity;
 // Specific notable aircraft, from plane-alert-db (ODbL 1.0), fetched weekly by
 // the unit (deploy/notable-db.py) into /data/notable.json. Its own category
 // names are in-jokes ("Oxcart", "Joe Cool") that mean nothing on someone's
-// wall, and a few pass judgement on people ("Dictator Alert", "Oligarch"), so
+// wall, and a few pass judgment on people ("Dictator Alert", "Oligarch"), so
 // every category is shown by a plain, neutral description instead.
 // Operator names only ever appear where notable-db.py kept them: military,
 // government and police -- never a private person's name.
@@ -5919,12 +5919,12 @@ const NOTABLE_LABELS = {
   'Football': 'Sports team aircraft', 'GAF': 'German Air Force', 'Gas Bags': 'Balloon or airship',
   'Governments': 'Government aircraft', 'Gunship': 'Attack aircraft', 'Head of State': 'Head of state aircraft',
   'Hired Gun': 'Military contractor', 'Historic': 'Historic aircraft',
-  'Jesus he Knows me': 'Religious organisation aircraft', 'Joe Cool': 'Notable aircraft',
+  'Jesus he Knows me': 'Religious organization aircraft', 'Joe Cool': 'Notable aircraft',
   'Jump Johnny Jump': 'de Havilland Chipmunk', 'Nuclear': 'Nuclear emergency support',
   'Oligarch': 'VIP private jet', 'Other Air Forces': 'Air force', 'Other Navies': 'Navy',
   'Oxcart': 'Surveillance aircraft', 'Perfectly Serviceable Aircraft': 'Skydiving aircraft',
   'Police Forces': 'Police aircraft', 'Ptolemy would be proud': 'Aerial survey aircraft',
-  'Quango': 'International organisation (NATO, UN…)', 'Radiohead': 'Presidential or VIP transport',
+  'Quango': 'International organization (NATO, UN…)', 'Radiohead': 'Presidential or VIP transport',
   'RAF': 'Royal Air Force', 'Royal Aircraft': 'Royal Family aircraft', 'Royal Navy Fleet Air Arm': 'Royal Navy',
   'Special Forces': 'Special operations aircraft', 'Toy Soldiers': 'Army aircraft', 'UAV': 'Drone (UAV)',
   'UK National Police Air Service': 'Police aircraft (UK NPAS)', 'Ukraine': 'Ukrainian aircraft',
@@ -6130,7 +6130,7 @@ function fetchShard(bkey) {
       // Unanswered, cut off or unreadable (#86): undefined rather than null,
       // so lookupType remembers nothing, and the shard is asked for again in
       // a minute. Kept, one stalled shard had every aircraft under its prefix
-      // unlabelled for the life of the page.
+      // unlabeled for the life of the page.
       setTimeout(() => shardCache.delete(bkey), SHARD_RETRY_MS);
       return undefined;
     }
@@ -6225,7 +6225,7 @@ async function loadHome() {
       rememberHome(real);
       if (homeFromCache && (Math.abs(home.lat - real.lat) > 0.001 || Math.abs(home.lon - real.lon) > 0.001)) {
         // The unit was moved while its receiver was down: start clean on
-        // the new location rather than re-centring every layer in place.
+        // the new location rather than re-centering every layer in place.
         location.reload();
         return;
       }
@@ -6528,10 +6528,10 @@ function applyUpdate(list) {
 // The compass at the panel's edge (2026-12-06). The four letters were small
 // and dim, drawn straight onto the map, and a busy map hid them. Now a faint
 // bezel runs round the edge with a tick every 30 degrees, each letter sits on
-// the bezel in a disc of the background colour with a ring round it, and
-// north is a solid disc in the sweep's colour, so it reads at a glance. It stays
+// the bezel in a disc of the background color with a ring round it, and
+// north is a solid disc in the sweep's color, so it reads at a glance. It stays
 // at the edge rather than in a corner because the panel is round: a corner
-// badge would be cut off. Colours come from the theme, so every theme gets it.
+// badge would be cut off. Colors come from the theme, so every theme gets it.
 function drawCompass(ctx) {
   ctx.save();
   ctx.globalAlpha = 0.35;
@@ -6552,7 +6552,7 @@ function drawCompass(ctx) {
     ctx.stroke();
   }
   // the letters sit on the bezel itself, out of the map's way; north is a
-  // solid disc in the sweep's colour, so a label passing near can't hide it
+  // solid disc in the sweep's color, so a label passing near can't hide it
   const disc = 17;
   ctx.font = '700 19px Inter, sans-serif';
   ctx.textAlign = 'center';
@@ -6572,12 +6572,12 @@ function drawCompass(ctx) {
   ctx.restore();
 }
 
-// The static dial: rings, range labels, crosshair, compass, centre dot.
+// The static dial: rings, range labels, crosshair, compass, center dot.
 // Drawn onto its own layer by redrawStaticLayers(), not every frame.
 function drawRings(ctx) {
   ctx.clearRect(0, 0, W, H);
   ctx.save();
-  // the dial follows the view (the radar's centre and the ring's size);
+  // the dial follows the view (the radar's center and the ring's size);
   // the compass letters stay at the panel's edge
   const { x: cx, y: cy, r: rr } = viewCentre();
   // zoomed in, a ring every nm as well, so there is always a distance to read
@@ -6652,7 +6652,7 @@ function hexToRgba(hex, alpha) {
 }
 
 // The sweep sprite, drawn once at angle 0; tick() turns it with a CSS
-// transform. Rotating the drawn result about the centre is exactly what
+// transform. Rotating the drawn result about the center is exactly what
 // drawing it at sweepAngle used to do, since every part of it -- gradient
 // start, line end -- was the angle-0 drawing turned by sweepAngle.
 function drawSweep(ctx) {
@@ -6661,7 +6661,7 @@ function drawSweep(ctx) {
   // zoom: a screen-space effect, not a plotted range (zoomed in, release
   // 2026.10.08.2 drew it at the zoomed radius and the canvas's square edge
   // cut it, which looked like a sweep too small for its rings). The canvas
-  // is a square centred on the radar, big enough to hold the wedge out to
+  // is a square centered on the radar, big enough to hold the wedge out to
   // the dial's far edge; the dial itself at home, up to twice that panned,
   // and the clip round it hides what falls outside the dial. With the
   // radar off the dial there is no sensible sweep, so it fades out.
@@ -7342,7 +7342,7 @@ function showPlaceholderPhoto(photoEl) {
 // hex, since many tails share a type. Clearly labeled "Representative photo"
 // (a badge on the image itself, not just the credit line) so it's never
 // mistaken for a real photo of that specific airframe, and credited with the
-// author and licence that Commons' CC BY-SA files require.
+// author and license that Commons' CC BY-SA files require.
 
 // A credit line: a real link in a normal browser, plain text on the kiosk,
 // where navigating away has no touch-reachable way back to the radar.
@@ -7484,7 +7484,7 @@ function hideDetailPanel() {
 const SETTINGS_GROUPS = [
   { key: 'alerts',   label: 'Alerts',       sub: 'What interrupts you, and how' },
   { key: 'overlays', label: 'Map overlays', sub: 'Weather, lightning and approach patterns' },
-  { key: 'display',  label: 'Display',      sub: 'Night dimming and colour theme' },
+  { key: 'display',  label: 'Display',      sub: 'Night dimming and color theme' },
   { key: 'stats',    label: 'Statistics',   sub: 'What has flown over, and how well you hear it' },
   { key: 'phone',    label: 'Phone & Watch', sub: 'Pair the StratoScan app for alerts on your phone' },
   { key: 'device',   label: 'Device setup',  sub: 'WiFi, location, home airport, reset' },
@@ -7550,7 +7550,7 @@ function renderSettingsPanel() {
     <div class="sp-title">${esc(group ? group.label : 'Settings')}</div>
     ${rows.map(({ key, label, sub, available, unavailableNote }) => {
       // A row can be unavailable for where this receiver actually is -- the
-      // lightning overlay's satellite only sees the Americas. Show it greyed
+      // lightning overlay's satellite only sees the Americas. Show it grayed
       // with the reason rather than hiding it, so a toggle that does nothing
       // is never offered and its absence is never a mystery.
       const unavailable = typeof available === 'function' && !available();
@@ -8241,7 +8241,7 @@ function statRow(label, value, sub) {
 // Bars are scaled against the largest row, not against the total: with one
 // category holding 90% of the traffic -- which is what a house near a big
 // airport actually looks like -- every other bar would otherwise be a stub
-// too short to compare against its neighbours.
+// too short to compare against its neighbors.
 function statBars(rows) {
   const max = Math.max(1, ...rows.map(r => r.value));
   if (!rows.some(r => r.value > 0)) {
@@ -8361,7 +8361,7 @@ function renderStatsScreen(key, st) {
       <div class="sp-sub" style="padding:6px 0">Visits by operator, with distinct aircraft alongside</div>
       ${statBars(rows)}
       <div class="sp-sub" style="padding:12px 0;line-height:1.7">
-        Military is recognised from the aircraft's address block rather than
+        Military is recognized from the aircraft's address block rather than
         its callsign, so a military aircraft flying a civil-looking callsign
         still lands here.</div>
       ${!unk.visits ? '' : `
@@ -8519,7 +8519,7 @@ function renderVisitors(back, title) {
     ${refs ? `<div class="sp-section-title">Came from, last 30 days</div>${refs}` : ''}
     <div class="sp-sub" style="padding:12px 0;line-height:1.7">
       Counts only. No cookies, and nothing is kept that could identify anyone:
-      ${byVisitor ? 'a visitor is recognised for one day by a code that is thrown away at midnight.'
+      ${byVisitor ? 'a visitor is recognized for one day by a code that is thrown away at midnight.'
                   : 'only page loads are counted, not who made them.'}
       ${v.kept ? 'Kept for 90 days.' : 'Kept until the radar restarts; a setup update keeps them for 90 days.'}</div>`;
 }
@@ -9483,7 +9483,7 @@ function renderSettingsMenu() {
       </div>
     `).join('')}
       <div class="sp-sub sp-footnote">StratoScan™ and the
-      StratoScan logo are trademarks of Michael Ferris. © 2026 Michael Ferris. Open source under the MIT licence.
+      StratoScan logo are trademarks of Michael Ferris. © 2026 Michael Ferris. Open source under the MIT license.
       Visits to this page are counted for its owner: counts only, with no cookies and nothing that identifies you.</div>
   `;
 }
@@ -9758,14 +9758,14 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
     renderSettingsPanel();
     return;
   }
-  // Sound theme. This MUST be handled before the colour-theme block below:
+  // Sound theme. This MUST be handled before the color-theme block below:
   // it reuses .sp-theme-row for its radio styling but carries no
   // data-theme-key, so falling through would call applyTheme(undefined) and
-  // wipe the colour theme as a side effect of picking a sound theme.
+  // wipe the color theme as a side effect of picking a sound theme.
   //
   // Accepts a tap ANYWHERE on the row, unlike the switch rows and the
-  // colour-theme rows below (which gate on '.sp-radio' or the swatch
-  // graphic). That is not an oversight -- the colour-theme row has its big
+  // color-theme rows below (which gate on '.sp-radio' or the swatch
+  // graphic). That is not an oversight -- the color-theme row has its big
   // swatch circle as an obvious, generous target; this row has no equivalent
   // graphic, only the same 18px dot every row carries, and on a touchscreen a
   // physical tap naturally lands on the label text someone is reading, not on

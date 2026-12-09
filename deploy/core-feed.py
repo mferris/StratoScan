@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The core feed (roadmap 1.8): one merged, labelled list of the aircraft this
+The core feed (roadmap 1.8): one merged, labeled list of the aircraft this
 unit knows about, for every screen -- the kiosk, the public page, the iPhone
 app, the Watch, and in time the alerts.
 
@@ -10,10 +10,10 @@ say what an aircraft is. The copies drifted (the military badge was fixed
 twice in one day; the app never showed the network's aircraft; counts
 differed between the app and the kiosk), and every public visitor's browser
 repeated every route and owner lookup against third-party services. Here the
-labelling happens once, on the unit, from labels.py -- the same module the
+labeling happens once, on the unit, from labels.py -- the same module the
 alerts use -- and the lookups are made once and cached.
 
-    GET /api/aircraft             the antenna's aircraft, labelled
+    GET /api/aircraft             the antenna's aircraft, labeled
     GET /api/aircraft?network=1   plus those a public ADS-B network reports in
                                   the ring that the antenna didn't hear
                                   (source "network"), fetched through
@@ -89,10 +89,10 @@ RELAY_OWNER_PATH = "/v1/net/owner/{hex}"
 USER_AGENT = "StratoScan/1.0 (+https://github.com/mferris/StratoScan/issues; core feed)"
 
 RING_NM = 20            # what the radar draws; counts use it, as the kiosk's do
-# The ring the counts use is centred on the receiver rounded to this many
+# The ring the counts use is centered on the receiver rounded to this many
 # decimal places (2026-10-26): the 0.01 degrees the public receiver.json gives,
 # so that nothing the counts say is finer than that. At 20 nm, ~1 km off
-# centre changes no count anyone would notice.
+# center changes no count anyone would notice.
 RING_CENTRE_DP = 2
 # Which band each aircraft was heard on (2026-10-10). readsb turns 978 MHz
 # (UAT) messages into 1090-style ones before merging them, so its own list
@@ -497,8 +497,8 @@ def band_of(a, hex_, uat):
 # leg costs two points, not one every few seconds.
 TRAIL_KEEP_S = 900           # as long as the app keeps one (PlaneState.historySeconds)
 TRAIL_EVERY_S = 5.0          # the antenna's aircraft are sampled this often
-TRAIL_STRAIGHT_NM = 0.05     # a point this close to the line through its neighbours goes,
-TRAIL_LEVEL_FT = 300         # if all three are level within this: the screens colour a
+TRAIL_STRAIGHT_NM = 0.05     # a point this close to the line through its neighbors goes,
+TRAIL_LEVEL_FT = 300         # if all three are level within this: the screens color a
                              # trail by altitude, so a climb keeps its points
 TRAIL_MAX_POINTS = 400       # per aircraft, whatever it does
 TRAIL_MAX_AIRCRAFT = 3000
@@ -589,7 +589,7 @@ RUNWAYS_MAX_BYTES = 32 << 20
 
 
 def ring_centre(home):
-    """The centre the ring counts use: the receiver at RING_CENTRE_DP places."""
+    """The center the ring counts use: the receiver at RING_CENTRE_DP places."""
     return (round(home[0], RING_CENTRE_DP), round(home[1], RING_CENTRE_DP)) if home else None
 
 

@@ -29,7 +29,7 @@ async function signed(who, body, path, as = 'X-FR-Unit', method = 'POST') {
 const SECRET = 'correct-horse-battery-staple';
 const offerBody = async () => JSON.stringify({ secret_hash: await sha256Hex(new TextEncoder().encode(SECRET)) });
 
-test('a cancelled pairing code does not come back when its offer is sent again', async () => {
+test('a canceled pairing code does not come back when its offer is sent again', async () => {
   const e = { DB: makeD1(SCHEMA) };
   const unit = await newKey(), phone = await newKey();
   const offer = await signed(unit, await offerBody(), '/v1/unit/pairing');

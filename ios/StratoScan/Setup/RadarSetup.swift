@@ -134,12 +134,12 @@ final class RadarSetup: ObservableObject {
         case tooCoarse(Int)
         case tooOld
         /// Precise Location is off for StratoScan, and stayed off when iOS
-        /// asked (#109, 2026-12-04): every fix is then a kilometre or more
+        /// asked (#109, 2026-12-04): every fix is then a kilometer or more
         /// out, so standing by a window would never help.
         case notPrecise
     }
 
-    /// The worst accuracy taken, in metres, and the oldest fix, in seconds.
+    /// The worst accuracy taken, in meters, and the oldest fix, in seconds.
     nonisolated static let fixAccuracyLimit = 100.0
     nonisolated static let fixAgeLimit = 60.0
 
@@ -254,12 +254,12 @@ final class RadarSetup: ObservableObject {
     private var secret: String?
     private var pairing: PairingStore?
     /// The flow's work in hand, stopped by Cancel (#86, 2026-10-26): a
-    /// cancelled setup went on asking the relay and looking for the radar for
+    /// canceled setup went on asking the relay and looking for the radar for
     /// up to five minutes, and could still adopt it and change the radar
     /// view's address.
     private var work: Task<Void, Never>?
-    /// Counts the setups begun and cancelled, so a step still waiting when its
-    /// setup was cancelled (the name step can wait 15 s for a location) finds
+    /// Counts the setups begun and canceled, so a step still waiting when its
+    /// setup was canceled (the name step can wait 15 s for a location) finds
     /// it is no longer its turn, and neither moves the next setup on nor
     /// sends this phone's location to the next radar (review, 2026-11-15).
     private var run = 0
@@ -462,7 +462,7 @@ final class RadarSetup: ObservableObject {
         if l.fingerprint == nil && first.tls == true {
             return fail("This radar expects a secure setup, but the code didn't name its certificate. Scan the code on its screen again.")
         }
-        guard !Task.isCancelled else { return }     // never claim for a setup that was cancelled
+        guard !Task.isCancelled else { return }     // never claim for a setup that was canceled
         unit = first.unit
         hostname = Self.hostLabel(first.hostname)
         if first.claimed == true {
@@ -567,7 +567,7 @@ final class RadarSetup: ObservableObject {
         detail = "Getting this phone's location…"
         defer { if stillWanted() { detail = "" } }
         let fix = await Self.oneLocation(timeout: 15)
-        // the wait can be long: a setup cancelled meanwhile sends nothing, and
+        // the wait can be long: a setup canceled meanwhile sends nothing, and
         // never to whichever radar a new setup has turned to since
         guard stillWanted() else { return false }
         let loc: CLLocationCoordinate2D
@@ -805,7 +805,7 @@ final class RadarSetup: ObservableObject {
             }
             do {
                 try await relay.pair(unit: u, secret: s, name: PhoneName.current)
-                // paired at the relay: the phone keeps it even if cancelled now
+                // paired at the relay: the phone keeps it even if canceled now
                 store.adopt(unit: u, name: PairingStore.cleanName(name) ?? "StratoScan", host: nil)
                 sharingWithRadar = store.radars.first(where: { $0.unit == u })?.shareLocation != false
                 if !Task.isCancelled { await find() }
@@ -908,7 +908,7 @@ final class RadarSetup: ObservableObject {
 
     private func fail(_ why: String) {
         busy = false
-        guard !Task.isCancelled else { return }     // cancelled: nothing to say
+        guard !Task.isCancelled else { return }     // canceled: nothing to say
         step = .failed(why)
     }
 
@@ -1037,7 +1037,7 @@ final class RadarSetup: ObservableObject {
         }
 
         /// Whether fixes will be precise (#109, 2026-12-04). With Precise
-        /// Location off for the app, iOS gives positions a kilometre or more
+        /// Location off for the app, iOS gives positions a kilometer or more
         /// out, so the owner is asked once, for this setup only, through the
         /// RadarSetup purpose in Info.plist; still off, there's no point
         /// waiting for a fix.

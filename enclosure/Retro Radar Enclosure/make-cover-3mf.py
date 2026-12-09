@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Builds the two-colour 3MF projects: each twin antenna mount cover, and
+"""Builds the two-color 3MF projects: each twin antenna mount cover, and
 the back plate (since 2026-10-31), with the part on filament 1 and its
 engraved lettering on filament 2, as one object.
 
 Why a project file rather than two STLs: the lettering is many separate
 letters, and a slicer splits a multi-lump mesh into one part per lump on
-import, so choosing a colour for "the text" would colour one letter. The
+import, so choosing a color for "the text" would color one letter. The
 assignment belongs in the file (the kitten stand's make-3mf.py, same reason).
 
 The cover and the plate both print outer face down, so the lettering is

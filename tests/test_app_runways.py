@@ -7,8 +7,8 @@ with no timeout of its own, so up to iOS's 60 s default, before it asked the
 radar for aircraft at all. Overpass was answering 502 and 406 that morning.
 
 Now the outlines load in the background, from the phone's copy when it has
-one, which is kept a month. The request has a 15 s timeout. Its box is centred
-on the radar rounded to about 5 km and widened to cover the ring; centred
+one, which is kept a month. The request has a 15 s timeout. Its box is centered
+on the radar rounded to about 5 km and widened to cover the ring; centered
 exactly, it gave Overpass the radar's position.
 
 Run: python3 tests/test_app_runways.py
@@ -33,7 +33,7 @@ fetch = rc[rc.index("static func fetchRunwayGeoJSON("):]
 check("req.timeoutInterval = 15" in fetch, "the Overpass request has its own timeout, not iOS's 60 s")
 check("rangeBBox(lat: centre.lat, lon: centre.lon, rangeNm: rangeNm + roundingPadNm)" in fetch
       and "let centre = rounded(center)" in fetch,
-      "its box is centred on the radar rounded to 0.05°, widened to cover the ring")
+      "its box is centered on the radar rounded to 0.05°, widened to cover the ring")
 m = re.search(r"static let roundingPadNm = ([\d.]+)", rc)
 check(m is not None and float(m.group(1)) >= 2.0, "widened by at least the rounding (0.025° is about 1.5 nm)")
 check("geojson.write(to: url, options: .atomic)" in fetch, "a fetched set is kept on the phone")

@@ -385,7 +385,7 @@ d.tailnet_enrol(now=94_000)
 d.tailnet_enrol(now=94_000 + d.ENROL_GIVE_UP_S)
 check(state()["state"] == "gave_up", "an answer of 'off' for two weeks stops the asking until a restart")
 
-# A join that setupd didn't live to record is recognised, not called someone's own.
+# A join that setupd didn't live to record is recognized, not called someone's own.
 reset_radar()
 d._enrol_write({"state": "connecting", "hostname": "stratoscan-1a2b3c", "firstAsk": 1})
 ts.update(state="Running", funnel=True, magicDnsName="stratoscan-1a2b3c.tailnet-test.example")

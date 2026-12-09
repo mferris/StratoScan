@@ -54,7 +54,7 @@ struct NormalizedAircraft {
         //
         // Military outranks the callsign, as in the web version: an Army
         // Apache calling itself ZEUS41 has a callsign that is not an
-        // airline's, and was labelled "Private Aircraft". The hex block
+        // airline's, and was labeled "Private Aircraft". The hex block
         // says who is flying, whatever the crew typed.
         let military = AirlineTable.militaryOperator(hex: a.hex)
         var airlineIcao: String? = nil

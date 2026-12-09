@@ -170,7 +170,7 @@ assert PUBLIC_HALF_STEPS_NM[-1] == TILE_SINGLE_UP_TO_NM, "a public view is never
 # degrees of latitude (about 348 nm) with as many columns as fit
 # LATTICE_SPACING_NM apart at that latitude, so every point on Earth is
 # inside at least one disc and never more than ~248 nm from its nearest
-# centre. The relay computes the same lattice (relay/src/netcache.js) and
+# center. The relay computes the same lattice (relay/src/netcache.js) and
 # refuses a disc that is not on it, so the two formulas are kept identical.
 RELAY = os.environ.get("STRATOSCAN_NET_RELAY", "1") != "0"     # tests switch it off
 RELAY_DISC_PATH = "/v1/net/disc/{lat}/{lon}"
@@ -182,7 +182,7 @@ LATTICE_R_NM = AROUND_MAX_NM
 LATTICE_SPACING_NM = TILE_SPACING_NM
 LATTICE_ROWS = math.ceil(10800 / LATTICE_SPACING_NM)     # 31, pole to pole
 LATTICE_ROW_STEP = 180 / LATTICE_ROWS
-LATTICE_MAX_DISCS = 16          # a continent-wide view; 9 view-centred discs reach as far
+LATTICE_MAX_DISCS = 16          # a continent-wide view; 9 view-centered discs reach as far
 LATTICE_SLACK_NM = 2            # a view is "inside" a disc with this to spare, never on its rim
 
 # Altitude bands, in feet. Chosen to separate a horizon problem from a
@@ -440,7 +440,7 @@ def build_payload():
         # single track: one card on the radar reading "00000000 / SEEN x3",
         # merging unrelated aircraft and attributing a real registered owner
         # to an address that identifies nobody. Drop them rather than show a
-        # confident answer assembled from several different aeroplanes.
+        # confident answer assembled from several different airplanes.
         if not ICAO_HEX.fullmatch(hexid or ""):
             continue
         ghosts.append(ghost_entry(hexid, a))
@@ -485,7 +485,7 @@ def lattice_cols(lat):
 
 
 def lattice_centre(lat, lon):
-    """The lattice centre whose cell holds (lat, lon): the nearest one."""
+    """The lattice center whose cell holds (lat, lon): the nearest one."""
     k = min(LATTICE_ROWS - 1, max(0, math.floor((lat + 90) / LATTICE_ROW_STEP)))
     clat = -90 + (k + 0.5) * LATTICE_ROW_STEP
     n = lattice_cols(clat)
@@ -495,7 +495,7 @@ def lattice_centre(lat, lon):
 
 
 def lattice_centres(lat, lon, within_nm):
-    """Lattice centres within `within_nm` of a point, nearest first:
+    """Lattice centers within `within_nm` of a point, nearest first:
     [(distance, lat, lon)]."""
     out, seen = [], set()
     rows = int(within_nm / 60 / LATTICE_ROW_STEP) + 2
@@ -541,7 +541,7 @@ def plan_discs(lat, lon, half, lattice):
     chosen = cands[:LATTICE_MAX_DISCS]
     reach = want
     if len(cands) > LATTICE_MAX_DISCS:
-        # every centre within reach + 250 is in, so the first left out bounds it
+        # every center within reach + 250 is in, so the first left out bounds it
         reach = min(want, cands[LATTICE_MAX_DISCS][0] - LATTICE_R_NM - LATTICE_SLACK_NM)
     return [(c[1], c[2], LATTICE_R_NM) for c in chosen], int(max(AROUND_MIN_NM, reach))
 

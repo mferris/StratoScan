@@ -23,7 +23,7 @@
 #   - the radar itself (loopback), which is also how its screen reaches it;
 #   - anything arriving on the tailnet's interface (tailscale0): the
 #     tailnet's own policy decides there;
-#   - all ICMPv6: ping, path MTU, and neighbour discovery and router
+#   - all ICMPv6: ping, path MTU, and neighbor discovery and router
 #     advertisements, without which the radar has no IPv6 at all;
 #   - anything sent from a link-local (fe80::/10) or unique-local (fc00::/7)
 #     address: the house. Neither is routed on the internet;

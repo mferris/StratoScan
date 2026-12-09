@@ -4,7 +4,7 @@ import UIKit
 /// A compass that points at one aircraft (roadmap 3.4, the phone's half).
 ///
 /// The needle turns with the phone: it points at the aircraft whichever way
-/// the phone faces. Around it: which way the aircraft is travelling, how
+/// the phone faces. Around it: which way the aircraft is traveling, how
 /// high to look, how far away it is, and a tap on the wrist -- a haptic --
 /// when the phone is pointing right at it. Uses the phone's own position when
 /// the owner has allowed it, the radar's otherwise (and says so); neither
@@ -62,7 +62,7 @@ struct CompassView: View {
     }
 
     /// The dial: north mark (turns with the phone), the needle to the
-    /// aircraft (gold), and a thin arrow for the way it is travelling.
+    /// aircraft (gold), and a thin arrow for the way it is traveling.
     private func dial(needle: Double, track: Double, heading: Double) -> some View {
         ZStack {
             Circle().stroke(Color(hex: "#2a4a4f"), lineWidth: 2)

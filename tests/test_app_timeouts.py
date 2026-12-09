@@ -19,7 +19,7 @@ needed to be:
   kept position, only while it is the radar now set: with another one chosen
   they measured its aircraft from the first radar's place);
 - an alert waited on two icon services for its airline's mark;
-- the widgets had no limit in all, and a cancelled setup went on for minutes.
+- the widgets had no limit in all, and a canceled setup went on for minutes.
 
 Now every request goes through URLSession.radar (12 s in all) or
 URLSession.bounded (30 s), or the setup's own session (75 s), each request
@@ -194,7 +194,7 @@ check("defer { handler = nil }" in body(ns, "private func deliver(") and "conten
 
 check("work?.cancel()" in body(setup, "    func cancel()"), "Cancel stops the setup's work")
 for fn in ["private func pair()", "private func find()", "private func waitForHello("]:
-    check("!Task.isCancelled" in body(setup, fn), "a cancelled setup stops in %s" % fn.split("(")[0].split()[-1])
+    check("!Task.isCancelled" in body(setup, fn), "a canceled setup stops in %s" % fn.split("(")[0].split()[-1])
 m = re.search(r'timeoutInterval: path == "wifi/scan" \? (\d+) : (\d+)\)', body(setup, "private func apiRaw("))
 check(m is not None and int(m.group(1)) <= 60 and int(m.group(2)) <= 30, "a setup step waits 30 s at most, a WiFi scan 60")
 check("beginBackgroundTask" in SWIFT["ios/StratoScan/Location/ApproachReporter.swift"],
@@ -217,7 +217,7 @@ check('APIConfig.url("/api/runways")' in fr and "Endpoint.shared.resolve()" in f
 m = re.search(r'URLRequest\(url: APIConfig.url\("/api/runways"\), timeoutInterval: (\d+)\)', fr)
 check(m is not None and int(m.group(1)) <= 5 and "URLSession.radar.data(for: req)" in fr, "with a short limit")
 check("abs(c[0] - centre.lat) <= 0.05" in fr and "abs(c[1] - centre.lon) <= 0.05" in fr and "let centre = rounded(center)" in fr,
-      "taken when its centre is the radar's position rounded to 0.05°, give or take a step")
+      "taken when its center is the radar's position rounded to 0.05°, give or take a step")
 check('doc["type"] as? String == "FeatureCollection"' in fr and "!features.isEmpty" in fr, "and only a set of runways")
 check("geojson.write(to: url, options: .atomic)" in fr, "kept on the phone for its month, as Overpass's answer was")
 lr = body(vm, "private func loadRunways()")
@@ -230,7 +230,7 @@ if not swiftc or platform.system() != "Darwin":
     print("skip the compiled checks: no swiftc here (they run on the Mac that builds the app)")
 else:
     hits = {"receiver": 0, "runways": 0}
-    # the radar's runways for RDU, its centre as offline-map.py writes it
+    # the radar's runways for RDU, its center as offline-map.py writes it
     runways = {"centre": [35.9, -78.8]}
     RUNWAY = {"type": "Feature", "properties": {"aeroway": "runway", "ref": "5L/23R"},
               "geometry": {"type": "LineString", "coordinates": [[-78.80, 35.86], [-78.77, 35.89]]}}
@@ -400,7 +400,7 @@ for step in ["exact", "near", "far", "none"] {
             check(rw.get("exact") == ["features,type", "1"],
                   "the radar's runways are taken, without its notes: %s" % rw.get("exact"))
             check(len(json.loads(kept.read_text())["features"]) == 1, "and kept on the phone in place of the old copy")
-            check(rw.get("near") == ["features,type", "1"], "a centre one 0.05° step over is still this radar's: %s" % rw.get("near"))
+            check(rw.get("near") == ["features,type", "1"], "a center one 0.05° step over is still this radar's: %s" % rw.get("near"))
             check(rw.get("far") == ["nil", "0"], "a copy for somewhere else is not taken: %s" % rw.get("far"))
             check(rw.get("none") == ["nil", "0"], "nor is there anything when the radar hasn't one: %s" % rw.get("none"))
             check(hits["runways"] == 4, "the radar was asked each time (%d), and with a copy on the phone Overpass never was" % hits["runways"])

@@ -2,21 +2,21 @@
 """Builds a single 3MF project with the six stand bodies as one object, each
 already assigned a filament.
 
-Why this exists rather than "load the six STLs and pick a colour for each":
+Why this exists rather than "load the six STLs and pick a color for each":
 three of the bodies are physically several disconnected lumps -- two paws, two
 clumps of toes, and eight separate claws -- because that is what the shapes
 are. Slicers split a multi-lump mesh into separate parts on import, so
-clicking one and choosing a filament colours ONE CLAW, and the other seven
+clicking one and choosing a filament colors ONE CLAW, and the other seven
 stay as they were. That is not a mistake anyone can be expected to work
 around; the assignment belongs in the file.
 
-Filament slots (change them in the slicer if you want other colours):
+Filament slots (change them in the slicer if you want other colors):
   1  stand_body, stand_toes, stand_tail        the black
   2  stand_paws, stand_tail_tip, stand_claws   the white
 
 The claws had slot 3 to themselves until 2026-10-29, so they could be a
-third colour. On the paws' white the print needs one filament change fewer
-in each of the 29 layers the claws are in. For a third colour, set
+third color. On the paws' white the print needs one filament change fewer
+in each of the 29 layers the claws are in. For a third color, set
 stand_claws to 3 below, or pick another filament for them in the slicer.
 
 Keep the file's structure as it is: only names and filaments in
@@ -26,7 +26,7 @@ place; per-object process settings made it load geometry only (2026-10-31).
 tests/test_enclosure_core.py checks it (check 12).
 
 It also builds kitten-head-twotone.3mf (2026-11-01): the head with its inner
-ears in a second colour, shell_head on filament 1 and shell_inner_ears, the
+ears in a second color, shell_head on filament 1 and shell_inner_ears, the
 lining of the dish in each ear, on filament 2, as one object. That one is
 built by the covers' builder, make-cover-3mf.py's build(), so it has the
 same proven structure, and is listed in PROJECTS below, which check 12 reads

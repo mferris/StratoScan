@@ -5,7 +5,7 @@ Checks for deploy/offline-map.py -- offline, no network.
 The PMTiles reader is hand-written, so its arithmetic is pinned against the
 spec's published values: a wrong Hilbert ID does not fail loudly, it quietly
 fetches the wrong square of the planet. The rest pins the rules that protect
-the owner: the stored centre is rounded, and a correct map is never rebuilt.
+the owner: the stored center is rounded, and a correct map is never rebuilt.
 
 Run: python3 tests/test_offline_map.py
 """
@@ -93,7 +93,7 @@ check("the tile count is bounded for any location",
       max(len(m.wanted_tiles(lat, 0)) for lat in (0, 35, 52, 70)) < m.MAX_TILES)
 
 # ---- privacy: nothing more precise than the gateway publishes ---------------
-check("the centre is rounded to ~1 km", m.round_home(35.877612, -78.787498) == (35.88, -78.79))
+check("the center is rounded to ~1 km", m.round_home(35.877612, -78.787498) == (35.88, -78.79))
 
 # ---- when to rebuild ---------------------------------------------------------
 recv = os.path.join(tmp, "receiver.json")

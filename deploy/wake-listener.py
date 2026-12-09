@@ -23,7 +23,7 @@ After waking we also restart the screensaver unit. swayidle fires its
 `timeout` action once per idle period, so without this the display would
 stay on indefinitely after an alert -- there is no further input to trigger
 `resume` and re-arm it. Restarting resets the countdown, so the screen
-blanks again IDLE_MINUTES after the alert, which is the behaviour you'd
+blanks again IDLE_MINUTES after the alert, which is the behavior you'd
 expect.
 """
 import glob

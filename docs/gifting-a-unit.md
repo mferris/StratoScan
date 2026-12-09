@@ -46,7 +46,7 @@ How it decides who gets a key:
   own screen). A pairing from earlier than that counts for nothing, so a
   radar you paired with to test, or to help someone, can't be turned into a
   gift later. Or you clicked **Approve** beside it on `/fleet`.
-- The key is single use, pre-authorised, tagged, and expires in 10 minutes.
+- The key is single use, pre-authorized, tagged, and expires in 10 minutes.
   Each radar gets at most two (the second only if the first's answer was
   lost or the join failed, within an hour), none after it says it joined,
   and the relay hands out at most 10 keys a day, second keys included.
@@ -160,7 +160,7 @@ the policy never meets a gift.
    pairing.
 5. Watch `/fleet`, "Public addresses for given radars": every radar that
    has asked, how it was approved (`phone <id>` or `fleet`), when it got a
-   key and when it said it joined. Anything there you don't recognise:
+   key and when it said it joined. Anything there you don't recognize:
    **Forget** it, and remove its device in the admin console.
 
 If a gift is erased (at its new home, say), it comes back with a new id and

@@ -10,7 +10,7 @@ alerts; the relay renames that phone's pairings then, so a phone paired
 before this doesn't have to pair again.
 
 These read the app's Swift, the relay and the privacy page. The relay's own
-behaviour is tested in relay/test/relay.test.js.
+behavior is tested in relay/test/relay.test.js.
 
 Run: python3 tests/test_app_phone_name.py
 """
