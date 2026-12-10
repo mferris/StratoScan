@@ -58,9 +58,12 @@ turn on:
   With them on, the radar also asks adsb.lol and adsbdb *through the
   StratoScan relay*, which asks once for every radar that wants the same
   thing (one 250 nm disc of the network's aircraft, an aircraft's
-  registered owner) and serves it to all of them. Flight routes the radar
-  always asks adsb.im for itself (#118), sending each flight's callsign and
-  position, over plain http because adsb.im takes them no other way. A private
+  registered owner) and serves it to all of them. Flight routes come only
+  from the relay (#118): the radar sends it flights' callsigns, never a
+  position, and the relay looks them up in Virtual Radar Server's standing
+  data, files it fetches from GitHub itself; nothing goes to adsb.im. With
+  reports off the radar shows no routes; a new radar gets them from its
+  first report, without the shared cache's two-day wait. A private
   aircraft's registered owner, from public aircraft registries, is shown on
   the radar's own screens and in the app at home, never on the radar's
   public page. The relay
@@ -87,14 +90,18 @@ turn on:
   antenna's exact location, which their multilateration needs. FlightAware
   shows feeder sites on its public stats pages; how precisely is set in your
   FlightAware account, not here.
-- **Map tiles, routes, photos and weather** are fetched from the public
+- **Map tiles, photos and weather** are fetched from the public
   services credited on the radar and in the app. Like any web request,
   they see an IP address and the area or aircraft being looked up. The
   area is the radar's location rounded to about 5 km (0.05°), never the
-  location itself: the weather, and the lightning alert, which while it is
-  on asks SSEC's RealEarth about that area every two minutes (since
-  2026-10-26). The radar's own screen and browsers at home load the page's
-  two typefaces from Google Fonts, which sees their IP address; the public
+  location itself. The weather radar (in the US only, since #130) is map
+  tiles from NOAA's National Weather Service, which see the area the map
+  shows, in tiles many kilometers across; only while NOAA's service fails do
+  the same tiles come from the Iowa Environmental Mesonet (Iowa State
+  University) instead. The app also asks NOAA for one tile about 600 km
+  across round the map's center every 5 minutes, to tell whether NOAA is
+  answering. Nothing asks for lightning any more (#132). The radar's own
+  screen and browsers at home load the page's two typefaces from Google Fonts, which sees their IP address; the public
   page doesn't load them, and tells the services it uses nothing about the
   page that asked (no referrer).
 - **Runway outlines** (since 2026-10-26): about once a month the radar asks
@@ -200,12 +207,13 @@ beyond its ring.
 
 **Routes.** The app shows the route your radar sends. For an aircraft
 without one (a radar from before the core feed, 2026-09-30, or a network
-aircraft beyond the ring) the app asks adsb.im directly, at most once every
-30 seconds, sending each flight's callsign and position. It is the
-aircraft's position, never yours. adsb.im takes these only over plain http
-(since 2026-12, #118), so they travel unencrypted; the app names itself to
-adsb.im as StratoScan with the project's public issues page, nothing about
-you or your radar.
+aircraft beyond the ring, or no radar at all) the app asks the StratoScan
+relay, at most once every 5 seconds, over HTTPS and signed with the phone's
+relay key (#118). It sends flights' callsigns only: no position, neither
+yours nor the aircraft's. The relay answers from Virtual Radar Server's
+standing data, public files it fetches from GitHub itself; your phone never
+asks GitHub, and nothing goes to adsb.im. Whether a route fits where the
+aircraft is gets worked out on the phone.
 
 **Runway outlines** on the map come from your radar, which keeps a copy from
 OpenStreetMap's Overpass service (above). Only when the app can't reach your
@@ -260,7 +268,7 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 | A one-time pairing code's fingerprint (never the code itself), and a fingerprint of the network block it came from (its /24 or /48, never the address), used only to limit how many codes one network can have open | Until used, or 10 minutes |
 | How many changes new radars and phones made today from one address: a fingerprint of the address's /64 (an IPv4 address itself) or IPv6 /48, mixed with the date, never the address, used only to cap what new keys can write in a day | Until the day is over |
 | Fingerprints of fleet invite codes and administrator links (never the codes) | Until replaced or the fleet is removed |
-| Aircraft positions, routes and registered owners fetched for radars and phones (the shared cache), never kept against whoever asked. An owner comes from public aircraft registries and, for a private aircraft, can be a person's name | Positions seconds, routes 6 hours, owners 7 days |
+| Aircraft positions, routes and registered owners fetched for radars and phones (the shared cache), never kept against whoever asked. An owner comes from public aircraft registries and, for a private aircraft, can be a person's name | Positions seconds, route files a day and airport files a week (public Virtual Radar Server data, nothing about who asked), owners 7 days |
 
 The relay doesn't store IP addresses. To stop floods it counts requests per
 address, a minute at a time; those counts are never written down. The one

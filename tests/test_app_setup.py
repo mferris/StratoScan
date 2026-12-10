@@ -336,7 +336,7 @@ check("the last screen says when the radar got no location, and where it is set"
       and "The radar has no location yet. Set it on the radar's own screen, under Settings." in body(done, "if !setup.radarLocated"))
 check("and that this radar is not told where this phone is, with the switch right there",
       'Toggle("Share this phone\'s location with this radar"' in done and "get: { setup.sharingWithRadar }" in done
-      and "set: { setup.sharePhoneLocation($0) }" in done and "This radar is not told where this phone is." in done)
+      and "set: { setup.sharePhoneLocation($0) }" in done and "This radar isn't told where this phone is, so it alerts only near itself." in done)
 check("the switch is the per-radar setting, and the screen shows what was saved",
       "store.setShareLocation(on, unit: u)" in body(rs, "func sharePhoneLocation(")
       and "sharingWithRadar = false" in body(rs, "func start(")

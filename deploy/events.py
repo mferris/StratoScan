@@ -48,7 +48,8 @@ from labels import (MILITARY_HEX_RANGES, NOTABLE_TYPES, NOTABLE_LABELS,  # noqa:
                     military_operator, humanize_type, rare_reason, TypeDb, NotableDb, NotablePeople)
 AIRCRAFT_JSON = os.environ.get("STRATOSCAN_AIRCRAFT_JSON", "/run/readsb/aircraft.json")
 # The core feed (core-feed.py) knows each flight's route, looked up once there
-# (adsb.im); an alert leads with the type and where it is going (#59). Asked
+# (through the StratoScan relay, from Virtual Radar Server's standing data);
+# an alert leads with the type and where it is going (#59). Asked
 # only while an event is being written, at most every few seconds, and a
 # feed that is down just means an alert without a route. Empty: never asked.
 CORE_FEED_URL = os.environ.get("STRATOSCAN_CORE_FEED", "http://127.0.0.1:8088/api/aircraft")

@@ -2,16 +2,16 @@
 """No outside service is asked anything built from the radar's exact position (2026-10-26).
 
 On the panel and in every browser at home the page's `home` is the antenna's
-exact position. The lightning alert sent it to SSEC RealEarth to about 11 m,
-with sixteen ring points round it, every two minutes; the weather asked
-Open-Meteo at 2 dp. Every third-party request is now built from homeArea(),
+exact position. The lightning alert (removed since, #132) sent it to SSEC
+RealEarth to about 11 m, with sixteen ring points round it, every two
+minutes; the weather asked Open-Meteo at 2 dp. Every third-party request is now built from homeArea(),
 `home` rounded to 0.05 degrees, as the radar asks Overpass and adsb.lol.
 
 Two parts. A scan of the page's script: no top-level statement that reads
 home.lat or home.lon also names a third-party URL, fetches anything but the
 radar's own paths, or hands arguments to a function that builds a
-third-party URL. Then the page's own probe, weather and tile-check code run
-under node with a stand-in fetch, for two homes in the same 0.05-degree
+third-party URL. Then the page's own weather, storm radar and tile-check
+code run under node with a stand-in fetch and map, for two homes in the same 0.05-degree
 square: they must ask exactly the same things.
 
 Run: python3 tests/test_page_third_party_home.py
@@ -82,7 +82,7 @@ def foreign_fetches(body):
 
 
 builders = {name_of(c) for c in chunks if name_of(c) and third_party(c)}
-check({"probeLightningValue", "refreshWeather"} <= builders and "WEB_FONTS_URL" in url_consts,
+check({"refreshWeather", "refreshStorms"} <= builders and "WEB_FONTS_URL" in url_consts,
       "the scan finds the page's third-party URL builders (%d of them)" % len(builders))
 readers, bad = [], []
 for c in chunks:
@@ -122,12 +122,13 @@ src = "\n".join([
     line(r"^const REMOTE_TIMEOUT_MS = .*$"), line(r"^const ONLINE_STYLE_TIMEOUT_MS = .*$"),
     function("function timeLimit("), function("function drain("), function("function destinationPoint("),
     line(r"^const HOME_AREA_DEG = .*$"), function("function homeArea("),
-    line(r"^const LIGHTNING_LON_MIN = .*$"), line(r"^const LIGHTNING_LAT_MIN = .*$"),
-    function("function lightningCovers("),
-    line(r"^const LIGHTNING_PROBE_PRODUCT = .*$"), line(r"^const LIGHTNING_ALERT_RADIUS_NM = .*$"),
-    line(r"^const LIGHTNING_ALERT_CLEAR_RADIUS_NM = .*$"), line(r"^const LIGHTNING_PROBE_RING_POINTS = .*$"),
-    line(r"^let lightningAlerted = .*$"), line(r"^let lightningChecking = .*$"),
-    function("async function probeLightningValue("), function("async function checkLightningNearby("),
+    re.search(r"^const STORM_NOAA_URL = .*?;$", code, re.M | re.S).group(0),
+    line(r"^const STORM_IEM_URL = .*$"), line(r"^const STORM_PERIOD_MS = .*$"),
+    line(r"^const STORM_TILE_WAIT_MS = .*$"),
+    re.search(r"^const STORM_COVERAGE = \[.*?^\];$", code, re.M | re.S).group(0),
+    function("function stormsCover("), line(r"^let stormBuilt = .*$"), line(r"^let stormFallbackUntil = .*$"),
+    line(r"^let stormTiles = .*$"), function("function removeStorms("), function("function applyStormsVisibility("),
+    function("function refreshStorms("), function("function armStormWait("),
     line(r"^const US_TIME_ZONES = .*$"), function("function useFahrenheit("),
     line(r"^let weatherAt = .*$"), function("async function refreshWeather("),
     function("async function onlineTilesReachable("),
@@ -139,7 +140,17 @@ else:
     js = r"""
 let home = null;
 let AIRPORT = { code: 'RDU', country: 'US' };
-let alertSettings = { lightningAlert: true };
+let alertSettings = { storms: true };
+const PERF = {};
+const document = { visibilityState: 'visible' };
+// A stand-in map: the storm radar's tile addresses are what it asks for.
+const sources = new Map(), layers = new Set();
+const map = {
+  getSource: id => sources.get(id), getLayer: id => layers.has(id),
+  addSource(id, s) { sources.set(id, s); for (const t of s.tiles) asked.push(t); },
+  removeSource: id => sources.delete(id), addLayer: l => layers.add(l.id), removeLayer: id => layers.delete(id),
+  setLayoutProperty() {},
+};
 const WMO = {};
 let asked = [];
 async function fetch(url) {
@@ -147,13 +158,11 @@ async function fetch(url) {
   if (String(url).includes('openfreemap')) return { ok: true, json: async () => ({ tiles: ['https://tiles.example.org/{z}/{x}/{y}.pbf'] }) };
   return { ok: true, status: 200, text: async () => 'Data value: <b>0</b>', json: async () => ({}) };
 }
-function playLightningAlertSound() {}
-function showToast() {}
 """ + src + r"""
 const style = { sources: { base: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } } };
 async function everything(h) {
-  home = h; asked = []; lightningAlerted = false; lightningChecking = false;
-  await checkLightningNearby();
+  home = h; asked = []; removeStorms();
+  refreshStorms();
   await refreshWeather().catch(() => {});
   await onlineTilesReachable(style);
   return asked.slice();
@@ -164,7 +173,6 @@ async function everything(h) {
   const near = await everything({ lat: 35.8901, lon: -78.8122 });   // the same 0.05-degree square
   out.rdu = rdu;
   out.same = JSON.stringify(rdu) === JSON.stringify(near);
-  out.probes = rdu.filter(u => u.includes('/api/probe')).length;
   out.london = await everything({ lat: 51.4700, lon: -0.4543 });
   console.log(JSON.stringify(out));
 })();
@@ -176,18 +184,19 @@ async function everything(h) {
         o = {}
         print(r.stdout[-800:], r.stderr[-1500:])
     rdu = o.get("rdu") or []
-    check(o.get("probes") == 17, f"the lightning alert still probes the center and two rings of eight ({o.get('probes')} probes)")
-    check(any("realearth.ssec.wisc.edu" in u and "lat=35.9000&lon=-78.8000" in u for u in rdu),
-          "the center probe is the radar's 0.05-degree square, not the antenna")
+    check(any("mapservices.weather.noaa.gov" in u and "{bbox-epsg-3857}" in u for u in rdu),
+          "the storm radar asks NOAA by map tile, never by position")
+    check(not any("realearth" in u or "rainviewer" in u for u in rdu),
+          "neither SSEC RealEarth nor RainViewer is asked anything (#130, #132)")
     check(any("api.open-meteo.com" in u and "latitude=35.90&longitude=-78.80" in u for u in rdu),
           "the weather is asked for the same square")
-    check(len(rdu) == 20 and o.get("same") is True,
+    check(len(rdu) == 4 and o.get("same") is True,
           "two homes in the same 0.05-degree square ask every outside service exactly the same things")
     exact = re.compile(r"35\.877|35\.878|78\.787|78\.788")
     check(rdu and not any(exact.search(u) for u in rdu), "no request carries the antenna's position at any precision")
     london = o.get("london") or []
-    check(london and not any("realearth" in u for u in london),
-          "outside GOES-East's view RealEarth is not asked at all")
+    check(london and not any("noaa.gov" in u or "iastate.edu" in u for u in london),
+          "outside the US's radars no storm radar is asked for at all")
 
 print("page third-party position checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

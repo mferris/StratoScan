@@ -119,6 +119,9 @@ struct AircraftDetailView: View {
                 }
                 if let r = viewModel.routeClient.route(for: p) {
                     Text(r.detail).font(.callout).foregroundColor(r.plausible ? .primary : Palette.current.bad)
+                } else if viewModel.routeClient.routeUnknown(for: p) {
+                    // Looked up, and the route data has none for this flight.
+                    Text("Route unknown").font(.callout).foregroundColor(.secondary)
                 }
                 if p.isNetwork {
                     // Said plainly: this came from the network, not the antenna.

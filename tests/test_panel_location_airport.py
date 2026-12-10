@@ -72,7 +72,7 @@ let reloads = 0; const location = { reload: () => { reloads++; } };
 const store = new Map(STORE_INIT);
 const sessionStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
 const listeners = {}; const window = { addEventListener: (e, f) => { listeners[e] = f; } };
-let lightningAlerted = false; const planes = new Map();
+const planes = new Map();
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 const panelClasses = new Set(['show']);
 const settingsPanelEl = { classList: { contains: c => panelClasses.has(c) } };

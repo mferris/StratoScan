@@ -75,8 +75,8 @@ too.
   representative photo of the type
 - **Background map** — real terrain, roads, and runway outlines (cached once
   fetched, so a restart doesn't wait on a fresh query), darkened and centered
-  on the receiver, with an always-on live weather radar overlay and an
-  optional satellite lightning-strike overlay
+  on the receiver, with NOAA's live weather radar under the aircraft in the
+  US (refreshed every 5 minutes)
 - **Approach visualization** — a real density heatmap of your home airport,
   built from actually observed landings over time rather than a canned
   flight-path overlay — busier stretches of the corridor read as more
@@ -95,9 +95,6 @@ too.
   is registered to, pulled from public aircraft-registry data
 - **Nearby-aircraft alert** — auto-pops flight details (with a chime) for
   anything passing within 2 miles of the receiver
-- **Lightning proximity alert** — a chime + banner when a satellite-observed
-  strike is detected within 15nm of the receiver, independent of the map's
-  lightning overlay toggle
 - **Rare aircraft alert** — a chime and an auto-popped panel for something
   worth walking outside for: an airframe on a military/government ICAO
   address, or an unusual type (747, A380, C-17, warbirds). Once the receiver
@@ -233,7 +230,7 @@ scanning a QR code on its screen:
 - **Approaching you** (opt-in) — alerts for aircraft about to pass over
   where *you* are, not just the radar; your location is end-to-end
   encrypted to your own radar
-- **Weather and themes** — rain, storms and lightning on the map, and the
+- **Weather and themes** — NOAA's rain and storms on the map in the US, and the
   radar's four color themes (Daylight by default)
 - **iPad** — a big radar with details alongside, and a wall mode that dims
   at night
@@ -488,12 +485,11 @@ several of these choices, but no code is shared):
 - **[dump978](https://github.com/flightaware/dump978)** — 978 MHz (UAT) decoding, for the FlyCatcher's second radio; its aircraft are merged into readsb's
 - **[MapLibre GL JS](https://maplibre.org/)** (BSD-3-Clause, vendored under [`vendor/`](vendor/) — self-hosted, no CDN dependency) + **[OpenFreeMap](https://openfreemap.org/)** — background map tiles/style
 - **[OpenStreetMap](https://www.openstreetmap.org/) via Overpass** — real runway/taxiway geometry
-- **[adsb.im](https://adsb.im/)** — route (city-pair) lookups
-- **[RainViewer](https://www.rainviewer.com/)** — live weather radar overlay (their API is free for personal/educational use only)
+- **[Virtual Radar Server standing data](https://github.com/vradarserver/standing-data)** (CC0) — route (city-pair) lookups. Route data: Virtual Radar Server standing data (CC0), contributed by VRS users. Fetched by the StratoScan relay only, never by radars or phones
+- **[NOAA National Weather Service](https://www.weather.gov/)** (public domain) — the live weather radar overlay in the US, NEXRAD base reflectivity from NWS's map service; while that service fails, the same NOAA data as tiles from the **[Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/)** (Iowa State University)
 - **[planespotters.net](https://www.planespotters.net/)** — aircraft photos
 - **[Wikimedia Commons](https://commons.wikimedia.org/)** — representative type photos when no tail-specific one exists, credited with author and license
 - **[adsbdb.com](https://www.adsbdb.com/)** — registered-owner lookups for confirmed-private aircraft
-- **[SSEC RealEarth](https://realearth.ssec.wisc.edu/)** (UW-Madison) — satellite-observed lightning strike density (GOES-East GLM)
 - **[Protomaps](https://protomaps.com)** OpenStreetMap builds (© OpenStreetMap contributors, ODbL) — the per-unit offline fallback map built by [`deploy/offline-map.py`](deploy/offline-map.py)
 - **[OurAirports](https://ourairports.com/data/)** (public domain) — the bundled airport table in [`deploy/airports.json`](deploy/airports.json)
 - **[plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db)** (ODbL) — the notable-aircraft list
@@ -508,18 +504,23 @@ which asks adsb.lol and adsbdb once and serves every radar that wants the
 same thing, so those volunteer-run services' load no longer grows with the
 fleet. The aircraft come as 250 nm discs on a fixed world lattice (two
 radars near each other ask for the same disc), kept ten seconds; owners a
-week. Routes are the exception (#118): adsb.im answers only a client that
-gathers callsigns for 30 seconds between questions, names itself with a way
-to reach its maintainer and asks over plain http, which the relay can't do
-for many radars at once, so each radar (and the app, for aircraft its radar
-didn't send a route for) asks adsb.im itself on those terms. The relay passes adsb.lol's answers through
+week. Routes come only from the relay (#118): radars and the app (for
+aircraft its radar didn't send a route for, or with no radar at all) send
+it callsigns, never positions, to its `POST /v1/routes`
+([`relay/src/routes.js`](relay/src/routes.js)), which answers from Virtual
+Radar Server's standing data, fetching each airline's file and each airport
+file from GitHub at most once a day (airports once a week) for everyone.
+Each radar and phone works out for itself whether a route fits where the
+aircraft is. The relay passes adsb.lol's answers through
 untouched, paces its own questions, and passes a refusal on rather than
 retrying. A radar whose relay is unreachable, or that has reports off, asks
-the services itself as before.
+adsb.lol and adsbdb itself as before; it has no route fallback and shows no
+routes until the relay answers. A new radar gets routes from its first
+report; the two-day wait is only for the rest of the shared cache.
 
 Every obligation these carry, and how each is met, is in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please respect each
-service's own terms if you build on this; RainViewer in particular is not
+service's own terms if you build on this; Open-Meteo in particular is not
 for commercial use.
 
 ## Security
@@ -659,9 +660,9 @@ and each one was a hard stop rather than a rough edge:
   America/New_York and US, with no way to change either from setup. A unit
   abroad timestamped every sighting wrongly and ran its radio on the wrong
   channel set.
-- **The lightning overlay is GOES-East**, which only sees the Americas.
-  Outside that footprint every tile is a 404, so the setting now hides itself
-  and says why rather than offering a toggle that cannot work.
+- **The weather radar is NOAA's**, which covers the US only (the lower 48,
+  Alaska, Hawaii, Puerto Rico and Guam). Elsewhere there is no weather layer,
+  and the setting says the radar covers the US.
 
 **Location is entered as an address by default.** Nobody knows their
 coordinates; everybody knows their address. The lookup runs on the *device*

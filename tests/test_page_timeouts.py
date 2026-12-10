@@ -97,7 +97,7 @@ check("document.fonts.load(f)" in page_js and ".then(redrawStaticLayers" in page
 
 # ---- polls never pile up behind a slow answer ----------------------------------------------
 for fn, flag in (("async function fetchAircraft()", "aircraftAsking"), ("async function refreshOnboarding()", "onboardAsking"),
-                 ("async function refreshViewFeed()", "viewFeedAsking"), ("async function checkLightningNearby()", "lightningChecking")):
+                 ("async function refreshViewFeed()", "viewFeedAsking")):
     body = function(page_js, fn)
     check(f"if ({flag}) return;" in body or f"|| {flag}) return;" in body, f"{fn.split()[2][:-2]}: one at a time")
 check("if (!isTimeout(e)) connected = false;" in function(page_js, "async function fetchAircraft()"),
@@ -315,49 +315,9 @@ for mode in ("chromium", "ios-15", "old-safari"):
     check(o.get("onboardShared") is True and o.get("onboardAgain") is True,
           "the two /onboard readers asking at once send one request, and the next ask a new one")
 
-# The lightning alert, with RealEarth stood in for: no answer leaves a standing alert alone,
-# while an answer -- with a value of 0 or with no value at all -- clears it.
-light = "\n".join([(re.search(r"^const LIGHTNING_ALERT_RADIUS_NM = .*$", page_js, re.M) or [""])[0],
-                   (re.search(r"^const LIGHTNING_ALERT_CLEAR_RADIUS_NM = .*$", page_js, re.M) or [""])[0],
-                   (re.search(r"^const LIGHTNING_PROBE_RING_POINTS = .*$", page_js, re.M) or [""])[0],
-                   (re.search(r"^const LIGHTNING_PROBE_PRODUCT = .*$", page_js, re.M) or [""])[0],
-                   (re.search(r"^const LIGHTNING_LON_MIN = .*$", page_js, re.M) or [""])[0],
-                   (re.search(r"^const LIGHTNING_LAT_MIN = .*$", page_js, re.M) or [""])[0],
-                   function(page_js, "function lightningCovers("),
-                   (re.search(r"^const HOME_AREA_DEG = .*$", page_js, re.M) or [""])[0],
-                   function(page_js, "function homeArea("),
-                   function(page_js, "async function probeLightningValue("),
-                   function(page_js, "async function checkLightningNearby(")])
-js = r"""
-let lightningAlerted = false, lightningChecking = false, sounds = 0;
-const home = { lat: 35.8776, lon: -78.7875 }, alertSettings = { lightningAlert: true };
-const REMOTE_TIMEOUT_MS = 50;
-const destinationPoint = (lat, lon, b, nm) => [lon + nm / 60 * Math.sin(b * Math.PI / 180), lat + nm / 60 * Math.cos(b * Math.PI / 180)];
-const playLightningAlertSound = () => { sounds++; }, showToast = () => {};
-let answer = null;
-const fetch = async () => { const a = answer(); if (a instanceof Error) throw a; return a; };
-const page = (text, status = 200) => ({ ok: status === 200, status, text: async () => text, body: null });
-""" + helpers + "\n" + light + r"""
-async function run(alerted, a) { lightningAlerted = alerted; sounds = 0; answer = a; await checkLightningNearby(); return lightningAlerted; }
-(async () => {
-  const out = {};
-  out.timeoutKeeps = await run(true, () => new DOMException('No answer in time', 'TimeoutError')) === true;
-  out.downKeeps = await run(true, () => page('busy', 503)) === true;
-  out.zeroClears = await run(true, () => page('Data value: <b>0</b>')) === false;
-  out.noValueClears = await run(true, () => page('No data here')) === false;
-  let n = 0;
-  out.mixedClears = await run(true, () => n++ % 2 ? page('Data value: <b>0</b>') : new TypeError('Load failed')) === false;
-  n = 0;
-  out.strikeAlerts = await run(false, () => page(n++ === 3 ? 'Data value: <b>2.5</b>' : 'Data value: <b>0</b>')) === true && sounds === 1;
-  console.log(JSON.stringify(out));
-})();
-"""
-o = node(js)
-check(o.get("timeoutKeeps") is True and o.get("downKeeps") is True,
-      "lightning: no probe answering leaves a standing alert alone, to sound again at the next answer")
-check(o.get("zeroClears") is True and o.get("noValueClears") is True and o.get("mixedClears") is True,
-      "and any answer for a clear sky clears it, a value of 0 or no value at all")
-check(o.get("strikeAlerts") is True, "while one probe with lightning sounds the alert")
+# The lightning alert and its RealEarth probes are gone (#132): nothing is left to time out.
+check("checkLightningNearby" not in page_js and "realearth" not in page_js.lower(),
+      "no lightning probe is asked anything, in time or otherwise")
 
 print("page timeout checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """The kiosk page (index.html, also the public page through the gateway)
 reads the unit's core feed and nothing else for aircraft, routes and owners
-(roadmap 1.9): no visitor's browser contacts adsb.im or adsbdb, and readsb's
-aircraft.json is not read by the page. The old path was removed 2026-10-08."""
+(roadmap 1.9): no visitor's browser contacts a route service or adsbdb, and
+readsb's aircraft.json is not read by the page. The old path was removed
+2026-10-08. Since #118 routes come from Virtual Radar Server's standing data,
+fetched by the relay alone: adsb.im is gone from the page entirely, and the
+page never fetches GitHub or jsDelivr for route files itself."""
 import os
 import re
 import sys
@@ -28,6 +31,9 @@ for needle in ("adsb.im/api", "api.adsbdb.com", "/tar1090/data/aircraft.json", "
     check(needle not in code, "no %s in code" % needle)
 check(not re.search(r"https?://[a-z0-9.-]*adsb\.im", code), "no adsb.im address in code")
 check(not re.search(r"https?://[a-z0-9.-]*adsbdb", code), "no adsbdb address in code")
+check("adsb.im" not in page, "adsb.im is not named anywhere in the page, comments included (#118)")
+check(not re.search(r"raw\.githubusercontent|cdn\.jsdelivr|standing-data", code),
+      "the page never fetches VRS standing data itself: only the relay does")
 # Release 2026.10.08.2 captured the pointer on the stage for pan and zoom, and
 # every control inside the stage that listens for its own pointerup (the gear,
 # the rewind button, the panels) stopped answering on the panel.

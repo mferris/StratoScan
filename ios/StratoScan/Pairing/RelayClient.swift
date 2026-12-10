@@ -94,6 +94,26 @@ struct RelayClient {
                   query: String(format: "near=%.2f,%.2f,%d", near.lat, near.lon, nm), body: Data())
     }
 
+    /// Routes for up to 100 callsigns (#118): the relay looks them up in
+    /// Virtual Radar Server's standing data, which only the relay fetches.
+    /// Callsigns only, never a position. Any signed phone may ask, paired
+    /// with a radar or not. The status is 0 when the relay never answered;
+    /// `retryAfter` is the relay's Retry-After header, if any.
+    func routes(_ callsigns: [String]) async -> (status: Int, data: Data, retryAfter: String?) {
+        let path = "/v1/routes"
+        guard let body = try? JSONSerialization.data(withJSONObject: ["callsigns": callsigns]),
+              let headers = try? RelayIdentity.headers(method: "POST", path: path, body: body) else { return (0, Data(), nil) }
+        var req = URLRequest(url: Self.baseURL.appendingPathComponent(String(path.dropFirst())))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 10      // not iOS's 60 s: the batch's callsigns wait on it (#86)
+        req.httpBody = body
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        guard let (data, resp) = try? await URLSession.bounded.data(for: req),
+              let http = resp as? HTTPURLResponse else { return (0, Data(), nil) }
+        return (http.statusCode, data, http.value(forHTTPHeaderField: "Retry-After"))
+    }
+
     /// A signed request whose failure is only "no": the caller then asks the
     /// public service itself. The signature covers the path, not the query.
     private func ask(_ method: String, _ path: String, query: String?, body: Data) async -> Data? {

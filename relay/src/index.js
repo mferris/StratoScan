@@ -17,6 +17,7 @@
 // POST /v1/phone/name            what its radars call it
 // POST /v1/phone/test            send this phone a test notification
 // POST /v1/phone/activity        the token of a Live Activity the phone started (to end it later)
+// POST /v1/routes      signed by any unit or phone; callsigns in, routes out (#118; routes.js)
 // POST /v1/unit/tailnet          a given-away radar's one-time Tailscale key (#48; tailnet.js)
 // GET  /fleet          the maintainer's view of every unit (HTTP Basic auth)
 // GET  /fleet.json     the same, as JSON
@@ -37,7 +38,7 @@ import { cleanup } from './cleanup.js';
 import {
   MAX_BODY, MIN_INTERVAL_S, MAX_UNITS, HISTORY_PER_UNIT, assess,
   ACTIVE_UNIT_S, YOUNG_UNIT_S, HISTORY_YOUNG, cleanHeartbeat, HEARTBEAT_STORED_MAX,
-  MAX_EVENTS_PER_REQUEST, EVENTS_PER_HOUR, EVENTS_PER_UNIT, EVENT_RETENTION_S, cleanEvent,
+  MAX_EVENTS_PER_REQUEST, EVENTS_PER_HOUR, EVENTS_PER_UNIT, EVENT_RETENTION_S, cleanEvent, isRetiredEvent,
   PAIRING_TTL_S, MAX_PHONES_PER_UNIT, MAX_UNITS_PER_PHONE, cleanPhoneName,
   MAX_OFFERS_PER_NET, MAX_OPEN_OFFERS, YOUNG_PAIRING_S, YOUNG_PAIRING_URGENT_PER_HOUR,
   PUSHES_PER_HOUR, PUSHES_PER_HOUR_HARD, PUSHES_PER_BATCH, cleanKinds,
@@ -46,6 +47,9 @@ import {
 import * as apns from './apns.js';
 import { fleetRoutes } from './fleets.js';
 import { netRoutes } from './netcache.js';
+// Routes from VRS standing data (#118): callsigns in, routes out; only the
+// relay fetches the files.
+import { vrsRoutes } from './routes.js';
 import { tailnetRoutes } from './tailnet.js';
 
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -149,9 +153,12 @@ async function events(request, env, ctx) {
   if (!list || list.length === 0 || list.length > MAX_EVENTS_PER_REQUEST) {
     return json(400, { error: `expected 1-${MAX_EVENTS_PER_REQUEST} events` });
   }
-  const clean = list.map(e => cleanEvent(e, auth.ts));
+  const clean = list.map(e => (isRetiredEvent(e) ? undefined : cleanEvent(e, auth.ts)));
   const bad = clean.indexOf(null);
   if (bad !== -1) return json(400, { error: 'bad event', index: bad });
+  // An old radar's events of a retired kind (#132) are dropped, not refused.
+  const kept = clean.filter(Boolean);
+  if (kept.length === 0) return json(200, { ok: true, stored: 0, phones: await phoneCount(env.DB, auth.unit) });
 
   const db = env.DB;
   // Nobody to deliver to: store nothing, and say so. The unit turns its
@@ -170,17 +177,17 @@ async function events(request, env, ctx) {
   let start = state ? state.window_start : auth.ts;
   let count = state ? state.window_count : 0;
   if (auth.ts - start >= 3600) { start = auth.ts; count = 0; }
-  if (count + clean.length > EVENTS_PER_HOUR) return json(429, { error: 'too many events' });
+  if (count + kept.length > EVENTS_PER_HOUR) return json(429, { error: 'too many events' });
   // A new radar's events count toward its address's daily budget, one each (SR-04).
-  if (!(await settledUnit(db, auth.unit, nowS())) && !(await spend(env, request, nowS(), clean.length))) return overBudget();
+  if (!(await settledUnit(db, auth.unit, nowS())) && !(await spend(env, request, nowS(), kept.length))) return overBudget();
 
   const received = nowS();
   await db.batch([
     db.prepare(
       `INSERT INTO event_senders (unit, last_ts, window_start, window_count) VALUES (?1, ?2, ?3, ?4)
        ON CONFLICT(unit) DO UPDATE SET last_ts = ?2, window_start = ?3, window_count = ?4`
-    ).bind(auth.unit, auth.ts, start, count + clean.length),
-    ...clean.map(e => db.prepare('INSERT INTO events (unit, ts, received, kind, payload) VALUES (?, ?, ?, ?, ?)')
+    ).bind(auth.unit, auth.ts, start, count + kept.length),
+    ...kept.map(e => db.prepare('INSERT INTO events (unit, ts, received, kind, payload) VALUES (?, ?, ?, ?, ?)')
       .bind(auth.unit, e.ts, received, e.kind, JSON.stringify(e))),
     db.prepare('DELETE FROM events WHERE unit = ? AND received < ?').bind(auth.unit, received - EVENT_RETENTION_S),
     db.prepare(
@@ -189,9 +196,9 @@ async function events(request, env, ctx) {
     ).bind(auth.unit, EVENTS_PER_UNIT),
   ]);
   // Delivery must never hold up, or fail, the unit's request.
-  const delivery = deliver(env, auth.unit, clean).catch(() => {});
+  const delivery = deliver(env, auth.unit, kept).catch(() => {});
   if (ctx && ctx.waitUntil) ctx.waitUntil(delivery); else await delivery;
-  return json(200, { ok: true, stored: clean.length, phones });
+  return json(200, { ok: true, stored: kept.length, phones });
 }
 
 // ---- push delivery (roadmap 2.1) --------------------------------------------
@@ -947,6 +954,7 @@ async function nameUnit(request, env) {
 
 const fleets = fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, assess, esc, ago });
 const net = netRoutes({ json, readBody, nowS });
+const vrs = vrsRoutes({ json, readBody, nowS });
 const tailnet = tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, esc, ago });
 
 // Every response, whatever made it (security and privacy audit, 2026-10-12):
@@ -994,7 +1002,8 @@ export default {
 // Event batches are left out of the tighter limit: a radar may send one
 // every 5 s, so a fleet site with several radars behind one address would
 // reach it, and they have their own limits (per key, EVENTS_PER_HOUR per
-// radar, and a new radar's daily budget).
+// radar, and a new radar's daily budget). Route lookups are not: any minted
+// key may ask, and each ask may fetch files upstream (routes.js).
 async function addressRefusal(request, env, pathname, m) {
   const ip = clientIp(request);
   if (!ip) return null;
@@ -1036,6 +1045,7 @@ async function route(request, env, ctx) {
   if (pathname === '/v1/unit/locations' && m === 'GET') return unitLocations(request, env);
   if (pathname === '/v1/phone/boxkey' && m === 'POST') return phoneBoxKey(request, env);
   if (pathname === '/v1/phone/location' && m === 'POST') return phoneLocation(request, env);
+  if (pathname === '/v1/routes') return (await vrs.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   if (pathname.startsWith('/v1/net/')) return (await net.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   const tailnetReply = await tailnet.route(request, env, pathname, m);
   if (tailnetReply) return tailnetReply;

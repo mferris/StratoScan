@@ -460,7 +460,8 @@ SECURITY_HEADERS = {
 # handlers and no javascript: links (tests/test_csp.py keeps it so).
 #
 # The hosts are everything the page talks to (tiles and glyphs, fonts, the
-# weather, rain, lightning and places APIs); the unit's own data is 'self'.
+# weather and places APIs, NOAA's storm radar and its fallback, whose tiles
+# MapLibre fetches); the unit's own data is 'self'.
 # Styles stay 'unsafe-inline': MapLibre and the page set them from script,
 # and an attacker who can inject style but not script gains little.
 #
@@ -484,8 +485,8 @@ CSP_DIRECTIVES = (
     # No Overpass since #87 (2026-10-26): the page reads the radar's runway
     # outlines from /api/runways.
     "connect-src 'self' https://tiles.openfreemap.org https://api.open-meteo.com "
-    "https://api.rainviewer.com https://tilecache.rainviewer.com https://*.rainviewer.com "
-    "https://realearth.ssec.wisc.edu https://fonts.googleapis.com "
+    "https://mapservices.weather.noaa.gov https://mesonet.agron.iastate.edu "   # storm radar (#130)
+    "https://fonts.googleapis.com "
     "https://api.planespotters.net",   # the public page asks planespotters itself (their terms)
     "media-src 'self' blob:",
     "manifest-src 'self'",
@@ -520,8 +521,10 @@ def page_csp(page):
 # scripts and inline onclick handlers, some written by its own script, so its
 # scripts can't be named by hash as the radar page's are, and 'unsafe-inline'
 # stays. What the policy holds tar1090 to is where it may fetch data from: the
-# radar itself, the photo and route services its own settings use, and the
-# OpenFreeMap and RainViewer layers. No host that serves anyone's uploads is
+# radar itself, the photo service its own settings use, and the OpenFreeMap
+# layer. Not RainViewer (#130): no StratoScan page asks it for anything, so
+# tar1090's own RainViewer layer stays empty. No route service (#118): StratoScan's routes come
+# only through its own relay, so tar1090's own route lookup is not allowed. No host that serves anyone's uploads is
 # listed (tar1090's optional TFR and special-use airspace overlays load from
 # such hosts, and are left out publicly). Map tiles are images, from many
 # hosts, as on the radar page.
@@ -533,8 +536,8 @@ TAR1090_CSP_DIRECTIVES = (
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     "img-src 'self' data: blob: https:",
-    "connect-src 'self' https://api.planespotters.net https://adsb.im "
-    "https://tiles.openfreemap.org https://api.rainviewer.com",
+    "connect-src 'self' https://api.planespotters.net "
+    "https://tiles.openfreemap.org",
     "media-src 'self'",
     "manifest-src 'self'",
     "base-uri 'none'",

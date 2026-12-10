@@ -29,7 +29,7 @@ struct AlertsSection: View {
                 // iOS tells no app when that switch changes, so the relay
                 // hears of it when the app next runs; the switch above is
                 // sent at once.
-                Text("iOS doesn't tell StratoScan when that switch changes. The service hears of it the next time the app runs, so one more countdown can appear first. The switch above stops everything at once.")
+                Text("iOS doesn't tell the app of this, so one more countdown may come first. The switch above stops everything at once.")
                     .font(.caption).foregroundColor(.secondary)
                 Button("Turn on notifications in iOS Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -47,7 +47,7 @@ struct AlertsSection: View {
                 .labelsHidden()
                 Text(push.place == .radar
                      ? "Low aircraft, helicopters and notable aircraft near your radar."
-                     : "Measured from where your phone is, within reach of your radar's antenna. Your location is sent encrypted so only your radar can read it; it needs location set to Always.")
+                     : "Near your phone, within your radar's reach. Needs location Always; your location is sent encrypted for your radar only.")
                     .font(.caption).foregroundColor(.secondary)
             }
             .disabled(!push.alertsOn)
@@ -81,7 +81,7 @@ struct AlertsSection: View {
             }
             if push.needsLocation && !reporter.strangers.isEmpty {
                 // the tripwire (2026-10-26): see Paired radars above
-                Text("Your location isn't being sent: the StratoScan service lists a radar this phone didn't pair with (see Paired radars).")
+                Text("Your location isn't sent while an unknown radar is listed (see Paired radars).")
                     .font(.callout).foregroundColor(.orange)
             }
             if push.needsLocation, let line = Self.withheldLine(pairing.radars.filter { $0.shareLocation == false }.count) {
@@ -110,7 +110,7 @@ struct AlertsSection: View {
         } header: {
             Text("Alerts")
         } footer: {
-            Text("Delivered through Apple's push service by the StratoScan relay. An alert names the aircraft and roughly how far away it is, never where the radar is.")
+            Text("Sent by the StratoScan relay through Apple. Alerts say roughly how far away, never where the radar is.")
         }
         .task { await push.refreshPermission() }
         // only the test button's result; the "not saved" line stays

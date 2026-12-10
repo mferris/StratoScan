@@ -617,7 +617,7 @@ def _note_watching(path=None):
     the panel for any activity. So after RDU's weekly restart (2026-10-26),
     with nobody home to touch it, the quiet chimes that don't light the
     panel by design (a take-off or landing at the airport, an aircraft
-    first seen here, lightning) lit it for 20 minutes each. Only a listener
+    first seen here) lit it for 20 minutes each. Only a listener
     that can read a device able to report input says so; one that can read
     nothing leaves the file missing, and activity still wakes the panel."""
     path = path or LAST_INPUT

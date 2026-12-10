@@ -126,7 +126,8 @@ console.log(JSON.stringify(out));
         f = html[html.index(head):]
         return f[:f.index("\n}\n") + 3]
     queue = html[html.index("// ---- One alert at a time"):html.index("function checkNearbyAlert(pl, range)")]
-    chimes = function("function playAirportPhaseSound(") + function("function playLightningAlertSound(")
+    chimes = function("function playAirportPhaseSound(")
+    check("playLightningAlertSound" not in html, "the lightning chime is gone (#132)")
     check("function playStartupSound() {\n  markSoundBusy(STARTUP_SOUND_MS);" in block,
           "the startup sound marks its whole length as busy")
     m = re.search(r"const STARTUP_SOUND_MS = (\d+);", block)
@@ -148,7 +149,6 @@ let busyUntil = 0, speaking = 0;
 function markSoundBusy(ms) { busyUntil = Math.max(busyUntil, now + ms); }
 function alertQuiet() { return speaking === 0 && now >= busyUntil; }
 function speak(text) { log.push(['words ' + text, now]); speaking++; setTimeout(() => speaking--, 4000); }   // a sentence takes 4 s
-function playTones() { log.push(['lightning chime', now]); }
 function allowThroughQuiet(ms) { log.push(['quiet window ' + ms, now]); }
 function soundTheme() { return { airportPhase: phase => log.push([phase + ' chime', now]) }; }
 const classes = new Set();
@@ -199,9 +199,9 @@ console.log(JSON.stringify(log));
     log = run(r"""
 advance(500); raiseAlert(alert('a1'));
 advance(500); answer({ id: 'p', powerOn: true, uptimeS: 40 });
-advance(1000); playAirportPhaseSound('takeoff'); playLightningAlertSound();
+advance(1000); playAirportPhaseSound('takeoff');
 advance(1000); raiseAlert(alert('e9', true));
-advance(30000); playAirportPhaseSound('landing'); playLightningAlertSound();
+advance(30000); playAirportPhaseSound('landing');
 """)
     at = dict(log)
     wake = [t for w, t in log if w == "wake"]
@@ -222,9 +222,9 @@ advance(30000); playAirportPhaseSound('landing'); playLightningAlertSound();
     check(shows == ["show e9", "show a1"] and ("words a1", 1000 + hold + 9000) in log,
           "the alerts raised meanwhile wait, not dropped, and come after it in turn, the emergency first")
     check(("show e9", 1000 + hold) in log, "an emergency is shown the moment the hold ends")
-    check(not any(w in ("takeoff chime", "lightning chime") and t < 1000 + hold for w, t in log)
-          and ("landing chime", 33000) in log and ("lightning chime", 33000) in log,
-          "the airport and lightning chimes during it are dropped; after it they sound as before")
+    check(not any(w == "takeoff chime" and t < 1000 + hold for w, t in log)
+          and ("landing chime", 33000) in log,
+          "the airport chime during it is dropped; after it, it sounds as before")
 
     # No take-off sound: the hold ends with the answer, at 1 s.
     for label, kw in (("a reboot", dict(boot="{ id: 'r', powerOn: false, uptimeS: 30 }")),

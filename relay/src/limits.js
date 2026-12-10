@@ -75,6 +75,11 @@ export function cleanHeartbeat(p) {
 // Unit events (POST /v1/events). A unit caps itself at 60 ordinary events an
 // hour plus any emergencies; these bound what a misbehaving one can do.
 export const EVENT_KINDS = ['emergency', 'notable', 'low_overhead', 'helicopter', 'test', 'approach', 'approach_end'];
+// Kinds that no longer exist (#132: lightning, removed 2026-12-10). An old
+// radar's event of one is dropped, never an error that spoils its batch, and
+// a phone's alert list naming one has it left out rather than refused.
+export const RETIRED_KINDS = ['lightning'];
+export const isRetiredEvent = e => !!e && typeof e === 'object' && RETIRED_KINDS.includes(e.kind);
 export const MAX_EVENTS_PER_REQUEST = 20;
 export const EVENTS_PER_HOUR = 120;
 export const EVENTS_PER_UNIT = 500;
@@ -243,8 +248,9 @@ export const PUSHES_PER_BATCH = 3;      // per phone per request; the rest becom
 export function cleanKinds(v) {
   if (v === undefined) return [...PUSH_KINDS];
   if (!Array.isArray(v)) return null;
-  const out = [...new Set(v)].filter(k => PUSH_KINDS.includes(k));
-  return out.length === v.length ? out : null;
+  const known = v.filter(k => !RETIRED_KINDS.includes(k));
+  const out = [...new Set(known)].filter(k => PUSH_KINDS.includes(k));
+  return out.length === known.length ? out : null;
 }
 
 // A public address for radars the maintainer gives away (#48, 2026-12-05;

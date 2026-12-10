@@ -1601,8 +1601,8 @@ try {
 // looked up on the unit and cached there -- so this page asks nothing else
 // for them. The default since 2026-10-04, after days beside the old path and
 // a side-by-side check on RDU's public page (same aircraft, routes and
-// owners). The old path -- readsb's aircraft.json read here, with adsb.im
-// and adsbdb asked from every visitor's browser -- was kept one release as a
+// owners). The old path -- readsb's aircraft.json read here, with route and
+// owner services asked from every visitor's browser -- was kept one release as a
 // fallback and removed on 2026-10-08 after a quiet week.
 const CORE_URL = '/api/aircraft';
 
@@ -1658,8 +1658,11 @@ const MAP_CREDITS = {
   openmaptiles: [['OpenFreeMap', 'https://openfreemap.org'], ['© OpenMapTiles', 'https://www.openmaptiles.org/'],
                  ['© OpenStreetMap', 'https://www.openstreetmap.org/copyright']],
   offline: [['© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ['Protomaps', 'https://protomaps.com']],
-  storms: [['RainViewer', 'https://www.rainviewer.com/']],
-  lightning: [['Source: SSEC RealEarth, UW-Madison', null]],
+  // The storm radar is NOAA's either way; the second source is named only
+  // while it is the one drawing (see refreshStorms).
+  storms: [['Weather radar: NOAA National Weather Service', 'https://www.weather.gov/']],
+  'storms-iem': [['Weather radar: NOAA National Weather Service', 'https://www.weather.gov/'],
+                 ['Iowa Environmental Mesonet', 'https://mesonet.agron.iastate.edu/']],
 };
 function renderMapCredits() {
   if (!map) return;
@@ -1830,7 +1833,7 @@ function strokeTrail(trail, bearing, range, now, alpha) {
 // HTML-escapes a value before it goes into an innerHTML template literal.
 // Most fields we display are tightly constrained (Mode S callsigns are a
 // fixed 6-bit charset with no room for markup), but route city names come
-// from adsb.im (asked by the unit, for the feed) and photo attribution comes
+// from Virtual Radar Server's standing data (through the relay, for the feed) and photo attribution comes
 // from planespotters.net's own user-submitted photographer names -- both
 // external, neither ours to trust blindly. Escaping unconditionally is cheap and means nothing here
 // depends on staying aware of which specific field came from where.
@@ -1936,8 +1939,8 @@ let home = null;                 // { lat, lon } of the receiver
 // to 0.05 degrees (about 5 km), as the radar asks Overpass and adsb.lol and as
 // the app sends it. On the panel and at home `home` is the antenna's exact
 // position, so no outside service is ever asked anything built from `home`
-// itself -- the lightning probe sent it to about 11 m every two minutes.
-// Weather and a 15 nm lightning ring lose nothing at 5 km.
+// itself -- the lightning probe (removed since, #132) sent it to about 11 m
+// every two minutes. Weather loses nothing at 5 km.
 const HOME_AREA_DEG = 0.05;
 function homeArea() {
   if (!home) return null;
@@ -2117,7 +2120,7 @@ const locEl = document.getElementById('loc');
 //   canvasFps   redraw the aircraft canvas this many times a second instead of CANVAS_FPS
 //   sweepJs     turn the sweep from the page's frame loop, as before, not the compositor
 //   sweepSteps  compositor sweep in this many steps a second instead of every display frame
-//   noHeatmap   hide the landing heatmap      noWeather  no storm or lightning overlays
+//   noHeatmap   hide the landing heatmap      noWeather  no storm radar overlay
 //   noNetwork   no network (adsb.lol) aircraft
 // These three override only what is drawn, never the saved settings (2026-10-15:
 // finding what doubled the renderer's shared-memory growth, 2 MB blocks).
@@ -2150,7 +2153,7 @@ function applyPerfFlags() {
   if (PERF.sweepJs) { sweepAnim.cancel(); sweepAnim = null; }
   else if (PERF.sweepSteps > 0) startSweep(PERF.sweepSteps);
   if (PERF.noHeatmap) applyHeatmapVisibility();
-  if (PERF.noWeather && map) for (const id of ['storms', 'lightning']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+  if (PERF.noWeather && map && map.getLayer('storms')) map.setLayoutProperty('storms', 'visibility', 'none');
   if (PERF.noNetwork) { ghosts = []; ghostTracks.clear(); }
   console.log('perf experiment flags:', JSON.stringify(PERF));
 }
@@ -3151,7 +3154,7 @@ function createMap(style, offline) {
   map.on('load', loadRunways);
   map.on('load', recolorLabels);
   map.on('load', refreshStorms);
-  map.on('load', refreshLightning);
+  watchStormTiles(map);
   map.on('load', initApproachLayer);
 
   // If 'load' hasn't fired in time, throw this map away and build a fresh
@@ -3169,7 +3172,7 @@ function createMap(style, offline) {
   // style that still resolves), and MapLibre still fires 'load' -- a blank
   // disc that the timeout above never catches. If nothing from the online
   // tile source has arrived after a while but errors have, fall back.
-  // Only the basemap's own sources count: storm and lightning tiles load
+  // Only the basemap's own sources count: storm radar tiles load
   // into the same map and would otherwise mask a dead basemap.
   if (!offline && typeof style === 'object') {
     const baseSources = new Set(Object.keys(style.sources || {}));
@@ -3223,7 +3226,11 @@ function armMapLoadTimer(thisMap) {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible' || !home) return;
+  if (document.visibilityState !== 'visible') return;
+  // NOAA waiting on its first tile while nobody looked: a hidden page asks for
+  // none, so give it a full wait of visible time before calling it dead.
+  if (map && stormBuilt && stormBuilt.source === 'storms' && stormTiles === 0) armStormWait(map);
+  if (!home) return;
   // Only a map that has never loaded. A loaded one reads loaded() false
   // whenever any tile is still coming, a storm tile included, and was torn
   // down a minute after a wake for one that had stalled.
@@ -3682,22 +3689,59 @@ async function loadRunways() {
 }
 
 // ---- Storm radar overlay -----------------------------------------------
-// RainViewer's public discovery API needs no key and is free for hobby use
-// like this. It returns the current radar frame's tile path, which we
-// refresh periodically since RainViewer publishes a new frame roughly every
-// 10 minutes and this kiosk runs for days without a page reload. On by
-// default (toggleable in the settings panel -- see alertSettings.storms) --
-// was previously an always-on-no-toggle layer, before storms joined the
-// other display/alert options there.
-const RAINVIEWER_API_URL = 'https://api.rainviewer.com/public/weather-maps.json';
-const RAINVIEWER_REFRESH_MS = 5 * 60 * 1000;
-const RAINVIEWER_COLOR = 6;       // NEXRAD Level III palette -- the familiar green/yellow/red/purple intensity scale
-const RAINVIEWER_OPTIONS = '1_1'; // smooth interpolation, snow shown distinctly
+// NOAA's own weather radar (#130, 2026-12-10): the National Weather Service's
+// base reflectivity mosaic, from its public map service as WMS images, one
+// per map tile (MapLibre fills in each tile's bounding box). No key and no
+// account; NOAA's data is public domain, and credited anyway.
+//
+// The mosaic is NOAA's newest at the same address, so the address carries the
+// current five-minute period (t=), and a new period builds the layer again:
+// fresh images every five minutes, and between times the browser's cache.
+//
+// Only when NOAA's service fails -- its tiles refused, or none at all after a
+// while -- the layer is drawn from the Iowa Environmental Mesonet's NEXRAD
+// tiles instead (the same NOAA radars, public domain, credited while shown),
+// for STORM_FALLBACK_MS, and then NOAA is tried again.
+//
+// The radars are the US's: the lower 48, Alaska, Hawaii, Puerto Rico and Guam.
+// Anywhere else nothing is asked for, and the setting says why.
+const STORM_NOAA_URL = 'https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer'
+  + '?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}'
+  + '&width=256&height=256&format=image/png&transparent=true';
+const STORM_IEM_URL = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png';
+const STORM_PERIOD_MS = 5 * 60 * 1000;      // a new picture every five minutes
+const STORM_CHECK_MS = 60 * 1000;           // how often the period is looked at (nothing is fetched unless it changed)
+const STORM_TILE_WAIT_MS = 45 * 1000;       // NOAA built and not one tile in this long: no answer
+const STORM_TILE_ERRORS = 3;                // or this many refused with none arriving
+const STORM_FALLBACK_MS = 30 * 60 * 1000;   // how long the fallback draws before NOAA is asked again
+// [south, west, north, east], generous round each radar network's reach.
+const STORM_COVERAGE = [
+  [23, -126, 51, -65],      // the lower 48 (and the edges of Canada and Mexico its radars see)
+  [51, -170, 72, -129],     // Alaska
+  [18, -161, 23, -154],     // Hawaii
+  [17, -68, 19.5, -64.5],   // Puerto Rico and the Virgin Islands
+  [12.5, 144, 15.5, 146.5], // Guam and the Northern Marianas
+];
+function stormsCover(h) {
+  return !!h && STORM_COVERAGE.some(([s, w, n, e]) => h.lat >= s && h.lat <= n && h.lon >= w && h.lon <= e);
+}
+
+let stormBuilt = null;          // { source, period } of the layer on the map, or null
+let stormFallbackUntil = 0;     // Date.now() until which the fallback draws
+let stormTiles = 0, stormErrors = 0, stormWaitTimer = null;
+
+function removeStorms() {
+  clearTimeout(stormWaitTimer);
+  stormBuilt = null;
+  if (!map) return;
+  if (map.getLayer('storms')) map.removeLayer('storms');
+  for (const id of ['storms', 'storms-iem']) if (map.getSource(id)) map.removeSource(id);
+}
 
 // Applies the current alertSettings.storms value to the actual map layer --
 // called after the layer is (re)created in refreshStorms, and directly from
 // the settings panel's row handler so toggling it is instant rather than
-// waiting up to RAINVIEWER_REFRESH_MS for the next refresh to notice.
+// waiting for the next refresh to notice.
 // Switching an overlay off tears its source down rather than just hiding it.
 // Hiding leaves every tile MapLibre has fetched sitting in GPU memory, and --
 // worse -- left the refresher below still re-tiling a layer nobody could see.
@@ -3707,7 +3751,7 @@ const RAINVIEWER_OPTIONS = '1_1'; // smooth interpolation, snow shown distinctly
 // refresher recreates it from scratch when the overlay is switched back on.
 function applyStormsVisibility() {
   if (!map) return;
-  if (alertSettings.storms) {
+  if (alertSettings.storms && stormsCover(home)) {
     if (map.getLayer('storms')) {
       map.setLayoutProperty('storms', 'visibility', 'visible');
     } else {
@@ -3715,231 +3759,65 @@ function applyStormsVisibility() {
     }
     return;
   }
-  if (map.getLayer('storms')) map.removeLayer('storms');
-  if (map.getSource('storms')) map.removeSource('storms');
+  removeStorms();
 }
 
-let lastStormUrl = null;
-async function refreshStorms() {
-  // An overlay that is switched off must cost nothing: no request to
-  // RainViewer, no tiles decoded, no textures uploaded. This ran on its timer
-  // regardless before, so a radar with storms off was still pulling a fresh
-  // radar mosaic every five minutes and throwing it away.
-  if (!map || !alertSettings.storms || PERF.noWeather) return;
-  try {
-    const res = await fetch(RAINVIEWER_API_URL, { cache: 'no-store', signal: timeLimit(REMOTE_TIMEOUT_MS) });
-    if (!res.ok) return;
-    const data = await res.json();
-    const frames = data.radar && data.radar.past;
-    if (!frames || frames.length === 0) return;
-    const latest = frames[frames.length - 1];
-    const url = `${data.host}${latest.path}/256/{z}/{x}/{y}/${RAINVIEWER_COLOR}/${RAINVIEWER_OPTIONS}.png`;
-    // RainViewer publishes a new frame every ~10 min but this runs every 5,
-    // so half the rebuilds below re-fetched the frame already on screen --
-    // pure texture churn on a GPU whose shared memory is the kiosk's main
-    // long-run pressure point.
-    if (url === lastStormUrl && map.getSource('storms')) return;
-    lastStormUrl = url;
+function refreshStorms() {
+  // An overlay that is switched off must cost nothing: no request, no tiles
+  // decoded, no textures uploaded. Outside the US's radars every tile would
+  // be empty, so nothing is asked for there either.
+  if (!map || !alertSettings.storms || PERF.noWeather || !stormsCover(home)) return;
+  const source = Date.now() < stormFallbackUntil ? 'storms-iem' : 'storms';
+  const period = Math.floor(Date.now() / STORM_PERIOD_MS);
+  // Same picture already on the map: nothing to do. This is looked at every
+  // minute, and only a new period or a change of source costs anything.
+  if (stormBuilt && stormBuilt.source === source && stormBuilt.period === period && map.getLayer('storms')) return;
 
-    // Rebuilt, not re-pointed. setTiles() swaps the URL but leaves the tiles
-    // fetched under the old one held in GPU memory: measured on the device,
-    // refreshing this way cost about 400MB of Chromium shared memory per hour
-    // -- roughly 36MB every five minutes -- until the GPU context could no
-    // longer allocate and the display stopped painting at all. Dropping the
-    // layer and source first releases those textures, and each refresh has to
-    // load new tiles either way, so it costs nothing extra in bandwidth.
-    if (map.getSource('storms')) {
-      if (map.getLayer('storms')) map.removeLayer('storms');
-      map.removeSource('storms');
-    }
-    {
-      // RainViewer's 256px radar tiles top out at z7 -- capping maxzoom here
-      // makes MapLibre overzoom (upsample) that real data at our much closer
-      // zoom instead of requesting tiles that don't exist, which otherwise
-      // come back as a small tiled "Zoom Level Not Supported" placeholder.
-      map.addSource('storms', { type: 'raster', tiles: [url], tileSize: 256, maxzoom: 7,
-        // RainViewer's API is free for personal use and asks to be credited.
-        attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>' });
-      map.addLayer({
-        id: 'storms',
-        type: 'raster',
-        source: 'storms',
-        paint: { 'raster-opacity': 0.65 },
-      });
-      applyStormsVisibility(); // new layer defaults to visible -- match the current setting immediately
-    }
-  } catch (e) {
-    // offline or RainViewer unavailable — storms layer just stays as it was
-  }
+  // Rebuilt, not re-pointed. setTiles() swaps the URL but leaves the tiles
+  // fetched under the old one held in GPU memory: measured on the device,
+  // refreshing this way cost about 400MB of Chromium shared memory per hour
+  // -- roughly 36MB every five minutes -- until the GPU context could no
+  // longer allocate and the display stopped painting at all. Dropping the
+  // layer and source first releases those textures, and each refresh has to
+  // load new tiles either way, so it costs nothing extra in bandwidth.
+  removeStorms();
+  const url = `${source === 'storms' ? STORM_NOAA_URL : STORM_IEM_URL}${source === 'storms' ? '&' : '?'}t=${period}`;
+  // Capped at z8 (about 600 m a pixel, finer than the radar itself near the
+  // edge of a 20 nm disc): MapLibre stretches those over the closer zooms
+  // instead of asking for four or sixteen times the images.
+  map.addSource(source, { type: 'raster', tiles: [url], tileSize: 256, maxzoom: 8 });
+  map.addLayer({ id: 'storms', type: 'raster', source, paint: { 'raster-opacity': 0.65 } });
+  stormBuilt = { source, period };
+  stormTiles = 0;
+  stormErrors = 0;
+  if (source === 'storms') armStormWait(map);
+  applyStormsVisibility(); // new layer defaults to visible -- match the current setting immediately
 }
 
-// ---- Lightning overlay ---------------------------------------------------
-// GOES-East GLM (Geostationary Lightning Mapper) flash-extent density --
-// a 5-minute rolling accumulation of actual satellite-observed lightning,
-// refreshed every couple of minutes -- from RealEarth (SSEC, UW-Madison),
-// a free public tile service, same "raster tile pyramid" shape as
-// RainViewer's storms layer above. Off by default (toggleable, see
-// alertSettings.lightning) -- like the approach heatmap, this is visually
-// busy enough that opting in makes more sense than opting out.
-//
-// Free tier requires attribution ("Source: SSEC RealEarth, UW-Madison" --
-// see the README's Data sources section) but no key/account. Considered
-// and rejected two other free lightning sources first: Blitzortung.org's
-// community feed, whose documented endpoint no longer works when tested
-// live, and NOAA nowCOAST's own lightning layer, discontinued in their
-// 2023 platform migration -- this is the one that actually works.
-const LIGHTNING_TILE_URL = 'https://realearth.ssec.wisc.edu/tiles/GOESEastGLMFEDRadC/{z}/{x}/{y}.png';
-// GOES-East is a geostationary satellite parked over the Americas: its
-// lightning mapper sees roughly 15W to 135W. Outside that footprint the
-// layer is not "empty", it is unavailable -- every tile is a 404 -- so a unit
-// in Europe would show a permanently blank overlay and a setting that does
-// nothing. The setting hides itself instead, and says why.
-const LIGHTNING_LON_MIN = -135, LIGHTNING_LON_MAX = -15;
-const LIGHTNING_LAT_MIN = -60,  LIGHTNING_LAT_MAX = 60;
-function lightningCovers(h) {
-  return !!h && h.lon >= LIGHTNING_LON_MIN && h.lon <= LIGHTNING_LON_MAX
-             && h.lat >= LIGHTNING_LAT_MIN && h.lat <= LIGHTNING_LAT_MAX;
-}
-const LIGHTNING_REFRESH_MS = 2 * 60 * 1000;
-
-// See applyStormsVisibility. This one mattered more: lightning ships OFF, so
-// every unit was re-tiling an invisible layer every two minutes for its whole
-// uptime -- thirty pointless tile loads an hour on a device with no spare
-// thermal headroom, and the larger half of the leak.
-function applyLightningVisibility() {
-  if (!map) return;
-  if (alertSettings.lightning && lightningCovers(home)) {
-    if (map.getLayer('lightning')) {
-      map.setLayoutProperty('lightning', 'visibility', 'visible');
-    } else {
-      refreshLightning();
-    }
-    return;
-  }
-  if (map.getLayer('lightning')) map.removeLayer('lightning');
-  if (map.getSource('lightning')) map.removeSource('lightning');
+// NOAA built and nothing arrived: no answer, unless nobody is looking (a
+// hidden tab asks for no tiles), in which case it is looked at again later.
+function armStormWait(forMap) {
+  clearTimeout(stormWaitTimer);
+  stormWaitTimer = setTimeout(() => {
+    if (map !== forMap || !stormBuilt || stormBuilt.source !== 'storms' || stormTiles > 0) return;
+    if (document.visibilityState !== 'visible') { armStormWait(forMap); return; }
+    stormFallBack();
+  }, STORM_TILE_WAIT_MS);
 }
 
-// The tile URL always points at RealEarth's "latest" alias for this
-// product (no explicit timestamp), so the underlying PNGs change over time
-// at the exact same URL -- a plain query-string cache-buster forces
-// MapLibre (and the browser) to actually refetch instead of reusing a
-// stale cached tile indefinitely, same problem RainViewer's storms layer
-// avoids by baking a real timestamp into its own tile path instead.
-function refreshLightning() {
-  if (!map || !alertSettings.lightning || PERF.noWeather) return;
-  // A unit relocated out of GOES-East's footprint keeps whatever setting it
-  // had, so the guard belongs here too, not only on the settings row: every
-  // tile outside the footprint is a 404, forever, on a timer.
-  if (!lightningCovers(home)) return;
-  const url = `${LIGHTNING_TILE_URL}?t=${Date.now()}`;
-  // Same teardown as refreshStorms -- see the note there.
-  if (map.getSource('lightning')) {
-    if (map.getLayer('lightning')) map.removeLayer('lightning');
-    map.removeSource('lightning');
-  }
-  {
-    map.addSource('lightning', { type: 'raster', tiles: [url], tileSize: 256, maxzoom: 7,
-      // Required by RealEarth's terms of use, verbatim.
-      attribution: 'Source: SSEC RealEarth, UW-Madison' });
-    map.addLayer({
-      id: 'lightning',
-      type: 'raster',
-      source: 'lightning',
-      paint: { 'raster-opacity': 0.85 },
-    });
-    applyLightningVisibility(); // new layer defaults to visible -- match the real (likely off) setting immediately
-  }
+function stormFallBack() {
+  stormFallbackUntil = Date.now() + STORM_FALLBACK_MS;
+  removeStorms();
+  refreshStorms();
 }
 
-// ---- Lightning-proximity alert -------------------------------------------
-// Distinct from the lightning overlay above (a visual density layer) --
-// this actively checks whether there's been recent lightning within
-// LIGHTNING_ALERT_RADIUS_NM of the receiver and raises an alert if so.
-// Reuses RealEarth's "probe" API (a point-value query, not a tile fetch)
-// against glmgroupdensity (a 60-minute rolling density product -- chosen
-// specifically because, unlike GOESEastGLMFEDRadC shown on the map, it's
-// one of the two RealEarth products that actually supports point probing).
-//
-// A single probe overhead only really tells you about the one small
-// grid-cell-sized patch of sky right there -- to cover a real radius, this
-// probes two concentric rings of points around the radar's area, homeArea()
-// (reusing destinationPoint(), the same geodesic helper the extended
-// runway lines use) plus the center point, and treats "any probe
-// non-zero" as "lightning nearby". This is a real approximation, not
-// exhaustive coverage -- storm cells are normally much wider than the gaps
-// between probe points, but a narrow cell could in principle pass between
-// them undetected. Hysteresis (separate enter/clear radii, same idea as
-// ALERT_RADIUS_NM/ALERT_CLEAR_RADIUS_NM above) avoids flapping the alert
-// on/off as a storm's exact reported density wobbles near the threshold.
-const LIGHTNING_PROBE_PRODUCT = 'glmgroupdensity';
-const LIGHTNING_ALERT_RADIUS_NM = 15;        // ~17 statute miles -- entry threshold
-const LIGHTNING_ALERT_CLEAR_RADIUS_NM = 20;  // wider exit threshold
-const LIGHTNING_ALERT_CHECK_MS = 2 * 60 * 1000; // matches the overlay's own refresh cadence -- no point checking more often than the underlying data updates
-const LIGHTNING_PROBE_RING_POINTS = 8;
-
-let lightningAlerted = false; // survives across checks, not per-plane -- there's no single "object" a storm alert is about; and across a reload (carryAlerts)
-let lightningChecking = false; // a check still waiting on its probes: the next one is skipped, not piled on (#86)
-
-// A number, or null for an answer with no value at that point, or undefined
-// for no answer at all: only the last says nothing about the sky (#86).
-async function probeLightningValue(lat, lon) {
-  try {
-    const res = await fetch(`https://realearth.ssec.wisc.edu/api/probe?products=${LIGHTNING_PROBE_PRODUCT}&lat=${lat}&lon=${lon}`,
-                            { signal: timeLimit(REMOTE_TIMEOUT_MS) });
-    if (!res.ok) { drain(res); return undefined; }
-    const html = await res.text();
-    const m = html.match(/Data value:\s*<b>([^<]+)<\/b>/);
-    if (!m) return null;
-    const val = parseFloat(m[1]);
-    return Number.isFinite(val) ? val : null;
-  } catch (e) {
-    return undefined; // offline, RealEarth unavailable or too slow -- this check just tries again next cycle
-  }
-}
-
-async function checkLightningNearby() {
-  // Outside GOES-East's view every probe comes back empty: RealEarth is not
-  // asked at all there (2026-10-26).
-  if (!home || !alertSettings.lightningAlert || !lightningCovers(home) || lightningChecking) return;
-  const radius = lightningAlerted ? LIGHTNING_ALERT_CLEAR_RADIUS_NM : LIGHTNING_ALERT_RADIUS_NM;
-  // Every point is worked out from the rounded center, never from `home`: the
-  // rings are symmetric, so rings round the exact position would give it
-  // away even with the center probe rounded (2026-10-26).
-  const area = homeArea();
-  const points = [[area.lat, area.lon]];
-  for (const r of [radius / 2, radius]) {
-    for (let i = 0; i < LIGHTNING_PROBE_RING_POINTS; i++) {
-      const bearing = i * 360 / LIGHTNING_PROBE_RING_POINTS;
-      const [lon, lat] = destinationPoint(area.lat, area.lon, bearing, r);
-      points.push([lat, lon]);
-    }
-  }
-
-  lightningChecking = true;
-  const values = await Promise.all(points.map(([lat, lon]) => probeLightningValue(lat.toFixed(4), lon.toFixed(4))));
-  lightningChecking = false;   // probeLightningValue never throws
-  // Not one probe answered in time: nothing is known, so nothing changes --
-  // an alert standing is not cleared, to sound again at the next answer. An
-  // answer with no value in it is an answer, and a clear sky clears the alert.
-  if (values.every(v => v === undefined)) return;
-  const nearby = values.some(v => typeof v === 'number' && v > 0);
-
-  if (nearby && !lightningAlerted) {
-    lightningAlerted = true;
-    playLightningAlertSound();
-    showToast(`⚡ LIGHTNING WITHIN ${LIGHTNING_ALERT_RADIUS_NM}NM`, 8000);
-  } else if (!nearby && lightningAlerted) {
-    lightningAlerted = false; // free to re-alert once it's genuinely cleared past the wider radius
-  }
-}
-
-// A slower, more insistent three-note pattern -- distinct from every other
-// alert sound in the app (nearby-aircraft, emergency squawk, RDU phase),
-// since this is the one alert that isn't about a specific aircraft at all.
-function playLightningAlertSound() {
-  if (bootHoldOn()) return;   // dropped while the take-off sound holds alerts back (#81); the toast still shows
-  playTones([[600, 0, 0.18, 0.28], [600, 0.25, 0.18, 0.28], [600, 0.5, 0.24, 0.3]]);
+// Counts NOAA's tiles as they come or fail, for each map built (initMap).
+function watchStormTiles(m) {
+  m.on('sourcedata', e => { if (e.tile && e.sourceId === 'storms') stormTiles++; });
+  m.on('error', e => {
+    if (e.sourceId !== 'storms' || m !== map || !stormBuilt || stormBuilt.source !== 'storms') return;
+    if (++stormErrors >= STORM_TILE_ERRORS && stormTiles === 0) stormFallBack();
+  });
 }
 
 // ---- On-screen keyboard --------------------------------------------------
@@ -4370,7 +4248,7 @@ const ALERT_SETTINGS_KEY = 'stratoscan_alert_settings_v1';
 // volume is a plain 0..1 multiplier on the master gain; muted is kept separate
 // rather than being volume 0, so silencing it for an evening does not throw
 // away the level someone settled on. soundTheme picks the voice alerts speak in.
-const DEFAULT_ALERT_SETTINGS = { nearby: true, emergency: true, rareAircraft: true, airportPhase: true, networkCompare: true, emptySky: true, voice: false, storms: true, heatmap: false, lightning: false, lightningAlert: true, nightDim: true, alertWake: true, volume: 0.7, muted: false, soundTheme: 'classic', quietHours: false, quietFrom: 1320, quietTo: 420, quietSunset: false, quietLetEmergencies: true , screenMode: 'sleep', quietScreen: 'same', quietSounds: false, quietDarkEmergencies: false, notableNames: true, bootSound: true};
+const DEFAULT_ALERT_SETTINGS = { nearby: true, emergency: true, rareAircraft: true, airportPhase: true, networkCompare: true, emptySky: true, voice: false, storms: true, heatmap: false, nightDim: true, alertWake: true, volume: 0.7, muted: false, soundTheme: 'classic', quietHours: false, quietFrom: 1320, quietTo: 420, quietSunset: false, quietLetEmergencies: true , screenMode: 'sleep', quietScreen: 'same', quietSounds: false, quietDarkEmergencies: false, notableNames: true, bootSound: true};
 let alertSettings = { ...DEFAULT_ALERT_SETTINGS };
 try {
   const saved = JSON.parse(localStorage.getItem(ALERT_SETTINGS_KEY));
@@ -4384,6 +4262,10 @@ try {
       saved.airportPhase = saved.rduPhase;
     }
     delete saved.rduPhase;
+    // The lightning overlay and alert are gone (#132): a radar that stored
+    // either keeps no trace of it.
+    delete saved.lightning;
+    delete saved.lightningAlert;
     alertSettings = { ...DEFAULT_ALERT_SETTINGS, ...saved };
   }
 } catch (e) {
@@ -4472,9 +4354,9 @@ const THEME_KEY = 'stratoscan_theme_v2';
 // derive these live from the stylesheet itself).
 const THEMES = [
   { key: 'daylight', label: 'Daylight', sub: 'Light background, black text — for a bright room', swatchBg: '#eaf3f1', swatchAccent: '#0f7a6c' },
-  { key: 'classic', label: 'Classic', sub: 'The original look — dark background, warm accent colors', swatchBg: '#0a0d0f', swatchAccent: '#4fd6c8' },
-  { key: 'highcontrast', label: 'High Contrast', sub: 'Built for low-vision/colorblind readability — true black background, colorblind-safe accents (Okabe–Ito palette)', swatchBg: '#000000', swatchAccent: '#ffd400' },
-  { key: 'radar', label: 'Retro Radar', sub: 'Old CRT plan-position display — black screen, phosphor green', swatchBg: '#000000', swatchAccent: '#39ff14' },
+  { key: 'classic', label: 'Classic', sub: 'Dark background, warm accents', swatchBg: '#0a0d0f', swatchAccent: '#4fd6c8' },
+  { key: 'highcontrast', label: 'High Contrast', sub: 'True black, colorblind-safe colors, easiest to read', swatchBg: '#000000', swatchAccent: '#ffd400' },
+  { key: 'radar', label: 'Retro Radar', sub: 'Old radar screen look, phosphor green on black', swatchBg: '#000000', swatchAccent: '#39ff14' },
 ];
 // Daylight by default (2026-10-01, the owner's choice), first in the list;
 // a theme someone picked is remembered and wins.
@@ -4622,8 +4504,7 @@ function applyVolume() {
 // ---- Quiet hours (roadmap 4.7) --------------------------------------------
 // Silences the unit's SOUNDS inside a window -- a set time range, or sunset
 // to sunrise -- while every alert still appears on screen. Everything audible
-// goes through the one master gain (tones, theme samples, the lightning chime,
-// speech), so this is a gain decision made in applyVolume(), not a check
+// goes through the one master gain (tones, theme samples, speech), so this is a gain decision made in applyVolume(), not a check
 // scattered through every player. Times are the unit's local time, which is
 // the time zone chosen during setup.
 let quietEmergencyUntil = 0;     // Date.now() until which an emergency may sound
@@ -4884,12 +4765,11 @@ const carriedAlerts = (() => {
     const d = JSON.parse(sessionStorage.getItem(CARRIED_ALERTS_KEY) || 'null');
     sessionStorage.removeItem(CARRIED_ALERTS_KEY);
     if (!d || typeof d !== 'object' || !(Date.now() - d.at < CARRIED_ALERTS_MAX_AGE_MS)) return { planes: new Map() };
-    return { planes: new Map(Object.entries(d.planes || {})), lightning: !!d.lightning };
+    return { planes: new Map(Object.entries(d.planes || {})) };
   } catch (e) {
     return { planes: new Map() };
   }
 })();
-if (carriedAlerts.lightning) lightningAlerted = true;
 function carryAlerts() {
   try {
     const out = {};
@@ -4898,7 +4778,7 @@ function carryAlerts() {
       for (const f of CARRIED_FLAGS) if (pl[f]) flags[f] = pl[f];
       if (Object.keys(flags).length) out[hex] = flags;
     }
-    sessionStorage.setItem(CARRIED_ALERTS_KEY, JSON.stringify({ at: Date.now(), planes: out, lightning: lightningAlerted }));
+    sessionStorage.setItem(CARRIED_ALERTS_KEY, JSON.stringify({ at: Date.now(), planes: out }));
   } catch (e) { /* storage unavailable: at worst an alert repeats, as before */ }
 }
 window.addEventListener('pagehide', carryAlerts);   // any reload, not only the guard's
@@ -5063,11 +4943,10 @@ function bootSoundPlays() {
 //
 // An alert raised in the hold waits in the queue (raiseAlert) and is shown in
 // turn when it ends, an emergency first. Speech is only ever an alert's, so it
-// waits with its alert. The airport's landing and take-off chime and the
-// lightning chime are dropped instead (in their play functions): they have
-// never waited for alerts, so held they would all sound at the hold's end, on
-// top of the first alert waiting. The airport chime is one of many a day,
-// and the lightning warning still shows, only without its chime.
+// waits with its alert. The airport's landing and take-off chime is dropped
+// instead (in its play function): it has never waited for alerts, so held
+// they would all sound at the hold's end, on top of the first alert waiting.
+// The airport chime is one of many a day.
 // Off the panel there is no hold: bootHoldUntil stays 0.
 const BOOT_HOLD_MAX_MS = 15 * 1000;
 const STARTUP_SOUND_MS = 9050;           // 1.2 s waking the speakers, the chime, the 6.5 s take-off 0.9 s after its first note: 8.6 s in all
@@ -7483,7 +7362,7 @@ function hideDetailPanel() {
 // away and nothing needs scrolling on a normal-length section.
 const SETTINGS_GROUPS = [
   { key: 'alerts',   label: 'Alerts',       sub: 'What interrupts you, and how' },
-  { key: 'overlays', label: 'Map overlays', sub: 'Weather, lightning and approach patterns' },
+  { key: 'overlays', label: 'Map overlays', sub: 'Weather radar and approach patterns' },
   { key: 'display',  label: 'Display',      sub: 'Night dimming and color theme' },
   { key: 'stats',    label: 'Statistics',   sub: 'What has flown over, and how well you hear it' },
   { key: 'phone',    label: 'Phone & Watch', sub: 'Pair the StratoScan app for alerts on your phone' },
@@ -7492,7 +7371,7 @@ const SETTINGS_GROUPS = [
 let settingsSection = null;  // null = the menu; otherwise a group key
 
 function alertSettingsMeta() { return [
-  { group: 'alerts', key: 'nearby', label: 'Nearby aircraft alert', sub: 'Auto-pop details + chime for anything within 2 miles' },
+  { group: 'alerts', key: 'nearby', label: 'Nearby aircraft alert', sub: 'Shows details and chimes for anything within 2 miles' },
   { group: 'alerts', key: 'emergency', label: 'Emergency squawks', sub: '7500 hijack / 7600 radio failure / 7700 emergency' },
   {
     group: 'alerts', key: 'rareAircraft', label: 'Rare aircraft alert',
@@ -7502,26 +7381,22 @@ function alertSettingsMeta() { return [
     // toggle that quietly does less than it claims is its own bug.
     sub: sightingCounts.size >= RARE_FIRST_MIN_CATALOGUE
       ? 'Military, unusual types, and aircraft never seen here before'
-      : `Military and unusual aircraft types. Still learning the regular traffic (${sightingCounts.size}/${RARE_FIRST_MIN_CATALOGUE} aircraft) before it can flag first-time visitors`,
+      : `Military and unusual types. First-time visitors once it knows local traffic (${sightingCounts.size}/${RARE_FIRST_MIN_CATALOGUE})`,
   },
   { group: 'alerts', key: 'airportPhase', label: `${AIRPORT.code} landing/takeoff chime`, sub: `Quiet tone when a plane lands or departs at ${AIRPORT.code}` },
-  { group: 'alerts', key: 'bootSound', label: 'Take-off sound when plugged in', sub: 'A cabin chime, then a take-off: once, when the radar is switched on; never after a restart' },
+  { group: 'alerts', key: 'bootSound', label: 'Take-off sound when plugged in', sub: 'Plays once at power-on, not after a restart' },
 
-  { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'Live weather radar over the map (RainViewer)' },
-  { group: 'overlays', key: 'heatmap', label: `${AIRPORT.code} approach heatmap`, sub: `Density pattern built from actually observed ${AIRPORT.code} landings` },
-  { group: 'overlays', key: 'lightning', label: 'Lightning overlay', sub: 'Satellite-observed strike density (GOES-East GLM, via SSEC RealEarth)', available: () => lightningCovers(home), unavailableNote: 'Not available here — GOES-East only covers the Americas' },
+  { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'Live weather radar over the map, from NOAA’s National Weather Service', available: () => stormsCover(home), unavailableNote: 'Weather radar covers the US' },
+  { group: 'overlays', key: 'heatmap', label: `${AIRPORT.code} approach heatmap`, sub: `Built from ${AIRPORT.code} landings this radar has seen` },
   {
     group: 'overlays', key: 'networkCompare', label: 'Network comparison',
-    sub: 'Outlines aircraft a public ADS-B network sees that this antenna cannot hear, and scores your coverage. Sends this radar\u2019s approximate location to adsb.lol',
+    sub: 'Outlines aircraft you miss and scores your coverage. Sends this radar\u2019s approximate location to adsb.lol',
   },
-  // Says who is asked, as Network comparison does: the probe works with the
-  // overlay off, when RealEarth is credited nowhere else on screen (2026-10-26).
-  { group: 'alerts', key: 'lightningAlert', label: 'Lightning proximity alert', sub: `Chime + banner when a strike is detected within ${LIGHTNING_ALERT_RADIUS_NM}nm. Asks SSEC RealEarth about this radar’s area, to about 5 km`, available: () => lightningCovers(home), unavailableNote: 'Not available here — GOES-East only covers the Americas' },
-  { group: 'display', key: 'nightDim', label: 'Dim at night', sub: 'Darkens the display between sunset and sunrise at the receiver' },
+  { group: 'display', key: 'nightDim', label: 'Dim at night', sub: 'Darkens the screen from sunset to sunrise' },
   { group: 'display', key: 'emptySky', label: 'Clock & weather when quiet', sub: 'Shows the time, the weather and today’s count when nothing is in range' },
-  { group: 'alerts', key: 'notableNames', label: 'Name well-known people', sub: 'When a well-known person’s aircraft is listed, say and show whose it is. Never on the public page' },
-  { group: 'alerts', key: 'voice', label: 'Spoken announcements', sub: 'Says what it is after the chime: “Delta 1 4 0, Boeing 767, 3,000 feet, 2 miles north-east”' },
-  { group: 'alerts', key: 'alertWake', label: 'Alerts wake the screen', sub: 'Nearby, emergency and notable alerts undim, and light a dark screen for two minutes (a touch keeps it on)' },
+  { group: 'alerts', key: 'notableNames', label: 'Name well-known people', sub: 'Says whose aircraft it is. Never on the public page' },
+  { group: 'alerts', key: 'voice', label: 'Spoken announcements', sub: 'Speaks flight, type, altitude and distance after the chime' },
+  { group: 'alerts', key: 'alertWake', label: 'Alerts wake the screen', sub: 'Nearby, emergency and notable alerts light the screen for two minutes' },
 ]; }
 
 function renderSettingsPanel() {
@@ -7550,7 +7425,7 @@ function renderSettingsPanel() {
     <div class="sp-title">${esc(group ? group.label : 'Settings')}</div>
     ${rows.map(({ key, label, sub, available, unavailableNote }) => {
       // A row can be unavailable for where this receiver actually is -- the
-      // lightning overlay's satellite only sees the Americas. Show it grayed
+      // storm radar covers only the US. Show it grayed
       // with the reason rather than hiding it, so a toggle that does nothing
       // is never offered and its absence is never a mystery.
       const unavailable = typeof available === 'function' && !available();
@@ -7571,7 +7446,7 @@ function renderSettingsPanel() {
     <div class="sp-row" data-mute="1">
       <div>
         <div class="sp-label">Mute all sounds</div>
-        <div class="sp-sub">Alerts still appear on screen; nothing is heard</div>
+        <div class="sp-sub">Alerts still show on screen</div>
       </div>
       <div class="sp-switch${alertSettings.muted ? ' on' : ''}"></div>
     </div>
@@ -7583,8 +7458,8 @@ function renderSettingsPanel() {
       <input type="range" id="volumeSlider" min="0" max="${VOLUME_MAX}" step="0.02"
              value="${alertSettings.volume}" ${alertSettings.muted ? 'disabled' : ''}>
       <div class="sp-sub">${powerLimited && alertSettings.volume > powerVolumeCap
-        ? `Playing at ${Math.round(powerVolumeCap * 100)}% for now: the power supply has been dipping, and loud alerts make it worse. This lifts by itself once the supply is steady.`
-        : '100% is where the sounds were mastered; past that is amplified and gently limited so it gets louder, not distorted.'}</div>
+        ? `Held at ${Math.round(powerVolumeCap * 100)}% while the power supply is dipping. It lifts once the supply is steady.`
+        : 'Above 100% is louder but limited, so it does not distort.'}</div>
     </div>
     <div class="sp-section-title">Screen</div>
     ${choiceRow('screenMode', 'sleep', 'Sleeps when idle', 'Dark after 20 minutes untouched; an alert lights it for 2 minutes')}
@@ -7782,8 +7657,8 @@ function renderPhone() {
   const head = `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Settings</div><div class="sp-title">Phone &amp; Watch</div>`;
   if (!IS_KIOSK) {
     return head + `<div class="sp-sub" style="padding:10px 0;line-height:1.7">
-      Pair a phone from the radar's own screen, or from this radar's setup page.
-      The pairing code is only ever shown there.</div>`;
+      Pair a phone on the radar's own screen or its setup page.
+      The code is shown only there.</div>`;
   }
   const msg = phoneMsg ? `<div class="sp-sub" style="padding:8px 0;color:var(--text)">${esc(phoneMsg)}</div>` : '';
   if (!phoneState) {
@@ -7803,8 +7678,7 @@ function renderPhone() {
     try { forName = new URL(o.link).searchParams.get('n') || ''; } catch (e) { /* older unit */ }
     return head + `
       ${forName ? `<div class="sp-label" style="padding:8px 0 0">Pairing with ${esc(forName)}</div>` : ''}
-      <div class="sp-sub" style="padding:8px 0;line-height:1.6">Point your iPhone's Camera at this code,
-        then tap the StratoScan banner. Or scan it from the StratoScan app.</div>
+      <div class="sp-sub" style="padding:8px 0;line-height:1.6">Scan with the iPhone Camera or the StratoScan app.</div>
       ${qr}
       <div class="sp-sub" style="text-align:center;padding:4px 0 8px">Code works once, for ${mm}:${ss} more</div>
       ${msg}
@@ -7823,8 +7697,8 @@ function renderPhone() {
       <div><div class="sp-label">${phoneBusy ? 'Working…' : 'Pair a phone'}</div>
            <div class="sp-sub">Shows a code to scan with the StratoScan app</div></div>
       <div class="sp-chevron">&#8250;</div></div>
-    <div class="sp-sub" style="padding:12px 0 4px;line-height:1.6">Alerts reach paired phones through the StratoScan
-      service. They say what flew by and roughly how far away, never where this radar is.</div>`;
+    <div class="sp-sub" style="padding:12px 0 4px;line-height:1.6">Alerts go through the StratoScan service.
+      They never say where this radar is.</div>`;
 }
 
 async function handlePhoneTap(row) {
@@ -7878,19 +7752,16 @@ function renderScorecard() {
   if (!alertSettings.networkCompare) {
     return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
-        This compares what your antenna hears against a public ADS-B
-        network, so you can see how much of the traffic overhead you are
-        actually receiving — and, more usefully, which directions and
-        altitudes you are blind in.<br><br>
-        Turn on <b>Network comparison</b> under Map overlays to start
-        measuring. It contacts adsb.lol, so switching it off stops both the
-        comparison and the contact.
+        Compares what your antenna hears with a public network, to show
+        where you are blind.<br><br>
+        Turn on <b>Network comparison</b> under Map overlays to start; it
+        contacts adsb.lol only while on.
       </div>`;
   }
   if (!st || !st.ready) {
     return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
-        ${esc(networkError || 'Collecting comparisons. A few minutes of traffic gives a usable picture; a full day gives a reliable one.')}
+        ${esc(networkError || 'Collecting comparisons. A full day gives a reliable picture.')}
       </div>`;
   }
   const bands = [['0-2000','below 2,000 ft'], ['2000-6000','2,000–6,000 ft'],
@@ -8560,7 +8431,7 @@ function otaRow() {
     case 'applying': sub = 'Installing — the screen will restart shortly'; cls = ' disabled'; break;
     case 'ok':       sub = `${running} — up to date`; break;
     case 'rolled_back':
-      sub = `${running} — an update failed to start and was undone, so this device is unchanged`;
+      sub = `${running} — an update failed and was undone`;
       break;
     case 'error':    sub = `${running} — could not check: ${esc(st.message || 'unknown')}`; break;
     case 'checked':
@@ -8570,7 +8441,7 @@ function otaRow() {
           // Newer, but the rollout has not reached this unit (ota.py point 4):
           // say so, or "up to date" beside a newer version on GitHub reads as
           // a broken updater.
-          ? `${running} — version ${esc(st.version || '')} is rolling out in stages and has not reached this device yet (${esc(st.rollout.held)})`
+          ? `${running} — version ${esc(st.version || '')} has not reached this radar yet (${esc(st.rollout.held)})`
           : `${running} — up to date`;
       break;
     default:         sub = `${running} — tap to check for an update`;
@@ -8847,9 +8718,8 @@ function renderDeviceSetup() {
     return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Remote access</div>
       ${auto}
       <div class="sp-sub" style="padding:10px 0;line-height:1.8">
-        Optional. Lets you view this radar from anywhere using your own free
-        Tailscale account. You will sign in on your phone — nothing long needs
-        typing here.</div>
+        Optional: view this radar from anywhere with your own free
+        Tailscale account.</div>
       ${busy}${msg}
       <div class="sp-menu-row" data-act="remote-start">
         <div><div class="sp-label">Set up remote access</div>
@@ -8859,11 +8729,8 @@ function renderDeviceSetup() {
   if (deviceView === 'reboot') {
     return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Restart this radar</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
-        The screen will go dark and the radar will come back on its own in
-        about a minute. Nothing is erased — your WiFi, location, settings and
-        flight history are all kept.<br><br>
-        Aircraft in the air right now will simply be picked up again once the
-        receiver is listening.</div>
+        The screen goes dark and the radar is back in about a minute.
+        Nothing is erased.</div>
       ${busy}${msg}
       <div class="sp-menu-row" data-act="reboot-confirm">
         <div><div class="sp-label">Restart now</div>
@@ -8873,12 +8740,10 @@ function renderDeviceSetup() {
   if (deviceView === 'reset') {
     return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Erase everything</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
-        This removes the WiFi network, the remote access account, the admin
-        password, this radar's location, and the flight history and approach
-        heatmap built up here. Use it before giving the radar to someone else,
-        or to start over if you have forgotten the password.<br><br>
-        The radar will then start its own setup network and show new
-        instructions on this screen.</div>
+        For giving it away or a forgotten password. Removes WiFi, remote
+        access, the password, the location, and the flight history and
+        heatmap. The radar then starts over with its
+        own setup network.</div>
       ${busy}${msg}
       <div class="sp-menu-row" data-act="reset-confirm">
         <div><div class="sp-label" style="color:#ff6b6b">Type ERASE to confirm</div>
@@ -8932,13 +8797,13 @@ function renderDeviceSetup() {
     <div class="sp-menu-row" data-dev="wifi"><div><div class="sp-label">WiFi</div>
       <div class="sp-sub">${esc(wifiNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
     <div class="sp-menu-row" data-act="set-timezone"><div><div class="sp-label">Time zone and region</div>
-      <div class="sp-sub">Clock used on every timestamp, and the WiFi region</div></div>
+      <div class="sp-sub">The clock and the WiFi region</div></div>
       <div class="sp-chevron">&#8250;</div></div>
     ${otaRow()}
     ${rebootPending ? `
     <div class="sp-menu-row" data-act="reboot-for-region" style="outline:2px solid var(--airport-highlight)">
       <div><div class="sp-label">Restart to apply the WiFi region</div>
-           <div class="sp-sub">The region is stored but the radio still follows the old one</div></div>
+           <div class="sp-sub">The radio uses the old region until a restart</div></div>
       <div class="sp-chevron">&#8250;</div></div>` : ''}
     <div class="sp-menu-row" data-act="set-address"><div><div class="sp-label">Receiver location</div>
       <div class="sp-sub" data-locnow>${locAddr ? `${esc(locAddr)}<br>` : ''}${esc(locNow)}</div>
@@ -8998,7 +8863,7 @@ function radiosRows() {
   const a = r['1090'], u = r['978'] || {};
   const aNow = a.on
     ? (a.running ? 'On — hearing aircraft on 1090 MHz' : 'On — starting')
-    : 'Off — this radar shows only the network\'s aircraft (and 978 MHz, if on)';
+    : 'Off — shows only network aircraft (and 978 MHz, if on)';
   const row = (act, label, sub) => `
     <div class="sp-menu-row" data-act="${act}"><div><div class="sp-label">${label}</div>
       <div class="sp-sub">${esc(sub)}</div></div><div class="sp-chevron">${sub.startsWith('On') ? 'ON' : 'OFF'}</div></div>`;
@@ -9006,7 +8871,7 @@ function radiosRows() {
   if (u.installed) {
     const uNow = !u.on ? 'Off — tap to listen for 978 MHz (UAT) aircraft'
       : !u.present ? 'On — but this radar has no 978 MHz radio'
-      : u.paused ? 'On — paused by the power safeguard until the supply is quiet'
+      : u.paused ? 'On — paused until the power supply is steady'
       : u.running ? 'On — listening for 978 MHz (UAT) aircraft'
       : 'On — starting';
     out += row('radio-978', '978 MHz receiver (US)', uNow);
@@ -9851,7 +9716,6 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
   if (key === 'storms') applyStormsVisibility();
   if (key === 'heatmap') applyHeatmapVisibility();
   if (key === 'networkCompare') refreshNetworkCompare();
-  if (key === 'lightning') applyLightningVisibility();
   if (key === 'nightDim') { nightWakeUntil = 0; applyNightDim(); } // re-evaluate now, don't wait for the next minute tick
   // Switched on, it plays once, as picking a sound theme does: otherwise it
   // is first heard at the next power-on (2026-10-28).
@@ -10183,10 +10047,7 @@ async function start() {
   setInterval(recheckAirport, HOME_RECHECK_MS);   // an airport chosen on the setup page or in the app (#107)
   fetchAircraft();
   setInterval(fetchAircraft, FETCH_INTERVAL_MS);
-  setInterval(refreshStorms, RAINVIEWER_REFRESH_MS);
-  setInterval(refreshLightning, LIGHTNING_REFRESH_MS);
-  setTimeout(checkLightningNearby, 10000); // give home time to populate from the first receiver.json fetch
-  setInterval(checkLightningNearby, LIGHTNING_ALERT_CHECK_MS);
+  setInterval(refreshStorms, STORM_CHECK_MS);
   applyNightDim();
   setInterval(applyNightDim, NIGHT_DIM_CHECK_MS);
   refreshOnboarding();

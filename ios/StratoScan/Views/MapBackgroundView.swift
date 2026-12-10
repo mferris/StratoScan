@@ -20,11 +20,9 @@ struct MapBackgroundView: UIViewRepresentable {
     let runwayGeoJSON: Data?
     /// The theme: its place-name colors (dark-on-light for Daylight).
     var palette: Palette = .classic
-    /// Weather (#42), as on the radar's screen: precipitation radar from
-    /// RainViewer (on by default), satellite lightning from RealEarth (off by
-    /// default, and only where it covers -- the Americas).
+    /// Weather (#42, #130), as on the radar's screen: the National Weather
+    /// Service's precipitation radar (on by default), in the US only.
     var showStorms = true
-    var showLightning = false
 
     private static let styleURL = URL(string: "https://tiles.openfreemap.org/styles/liberty")!
 
@@ -57,7 +55,7 @@ struct MapBackgroundView: UIViewRepresentable {
 
     func updateUIView(_ uiView: MLNMapView, context: Context) {
         context.coordinator.setPalette(palette)
-        context.coordinator.setWeather(storms: showStorms, lightning: showLightning, at: center)
+        context.coordinator.setWeather(storms: showStorms, at: center)
         uiView.setCenter(CLLocationCoordinate2D(latitude: center.lat, longitude: center.lon), zoomLevel: zoom, animated: false)
         context.coordinator.pendingRunwayGeoJSON = runwayGeoJSON
         context.coordinator.addRunwaysIfReady()
@@ -79,60 +77,58 @@ struct MapBackgroundView: UIViewRepresentable {
             if styleLoaded, let style = map?.style { recolorLabels(style) }
         }
 
-        // ---- weather (#42): the kiosk's refreshStorms/refreshLightning -------
-        private static let rainViewerAPI = URL(string: "https://api.rainviewer.com/public/weather-maps.json")!
-        private static let lightningTiles = "https://realearth.ssec.wisc.edu/tiles/GOESEastGLMFEDRadC/{z}/{x}/{y}.png"
-        private var storms = true, lightning = false, centre: Coordinate?
+        // ---- weather (#42, #130): NOAA's radar, as on the radar's screen -----
+        /// The National Weather Service's base reflectivity, drawn by its WMS
+        /// for each tile's own EPSG:3857 box (MapLibre fills `{bbox-epsg-3857}`).
+        static let noaaTiles = "https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true"
+        /// Used only while NOAA's service fails: the Iowa Environmental
+        /// Mesonet's NEXRAD tiles (also NOAA data, public domain).
+        static let iemTiles = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png"
+        private var storms = true, centre: Coordinate?
         private var stormURL: String?
-        private var stormsCheckedAt = Date.distantPast
-        private var lightningAt = Date.distantPast
+        private var stormsCheckedBucket = -1
 
-        func setWeather(storms: Bool, lightning: Bool, at centre: Coordinate) {
+        func setWeather(storms: Bool, at centre: Coordinate) {
             self.storms = storms
-            self.lightning = lightning
             self.centre = centre
             applyWeather()
         }
 
-        /// Called on every update; does work only when something is due.
+        /// Called on every update; does work only when something is due: a new
+        /// five-minute bucket (NOAA's radar is redrawn about that often), or
+        /// the view moving into or out of the US.
         private func applyWeather() {
             guard styleLoaded, let style = map?.style else { return }
-            if storms {
-                if Date().timeIntervalSince(stormsCheckedAt) > 5 * 60 {   // RainViewer's own cadence
-                    stormsCheckedAt = Date()
-                    Task { await refreshStorms() }
-                }
-            } else {
+            guard storms, let c = centre else {
                 remove("storms", from: style)
                 stormURL = nil
-                stormsCheckedAt = .distantPast
+                stormsCheckedBucket = -1
+                return
             }
-            if lightning, let c = centre, (-135.0 ... -15.0).contains(c.lon), (-60.0 ... 60.0).contains(c.lat) {
-                if style.layer(withIdentifier: "lightning") == nil || Date().timeIntervalSince(lightningAt) > 2 * 60 {
-                    lightningAt = Date()
-                    // a fresh query string, or the tiles stay cached
-                    addRaster("lightning", url: Self.lightningTiles + "?t=\(Int(Date().timeIntervalSince1970))", opacity: 0.85, to: style)
-                }
-            } else {
-                remove("lightning", from: style)
-                lightningAt = .distantPast
+            guard WeatherRadar.covers(lat: c.lat, lon: c.lon) else {
+                remove("storms", from: style)
+                stormURL = nil
+                stormsCheckedBucket = -1
+                WeatherRadar.setSource(.outside)
+                return
+            }
+            let bucket = WeatherRadar.bucket()
+            if bucket != stormsCheckedBucket {
+                stormsCheckedBucket = bucket
+                Task { await refreshStorms(bucket: bucket, near: c) }
             }
         }
 
-        private func refreshStorms() async {
-            struct Maps: Decodable {
-                struct Frame: Decodable { let path: String }
-                struct Radar: Decodable { let past: [Frame] }
-                let host: String
-                let radar: Radar
-            }
-            guard let (data, _) = try? await URLSession.bounded.data(for: URLRequest(url: Self.rainViewerAPI, timeoutInterval: 8)),
-                  let maps = try? JSONDecoder().decode(Maps.self, from: data),
-                  let latest = maps.radar.past.last else { return }
-            // color scheme 6 (NEXRAD's green-yellow-red), smoothed, snow shown
-            let url = "\(maps.host)\(latest.path)/256/{z}/{x}/{y}/6/1_1.png"
+        /// Asks NOAA for the tile under the view; if it answers with a picture
+        /// the map draws NOAA's tiles, and only if it fails, IEM's. A fresh
+        /// `t` each five minutes, or the tiles stay cached.
+        private func refreshStorms(bucket: Int, near c: Coordinate) async {
+            let useNOAA = await WeatherRadar.noaaAnswers(near: c)
+            let url = useNOAA ? "\(Self.noaaTiles)&t=\(bucket)" : "\(Self.iemTiles)?t=\(bucket)"
             await MainActor.run {
-                guard self.storms, url != self.stormURL, let style = self.map?.style else { return }
+                guard self.storms, self.stormsCheckedBucket == bucket, let style = self.map?.style else { return }
+                WeatherRadar.setSource(useNOAA ? .noaa : .iem)
+                guard url != self.stormURL else { return }
                 self.stormURL = url
                 self.addRaster("storms", url: url, opacity: 0.65, to: style)
             }
@@ -141,7 +137,7 @@ struct MapBackgroundView: UIViewRepresentable {
         private func addRaster(_ id: String, url: String, opacity: Double, to style: MLNStyle) {
             remove(id, from: style)
             let source = MLNRasterTileSource(identifier: id, tileURLTemplates: [url],
-                                             options: [.tileSize: 256, .maximumZoomLevel: 7])
+                                             options: [.tileSize: 256, .maximumZoomLevel: 8])
             style.addSource(source)
             let layer = MLNRasterStyleLayer(identifier: id, source: source)
             layer.rasterOpacity = NSExpression(forConstantValue: opacity)
@@ -196,6 +192,65 @@ struct MapBackgroundView: UIViewRepresentable {
             style.addLayer(runway)
 
             runwaysAdded = true
+        }
+    }
+}
+
+/// The weather radar's coverage and source (#130). NOAA's radar covers the
+/// US: the lower 48, Alaska, Hawaii, Puerto Rico and Guam. Elsewhere the map
+/// has no weather layer, and Settings says why.
+enum WeatherRadar {
+    enum Source: String { case noaa, iem, outside }
+    /// Which source the map last drew, for the credit line and Settings.
+    static let sourceKey = "stratoscan.weatherSource"
+
+    /// (south, north, west, east), in degrees.
+    private static let areas: [(Double, Double, Double, Double)] = [
+        (23.5, 50.5, -126.0, -65.0),   // the lower 48
+        (50.5, 72.0, -180.0, -129.0),  // Alaska
+        (51.0, 55.0, 172.0, 180.0),    // the western Aleutians
+        (18.5, 22.8, -161.0, -154.5),  // Hawaii
+        (17.5, 18.8, -68.0, -64.5),    // Puerto Rico and the Virgin Islands
+        (13.0, 15.5, 144.4, 146.0),    // Guam and the Northern Marianas
+    ]
+
+    static func covers(lat: Double, lon: Double) -> Bool {
+        areas.contains { lat >= $0.0 && lat <= $0.1 && lon >= $0.2 && lon <= $0.3 }
+    }
+
+    /// The five-minute bucket that makes each refresh a fresh URL.
+    static func bucket(_ now: Date = Date()) -> Int { Int(now.timeIntervalSince1970) / 300 }
+
+    /// A Web Mercator tile's box in EPSG:3857 metres: minX,minY,maxX,maxY.
+    static func bbox3857(z: Int, x: Int, y: Int) -> String {
+        let half = 20037508.342789244, size = 2 * half / Double(1 << z)
+        let minX = -half + Double(x) * size, maxY = half - Double(y) * size
+        return String(format: "%.3f,%.3f,%.3f,%.3f", minX, maxY - size, minX + size, maxY)
+    }
+
+    /// Whether NOAA's WMS gives a picture for the zoom-6 tile under `c`.
+    static func noaaAnswers(near c: Coordinate) async -> Bool {
+        let z = 6, n = Double(1 << z)
+        let lat = max(-85.0, min(85.0, c.lat)) * .pi / 180
+        let x = Int((c.lon + 180) / 360 * n), y = Int((1 - log(tan(lat) + 1 / cos(lat)) / .pi) / 2 * n)
+        let last = (1 << z) - 1
+        let tile = MapBackgroundView.Coordinator.noaaTiles
+            .replacingOccurrences(of: "{bbox-epsg-3857}", with: bbox3857(z: z, x: min(max(x, 0), last), y: min(max(y, 0), last)))
+        guard let url = URL(string: tile + "&t=\(bucket())"),
+              let (data, response) = try? await URLSession.bounded.data(for: URLRequest(url: url, timeoutInterval: 10)),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              (http.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("image/"),
+              !data.isEmpty else { return false }
+        return true
+    }
+
+    /// Kept for the credit line and Settings; written after the view update,
+    /// not during it, and only when it changes.
+    static func setSource(_ s: Source) {
+        DispatchQueue.main.async {
+            if UserDefaults.standard.string(forKey: sourceKey) != s.rawValue {
+                UserDefaults.standard.set(s.rawValue, forKey: sourceKey)
+            }
         }
     }
 }

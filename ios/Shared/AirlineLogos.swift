@@ -12,10 +12,11 @@ enum AirlineLogos {
     /// A setting, shared with the notification extension through the app
     /// group: the marks come from icon services with no published terms
     /// (Google's, DuckDuckGo's), and an airline's mark is its trademark,
-    /// used here only to say which airline it is. A build meant for sale
-    /// ships with `defaultOn` false until marks with clear rights exist;
-    /// off, labels and alerts show the airline's name alone.
-    static let defaultOn = true
+    /// used here only to say which airline it is. So the marks are off
+    /// unless someone turns them on in Settings, until marks with clear
+    /// rights exist (#131); off, labels and alerts show the airline's name
+    /// alone.
+    static let defaultOn = false
     static let settingKey = "stratoscan.airlineMarks"
     static var defaults: UserDefaults { UserDefaults(suiteName: "group.com.NelsonIndustries.radome") ?? .standard }
     static var enabled: Bool {

@@ -635,9 +635,9 @@ final class RadarViewModel: ObservableObject {
             // a route the radar sent is used as it is, never asked again.
             let fromFeed = raw.feedOperator != nil
             if n.airlineIcao != nil && !fromFeed && raw.feedRoute == nil {
-                let lat = n.lat ?? home?.lat ?? 0
-                let lon = n.lon ?? home?.lon ?? 0
-                routeClient.queueLookup(callsign: n.cs, lat: lat, lon: lon)
+                // The position stays on the phone: it only decides whether
+                // the route is plausible (#118). None yet: plausible.
+                routeClient.queueLookup(callsign: n.cs, lat: n.lat, lon: n.lon)
             }
 
             let hex = n.hex

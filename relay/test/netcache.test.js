@@ -237,12 +237,10 @@ test('near: a phone gets only the aircraft in its view, from the whole disc the 
   assert.equal(nearOf(null), null);
 });
 
-// #118: adsb.im answers only clients that gather callsigns for 30 s, which a
-// Worker cannot do across radars, so each radar and phone asks it itself.
-// An old one still asking here is told 503 and, as it does for any answer
-// but 200, goes to adsb.im on its own.
-test('routes are retired: every ask is 503 with a Retry-After, adsb.im is never asked, the cache never read', async () => {
-  const e = envOf(() => { throw new Error('adsb.im must not be asked'); });
+// #118: routes moved to POST /v1/routes (routes.js, VRS standing data). An
+// old radar or app still asking here is told 503.
+test('the old routes path is retired: every ask is 503 with a Retry-After, nothing is fetched, the cache never read', async () => {
+  const e = envOf(() => { throw new Error('nothing may be fetched'); });
   let read = 0;
   const match = e.cache.match.bind(e.cache);
   e.cache.match = async k => { if (String(k).includes('/route')) read++; return match(k); };
@@ -254,13 +252,12 @@ test('routes are retired: every ask is 503 with a Retry-After, adsb.im is never 
     assert.equal(r.status, 503);
     assert.equal(r.headers.get('Retry-After'), String(ROUTES_RETRY_S));
     assert.equal(r.headers.get('Cache-Control'), 'no-store');
-    assert.match((await r.json()).error, /each radar and phone/);
+    assert.match((await r.json()).error, /POST \/v1\/routes/);
   }
   const unsigned = await worker.fetch(new Request(BASE + '/v1/net/routes', { method: 'POST', body: '{"planes":[]}' }), e);
   assert.equal(unsigned.status, 503, 'nothing is served, so nothing is checked');
   assert.equal(e.fetch.calls.length, 0);
   assert.equal(read, 0);
-  assert.equal(LIMITS.routes, undefined, 'no rate limit left for a lookup that is not made');
 });
 
 test('owners: adsbdb\'s answer trimmed and kept a week; "unknown" (404) is remembered too', async () => {

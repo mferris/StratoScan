@@ -33,8 +33,8 @@ final class PushManager: ObservableObject {
             case .notable: return "Military, rare and listed aircraft within 30 nm"
             case .low_overhead: return "Anything within 2 miles below 5,000 ft"
             case .helicopter: return "Within about 3 miles"
-            case .approach: return "A live countdown on your lock screen when one of the above is about to pass over the radar"
-            case .approach_me: return "The same countdown for wherever you are, within reach of your radar's antenna. Needs location set to Always; it's sent encrypted so only your radar can read it"
+            case .approach: return "A lock-screen countdown before one passes over your radar"
+            case .approach_me: return "The same, for where you are. Needs location Always; your location is sent encrypted for your radar only"
             }
         }
     }

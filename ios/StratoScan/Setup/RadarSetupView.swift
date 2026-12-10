@@ -68,7 +68,7 @@ struct RadarSetupView: View {
             } header: {
                 Text("Name this radar")
             } footer: {
-                Text("Shown on its screen and on phones paired with it, such as \"Raleigh\" or \"Mom's radar\". It isn't shown on its public page. You can change it later on the radar.")
+                Text("Shown on its screen and paired phones, not its public page. Change it later on the radar.")
             }
             // Where the radar is (#109, 2026-12-04): this phone's position is
             // the first, suggested choice, as the radar is usually right beside
@@ -115,8 +115,8 @@ struct RadarSetupView: View {
                 Text(setup.busy && !setup.detail.isEmpty
                      ? setup.detail
                      : setup.locationProblem ?? (setup.phoneResult != nil
-                        ? "The radar's home airport is checked against it next. To change the location later, use its screen, under Settings."
-                        : "Only when you tap it, this phone's exact position is sent once to the radar, over this network, as the radar's own location. Or set it later on the radar's screen, which can search for an address. Its time zone and region were set from this phone's settings."))
+                        ? "Next, the home airport is checked against it. Change it later on the radar's screen."
+                        : "Only when you tap it, this phone's exact position is sent once to the radar, over this network, as its location. Or set it later on the radar's screen. Time zone and region came from this phone."))
                     .foregroundStyle(setup.locationProblem != nil && !setup.busy ? Color.orange : Color.secondary)
             }
         }
@@ -253,8 +253,8 @@ struct RadarSetupView: View {
                         get: { setup.sharingWithRadar },
                         set: { setup.sharePhoneLocation($0) }))
                     Text(setup.sharingWithRadar
-                         ? "While Approaching me, or nearby alerts about where you are, is on, this radar is told where this phone is, encrypted so only it can read it."
-                         : "This radar is not told where this phone is. It alerts about aircraft near itself, not near you. This switch is also on its page under Settings › Paired radars.")
+                         ? "While Approaching me or alerts near you are on, this radar learns where this phone is, encrypted for it alone."
+                         : "This radar isn't told where this phone is, so it alerts only near itself. Change it in Settings › Paired radars.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.top, 8)

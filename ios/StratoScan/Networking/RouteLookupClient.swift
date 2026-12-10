@@ -36,21 +36,23 @@ extension FeedRoute {
 }
 
 /// Looks up the routes of aircraft the radar didn't send one for (a radar
-/// from before the core feed, or adsb.lol's aircraft beyond the ring),
-/// from adsb.im's route API, on adsb.im's terms (#118): since late 2026 it
-/// answers 403 to a client that doesn't
-///   - name itself in its User-Agent with a way to reach its maintainer
-///     (the project's public issues page, never a person's details),
-///   - use plain http (http://adsb.im, not https),
-///   - batch: callsigns gathered for at least 30 s before each POST, so
-///     at most one POST every 30 s from each phone.
-/// The relay no longer asks for routes: a Worker can't hold callsigns from
-/// every radar for 30 s, so each radar and phone asks adsb.im itself.
+/// from before the core feed, or adsb.lol's aircraft beyond the ring), from
+/// the StratoScan relay's POST /v1/routes (#118). The relay answers from
+/// Virtual Radar Server's standing data (CC0), which only the relay fetches,
+/// from GitHub: neither the phone nor a radar ever asks GitHub itself. The
+/// phone sends callsigns only, never a position, signed with its relay key,
+/// so a phone with no radar paired gets routes too.
 ///
-/// Results, including "no route", are kept for the session; a failure is
-/// never kept as "no route", so those callsigns are asked again later. A
-/// refusal (403/429) or a server error holds every lookup back for a while,
-/// longer after a refusal, and as long as Retry-After asks.
+/// Up to 100 callsigns go in one POST, at most one POST every 5 s. Results,
+/// including "no route", are kept for the session. A callsign the relay
+/// left out of its answer (it couldn't fetch that airline's file this time)
+/// is asked again a little later; a failure is never kept as "no route". A
+/// refusal (403/429) or any other failure holds every lookup back for a
+/// while, longer after a refusal, and as long as Retry-After asks.
+///
+/// Whether the route fits where the aircraft is ("plausible") is worked out
+/// here, as the radar does (deploy/core-feed.py), since the relay never
+/// gets a position: see `RoutePlausibility`.
 ///
 /// @MainActor (not a separate actor) so RadarView's Canvas draw loop —
 /// which runs on the main thread every frame — can read `cache` directly
@@ -58,14 +60,19 @@ extension FeedRoute {
 /// synchronously inside its own per-frame draw loop.
 @MainActor
 final class RouteLookupClient {
-    private let routeAPIURL = URL(string: "http://adsb.im/api/0/routeset")!
-    private let userAgent: String = {
-        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1"
-        return "StratoScan-iOS/\(v) (+https://github.com/mferris/StratoScan/issues)"
-    }()
-    /// adsb.im's minimum between two POSTs from one client.
-    private let batchInterval: TimeInterval = 30
-    private let batchMax = 50
+    /// The least time between two POSTs from this phone.
+    private let batchInterval: TimeInterval = 5
+    /// The relay takes at most 100 callsigns in one POST.
+    private let batchMax = 100
+    /// How long a callsign the relay left out waits before it is asked again.
+    private let omittedRetry: TimeInterval = 15
+    /// Callsigns waiting during a long hold pile up; past this the oldest go
+    /// (most have left the sky by then, and are asked again if seen again),
+    /// as core-feed.py's ROUTE_QUEUE_MAX does.
+    private let queueMax = 500
+    /// Answers kept for the session; past this they are all dropped and
+    /// asked again as aircraft are seen, so a long wall-mode run stays small.
+    private let cacheMax = 5000
 
     private(set) var cache: [String: FeedRoute?] = [:]
 
@@ -76,8 +83,21 @@ final class RouteLookupClient {
         let mark = plausible ? "" : " (unconfirmed)"
         return RouteText(compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
     }
+
+    /// True once a lookup for this aircraft finished with no route (the
+    /// details then say "Route unknown"); false while it is pending, never
+    /// asked, or when the radar sent a route.
+    func routeUnknown(for p: PlaneState) -> Bool {
+        guard p.feedRoute == nil, case .some(.none) = cache[p.cs] else { return false }
+        return true
+    }
+
     private var pending: Set<String> = []
-    private var queue: [(callsign: String, lat: Double, lon: Double)] = []
+    private var queue: [(callsign: String, lat: Double?, lon: Double?)] = []
+    /// The callsigns in `queue`, for a quick "already asked?".
+    private var queued: Set<String> = []
+    /// Callsigns the relay left out, and when they may be asked again.
+    private var retryAt: [String: Date] = [:]
     private var flushTask: Task<Void, Never>?
     /// When the last POST went, and when the next may go after a failure.
     private var lastPost: Date = .distantPast
@@ -85,18 +105,26 @@ final class RouteLookupClient {
     /// How long the current failure streak holds lookups back; reset by a 200.
     private var backoff: TimeInterval = 0
 
-    func queueLookup(callsign: String, lat: Double, lon: Double) {
+    /// Asks for a callsign's route. The position (nil when unknown) stays on
+    /// the phone: it only decides whether the answer is plausible.
+    func queueLookup(callsign: String, lat: Double?, lon: Double?) {
         guard cache[callsign] == nil, !pending.contains(callsign) else { return }
-        guard !queue.contains(where: { $0.callsign == callsign }) else { return }
+        if let at = retryAt[callsign], at > Date() { return }
+        guard !queued.contains(callsign) else { return }
         queue.append((callsign, lat, lon))
+        queued.insert(callsign)
+        if queue.count > queueMax {
+            for e in queue.prefix(queue.count - queueMax) { queued.remove(e.callsign) }
+            queue.removeFirst(queue.count - queueMax)
+        }
         scheduleFlush()
     }
 
-    /// One flush at a time, no sooner than 30 s from now (the batch gathers
-    /// callsigns that long), 30 s after the last POST, or the end of a hold.
+    /// One flush at a time: half a second from now (so one feed poll's
+    /// callsigns go together), 5 s after the last POST, or the end of a hold.
     private func scheduleFlush() {
         guard flushTask == nil, !queue.isEmpty else { return }
-        let at = max(Date().addingTimeInterval(batchInterval), lastPost.addingTimeInterval(batchInterval), holdUntil)
+        let at = max(Date().addingTimeInterval(0.5), lastPost.addingTimeInterval(batchInterval), holdUntil)
         let wait = max(0, at.timeIntervalSinceNow)
         flushTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
@@ -108,69 +136,62 @@ final class RouteLookupClient {
         flushTask = nil
         guard !queue.isEmpty else { return }
         // A flush scheduled while the last POST was still out was timed
-        // before that POST failed: the hold it set wins, or a refused phone
-        // would go on asking every 30 s.
+        // before that POST failed: the hold it set wins.
         if Date() < holdUntil || Date() < lastPost.addingTimeInterval(batchInterval) {
             scheduleFlush()
             return
         }
         let batch = Array(queue.prefix(batchMax))
         queue.removeFirst(batch.count)
-        for e in batch { pending.insert(e.callsign) }
+        for e in batch { queued.remove(e.callsign); pending.insert(e.callsign) }
+        let now = Date()
+        retryAt = retryAt.filter { $0.value > now }
+        if cache.count > cacheMax { cache.removeAll(keepingCapacity: true) }
 
-        struct PlaneQuery: Encodable { let callsign: String; let lat: Double; let lng: Double }
-        struct RequestBody: Encodable { let planes: [PlaneQuery] }
-        struct Airport: Decodable { let iata: String?; let icao: String?; let location: String?; let name: String? }
-        struct RouteResponse: Decodable {
-            let callsign: String?
-            let plausible: Bool?
-            let _airports: [Airport]?
+        struct Stop: Decodable {
+            let icao: String?; let iata: String?; let name: String?; let city: String?
+            let lat: Double?; let lon: Double?
         }
+        struct Answer: Decodable { let stops: [Stop]? }
+        struct Reply: Decodable { let routes: [String: Answer?] }
 
         lastPost = Date()
-        do {
-            var req = URLRequest(url: routeAPIURL)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 10      // not iOS's 60 s: the batch's callsigns wait on it (#86)
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            req.httpBody = try JSONEncoder().encode(RequestBody(planes: batch.map { PlaneQuery(callsign: $0.callsign, lat: $0.lat, lng: $0.lon) }))
-            let (data, response) = try await URLSession.bounded.data(for: req)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard status == 200 else {
-                hold(after: status, retryAfter: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After"))
-                throw URLError(.badServerResponse)
-            }
+        let (status, data, retryAfter) = await RelayClient().routes(batch.map(\.callsign))
+        if status == 200, let reply = try? JSONDecoder().decode(Reply.self, from: data) {
             backoff = 0
-            let routes = try JSONDecoder().decode([RouteResponse].self, from: data)
-
-            var found: Set<String> = []
-            for r in routes {
-                guard let cs = r.callsign else { continue }
-                found.insert(cs)
+            for e in batch {
+                // Keyed by the callsign as asked; the relay's own spelling
+                // ("AAL123" for "AAL0123") is accepted too.
+                guard let answer = reply.routes[e.callsign] ?? RouteCallsign.normalized(e.callsign).flatMap({ reply.routes[$0] }) else {
+                    // Left out: the relay couldn't fetch its files this time.
+                    retryAt[e.callsign] = Date().addingTimeInterval(omittedRetry)
+                    continue
+                }
+                retryAt[e.callsign] = nil
                 // As the core feed words it (core-feed.py): every stop, and an
                 // implausible route kept but marked, as the kiosk shows it.
-                let stops = (r._airports ?? []).map { a in
+                let raw = answer?.stops ?? []
+                let stops = raw.map { a in
                     FeedRouteStop(code: [a.iata, a.icao].compactMap { $0 }.first { !$0.isEmpty },
-                                  city: a.location.flatMap { $0.isEmpty ? nil : $0 },
+                                  city: a.city.flatMap { $0.isEmpty ? nil : $0 },
                                   name: a.name)
                 }
                 if stops.count >= 2 {
-                    cache[cs] = FeedRoute(text: stops.map { $0.city ?? $0.code ?? "?" }.joined(separator: " → "),
-                                          plausible: r.plausible != false,
-                                          codes: stops.map { $0.code ?? "?" }.joined(separator: " → "),
-                                          stops: stops)
+                    let plausible = RoutePlausibility.plausible(
+                        lat: e.lat, lon: e.lon,
+                        stops: raw.map { s in s.lat.flatMap { la in s.lon.map { (la, $0) } } })
+                    cache[e.callsign] = FeedRoute(text: stops.map { $0.city ?? $0.code ?? "?" }.joined(separator: " → "),
+                                                  plausible: plausible,
+                                                  codes: stops.map { $0.code ?? "?" }.joined(separator: " → "),
+                                                  stops: stops)
                 } else {
-                    cache[cs] = FeedRoute?.none
+                    cache[e.callsign] = FeedRoute?.none
                 }
             }
-            for e in batch where !found.contains(e.callsign) {
-                cache[e.callsign] = FeedRoute?.none
-            }
-        } catch {
+        } else {
             // A refusal, a server error or a network hiccup: nothing is
             // cached, so these callsigns are asked again when next seen.
-            if holdUntil < Date() { hold(after: 0, retryAfter: nil) }
+            hold(after: status, retryAfter: retryAfter)
         }
 
         for e in batch { pending.remove(e.callsign) }
@@ -190,5 +211,82 @@ final class RouteLookupClient {
             wait = max(wait, min(secs, 86_400))
         }
         holdUntil = Date().addingTimeInterval(wait)
+    }
+}
+
+/// A callsign as VRS standing data files it (routes/schema-01/README.md):
+/// a three-letter ICAO airline code, then the flight number without its
+/// leading zeros, so ADS-B's "AAL0123" is "AAL123". IATA two-letter codes
+/// are not mapped to ICAO ones: ADS-B callsigns use the ICAO code. Nil for a
+/// callsign that isn't an airline flight (a registration such as N123AB).
+enum RouteCallsign {
+    static func normalized(_ callsign: String) -> String? {
+        let cs = callsign.trimmingCharacters(in: .whitespaces).uppercased()
+        let chars = Array(cs)
+        guard chars.count > 3, chars.prefix(3).allSatisfy({ $0.isASCII && $0.isLetter }),
+              let first = chars.dropFirst(3).first, first.isASCII, first.isNumber else { return nil }
+        var number = String(String(chars.dropFirst(3)).drop { $0 == "0" })
+        if number.first?.isNumber != true { number = "0" + number }
+        // n, nn, nA, nnn, nnA, nAA, nnnn, nnnA, nnAA
+        guard number.range(of: #"^([0-9]{1,4}|[0-9]{1,3}[A-Z]|[0-9]{1,2}[A-Z]{2})$"#, options: .regularExpression) != nil
+        else { return nil }
+        return String(chars.prefix(3)) + number
+    }
+}
+
+/// Whether a route fits where the aircraft is, the rule the radar uses too
+/// (deploy/core-feed.py), worked out on the phone because the relay never
+/// gets a position: plausible when, for at least one leg between two stops
+/// with known coordinates, the aircraft is within max(100 nm, 20% of that
+/// leg's length) of the great-circle segment between them (the distance to
+/// the nearer end when it is beyond either end). A route with no such leg,
+/// or an aircraft with no position, counts as plausible. Worked out once,
+/// with the position the callsign was asked with.
+enum RoutePlausibility {
+    static let earthNm = 3440.065
+
+    static func plausible(lat: Double?, lon: Double?, stops: [(Double, Double)?]) -> Bool {
+        guard let lat, let lon, stops.count >= 2 else { return true }
+        var judged = false
+        for i in 0..<(stops.count - 1) {
+            guard let a = stops[i], let b = stops[i + 1] else { continue }
+            judged = true
+            let leg = distanceNm(a, b)
+            if segmentDistanceNm(from: (lat, lon), a, b) <= max(100, 0.2 * leg) { return true }
+        }
+        return !judged
+    }
+
+    static func distanceNm(_ p: (Double, Double), _ q: (Double, Double)) -> Double {
+        angle(p, q) * earthNm
+    }
+
+    /// The distance from `p` to the great-circle segment from `a` to `b`.
+    static func segmentDistanceNm(from p: (Double, Double), _ a: (Double, Double), _ b: (Double, Double)) -> Double {
+        let d13 = angle(a, p), d12 = angle(a, b)
+        guard d12 > 1e-9 else { return d13 * earthNm }
+        let dTheta = bearing(a, p) - bearing(a, b)
+        // Behind the start: the start is nearest.
+        if cos(dTheta) < 0 { return d13 * earthNm }
+        let xt = asin(max(-1, min(1, sin(d13) * sin(dTheta))))
+        let at = acos(max(-1, min(1, cos(d13) / max(1e-12, cos(xt)))))
+        // Past the end: the end is nearest.
+        if at > d12 { return angle(b, p) * earthNm }
+        return abs(xt) * earthNm
+    }
+
+    private static func rad(_ d: Double) -> Double { d * .pi / 180 }
+
+    /// The central angle between two points (haversine), in radians.
+    private static func angle(_ p: (Double, Double), _ q: (Double, Double)) -> Double {
+        let dLat = rad(q.0 - p.0), dLon = rad(q.1 - p.1)
+        let h = sin(dLat / 2) * sin(dLat / 2) + cos(rad(p.0)) * cos(rad(q.0)) * sin(dLon / 2) * sin(dLon / 2)
+        return 2 * atan2(sqrt(h), sqrt(max(0, 1 - h)))
+    }
+
+    private static func bearing(_ p: (Double, Double), _ q: (Double, Double)) -> Double {
+        let y = sin(rad(q.1 - p.1)) * cos(rad(q.0))
+        let x = cos(rad(p.0)) * sin(rad(q.0)) - sin(rad(p.0)) * cos(rad(q.0)) * cos(rad(q.1 - p.1))
+        return atan2(y, x)
     }
 }

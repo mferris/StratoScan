@@ -179,19 +179,26 @@ check(not re.search(r"[Tt]urn (that|it|this) on|can't send|should|so it can't", 
 # The app only reads from it; the one flow that writes to a radar is setup,
 # on the session pinned to the radar's certificate when the code names one.
 posters = sorted(f for f, s in SWIFT.items() if re.search(r'httpMethod = (method|"POST"|"PUT")', s))
-check(posters == ["ios/StratoScan/Networking/RouteLookupClient.swift", "ios/StratoScan/Networking/RunwayClient.swift",
+check(posters == ["ios/StratoScan/Networking/RunwayClient.swift",
                   "ios/StratoScan/Pairing/RelayClient.swift", "ios/StratoScan/Setup/RadarSetup.swift"],
-      "only setup, the relay client and two look-ups send a body anywhere: %s" % posters)
-for f in ("ios/StratoScan/Networking/RouteLookupClient.swift", "ios/StratoScan/Networking/RunwayClient.swift"):
+      "only setup, the relay client and one look-up send a body anywhere: %s" % posters)
+for f in ("ios/StratoScan/Networking/RunwayClient.swift",):
     s = SWIFT[f]
     at = s.index('httpMethod = "POST"')
     req = s[s.rfind("URLRequest(", 0, at):at]
     name = re.match(r"URLRequest\(url: (\w+URL)\)", req)
-    # adsb.im's route API takes plain http only (#118), so that one is held
-    # to adsb.im by name; Info.plist allows http to that domain alone.
-    fixed = r'"http://adsb\.im/' if f.endswith("RouteLookupClient.swift") else r'"https://'
-    check(name is not None and re.search(name.group(1) + r' = URL\(string: ' + fixed, s) is not None and "CLLocation" not in s,
+    check(name is not None and re.search(name.group(1) + r' = URL\(string: "https://', s) is not None and "CLLocation" not in s,
           "%s sends its body to a fixed service, not the radar's address, and never reads the phone's position" % f.rsplit("/", 1)[1])
+# Routes go to the StratoScan relay (#118), callsigns only: the phone's or an
+# aircraft's position never leaves the phone for them.
+rl = SWIFT["ios/StratoScan/Networking/RouteLookupClient.swift"]
+rr = body(SWIFT["ios/StratoScan/Pairing/RelayClient.swift"], "func routes(")
+check("RelayClient().routes(batch.map(\\.callsign))" in rl and "URLRequest(" not in rl and "CLLocation" not in rl,
+      "routes are asked of the relay alone, by callsign")
+check('["callsigns": callsigns]' in rr and "Self.baseURL" in rr and "lat" not in rr,
+      "and the relay is sent callsigns only, never a position")
+check("adsb.im" not in "".join(SWIFT.values()) and "adsb.im" not in (ROOT / "ios" / "StratoScan" / "App" / "Info.plist").read_text(),
+      "nothing in the app names adsb.im, and Info.plist has no plain-http exception for it")
 readers = sorted(f for f, s in SWIFT.items() if "AdminPassword.load(" in s)
 rs = SWIFT["ios/StratoScan/Setup/RadarSetup.swift"]
 # One reader since #112 (2026-12-05): setting up again a radar this phone

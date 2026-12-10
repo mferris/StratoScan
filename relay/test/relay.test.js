@@ -242,6 +242,22 @@ test('bad events are refused whole', async () => {
   assert.equal(stored(e, u).length, 0);
 });
 
+test('an old radar\'s lightning events are dropped, not refused (#132)', async () => {
+  const e = env(), u = await newUnit();
+  paired(e, u);
+  clock += 1000;
+  const lightning = { kind: 'lightning', ts: clock, dist_nm: 8, label: 'Lightning 8 nm' };
+  let r = await postEvents(e, u, [lightning, evt()]);
+  assert.equal(r.status, 200, 'a batch with a lightning event still goes through');
+  assert.deepEqual(await r.json(), { ok: true, stored: 1, phones: 1 });
+  assert.deepEqual(stored(e, u).map(x => x.kind), ['helicopter'], 'only the helicopter is kept');
+  clock += 1;
+  r = await postEvents(e, u, [lightning]);
+  assert.equal(r.status, 200, 'lightning alone is not an error');
+  assert.deepEqual(await r.json(), { ok: true, stored: 0, phones: 1 });
+  assert.equal(stored(e, u).length, 1, 'and nothing more is stored');
+});
+
 test('event text is made safe for a lock screen', async () => {
   const e = env(), u = await newUnit();
   paired(e, u);
@@ -1100,4 +1116,10 @@ test('only a paired phone, signing for itself, with kinds the relay knows, can c
   const again = real.clone();
   assert.equal((await worker.fetch(real, e)).status, 200);
   assert.notEqual((await worker.fetch(again, e)).status, 200, 'the same signed request is taken once');
+
+  clock += 1;
+  const old = await setKinds(e, phone, { kinds: ['helicopter', 'lightning'] });
+  assert.equal(old.status, 200, 'an old app naming lightning (#132) is not refused');
+  assert.deepEqual((await old.json()).kinds, ['helicopter'], 'lightning is left out of its list');
+  assert.equal(phoneRow(e, phone).kinds, '["helicopter"]');
 });

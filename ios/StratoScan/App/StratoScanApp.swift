@@ -43,8 +43,8 @@ struct StratoScanApp: App {
                 // The network's aircraft from the relay's shared cache while
                 // a radar is paired (#68): the relay serves only phones paired
                 // with a radar; adsb.lol directly otherwise, or when it doesn't
-                // have them. Routes no longer go through the relay (#118):
-                // RouteLookupClient asks adsb.im itself.
+                // have them. Routes come from the relay's /v1/routes for any
+                // phone, paired or not (#118; RouteLookupClient).
                 .task { [pairing] in
                     let paired: @Sendable () async -> Bool = { await MainActor.run { !pairing.radars.isEmpty } }
                     NetworkFeed.relay = { disc, near, nm in

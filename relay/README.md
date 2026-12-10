@@ -83,11 +83,19 @@ reported for two days (at least 4 reports) and still does, or a phone paired wit
 else. Others are told 403 and ask the services themselves, as before. A disc is fetched from adsb.lol
 by the unit that first finds it missing (adsb.lol rate-limits Cloudflare's
 shared addresses) and handed up for the others; owners the relay fetches
-itself. Flight routes are no longer shared (#118): adsb.im answers only a
-client that gathers callsigns for 30 seconds between asks, which a Worker
-cannot do across radars, so each radar and phone asks adsb.im itself.
-`POST /v1/net/routes` is kept only to tell older radars and apps so: it
-answers 503 to everyone, and they then ask adsb.im on their own.
+itself.
+
+Flight routes (#118) come from `POST /v1/routes` (`src/routes.js`), answered
+from Virtual Radar Server's standing data (CC0). Only the relay fetches
+those files, from raw.githubusercontent.com with jsDelivr as the fallback;
+radars and phones never do. Route files are cached 24 h and airport files
+7 days, and a file that failed on both mirrors is not asked for again for
+2 minutes. Any signed radar, new or not, and any signed phone, paired or
+not, may ask, with at most 100 callsigns and `LIMITS.routes` asks a minute
+per asker; callsigns only, never a position. Route data is CC0, so there is
+no membership rule here: that rule protects the discs radars hand up to the
+shared cache, and a new radar no longer waits two days for routes. The retired
+`POST /v1/net/routes` answers 503 so older radars and apps know to update.
 
 ## Fleets
 

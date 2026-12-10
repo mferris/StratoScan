@@ -401,19 +401,24 @@ def _call(method, path, payload=None):
 # aircraft and owners -- one fetch there serves every radar that wants the
 # same thing -- when this radar reports to it at all. The owner's switch is
 # the health-reports one: nothing goes to the relay without it, and with it
-# off the services ask adsb.lol and adsbdb themselves. Routes never go
-# through the relay since #118: core-feed.py asks adsb.im directly.
+# off the services ask adsb.lol and adsbdb themselves. Routes (#118) come
+# only from the relay's POST /v1/routes, built from Virtual Radar Server's
+# standing data that the relay alone fetches: with reports off a radar shows
+# no routes, since nothing else may be asked for them, and a new radar shows
+# them once it has reported for about two days (a member of the shared
+# cache, as for owners and the network's aircraft).
 
 def relay_on():
     """Whether this radar talks to the relay: reports on, and a key to sign with."""
     return bool(RELAY_URL) and enabled() and os.path.exists(KEY_PATH)
 
 
-def relay_fetch(method, path, body=None, timeout=TIMEOUT_S, limit=4 << 20):
+def relay_fetch(method, path, body=None, timeout=TIMEOUT_S, limit=4 << 20, with_headers=False):
     """A signed request to the relay for a service that shares its cache.
 
     Returns (status, bytes); the bytes are at most limit + 1 long, so a
-    caller can tell an answer that was too big. Raises OSError (urllib's
+    caller can tell an answer that was too big. With with_headers, returns
+    (status, bytes, headers) so a caller can read Retry-After. Raises OSError (urllib's
     URLError is one) when the relay cannot be reached, so the caller can
     ask the public service itself instead.
     """
@@ -430,9 +435,10 @@ def relay_fetch(method, path, body=None, timeout=TIMEOUT_S, limit=4 << 20):
                                  headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, r.read(limit + 1)
+            got = r.status, r.read(limit + 1), r.headers
     except urllib.error.HTTPError as e:
-        return e.code, e.read(65536)
+        got = e.code, e.read(65536), e.headers
+    return got if with_headers else got[:2]
 
 
 def _write_fleet(d):

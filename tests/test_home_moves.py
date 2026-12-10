@@ -58,7 +58,7 @@ const sessionStorage = { getItem: k => store.has(k) ? store.get(k) : null, setIt
 const lstore = new Map();
 const localStorage = { getItem: k => lstore.has(k) ? lstore.get(k) : null, setItem: (k, v) => lstore.set(k, v) };
 const window = { addEventListener() {} };
-let lightningAlerted = false; const planes = new Map();
+const planes = new Map();
 const HOME_OVERRIDE = OVERRIDE_VALUE;
 const RECEIVER_URL = '/tar1090/data/receiver.json';
 const LOCAL_TIMEOUT_MS = 5000;

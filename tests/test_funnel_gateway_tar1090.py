@@ -115,6 +115,8 @@ def main():
                      (("connect-src", "no wildcard"), not any(h in ("*", "https:", "http:", "data:") or "*" in h for h in connect)),
                      (("connect-src", "no upload hosts"), not any("githubusercontent" in h or "arcgis" in h for h in connect)),
                      (("connect-src", "photos"), "https://api.planespotters.net" in connect),
+                     (("connect-src", "no adsb.im (#118)"), not any("adsb.im" in h for h in connect)),
+                     (("connect-src", "no RainViewer (#130)"), not any("rainviewer" in h for h in connect)),
                      (("frame-ancestors", "'none'"), csp.get("frame-ancestors") == "'none'"),
                      (("object-src", "'none'"), csp.get("object-src") == "'none'"),
                      (("base-uri", "'none'"), csp.get("base-uri") == "'none'"),

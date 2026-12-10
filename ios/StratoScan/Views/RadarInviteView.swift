@@ -27,15 +27,15 @@ struct RadarInvite: View {
     /// the app does today with a radar paired, and not without.
     static let adds: [(symbol: String, title: String, detail: String)] = [
         ("antenna.radiowaves.left.and.right", "Your own antenna, live",
-         "The aircraft your radar hears itself, every second, inside its range rings. The public network fills in the ones it didn't hear."),
+         "The aircraft your radar hears, every second. The network fills in the rest."),
         ("bell.badge", "Alerts",
-         "Emergencies, notable and rare aircraft, low passes overhead, helicopters, and a countdown when one is coming your way."),
+         "Emergencies, notable aircraft, low passes, helicopters, and a countdown as one nears."),
         ("book.closed", "A logbook",
-         "Everything your radar has heard: records, regulars, the busiest hours, the year so far."),
+         "Everything your radar has heard: records, regulars, busiest hours."),
         ("info.circle", "More about each aircraft",
-         "How many times it has been by and, on your home WiFi, how many of those were close passes and who it is registered to."),
+         "How often it has been by and, at home, close passes and its owner."),
         ("applewatch", "On your wrist and Home Screen",
-         "Widgets, StandBy and the Apple Watch show how many aircraft your radar hears, and the nearest."),
+         "Widgets, StandBy and Apple Watch show your radar's count and the nearest."),
         ("circle.dashed.inset.filled", "A radar of your own",
          "A round screen on your desk or wall, showing your sky all day."),
     ]
@@ -46,8 +46,8 @@ struct RadarInvite: View {
                 VStack(spacing: 10) {
                     StratoScanLogo(height: 34)
                     // only someone on the public network is told they are
-                    Text((viewModel.hasRadar || viewModel.isDemo ? "" : "You're seeing the aircraft around you from the public adsb.lol network. ")
-                         + "A StratoScan radar is your own receiver: it hears the aircraft over your home itself.")
+                    Text((viewModel.hasRadar || viewModel.isDemo ? "" : "You're seeing aircraft from the public adsb.lol network. ")
+                         + "A StratoScan radar hears the sky over your home itself.")
                         .font(.callout).multilineTextAlignment(.center).foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
@@ -80,7 +80,7 @@ struct RadarInvite: View {
                     } label: { Label("Try it with recorded traffic", systemImage: "play.circle") }
                 }
             } footer: {
-                Text("The demo plays a few minutes recorded near RDU airport, with the rings, the sweep and a logbook, as a radar's owner sees them. Turn it off in Settings. Without a radar the app stays as it is.")
+                Text("Traffic recorded near RDU airport, as an owner sees it. Off in Settings.")
             }
         }
         .navigationTitle("What a radar adds")

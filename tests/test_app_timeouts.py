@@ -202,8 +202,8 @@ check("beginBackgroundTask" in SWIFT["ios/StratoScan/Location/ApproachReporter.s
 types = SWIFT["ios/StratoScan/Networking/AircraftTypeClient.swift"]
 disc = body(types, "private func discoverDatabaseFolder()")
 check(before(disc, "Endpoint.shared.resolve()", "Self.get("), "the type database is asked where the radar answers")
-routes = SWIFT["ios/StratoScan/Networking/RouteLookupClient.swift"]
-check("req.timeoutInterval = 10" in body(routes, "private func flush()"), "a route asked of adsb.im directly has a limit")
+relay = SWIFT["ios/StratoScan/Pairing/RelayClient.swift"]
+check("req.timeoutInterval = 10" in body(relay, "func routes("), "a route asked of the relay has a limit")
 
 # ---- the runway outlines from the radar (#87) ------------------------------------
 rc = SWIFT["ios/StratoScan/Networking/RunwayClient.swift"]

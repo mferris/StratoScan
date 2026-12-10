@@ -13,11 +13,11 @@
 //   GET  /v1/net/owner/<hex>        adsbdb's registered owner, kept OWNER_TTL_S
 //   POST /v1/net/routes             retired: always 503 (below, #118)
 //
-// ROUTES are no longer shared here (#118). adsb.im now answers 403 unless a
-// client names itself with a way to reach its maintainer, asks over plain
-// http, and gathers callsigns for at least 30 s between asks. A Worker
-// cannot gather across radars for 30 s (each request lives on its own), so
-// every radar and phone asks adsb.im itself, within those terms.
+// ROUTES moved to POST /v1/routes (routes.js, #118), answered from Virtual
+// Radar Server's standing data, which only the relay fetches. adsb.im, the
+// old source, is for non-commercial use only and is no longer asked by
+// anything StratoScan runs. The old path stays, answering 503, for radars
+// and apps from before the move.
 //
 // The discs are on a lattice rather than round each radar on purpose: two
 // radars looking at the same part of the sky then ask for the same disc,
@@ -77,11 +77,13 @@ export const DISC_SLACK_NM = 50;                   // positions may sit a little
 export const GRANT_TTL_S = 60;                     // how long a radar asked to fetch may hand it up
 export const LEASE_TTL_S = 6;                      // how long "a radar is fetching it" holds
 export const LEASE_RETRY_S = 2;                    // what a waiting radar is told
-// What an old radar or app asking for routes is told to wait (#118): it
-// asks adsb.im itself on any answer but 200, so this is only a courtesy.
+// What an old radar or app asking the retired /v1/net/routes is told to
+// wait (#118); current ones ask POST /v1/routes (routes.js).
 export const ROUTES_RETRY_S = 3600;
 export const OWNER_TTL_S = 7 * 86400;
-export const LIMITS = { disc: 120, owner: 90 };   // per asker, per minute
+// routes: POST /v1/routes (routes.js, #118); a radar or phone asks at most
+// once every 5 s, so 30 leaves room for a retry or two.
+export const LIMITS = { disc: 120, owner: 90, routes: 30 };   // per asker, per minute
 export const MEMBER_TTL_MS = 60_000;               // how long "is a member" is remembered
 // How long adsbdb is waited on (#86, 2026-10-26): less than a radar waits
 // for the relay (8 s for owners), so a slow answer still reaches the asker
@@ -91,7 +93,7 @@ export const MEMBER_TTL_MS = 60_000;               // how long "is a member" is 
 export const tune = { upstreamGapMs: 250, ownerMs: 6000 };   // tests shorten them
 
 const ADSBDB = 'https://api.adsbdb.com/v0/aircraft/';
-const USER_AGENT = 'StratoScan-relay/1 (+https://github.com/mferris/StratoScan; one cache for every StratoScan radar)';
+export const USER_AGENT = 'StratoScan-relay/1 (+https://github.com/mferris/StratoScan; one cache for every StratoScan radar)';
 // Cache keys are URLs on our own origin that nothing serves; they only
 // name entries in the data center's cache.
 const CACHE_ORIGIN = 'https://relay.stratoscan.io/_cache/';
@@ -140,7 +142,7 @@ async function paced(fn) {
   return fn();
 }
 
-function allow(id, kind) {
+export function allow(id, kind) {
   const key = `${id}|${kind}`, now = Date.now();
   let b = buckets.get(key);
   if (!b || now - b.start >= 60_000) {
@@ -158,7 +160,7 @@ function allow(id, kind) {
 // freshly minted key used to be enough to hand discs up and to ask routes
 // for everyone). A unit not yet a member is told 403 and asks the services
 // itself, as it always did.
-async function isMember(env, kind, id) {
+export async function isMember(env, kind, id) {
   const key = `${kind}:${id}`, now = Date.now();
   const until = members.get(key);
   if (until && until > now) return true;
@@ -178,17 +180,17 @@ async function isMember(env, kind, id) {
 }
 
 // ---- the cache ----------------------------------------------------------------
-const cacheOf = env => env.NET_CACHE || caches.default;
-const fetchOf = env => env.NET_FETCH || ((...a) => fetch(...a));
+export const cacheOf = env => env.NET_CACHE || caches.default;
+export const fetchOf = env => env.NET_FETCH || ((...a) => fetch(...a));
 
-async function cacheGet(env, name) {
+export async function cacheGet(env, name) {
   const hit = await cacheOf(env).match(CACHE_ORIGIN + name);
   if (!hit) return null;
   const at = Number(hit.headers.get('X-Fetched-At') || 0);
   return { body: await hit.arrayBuffer(), ageS: at ? Math.max(0, Math.round((Date.now() - at) / 1000)) : 0 };
 }
 
-function cachePut(env, ctx, name, body, ttlS, contentType = 'application/json') {
+export function cachePut(env, ctx, name, body, ttlS, contentType = 'application/json') {
   const res = new Response(body, {
     headers: {
       'Content-Type': contentType,
@@ -435,14 +437,10 @@ export function netRoutes({ json, readBody, nowS }) {
 
   // Routes (#118): retired, see the top of this file. Every request is
   // answered 503 at once, before any body is read or signature checked:
-  // there is nothing left to guard, and an old radar (core-feed.py) or app
-  // (RouteLookupClient, through RelayClient.netRoutes) takes any answer but
-  // 200 as "ask adsb.im yourself". Routes still in the cache are not served:
-  // an answer holding only some of the callsigns asked for would make those
-  // clients record "no route" for all the others.
+  // there is nothing left to guard. Routes are now at POST /v1/routes.
   function routes() {
     return new Response(JSON.stringify({
-      error: 'routes are now looked up by each radar and phone from adsb.im; update to the latest release',
+      error: 'routes moved to POST /v1/routes; update to the latest release',
     }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': String(ROUTES_RETRY_S) } });
   }
 

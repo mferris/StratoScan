@@ -38,7 +38,7 @@ struct Palette: Identifiable, Equatable {
         mapLabel: Color(hex: "#1a2426"), mapHalo: Color(hex: "#f3f8f6"), mapWater: Color(hex: "#1d5fa8"))
 
     static let classic = Palette(
-        id: "classic", name: "Classic", detail: "The original look: dark background, warm accent colors", dark: true,
+        id: "classic", name: "Classic", detail: "The original look: dark, with warm accents", dark: true,
         bg: Color(hex: "#0a0d0f"), ring: Color(hex: "#1c3236"), ringBright: Color(hex: "#2a4a4f"),
         // brighter than the kiosk's #3d5a5f: zoomed in, the app's ring labels sit over busy streets
         ringLabel: Color(hex: "#7d9ca1"), crosshair: Color(hex: "#16282b"), compass: Color(hex: "#4a6b70"),
@@ -51,7 +51,7 @@ struct Palette: Identifiable, Equatable {
 
     static let highContrast = Palette(
         id: "highcontrast", name: "High Contrast",
-        detail: "For low vision and color blindness: true black, color-blind-safe accents (Okabe–Ito)", dark: true,
+        detail: "True black and color-blind-safe colors, for low vision", dark: true,
         bg: .black, ring: Color(hex: "#3a3a3a"), ringBright: Color(hex: "#6e6e6e"),
         ringLabel: Color(hex: "#cfcfcf"), crosshair: Color(hex: "#4a4a4a"), compass: Color(hex: "#f2f2f2"),
         sweep: Color(hex: "#ffd400"), textDim: Color(hex: "#d8d8d8"), text: .white,

@@ -2,9 +2,9 @@
 """The app through the relay's shared cache (#68, roadmap 2.29).
 
 A phone paired with a radar asks the relay for the network's aircraft, which
-the radars already share there. Routes no longer go through the relay (#118):
-adsb.im wants each client to batch its own callsigns for 30 s, which a Worker
-serving every radar can't, so the app asks adsb.im itself. Of the aircraft
+the radars already share there. Routes come from the relay's POST /v1/routes
+(#118) for any phone, paired or not: callsigns only, answered from Virtual
+Radar Server's standing data, which only the relay fetches. Of the aircraft
 it can only take what a radar has fetched (it may not hand a disc up), so
 on a miss it asks adsb.lol itself, as before. A disc is about 400 KB, so the phone names its view and
 the relay sends only the aircraft in it.
@@ -116,17 +116,29 @@ check('"near=%.2f,%.2f,%d"' in client, "the view's middle goes out to two decima
 ask = client[client.index("private func ask("):]
 check("RelayIdentity.headers(method: method, path: path, body: body)" in ask and "percentEncodedQuery = query" in ask,
       "signed like every relay request: the path, not the query")
-check('"/v1/net/routes"' not in client, "routes are no longer asked of the relay (#118)")
+check('"/v1/net/routes"' not in client, "the retired /v1/net/routes is not asked")
+rr = client[client.index("func routes("):client.index("private func ask(")]
+check('let path = "/v1/routes"' in rr and 'RelayIdentity.headers(method: "POST", path: path, body: body)' in rr,
+      "routes are asked of the relay's /v1/routes, signed with the phone's key like every relay request")
+check('["callsigns": callsigns]' in rr and '"Retry-After"' in rr,
+      "with callsigns only, and the relay's Retry-After handed back")
 
 routes = (IOS / "StratoScan" / "Networking" / "RouteLookupClient.swift").read_text()
 flush = routes[routes.index("private func flush()"):]
-check("static var relay" not in routes and "Self.relay" not in routes, "the route lookup has no relay path")
+check("RelayClient().routes(" in flush and "adsb.im" not in routes and "http://" not in routes,
+      "the route lookup asks the relay, and nothing else")
 check("$0.city ?? $0.code" in flush and "stops.count >= 2" in flush,
       "a stop without a city keeps its code and no longer throws the whole batch away")
+check("private let batchMax = 100" in routes and "private let batchInterval: TimeInterval = 5" in routes,
+      "up to 100 callsigns in one POST, at most one POST every 5 s")
+check("retryAt[e.callsign] = Date().addingTimeInterval(omittedRetry)" in flush,
+      "a callsign the relay left out is asked again later, not kept as no route")
+check("RoutePlausibility.plausible(" in flush, "whether a route fits is worked out on the phone")
+check("pairing" not in routes.lower(), "and a phone with no radar paired gets routes too")
 
 app = (IOS / "StratoScan" / "App" / "StratoScanApp.swift").read_text()
 check("NetworkFeed.relay = {" in app and "RouteLookupClient.relay" not in app,
-      "the app (not the widget or the Watch) wires up the network's aircraft, and no longer routes")
+      "the app (not the widget or the Watch) wires up the network's aircraft")
 check("!pairing.radars.isEmpty" in app, "and only while a radar is paired: the relay serves no one else")
 
 # ---- the relay side ----------------------------------------------------------------

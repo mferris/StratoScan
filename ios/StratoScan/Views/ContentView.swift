@@ -37,9 +37,11 @@ struct ContentView: View {
     /// The color theme (#43): Daylight unless chosen otherwise.
     @AppStorage(Palette.storageKey) private var themeID = Palette.daylight.id
     private var pal: Palette { Palette.named(themeID) }
-    /// Weather on the map (#42): as the radar's defaults, storms on, lightning off.
+    /// Weather on the map (#42): as the radar's default, storms on.
     @AppStorage("stratoscan.storms") private var showStorms = true
-    @AppStorage("stratoscan.lightning") private var showLightning = false
+    /// Which weather source the map last drew (#130): NOAA, IEM's tiles while
+    /// NOAA fails, or none outside the US.
+    @AppStorage(WeatherRadar.sourceKey) private var weatherSource = WeatherRadar.Source.noaa.rawValue
 
     /// An iPad, or any window wide enough to be treated like one.
     private var isPad: Bool { sizeClass == .regular }
@@ -73,8 +75,7 @@ struct ContentView: View {
                     zoom: Geo.zoomForRange(rangeNm: viewModel.rangeNm, lat: viewModel.viewCentre.lat, pixels: radius),
                     runwayGeoJSON: viewModel.runwayGeoJSON,
                     palette: pal,
-                    showStorms: showStorms,
-                    showLightning: showLightning
+                    showStorms: showStorms
                 )
                 // The kiosk's --map-filter for the chosen theme (Palette).
                 .mapFilter(pal.mapFilter)
@@ -469,11 +470,15 @@ struct ContentView: View {
     /// license asks for it to be seen, and the weather layers' terms for
     /// theirs while they show. A tap opens the full credits.
     private var mapCredit: some View {
-        // one source to a line, so none is ever cut short (RealEarth's
-        // words are required as they are)
+        // one source to a line, so none is ever cut short
         var lines = ["MAP © OPENSTREETMAP · OPENMAPTILES · OPENFREEMAP"]
-        if showStorms { lines.append("WEATHER: RAINVIEWER") }
-        if showLightning { lines.append("LIGHTNING SOURCE: SSEC REALEARTH, UW-MADISON") }
+        if showStorms {
+            switch WeatherRadar.Source(rawValue: weatherSource) {
+            case .iem: lines.append("WEATHER: NOAA NWS · IOWA ENVIRONMENTAL MESONET")
+            case .outside: break
+            default: lines.append("WEATHER RADAR: NOAA NATIONAL WEATHER SERVICE")
+            }
+        }
         return Button { showCredits = true } label: {
             VStack(alignment: .trailing, spacing: 1) {
                 ForEach(lines, id: \.self) { Text($0).fixedSize() }

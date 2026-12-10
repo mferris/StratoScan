@@ -88,8 +88,13 @@ check("attributionControl: false" in html, "MapLibre's credits control is off (i
 check("maplibregl.Popup" not in html and "setHTML(" not in html, "the page has no MapLibre popups or HTML")
 check("function renderMapCredits()" in html and "innerHTML" not in html.split("function renderMapCredits()")[1].split("\n}\n")[0],
       "the page draws the credits itself, without innerHTML")
-for src in ("openmaptiles", "offline", "storms", "lightning"):
-    check(f"  {src}: [[" in html.split("const MAP_CREDITS = {")[1][:900], f"the {src} source keeps its credit")
+credits = html.split("const MAP_CREDITS = {")[1].split("\n};")[0]
+for src in ("openmaptiles", "offline", "storms", "'storms-iem'"):
+    check(f"  {src}: [[" in credits, f"the {src} source keeps its credit")
+check("Weather radar: NOAA National Weather Service" in credits and "Iowa Environmental Mesonet" in credits.split("'storms-iem'")[1],
+      "the storm radar credits NOAA, and the Iowa Environmental Mesonet while its fallback draws (#130)")
+check("lightning" not in credits and "RainViewer" not in credits and "RealEarth" not in credits,
+      "RainViewer and the lightning layer are credited nowhere, being gone (#130, #132)")
 
 print("vendor checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

@@ -22,7 +22,7 @@ ExecStartPre=/bin/sh -c 'timeout 120 sh -c "until curl -so /dev/null -m 2 http:/
 # (Restart=always), so with lighttpd down the browser would never start.
 TimeoutStartSec=4min
 # The HTTP cache lives in the runtime dir (tmpfs), not ~/.cache on the SD
-# card: storm and lightning tiles are re-fetched every few minutes forever,
+# card: storm radar tiles are re-fetched every few minutes forever,
 # and that churn was ~1 GB/day of card writes. The profile itself stays on
 # disk -- it holds the settings (localStorage) that must survive a reboot.
 # --disable-gpu-shader-disk-cache: the GPU and Dawn shader caches under the

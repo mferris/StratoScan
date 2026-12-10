@@ -49,7 +49,7 @@ struct PairedRadarsSection: View {
             ForEach(reporter.strangers, id: \.self) { unit in
                 VStack(alignment: .leading, spacing: 4) {
                     Text("A radar this phone didn't pair with").foregroundColor(.orange)
-                    Text("The StratoScan service lists it for this phone (its id begins \(unit.prefix(8))). Until that's settled, no radar gets this phone's location. If it's yours, pair with it again from its screen; if not, unpair it.")
+                    Text("Listed for this phone (id begins \(unit.prefix(8))). No radar gets your location until you settle it: if it's yours, pair it again; if not, unpair it.")
                         .font(.caption).foregroundColor(.secondary)
                     Button("Unpair it", role: .destructive) { Task { await pairing.unpair(stranger: unit) } }
                         .disabled(pairing.busy)
@@ -77,9 +77,9 @@ struct PairedRadarsSection: View {
             Text("Paired radars")
         } footer: {
             Text(pairing.radars.isEmpty
-                 ? "A new radar: scan the code on its first screen to set it up from here. One already set up: on the radar, open Settings › Phone & Watch › Pair a phone, and scan that code. A radar will list this phone as \(listedAs); type another name above to change it."
-                 : "Alerts say what flew by and roughly how far away, never where the radar is. A radar lists this phone as \(listedAs); "
-                   + (named ? "clear the name above to use its model." : "type another name above if you have two of the same model."))
+                 ? "Scan the code on a new radar's first screen, or under Settings › Phone & Watch. Radars list this phone as \(listedAs)."
+                 : "Radars list this phone as \(listedAs); "
+                   + (named ? "clear the name to use its model." : "rename it above if you have two alike."))
         }
         .task {
             await pairing.refresh()
@@ -129,8 +129,8 @@ struct RadarDetailView: View {
                     set: { sharesLocation = $0; pairing.setShareLocation($0, unit: radar.unit) }))
             } footer: {
                 Text(sharesLocation
-                     ? "While Approaching me, or nearby alerts about where you are, is on, this radar is told where this phone is, encrypted so only it can read it."
-                     : "This radar isn't told where this phone is, so it can't alert about aircraft near you, only near itself.")
+                     ? "While Approaching me or alerts near you are on, this radar learns where this phone is, encrypted for it alone."
+                     : "This radar alerts only about aircraft near itself, not near you.")
             }
             if let v = visits {
                 Section {

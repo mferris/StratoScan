@@ -26,16 +26,17 @@ struct CreditsView: View {
                        nil, "https://openfreemap.org/")
                 credit("Runways: OpenStreetMap data via the Overpass API",
                        "© OpenStreetMap contributors, ODbL.", "https://overpass-api.de/")
-                credit("Weather radar: RainViewer",
-                       nil, "https://www.rainviewer.com/")
-                credit("Lightning: SSEC RealEarth, University of Wisconsin–Madison",
-                       "GOES-East Geostationary Lightning Mapper.", "https://realearth.ssec.wisc.edu/")
+                credit("Weather radar: NOAA National Weather Service",
+                       "NEXRAD base reflectivity, in the US. Public domain.", "https://www.weather.gov/")
+                credit("Weather radar while NOAA's map service fails: Iowa Environmental Mesonet",
+                       "NOAA's NEXRAD data, Iowa State University.", "https://mesonet.agron.iastate.edu/")
             }
 
             Section("Aircraft") {
                 credit("Photos from planespotters.net",
                        "Each photo is credited to its photographer where it is shown.", "https://www.planespotters.net/")
-                credit("Routes from the adsb.im route API", nil, "https://adsb.im/")
+                credit("Route data: Virtual Radar Server standing data (CC0), contributed by VRS users",
+                       nil, "https://github.com/vradarserver/standing-data")
                 credit("Aircraft types and registrations: Mictronics aircraft database via tar1090-db (ODC-By 1.0), read from your radar",
                        nil, "https://github.com/wiedehopf/tar1090-db")
                 credit("Aircraft your radar didn't hear: network data © ADSB.lol contributors",

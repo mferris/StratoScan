@@ -71,7 +71,7 @@ check(html.count("alertSettings.volume = ") == html.count("alertSettings.volume 
 check("if (!ON_DEVICE) return;" in html.split("async function checkPowerLimit")[1][:80],
       "only the panel itself asks (other screens play their own sounds on their own power)")
 check("checkPowerLimit(); applyVolume();" in html, "checked every minute")
-check("the power supply has been dipping" in html, "the settings screen says why the volume is lower")
+check("while the power supply is dipping" in html, "the settings screen says why the volume is lower")
 
 print("power volume checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

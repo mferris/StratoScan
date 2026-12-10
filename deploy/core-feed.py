@@ -32,10 +32,11 @@ the receiver more closely than the public receiver.json does; the public
 gateway serves it read-only like the other stores, without owners, counts or
 close passes. Aircraft positions are what the aircraft broadcast to everyone.
 
-Lookups (routes from adsb.im, registered owners from adsbdb for private
-aircraft) run in a background thread, batched and cached in memory, routes
-at most one question per 30 s as adsb.im asks; the feed never waits on them, it carries whatever is
-known so far. Nothing is written to disk, so no SD-card wear.
+Lookups (routes from the StratoScan relay, built from Virtual Radar Server's
+standing data; registered owners from adsbdb for private aircraft) run in a
+background thread, batched and cached in memory; the feed never waits on
+them, it carries whatever is known so far. Nothing is written to disk, so no
+SD-card wear.
 """
 import email.utils
 import hashlib
@@ -44,6 +45,7 @@ import http.server
 import json
 import math
 import os
+import re
 import sys
 import threading
 import socket
@@ -65,13 +67,15 @@ AIRCRAFT_JSON = os.environ.get("STRATOSCAN_AIRCRAFT_JSON", "/run/readsb/aircraft
 RECEIVER_JSON = os.environ.get("STRATOSCAN_RECEIVER_JSON", "/run/readsb/receiver.json")
 RUNWAYS_FILE = os.environ.get("STRATOSCAN_RUNWAYS_FILE", "/var/www/html/offline-map/runways.geojson")
 NETWORK_URL = os.environ.get("STRATOSCAN_NETWORK_URL", "http://127.0.0.1:8087/network")
-# Routes come from adsb.im, asked by this radar itself (#118). Since late
-# 2026 adsb.im answers 403 to any client that does not keep its terms: a
-# User-Agent that says who runs it and how to reach them, plain http, and
-# callsigns gathered for at least 30 s before each question. The relay
-# cannot gather across radars for 30 s (each Worker request is on its own),
-# so it no longer asks adsb.im, and routes no longer go through it.
-ROUTE_API = os.environ.get("STRATOSCAN_ROUTE_API", "http://adsb.im/api/0/routeset")
+# Routes come from the relay's POST /v1/routes (#118), signed with the unit
+# key like the owner lookups below. The relay builds them from Virtual Radar
+# Server's standing data (CC0), which only the relay fetches from GitHub;
+# this radar sends callsigns only, never a position. With the relay off
+# (health reports off, or no key yet) there is no route source at all, so the
+# queue just waits. The relay answers any radar whose signed request it can
+# verify, new or not: routes are CC0, so the shared cache's two-day
+# membership rule does not apply. A 403 means the relay did not accept this radar's key.
+RELAY_ROUTES_PATH = "/v1/routes"
 OWNER_API = os.environ.get("STRATOSCAN_OWNER_API", "https://api.adsbdb.com/v0/aircraft/{hex}")
 LOOKUPS = os.environ.get("STRATOSCAN_CORE_LOOKUPS", "1") != "0"   # tests switch them off
 # Owners come through the relay's shared cache when this radar reports to
@@ -84,8 +88,7 @@ LOOKUPS = os.environ.get("STRATOSCAN_CORE_LOOKUPS", "1") != "0"   # tests switch
 RELAY = os.environ.get("STRATOSCAN_NET_RELAY", "1") != "0"
 RELAY_OWNER_PATH = "/v1/net/owner/{hex}"
 # The contact a service's operator can reach us at is the project's public
-# issue tracker, never a person's address (adsb.im asks for a way to reach
-# whoever runs the client).
+# issue tracker, never a person's address.
 USER_AGENT = "StratoScan/1.0 (+https://github.com/mferris/StratoScan/issues; core feed)"
 
 RING_NM = 20            # what the radar draws; counts use it, as the kiosk's do
@@ -129,20 +132,36 @@ NETWORK_WAIT_S = 2.0
 NETWORK_RETRY_S = 5.0
 NETWORK_OLD_S = 120.0
 LOOKUP_TICK_S = 4.0     # how often the lookup thread wakes (owners go every tick)
-# One routeset question per ROUTE_BATCH_S at most, adsb.im's own rule, kept
-# by _flush_routes itself whoever calls it. With questions that rare a batch
-# carries up to ROUTE_BATCH_MAX callsigns, so the burst at a busy radar's
-# start (a hundred or more aircraft at once) is answered in a minute or two
-# rather than ten; adsb.im takes batches of that size (its own feeders send
-# them), and the answer, ~2 KB a route, stays far under ROUTE_READ_MAX.
-ROUTE_BATCH_S, ROUTE_BATCH_MAX = 30.0, 100
-ROUTE_READ_MAX = 4 << 20
+# One /v1/routes question per ROUTE_BATCH_S at most, kept by _flush_routes
+# itself whoever calls it, with up to ROUTE_BATCH_MAX callsigns (the relay's
+# own limit). The answer, a few hundred bytes a route, stays far under
+# ROUTE_READ_MAX. A callsign the relay leaves out of its answer (it could not
+# fetch that airline's file this time) stays queued, moves to the back of the
+# queue so it never crowds out newer ones, and is not asked again for
+# ROUTE_BATCH_S, doubling with each miss up to ROUTE_MISS_WAIT_MAX_S.
+ROUTE_BATCH_S, ROUTE_BATCH_MAX = 5.0, 100
+ROUTE_MISS_WAIT_MAX_S = 300.0
+ROUTE_READ_MAX = 1 << 20
 # After a refusal (403, 429) nothing is asked for ROUTE_REFUSED_S, or for as
 # long as a Retry-After says (up to ROUTE_RETRY_AFTER_MAX_S); after any other
-# failure (5xx, no answer, an answer that isn't a list) for ROUTE_FAILED_S.
-# The queue is kept, and nothing is cached: a failure is not "no route".
+# failure (503, no answer, an answer that isn't a route list) for
+# ROUTE_FAILED_S, or its Retry-After. The queue is kept, and nothing is
+# cached: a failure is not "no route".
 ROUTE_REFUSED_S, ROUTE_FAILED_S, ROUTE_RETRY_AFTER_MAX_S = 600.0, 180.0, 6 * 3600.0
-# Callsigns waiting while adsb.im is away pile up; past this the oldest go
+# What the relay can look up: an ICAO airline code (three letters) and a
+# flight number starting with a digit. Anything else (a registration such as
+# N123AB) has no route there, so it is remembered as none without asking.
+ROUTE_CALLSIGN = re.compile(r"^[A-Z]{3}[0-9][0-9A-Z]{0,4}$")
+# A route is "plausible" (the app and kiosk show an implausible one with a
+# caution) unless the aircraft is far from every leg of it: for each leg
+# between two stops whose positions are known, the distance from the aircraft
+# to the great-circle segment between them; plausible if, for some leg, that
+# distance is at most max(ROUTE_NEAR_NM, ROUTE_NEAR_SHARE x the leg's length).
+# No leg with known ends, or no aircraft position: plausible. Worked out on
+# the radar (the relay never gets positions), when the answer comes with the
+# position the callsign was queued with, and again as the feed is built.
+ROUTE_NEAR_NM, ROUTE_NEAR_SHARE = 100.0, 0.2
+# Callsigns waiting while the relay is away pile up; past this the oldest go
 # (most have left the sky by then, and are asked again if they come back).
 ROUTE_QUEUE_MAX = 1000
 OWNER_RETRY_S = 300
@@ -186,9 +205,13 @@ class Lookups:
 
     def __init__(self):
         self.routes, self.owners = Cache(), Cache()
+        # Each route's stop positions [(lat, lon) or None, ...], kept beside
+        # the feed-shaped route so plausibility can follow the aircraft.
+        self.route_points = Cache()
         self.route_queue, self.owner_queue = {}, set()
+        self.route_misses = {}       # callsign -> (times left out, monotonic time to ask again)
         self.owner_failed = {}
-        self.route_next = 0.0        # monotonic time before which no routeset is asked
+        self.route_next = 0.0        # monotonic time before which no route question is asked
         self.route_trouble = None    # what the last failure was, so a run of them logs once
         self.lock = threading.Lock()
         if LOOKUPS:
@@ -196,10 +219,25 @@ class Lookups:
 
     def want_route(self, cs, lat, lon):
         with self.lock:
-            if cs not in self.routes and cs not in self.route_queue:
-                self.route_queue[cs] = (lat, lon)
-                while len(self.route_queue) > ROUTE_QUEUE_MAX:
-                    self.route_queue.pop(next(iter(self.route_queue)))
+            if cs in self.routes or cs in self.route_queue:
+                return
+            if not ROUTE_CALLSIGN.match(cs):
+                self.routes.put(cs, None)       # not an airline flight number: no route to find
+                return
+            self.route_queue[cs] = (lat, lon)
+            while len(self.route_queue) > ROUTE_QUEUE_MAX:
+                oldest = next(iter(self.route_queue))
+                del self.route_queue[oldest]
+                self.route_misses.pop(oldest, None)
+
+    def route_for(self, cs, lat, lon):
+        """The cached route for cs, its plausibility worked out for where the
+        aircraft is now; None while unknown or when there is none."""
+        r = self.routes.get(cs)
+        if r is None:
+            return None
+        plausible = route_plausible(self.route_points.get(cs), lat, lon)
+        return r if r.get("plausible") == plausible else dict(r, plausible=plausible)
 
     def want_owner(self, hex_):
         with self.lock:
@@ -234,31 +272,37 @@ class Lookups:
             return None
 
     def _route_trouble(self, kind, wait):
-        """Hold routeset questions for `wait` seconds; one journal line per run
+        """Hold route questions for `wait` seconds; one journal line per run
         of the same trouble, since every line costs card writes."""
         with self.lock:
             self.route_next = max(self.route_next, _mono() + wait)
             first = self.route_trouble != kind
             self.route_trouble = kind
         if first:
-            print(f"core: adsb.im routes {kind}; asking again in {int(wait)} s (logged once "
+            print(f"core: relay routes {kind}; asking again in {int(wait)} s (logged once "
                   "until it answers or fails another way)", flush=True)
 
     @staticmethod
     def _route(route):
-        """adsb.im's answer for one callsign, in the feed's shape: None unless
-        it names at least two airports."""
-        stops = [a for a in (route.get("_airports") or []) if isinstance(a, dict)]
+        """The relay's answer for one callsign, in the feed's shape, with the
+        stops' positions: (route, points), route None unless it names at
+        least two airports."""
+        stops = [a for a in ((route if isinstance(route, dict) else {}).get("stops") or [])
+                 if isinstance(a, dict)]
         if len(stops) < 2:
-            return None
-        out = []
+            return None, None
+        out, points = [], []
         for a in stops:
             code = a.get("iata") or a.get("icao") or None
-            out.append({"code": code, "city": a.get("location") or None, "name": a.get("name") or None})
-        return {"text": " → ".join(st["city"] or "?" for st in out),
-                "codes": " → ".join(st["code"] or "?" for st in out),
-                "stops": out,
-                "plausible": route.get("plausible") is not False}
+            out.append({"code": code, "city": a.get("city") or None, "name": a.get("name") or None})
+            lat, lon = a.get("lat"), a.get("lon")
+            ok = (isinstance(lat, (int, float)) and isinstance(lon, (int, float))
+                  and not isinstance(lat, bool) and not isinstance(lon, bool))
+            points.append((float(lat), float(lon)) if ok else None)
+        return ({"text": " → ".join(st["city"] or "?" for st in out),
+                 "codes": " → ".join(st["code"] or "?" for st in out),
+                 "stops": out,
+                 "plausible": True}, points)
 
     def _flush_routes(self):
         # The gap is claimed here, before the question goes, and under the
@@ -267,46 +311,72 @@ class Lookups:
         with self.lock:
             if not self.route_queue or _mono() < self.route_next:
                 return
-            self.route_next = _mono() + ROUTE_BATCH_S
-            batch = list(self.route_queue.items())[:ROUTE_BATCH_MAX]
-        body = json.dumps({"planes": [{"callsign": cs, "lat": lat, "lng": lon}
-                                      for cs, (lat, lon) in batch]}).encode()
-        req = urllib.request.Request(ROUTE_API, data=body, method="POST",
-                                     headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
+        if not relay_on():
+            return                       # no route source without the relay: the queue waits
+        with self.lock:
+            now = _mono()
+            if not self.route_queue or now < self.route_next:
+                return
+            batch = []
+            for cs, pos in self.route_queue.items():
+                miss = self.route_misses.get(cs)
+                if miss and now < miss[1]:
+                    continue             # left out lately: its turn comes later
+                batch.append((cs, pos))
+                if len(batch) >= ROUTE_BATCH_MAX:
+                    break
+            if not batch:
+                return
+            self.route_next = now + ROUTE_BATCH_S
+        body = json.dumps({"callsigns": [cs for cs, _ in batch]}).encode()
         try:
-            with urllib.request.urlopen(req, timeout=10) as r:
-                raw = r.read(ROUTE_READ_MAX + 1)
-            if len(raw) > ROUTE_READ_MAX:
-                raise ValueError("answer too long")
-            routes = json.loads(raw.decode("utf-8", "replace"))
-            if not isinstance(routes, list):
-                raise ValueError("answer not a list")
-        except urllib.error.HTTPError as e:
-            refused = e.code in (403, 429)
-            wait = self._retry_after(e.headers.get("Retry-After") if e.headers else None)
-            if wait is None:
-                wait = ROUTE_REFUSED_S if refused else ROUTE_FAILED_S
-            wait = min(max(wait, ROUTE_BATCH_S), ROUTE_RETRY_AFTER_MAX_S)
-            self._route_trouble(f"{'refused' if refused else 'failed'} ({e.code})", wait)
-            return   # the queue is kept and nothing cached: a refusal is not "no route"
+            status, raw, headers = heartbeat.relay_fetch("POST", RELAY_ROUTES_PATH, body, timeout=10,
+                                                         limit=ROUTE_READ_MAX, with_headers=True)
         except (OSError, ValueError, http.client.HTTPException) as e:
             # HTTPException too: an answer cut off mid-read (IncompleteRead)
             # is not an OSError, and would otherwise escape to the loop and
-            # log a line every 30 s instead of waiting like any failure.
+            # log a line every tick instead of waiting like any failure.
             self._route_trouble(f"failed ({type(e).__name__})", ROUTE_FAILED_S)
             return
-        found = {}
-        for route in routes:
-            if isinstance(route, dict) and route.get("callsign"):
-                found[route["callsign"]] = self._route(route)
+        routes = None
+        if status == 200 and len(raw) <= ROUTE_READ_MAX:
+            try:
+                routes = json.loads(raw.decode("utf-8", "replace")).get("routes")
+            except (ValueError, AttributeError):
+                routes = None
+        if not isinstance(routes, dict):
+            refused = status in (403, 429)
+            wait = self._retry_after(headers.get("Retry-After") if headers else None)
+            if wait is None:
+                wait = ROUTE_REFUSED_S if refused else ROUTE_FAILED_S
+            wait = min(max(wait, ROUTE_BATCH_S), ROUTE_RETRY_AFTER_MAX_S)
+            kind = f"{'refused' if refused else 'failed'} ({status})" if status != 200 else "failed (bad answer)"
+            if status == 403:
+                kind += ": the relay did not accept this radar's key"
+            self._route_trouble(kind, wait)
+            return   # the queue is kept and nothing cached: a refusal is not "no route"
         with self.lock:
             recovered = self.route_trouble is not None
             self.route_trouble = None
-            for cs, _ in batch:
-                self.routes.put(cs, found.get(cs))
+            for cs, (lat, lon) in batch:
+                if cs not in routes:
+                    # The relay couldn't look it up this time: ask again later,
+                    # from the back of the queue, waiting longer each miss.
+                    if cs in self.route_queue:
+                        self.route_queue[cs] = self.route_queue.pop(cs)
+                        misses = self.route_misses.get(cs, (0, 0.0))[0] + 1
+                        wait = min(ROUTE_BATCH_S * 2 ** (misses - 1), ROUTE_MISS_WAIT_MAX_S)
+                        self.route_misses[cs] = (misses, _mono() + wait)
+                    continue
+                route, points = self._route(routes[cs])
+                if route is not None:
+                    route["plausible"] = route_plausible(points, lat, lon)
+                self.routes.put(cs, route)
+                self.route_points.put(cs, points)
                 self.route_queue.pop(cs, None)
+                self.route_misses.pop(cs, None)
         if recovered:
-            print("core: adsb.im routes answering again", flush=True)
+            print("core: relay routes answering again", flush=True)
 
     @staticmethod
     def _owner_result(d):
@@ -364,6 +434,45 @@ def _nm(lat1, lon1, lat2, lon2):
     dl, dp = math.radians(lon2 - lon1), p2 - p1
     h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 3440.065 * 2 * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _nm_to_leg(lat, lon, a, b):
+    """Distance in nm from (lat, lon) to the great-circle segment a-b."""
+    R = 3440.065
+    d13 = _nm(a[0], a[1], lat, lon) / R
+    d12 = _nm(a[0], a[1], b[0], b[1]) / R
+    if d12 < 1e-9:
+        return d13 * R
+
+    def bearing(p, q):
+        p1, p2 = math.radians(p[0]), math.radians(q[0])
+        dl = math.radians(q[1] - p[1])
+        return math.atan2(math.sin(dl) * math.cos(p2),
+                          math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl))
+
+    dt = bearing(a, (lat, lon)) - bearing(a, b)
+    xt = math.asin(max(-1.0, min(1.0, math.sin(d13) * math.sin(dt))))
+    if math.cos(dt) < 0:                                    # behind the start
+        return d13 * R
+    at = math.acos(max(-1.0, min(1.0, math.cos(d13) / max(1e-12, math.cos(xt)))))
+    if at > d12:                                            # beyond the end
+        return _nm(b[0], b[1], lat, lon)
+    return abs(xt) * R
+
+
+def route_plausible(points, lat, lon):
+    """The plausibility rule (see ROUTE_NEAR_NM): True unless the aircraft is
+    far from every leg whose two ends have known positions."""
+    if (not points or not isinstance(lat, (int, float)) or not isinstance(lon, (int, float))
+            or isinstance(lat, bool) or isinstance(lon, bool)):
+        return True
+    legs = [(p, q) for p, q in zip(points, points[1:]) if p and q]
+    if not legs:
+        return True
+    for p, q in legs:
+        if _nm_to_leg(lat, lon, p, q) <= max(ROUTE_NEAR_NM, ROUTE_NEAR_SHARE * _nm(p[0], p[1], q[0], q[1])):
+            return True
+    return False
 
 
 class UatHeard:
@@ -791,7 +900,11 @@ class Feed:
             rare = {"kind": "first", "label": "Never seen here before", "operator": None}
         out["rare"] = rare
         cs = labels.real_callsign(flight)
-        out["route"] = self.lookups.routes.get(cs) if cs else None
+        route_for = getattr(self.lookups, "route_for", None)
+        if cs and route_for:
+            out["route"] = route_for(cs, a.get("lat"), a.get("lon"))
+        else:
+            out["route"] = self.lookups.routes.get(cs) if cs else None
         if cs and cs not in self.lookups.routes and isinstance(a.get("lat"), (int, float)):
             self.lookups.want_route(cs, a["lat"], a.get("lon"))
         out["owner"] = None

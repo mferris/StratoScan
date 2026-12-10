@@ -72,8 +72,8 @@
 <div class="card" id="cardAuth">
   <h2 id="authTitle">Sign in</h2>
   <div id="claimBits" class="hide">
-    <p class="note">This device has not been set up yet. Enter the code shown
-       on the radar's own screen, then choose a password for it.</p>
+    <p class="note">Not set up yet. Enter the code on the radar's screen,
+       then choose a password.</p>
     <label>Code on the screen</label>
     <input id="claimCode" autocomplete="off" autocapitalize="characters" placeholder="ABCD1234">
   </div>
@@ -96,17 +96,15 @@
     <input class="hide" id="psk" type="password" autocomplete="off">
     <button class="hide" id="joinBtn">Join network</button>
     <div class="msg" id="wifiMsg"></div>
-    <div class="note">Changing WiFi may briefly disconnect you. If this page stops
-      responding, rejoin your home network and open this address again — the
-      radar puts its old network back automatically if the new one doesn't work.</div>
+    <div class="note">Changing WiFi may briefly disconnect you; rejoin your network
+      and reopen this page. If the new network fails, the radar goes back to the old one.</div>
   </div>
 
   <!-- location -->
   <div class="card">
     <h2>Receiver location <span class="tick hide" id="tickLoc">✓</span></h2>
-    <p class="note">Where the antenna physically is. Used to center the radar.
-      Kept on the device; if you later publish a public page, the position it
-      shows is rounded to about half a mile.</p>
+    <p class="note">Where the antenna is, used to center the radar. It stays on the
+      device; a public page rounds it to about half a mile.</p>
     <!-- What is saved now, with the address it was picked from when there is
          one (#108, 2026-12-04). The address is shown in settings only: here,
          the radar's own gear page and the app, never on the map or the
@@ -137,10 +135,8 @@
     <div id="addrMode">
       <label>Address</label>
       <input id="addr" placeholder="street, town, country" autocapitalize="words">
-      <div class="note">Looked up via OpenStreetMap. The address is sent to
-        their geocoder and nowhere else; the position it returns stays on the
-        device, and so does the address you pick, which only these settings
-        show. Prefer not to? <a href="#" id="toCoords">Enter coordinates instead</a>.</div>
+      <div class="note">The address goes only to OpenStreetMap to look it up; the
+        result stays on the device. <a href="#" id="toCoords">Enter coordinates instead</a>.</div>
       <button id="addrBtn">Find address</button>
       <select id="addrSel" size="5" class="hide"></select>
     </div>
@@ -185,9 +181,8 @@
   <!-- name (roadmap 2.17) -->
   <div class="card">
     <h2>Name</h2>
-    <p class="note">What this radar is called on its screen and on paired phones, such as
-      "Raleigh" or "Mom's radar". Left blank, it's the home airport's city. Not shown on the
-      public page.</p>
+    <p class="note">Shown on its screen and paired phones, never on the public page.
+      Left blank, it's the home airport's city.</p>
     <input id="radarName" maxlength="32" placeholder="From the home airport">
     <button id="nameBtn">Save name</button>
     <div class="msg" id="nameMsg"></div>
@@ -196,17 +191,13 @@
   <!-- locale -->
   <div class="card">
     <h2>Time zone and region <span class="tick hide" id="tickLoc2">✓</span></h2>
-    <p class="note">Sets the clock the radar timestamps everything with, and the
-      WiFi regulatory region the radio is allowed to use. Both were fixed to the
-      United States before; a unit used anywhere else showed the wrong time on
-      every sighting.</p>
+    <p class="note">Sets the radar's clock and the WiFi region its radio may use.</p>
     <label>Time zone</label>
     <select id="tzSel"></select>
     <label><input type="checkbox" id="tzAll"> show all time zones</label>
     <label>WiFi region</label>
     <input id="wifiCc" maxlength="2" placeholder="NL" autocapitalize="characters" style="text-transform:uppercase">
-    <div class="note">The time zone applies immediately. The WiFi region is a
-      radio setting and only takes effect after the device restarts.</div>
+    <div class="note">The time zone applies now; the WiFi region after a restart.</div>
     <div class="note" id="localeNow"></div>
     <button id="localeBtn">Save time zone and region</button>
     <!-- The script has offered this restart since 2026-09-09 but the page
@@ -214,9 +205,8 @@
          nothing after that ran: the address search, updates, pairing and the
          rest (2026-12-04). -->
     <div id="rebootPrompt" class="hide">
-      <p class="note">The new WiFi region is saved. The radio keeps to the old one
-        until the radar restarts; nothing else waits on it, so restart now or
-        whenever suits you.</p>
+      <p class="note">The new WiFi region is saved. It takes effect when the radar
+        restarts, now or later.</p>
       <button class="sec" id="rebootNowBtn">Restart now</button>
     </div>
     <div class="msg" id="localeMsg"></div>
@@ -225,10 +215,8 @@
   <!-- software update -->
   <div class="card">
     <h2>Software update <span class="tick hide" id="tickOta">✓</span></h2>
-    <p class="note">Updates are signed. The device will refuse anything that is
-      not signed by the maintainer's key, and anything older than what it
-      already has. If a new version fails to start, the old one is put back
-      automatically — you do not have to be nearby.</p>
+    <p class="note">Only signed, newer updates install. If one fails to start, the
+      old version comes back by itself.</p>
     <div class="note" id="otaNow">Checking…</div>
     <button id="otaCheckBtn">Check for updates</button>
     <button id="otaApplyBtn" class="hide">Install update</button>
@@ -238,28 +226,22 @@
   <!-- feeding -->
   <div class="card">
     <h2>Share with FlightAware</h2>
-    <p class="note">Optional. Sends what this antenna hears to
-      <a href="https://www.flightaware.com/adsb/" target="_blank" rel="noopener">FlightAware</a>,
-      and in return gives you a free FlightAware Enterprise account (normally paid) for as
-      long as it keeps sharing. <b>It also shares this antenna's exact location with
-      FlightAware</b>, which they need to locate aircraft more precisely; you set it in your
-      own FlightAware account. By turning it on you agree to
-      <a href="https://www.flightaware.com/about/termsofuse" target="_blank" rel="noopener">FlightAware's terms</a>.
-      The radar on this device is unaffected either way.</p>
+    <p class="note">Optional: shares what this antenna hears, <b>and its exact location</b>, with
+      <a href="https://www.flightaware.com/adsb/" target="_blank" rel="noopener">FlightAware</a>
+      for a free Enterprise account while it shares. Turning it on accepts
+      <a href="https://www.flightaware.com/about/termsofuse" target="_blank" rel="noopener">FlightAware's terms</a>.</p>
     <label><input type="checkbox" id="faOn"> Share with FlightAware</label>
     <div class="note" id="faNow"></div>
     <div class="msg" id="faMsg"></div>
-    <p class="note" style="margin-top:14px">Flightradar24 offers a similar free plan to people who
-      share data. Their software is installed with their own instructions:
+    <p class="note" style="margin-top:14px">Flightradar24 has a similar plan, set up with their own steps:
       <a href="https://www.flightradar24.com/build-your-own" target="_blank" rel="noopener">flightradar24.com/build-your-own</a>.</p>
   </div>
 
   <!-- phone pairing (roadmap 2.3) -->
   <div class="card">
     <h2>Phone app</h2>
-    <p class="note">Pair the StratoScan iPhone app to get alerts from this radar: emergencies,
-      notable aircraft, helicopters and anything low overhead. Alerts say what flew by and
-      roughly how far away, <b>never</b> where this radar is.</p>
+    <p class="note">Pair the StratoScan iPhone app for alerts from this radar.
+      Alerts <b>never</b> say where this radar is.</p>
     <div id="pairList" class="note"></div>
     <button id="pairBtn">Pair this phone</button>
     <div id="pairCode" class="hide" style="text-align:center">
@@ -273,10 +255,8 @@
   <!-- fleet (roadmap 1.13) -->
   <div class="card">
     <h2>Fleet</h2>
-    <p class="note">A fleet is a group of radars looked after by one person, such as the family member
-      who gave you this one. Its administrator sees whether this radar is working (its software, receiver,
-      storage and temperature), its name, and how many people view its public page.
-      <b>Never</b> its location, your phones or your alerts. You can leave at any time.</p>
+    <p class="note">Radars looked after by one person, who sees this radar's name, health and
+      visitor count. <b>Never</b> its location, your phones or your alerts; leave any time.</p>
     <div id="fleetNow" class="note">Checking…</div>
     <div id="fleetJoin" class="hide">
       <label>Invite code</label>
@@ -290,22 +270,17 @@
   <!-- public page visitors (roadmap 1.12) -->
   <div class="card">
     <h2>Public page visitors</h2>
-    <p class="note">How many people look at this radar's public web address. Counts only: no
-      cookies, and nothing is kept that could identify anyone.</p>
+    <p class="note">How many people view this radar's public page. Counts only: no
+      cookies, nothing that identifies anyone.</p>
     <div id="visits" class="note">Loading…</div>
   </div>
 
   <!-- health reports -->
   <div class="card">
     <h2>Health reports</h2>
-    <p class="note">Optional. Every few hours the device sends the maintainer a short
-      health check (software version, whether the receiver is working, storage wear,
-      temperature, power dips) so a problem can be spotted and fixed without you having to notice it.
-      It <b>never</b> includes your location, your network, or what flew overhead.
-      With it on, the device also gets the public network's aircraft, flight routes and
-      aircraft owners through the StratoScan service, which fetches each once for every
-      radar instead of every radar asking the volunteer-run sources itself; it keeps nothing
-      about which radar asked. Turn it off any time.</p>
+    <p class="note">Optional. Every few hours, a short health check to the maintainer,
+      <b>never</b> your location, network or what flew overhead. While on, the radar also gets
+      network aircraft, routes and owners via the StratoScan service, which keeps nothing about who asked.</p>
     <label><input type="checkbox" id="healthOn"> Send health reports</label>
     <div class="note" id="healthNow"></div>
     <div class="msg" id="healthMsg"></div>
@@ -314,10 +289,8 @@
   <!-- remote -->
   <div class="card">
     <h2>Public web address <span class="tick hide" id="tickRem">✓</span></h2>
-    <p class="note">Optional. Uses <b>your own</b> Tailscale account, so the device
-      and its location stay under your control. Create a free account, generate an
-      auth key, and paste it here. Skip this to keep the radar on your home
-      network only.</p>
+    <p class="note">Optional, with <b>your own</b> free Tailscale account: paste an auth
+      key from it here, or skip to keep the radar on your home network only.</p>
     <!-- A given radar sets its own up (#48, 2026-12-05): what it is doing. -->
     <div class="msg" id="remAuto"></div>
     <!-- and its switch, once it is on (2026-12-05 review: the message said
@@ -348,13 +321,11 @@
     <h2>Reset</h2>
     <button class="sec" id="resetToggle">Show reset options</button>
     <div id="resetBits" class="hide">
-      <p class="note"><b>Reset settings</b> clears the location and home airport
-        but keeps this radar on your WiFi, so you can carry on using it.</p>
+      <p class="note"><b>Reset settings</b> clears the location and home airport;
+        WiFi stays.</p>
       <p class="note" style="margin-top:10px"><b>Erase everything</b> is for giving
-        the radar to someone else. It removes your WiFi, your Tailscale account,
-        your password, the receiver's location, and the flight history and
-        approach heatmap built up at this address. The radar then starts its own
-        setup network so the next person can claim it.</p>
+        the radar away. It removes WiFi, Tailscale, your password, the location,
+        and the flight history and heatmap, then starts setup for the next person.</p>
       <label>Your password</label><input id="rsPw" type="password" autocomplete="current-password">
       <label>Type <b id="rsWord">RESET</b> to confirm</label><input id="rsConfirm" autocapitalize="characters">
       <label><input type="checkbox" id="rsFull" style="width:auto"> Erase everything (giving it away)</label>

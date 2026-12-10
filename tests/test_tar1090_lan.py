@@ -101,7 +101,8 @@ check("'self'" in connect and "https://api.planespotters.net" in connect,
 check(all(s == "'self'" or s.startswith("https://") and "*" not in s for s in connect),
       "and only from named https hosts besides the radar: %s" % " ".join(connect))
 check(not any("adsb.im" in s or "adsb.lol" in s for s in connect),
-      "not the route lookup (tar1090 makes it over plain http on the radar's address)")
+      "not a route or network service (StratoScan's routes come only through its relay, #118)")
+check(not any("rainviewer" in s for s in connect), "not RainViewer, which no StratoScan page asks (#130)")
 check(not any("githubusercontent" in s or s in ("http:", "https:", "*") for s in connect),
       "not GitHub's raw files, or any host at all")
 check(policy.get("object-src") == ["'none'"] and policy.get("base-uri") == ["'none'"]

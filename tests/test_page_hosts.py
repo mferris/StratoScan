@@ -39,11 +39,13 @@ def check(ok, what):
 
 
 KNOWN = {
-    # asked by the page: map, weather, rain, lightning, fonts, photos
-    "tiles.openfreemap.org", "api.open-meteo.com", "api.rainviewer.com", "realearth.ssec.wisc.edu",
+    # asked by the page: map, weather, storm radar and its fallback (#130), fonts, photos
+    "tiles.openfreemap.org", "api.open-meteo.com",
+    "mapservices.weather.noaa.gov", "mesonet.agron.iastate.edu",
     "fonts.googleapis.com", "api.planespotters.net",
     # credited and linked to
-    "openfreemap.org", "www.openmaptiles.org", "www.openstreetmap.org", "protomaps.com", "www.rainviewer.com",
+    "openfreemap.org", "www.openmaptiles.org", "www.openstreetmap.org", "protomaps.com",
+    "www.weather.gov",
     "www.flightaware.com", "www.flightradar24.com",
     # not hosts at all: the SVG namespace, and the radar's own loopback listener
     "www.w3.org", "127.0.0.1",
@@ -52,6 +54,12 @@ for name, text in (("index.html", page), ("deploy/setup-ui.html", setup)):
     hosts = {h.lower() for h in re.findall(r"https?://([A-Za-z0-9.-]+\.[A-Za-z]{2,}|\d+\.\d+\.\d+\.\d+)", text)}
     unknown = sorted(hosts - KNOWN)
     check(hosts and not unknown, f"{name} names only known hosts" + (f" (not: {', '.join(unknown)})" if unknown else ""))
+
+# RainViewer (#130) and SSEC RealEarth's lightning (#132) are gone: neither page
+# names them, so neither is asked for anything.
+for name, text in (("index.html", page), ("deploy/setup-ui.html", setup)):
+    check("rainviewer" not in text.lower() and "realearth" not in text.lower() and "ssec.wisc" not in text.lower(),
+          f"{name} asks neither RainViewer nor SSEC RealEarth")
 
 check('href="https://www.flightradar24.com/build-your-own"' in setup and "stratoscan24" not in setup.lower(),
       "the setup page's Flightradar24 link goes to Flightradar24")

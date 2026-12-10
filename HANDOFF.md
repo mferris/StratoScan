@@ -156,7 +156,7 @@ London") when one's known. A few deliberate choices here, worth preserving:
   back to the airline's ICAO code not being in the table (rare); anything
   whose callsign doesn't match the airline-flight-number pattern at all
   (`/^[A-Z]{3}\d/`) gets "Private Aircraft" instead.
-- **Route data comes from `https://adsb.im/api/0/routeset`** — the same free,
+- **Route data came from `https://adsb.im/api/0/routeset`** at first — the same free,
   no-key API `tar1090` itself already uses on this Pi (confirmed by reading
   `planeObject_*.js`'s `routeDoLookup()` on the box). ADS-B itself carries no
   route info at all. Lookups are batched/cached/throttled in `index.html`
@@ -168,10 +168,12 @@ London") when one's known. A few deliberate choices here, worth preserving:
   check, but showing a route the API itself doubts felt worse than omitting
   it). Displays city names (`_airports[].location`) rather than IATA codes.
   *Since superseded:* the lookups moved to the unit's core feed (1.9), and
-  since 2026-12 (#118) they go to `http://adsb.im/api/0/routeset` (plain
-  http, a User-Agent naming the project's issues page, one POST per 30 s, as
-  adsb.im now requires); the map shows codes ("ATL → RDU") and the details
-  cities with codes.
+  since 2026-12 (#118) routes come only from the StratoScan relay's
+  `POST /v1/routes`, built from Virtual Radar Server's standing data (CC0),
+  which only the relay fetches; radars and phones send callsigns only, and
+  adsb.im is no longer asked. Whether a route is plausible is worked out on
+  the radar or phone from the aircraft's position. The map shows codes
+  ("ATL → RDU") and the details cities with codes.
 - **Aircraft type also has no field in `aircraft.json`** — readsb doesn't
   populate `t`/`desc` there. tar1090 solves this the same way it solves
   routes: a local same-origin database, this time already sitting on the Pi
@@ -498,8 +500,8 @@ photo — noticed by actually clicking around on GA traffic. Rather than
 always falling back to the generic silhouette, `tryStockPhoto()` now tries a
 representative photo of the aircraft *type* instead (any Cessna 172, not
 necessarily this exact tail), via Wikipedia/Wikimedia Commons — same
-free/no-key-required class of source as adsb.im's routes, RainViewer's
-radar, and Overpass's runways elsewhere in this file. `lookupStockPhoto()`
+free/no-key-required class of source as adsb.im's routes were then, the
+weather radar, and Overpass's runways elsewhere in this file. `lookupStockPhoto()`
 does an `opensearch` query against the plane's `typeLabel` (the same
 human-readable type string already shown elsewhere in the UI) to find a
 matching Wikipedia page, then the REST `page/summary` endpoint for its
@@ -1031,7 +1033,9 @@ and the detail panel. `tests/test_kiosk_core_only.py` pins all of this.
 inline block named by the SHA-256 of its exact bytes (computed from the
 page lighttpd serves, so every release's hash is right by construction;
 never `'unsafe-inline'` for scripts), the hosts the page talks to for
-tiles, fonts, weather, rain, lightning and places, `frame-ancestors 'none'`.
+tiles, fonts, weather, rain and places (rain from NOAA, or the Iowa
+Environmental Mesonet while NOAA fails, since #130; lightning removed in
+#132), `frame-ancestors 'none'`.
 It goes out as `Content-Security-Policy-Report-Only`: browsers report what
 they WOULD block to `POST /csp-report`, which the gateway counts by
 directive and host (bounded, nothing stored) and shows on its loopback

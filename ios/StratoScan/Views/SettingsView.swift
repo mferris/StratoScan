@@ -29,7 +29,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Alerts")
                     } footer: {
-                        Text("Alerts come from a StratoScan radar. It watches the sky all day and tells this phone what flew by: emergencies, notable aircraft, low passes, and aircraft coming your way. Pair with one above to turn them on.")
+                        Text("Alerts come from a StratoScan radar: emergencies, notable aircraft, low passes. Pair one above to turn them on.")
                     }
                 }
                 ThemeSection()
@@ -58,7 +58,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Radar view")
                 } footer: {
-                    Text("The app reads your radar at its home address on your WiFi, and through its public HTTPS page (the away address) from anywhere else. The away address is filled in by itself when a radar paired with this phone has one: turn on its public page in the radar's setup under Remote access. If the radar later gives a different one, it is offered here, and used only once you choose it. Alerts don't depend on either; they arrive wherever you are.")
+                    Text("Home: on your WiFi. Away: the radar's public page (setup › Remote access).")
                 }
 
                 Section {
@@ -71,13 +71,13 @@ struct SettingsView: View {
                 } header: {
                     Text("Public network")
                 } footer: {
-                    Text("One switch for everything the network adds. At home it fills in the aircraft your radar didn't hear, drawn half-filled with an outline so you can tell them from the ones it heard. Away from your radar, beyond its 20 nm, or with no radar at all, the view centers on you and shows the aircraft around you; the center button switches between that and your radar's view. Pan the map anywhere and it shows the network's aircraft there, within 250 nm of the middle. To ask for aircraft around a place the app sends that place rounded to about 5 km: to the StratoScan relay, which shares what the radars have fetched, while a radar is paired and the relay has them; otherwise to adsb.lol. When that place is you, that is the only thing about you that leaves the phone. Alerts and the logbook come from your radar only.")
+                    Text("Adds aircraft your radar didn't hear, and those around you. Sends your position or the map's center, rounded to about 5 km, to adsb.lol, through the StratoScan relay first when a radar is paired.")
                 }
 
                 Section {
                     Toggle("Airline marks", isOn: Binding(get: { AirlineLogos.enabled }, set: { AirlineLogos.enabled = $0 }))
                 } footer: {
-                    Text("Shows an airline's mark beside its name on labels, details and alerts. The marks are fetched from the airlines' own site icons through Google's and DuckDuckGo's icon services and kept on this phone; nothing about you is sent. An airline's mark is its trademark, used here only to say which airline it is. Off, the name alone is shown.")
+                    Text("Airline logos via Google and DuckDuckGo; nothing about you is sent. Logos are trademarks.")
                 }
 
                 Section {
@@ -147,7 +147,7 @@ struct SettingsView: View {
                 VStack(spacing: 6) {
                     Text("Point at the code on the radar's screen")
                         .font(.callout.weight(.semibold))
-                    Text("A radar already set up: tap ⚙ on its screen, then Phone & Watch › Pair a phone. A new radar shows its code on its first screen.")
+                    Text("Set up already: tap ⚙ › Phone & Watch › Pair a phone. A new radar shows the code on its first screen.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -219,29 +219,29 @@ private struct ThemeSection: View {
 }
 
 
-/// Weather on the map (#42), as on the radar's screen.
+/// Weather on the map (#42, #130), as on the radar's screen: NOAA's radar,
+/// in the US only.
 private struct WeatherSection: View {
     @AppStorage("stratoscan.storms") private var storms = true
-    @AppStorage("stratoscan.lightning") private var lightning = false
+    @AppStorage(WeatherRadar.sourceKey) private var source = WeatherRadar.Source.noaa.rawValue
 
     var body: some View {
         Section {
             Toggle(isOn: $storms) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rain and storms")
-                    Text("Weather radar under the aircraft, updated every few minutes (RainViewer)")
-                        .font(.caption).foregroundColor(.secondary)
-                }
-            }
-            Toggle(isOn: $lightning) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Lightning")
-                    Text("Recent strikes seen from satellite, in the Americas only (RealEarth, UW–Madison)")
+                    Text("NOAA weather radar under the aircraft, every 5 minutes")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }
         } header: {
             Text("Weather")
+        } footer: {
+            if storms && source == WeatherRadar.Source.outside.rawValue {
+                Text("Weather radar covers the US, so the map here has none.")
+            } else {
+                Text("Weather radar covers the US.")
+            }
         }
     }
 }

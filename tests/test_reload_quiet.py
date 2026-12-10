@@ -62,7 +62,6 @@ function advance(ms) { const end = now + ms; for (;;) { timers.sort((a, b) => a.
 let reloads = 0; const location = { reload: () => { reloads++; } };
 const store = new Map(); const sessionStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
 const listeners = {}; const window = { addEventListener: (e, f) => { listeners[e] = f; } };
-let lightningAlerted = false;
 const planes = new Map();
 """ + block + r"""
 const out = {};
@@ -81,11 +80,10 @@ advance(2000); out.capReleases = reloads === 1;
 // 4. the flags go across
 planes.set('a1b2c3', { alerted: true, rareAlerted: false, airportPhaseAlerted: 'landing' });
 planes.set('ffffff', { alerted: false });
-lightningAlerted = true;
 carryAlerts();
 const saved = JSON.parse(store.get(CARRIED_ALERTS_KEY));
 out.saved = saved.planes;
-out.lightning = saved.lightning;
+out.lightning = 'lightning' in saved;
 console.log(JSON.stringify(out));
 """
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
@@ -102,18 +100,18 @@ console.log(JSON.stringify(out));
           "an alert that never finishes holds it at most a minute")
     check(o.get("saved") == {"a1b2c3": {"alerted": True, "airportPhaseAlerted": "landing"}},
           "only aircraft with an alert already raised are carried, with just those flags")
-    check(o.get("lightning") is True, "so is the storm alert")
+    check(o.get("lightning") is False, "and no lightning flag, the lightning alert being gone (#132)")
 
     # and the reloaded side: a fresh page reads them back, once, and only if recent
     js2 = r"""
 let now = 0; const performance = { now: () => now }; function setTimeout() {}
 const location = { reload() {} }; const window = { addEventListener() {} };
-let lightningAlerted = false; const planes = new Map();
+const planes = new Map();
 const store = new Map(); const sessionStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
 store.set('stratoscan_carried_alerts_v1', JSON.stringify({ at: DATE_AT, planes: { a1b2c3: { alerted: true } }, lightning: true }));
 const Date = { now: () => 1_800_000_000_000 };
 """ + block + r"""
-console.log(JSON.stringify({ n: carriedAlerts.planes.size, a: (carriedAlerts.planes.get('a1b2c3') || {}).alerted === true, lightning: lightningAlerted, left: store.size }));
+console.log(JSON.stringify({ n: carriedAlerts.planes.size, a: (carriedAlerts.planes.get('a1b2c3') || {}).alerted === true, lightning: typeof lightningAlerted !== 'undefined', left: store.size }));
 """
     def run2(at):
         r2 = subprocess.run(["node", "-e", js2.replace("DATE_AT", str(at))], capture_output=True, text=True, timeout=30)
@@ -124,9 +122,10 @@ console.log(JSON.stringify({ n: carriedAlerts.planes.size, a: (carriedAlerts.pla
             return {}
     fresh = run2(1_800_000_000_000 - 60_000)
     stale = run2(1_800_000_000_000 - 11 * 60_000)
-    check(fresh.get("n") == 1 and fresh.get("a") and fresh.get("lightning") is True and fresh.get("left") == 0,
+    check(fresh.get("n") == 1 and fresh.get("a") and fresh.get("lightning") is False and fresh.get("left") == 0,
           "a page loaded a minute after the reload restores them, and clears the record")
-    check(stale.get("n") == 0 and stale.get("lightning") is False, "one loaded eleven minutes later starts fresh")
+    check(stale.get("n") == 0, "one loaded eleven minutes later starts fresh")
+    check(fresh.get("lightning") is False, "a record an older page left with a lightning flag is read without it")
 
 print("reload quiet checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)
