@@ -61,8 +61,9 @@
 // or "unconfigured" (no key set).
 //
 // COST. The free plan has 10 ms of CPU a request. FIA's body (~460 KB, 675
-// aircraft round RDU) is parsed once; the slim copy and the answer come from
-// the same objects. Measured in Node 2026-12-11; see README.md.
+// aircraft round RDU) is taken in whole or in a few big reads (readAnswer) and
+// parsed once; the slim copy and the answer come from the same objects.
+// Measured in Node and local workerd 2026-12-11; see README.md.
 import { verifyRequest, headerError, readCapped } from './auth.js';
 import {
   allow, memberUnit, cacheGet, cachePut, fetchOf, nmBetween, AC_FORMS, AC_HEX, DISC_MAX_AIRCRAFT, LIMITS, USER_AGENT,
@@ -108,6 +109,7 @@ export const MINUTE_SHARE = { strangers: 0.4, household: 0.6 };
 export const MINUTE_FROM = { addr: 6, net: 8 };
 export const USAGE_TTL_S = 86400;                 // after a day without a fetch, one is tried again
 export const BODY_MAX_BYTES = 6 * 1024 * 1024;
+const ANSWER_START_BYTES = 1024 * 1024;           // FIA's answers are 0.5-0.65 MB unpacked
 const USAGE_RECHECK_MS = 60_000;                  // how often other isolates' count is looked at
 const MEMORY_DISCS = 6;
 // fetchMs: FIA is waited on this long, body included. Less than the 10 s
@@ -411,21 +413,65 @@ function holdOff(env, ctx, seconds) {
   writeNote(env, ctx, 'aircraft-hold', { until: hold }, seconds);
 }
 
+// FIA's answer, parsed, or null when it is longer than `max` bytes. Taking
+// the body in was a quarter of a fresh fetch's CPU when it came 4 KB at a
+// time, as readCapped reads it (2026-12-11). A plain answer that says its
+// length is taken whole: the runtime holds a body to its Content-Length. A
+// compressed one says only its compressed length, so it is read into one
+// buffer in large pieces and stopped past `max` as the bytes arrive. Where a
+// stream cannot be read that way, readCapped reads it.
+async function readAnswer(res, max) {
+  const said = res.headers.get('Content-Length');
+  const coding = (res.headers.get('Content-Encoding') || 'identity').trim().toLowerCase();
+  if (said !== null && coding === 'identity') {
+    if (!(Number(said) <= max)) return null;
+    return JSON.parse(await res.text());
+  }
+  if (!res.body) return null;
+  let reader;
+  try { reader = res.body.getReader({ mode: 'byob' }); } catch {
+    const body = await readCapped(res, max);
+    return body && JSON.parse(dec.decode(body));
+  }
+  // One byte more than the cap, so that a body over it is seen to be.
+  let buf = new ArrayBuffer(Math.min(max + 1, ANSWER_START_BYTES)), n = 0;
+  for (;;) {
+    if (n === buf.byteLength) {
+      if (n > max) {
+        try { await reader.cancel(); } catch { /* gone anyway */ }
+        return null;
+      }
+      const more = new ArrayBuffer(Math.min(max + 1, n * 2));
+      new Uint8Array(more).set(new Uint8Array(buf, 0, n));
+      buf = more;
+    }
+    // Each read hands the buffer over and back: the next goes into the one returned.
+    const { done, value } = await reader.read(new Uint8Array(buf, n, buf.byteLength - n));
+    if (value) { buf = value.buffer; n += value.byteLength; }
+    if (done) break;
+  }
+  return n > max ? null : JSON.parse(dec.decode(new Uint8Array(buf, 0, n)));
+}
+
 // One disc from FIA: { at, ac }, remembered and cached, or null. Never throws,
 // and says nothing about why: an error could quote the request, key and all.
 async function askFia(env, ctx, name, disc) {
   let res = null;
   try {
     // Never followed elsewhere: a redirect would take the key with it.
+    // Uncompressed: the edge would otherwise ask for gzip itself, and a plain
+    // answer with its length costs less CPU to take in (measured 2026-12-11).
+    // A compressed one is still read, more slowly.
     res = await fetchOf(env)(`${FIA}/lat/${disc.lat}/lon/${disc.lon}/dist/${DISC_KM}`, {
-      headers: { 'X-Api-Key': keyOf(env), 'User-Agent': USER_AGENT, 'Accept': 'application/json' },
+      headers: {
+        'X-Api-Key': keyOf(env), 'User-Agent': USER_AGENT, 'Accept': 'application/json', 'Accept-Encoding': 'identity',
+      },
       redirect: 'manual',
       signal: AbortSignal.timeout(aircraftTune.fetchMs),
     });
     noteUsage(env, ctx, res.headers);
     if (res.status === 200) {
-      const body = await readCapped(res, BODY_MAX_BYTES);
-      const d = body && JSON.parse(dec.decode(body));
+      const d = await readAnswer(res, BODY_MAX_BYTES);
       if (d && Array.isArray(d.ac) && d.ac.length <= DISC_MAX_AIRCRAFT) {
         const copy = { at: Date.now(), ac: d.ac.map(slim).filter(Boolean) };
         remember(name, copy);

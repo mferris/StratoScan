@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import worker from '../src/index.js';
 import {
   gridCenter, discFor, placeOf, maxAgeOf, paceFloor, aheadOf, monthElapsed, forgetAircraft, aircraftTune, slim,
-  SOURCE, DISC_NM, DISC_KM, GRID_NM, GRID_SPACING_NM, KEEP_S, HOLD_S, HOLD_KEY_S, QUOTA_STOP, PROBE_S, AHEAD_MAX,
+  SOURCE, BODY_MAX_BYTES, DISC_NM, DISC_KM, GRID_NM, GRID_SPACING_NM, KEEP_S, HOLD_S, HOLD_KEY_S, QUOTA_STOP, PROBE_S, AHEAD_MAX,
 } from '../src/aircraft.js';
 import { LIMITS, nmBetween } from '../src/netcache.js';
 import { FETCH_BUDGET, MEMBER_BUDGET } from '../src/budget.js';
@@ -365,6 +365,50 @@ test('a copy older than two minutes is never served', async () => {
   e.answer = () => new Response('', { status: 500 });
   clock += KEEP_S + 1;
   assert.equal((await ask(e, u)).status, 503);
+});
+
+test('FIA\'s answer is read whole or in pieces, compressed or not, and never past its cap', async () => {
+  const text = JSON.stringify({ now: Date.now(), count: 1, total: 1, ac: [PLANE] });
+  const bytes = new TextEncoder().encode(text);
+  // A body in small pieces, as a stream with no length gives it.
+  const pieces = (total, fill, type = 'bytes') => new ReadableStream({
+    type,
+    start(c) {
+      for (let at = 0; at < total; at += 4096) c.enqueue(fill(at, Math.min(4096, total - at)));
+      c.close();
+    },
+  });
+  const said = { 'Content-Length': String(bytes.byteLength), ...usageHeaders() };
+  const zipped = { 'Content-Encoding': 'gzip', ...usageHeaders() };
+  const slice = (at, n) => bytes.slice(at, at + n);
+  const ok = [
+    () => new Response(text, { headers: said }),
+    () => new Response(pieces(bytes.byteLength, slice), { headers: zipped }),
+    () => new Response(pieces(bytes.byteLength, slice, undefined), { headers: usageHeaders() }),
+  ];
+  for (const answer of ok) {
+    forgetAircraft();
+    const e = envOf(answer), u = await member(e);
+    const r = await ask(e, u);
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).ac, [PLANE]);
+  }
+  const big = BODY_MAX_BYTES + 1;
+  // Valid JSON however long: an answer with no aircraft, then spaces.
+  const head = new TextEncoder().encode('{"ac":[]}');
+  const spaces = (at, n) => { const b = new Uint8Array(n).fill(0x20); if (at === 0) b.set(head); return b; };
+  const tooLong = [
+    () => new Response(pieces(big, spaces), { headers: { ...said, 'Content-Length': String(big) } }),
+    () => new Response(pieces(big, spaces), { headers: zipped }),
+    () => new Response(pieces(big, spaces), { headers: usageHeaders() }),
+    () => new Response(pieces(big, spaces, undefined), { headers: usageHeaders() }),
+  ];
+  for (const answer of tooLong) {
+    forgetAircraft();
+    clock += 1000;
+    const e = envOf(answer), u = await member(e);
+    assert.equal((await ask(e, u)).status, 503);
+  }
 });
 
 test('five a minute are left of FIA\'s own limit, whatever the plan', async () => {
