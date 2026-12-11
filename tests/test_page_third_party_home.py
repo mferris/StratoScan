@@ -122,11 +122,11 @@ src = "\n".join([
     line(r"^const REMOTE_TIMEOUT_MS = .*$"), line(r"^const ONLINE_STYLE_TIMEOUT_MS = .*$"),
     function("function timeLimit("), function("function drain("), function("function destinationPoint("),
     line(r"^const HOME_AREA_DEG = .*$"), function("function homeArea("),
-    re.search(r"^const STORM_NOAA_URL = .*?;$", code, re.M | re.S).group(0),
-    line(r"^const STORM_IEM_URL = .*$"), line(r"^const STORM_PERIOD_MS = .*$"),
+    line(r"^const STORM_IEM_URL = .*$"), re.search(r"^const STORM_NWS_URL = .*?;$", code, re.M | re.S).group(0), line(r"^const STORM_PERIOD_MS = .*$"),
     line(r"^const STORM_TILE_WAIT_MS = .*$"),
     re.search(r"^const STORM_COVERAGE = \[.*?^\];$", code, re.M | re.S).group(0),
-    function("function stormsCover("), line(r"^let stormBuilt = .*$"), line(r"^let stormFallbackUntil = .*$"),
+    function("function stormRegion("), function("function stormsCover("),
+    line(r"^const STORM_IEM_MAXZOOM = .*$"), line(r"^const STORM_NWS_MAXZOOM = .*$"), line(r"^const STORM_OPACITY = .*$"), line(r"^let stormBuilt = .*$"), line(r"^let stormFallbackUntil = .*$"),
     line(r"^let stormTiles = .*$"), function("function removeStorms("), function("function applyStormsVisibility("),
     function("function refreshStorms("), function("function armStormWait("),
     line(r"^const US_TIME_ZONES = .*$"), function("function useFahrenheit("),
@@ -184,8 +184,8 @@ async function everything(h) {
         o = {}
         print(r.stdout[-800:], r.stderr[-1500:])
     rdu = o.get("rdu") or []
-    check(any("mapservices.weather.noaa.gov" in u and "{bbox-epsg-3857}" in u for u in rdu),
-          "the storm radar asks NOAA by map tile, never by position")
+    check(any("mesonet.agron.iastate.edu" in u and "{z}/{x}/{y}" in u for u in rdu),
+          "the storm radar asks the Iowa Environmental Mesonet by map tile, never by position")
     check(not any("realearth" in u or "rainviewer" in u for u in rdu),
           "neither SSEC RealEarth nor RainViewer is asked anything (#130, #132)")
     check(any("api.open-meteo.com" in u and "latitude=35.90&longitude=-78.80" in u for u in rdu),

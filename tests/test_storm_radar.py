@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""The storm radar comes from NOAA, and lightning is gone (#130, #132; 2026-12-10).
+"""The storm radar is NOAA's NEXRAD via the Iowa Environmental Mesonet, and
+lightning is gone (#130, #132; 2026-12-10).
 
-The radar page draws the National Weather Service's base reflectivity mosaic
-from NOAA's map service, as WMS images one per map tile, with the current
-five-minute period in the address so a new picture comes every five
-minutes. Only when NOAA fails -- tiles refused with none arriving, or no tile
-at all for a while -- it draws the Iowa Environmental Mesonet's NEXRAD tiles
-for half an hour, credited while they show, then asks NOAA again. Outside the
-US's radars nothing is asked for and the setting says "Weather radar covers
-the US". RainViewer, SSEC RealEarth's lightning layer and the lightning
-alert are gone from the page, its settings and the public page's policies.
+The radar page draws IEM's n0q composite tiles from its five-minute /cache/
+endpoint, the five-minute period in its address (t=, as in the app: a
+rebuild lands just as the last period's tiles expire from the browser's
+cache, so without it the old picture could be served again), built again
+every five minutes, asked for to z10, at 0.75 opacity,
+always credited. When IEM fails -- tiles refused with none arriving, or no tile
+at all for a while -- it draws NOAA's National Weather Service base
+reflectivity WMS for half an hour, the five-minute period in its address,
+credited while it shows, then asks IEM again. Where a region is marked as
+outside IEM's composite, NWS draws there from the start. Outside the US's
+radars nothing is asked for and the setting says "Weather radar covers the
+US". RainViewer, SSEC RealEarth's lightning layer and the lightning alert are
+gone from the page, its settings and the public page's policies.
 
 The page's own storm code runs under node with a stand-in map and clock.
 
@@ -52,13 +57,15 @@ def block(pattern):
 
 
 # ---- what the page says --------------------------------------------------------
-noaa = block(r"^const STORM_NOAA_URL = .*?;$")
-check("https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer" in noaa
-      and all(p in noaa for p in ("service=WMS", "request=GetMap", "version=1.3.0", "layers=0", "crs=EPSG:3857",
-                                  "bbox={bbox-epsg-3857}", "width=256", "height=256", "format=image/png", "transparent=true")),
-      "the storm radar is NOAA's base reflectivity WMS, one image per map tile")
+nws = block(r"^const STORM_NWS_URL = .*?;$")
 check("const STORM_IEM_URL = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png';" in script,
-      "its fallback is the Iowa Environmental Mesonet's NEXRAD tiles")
+      "the storm radar is the Iowa Environmental Mesonet's NEXRAD n0q tiles, from its five-minute /cache/ endpoint")
+check("/c/tile.py" not in script and "-m05m" not in script,
+      "never its 14-day /c/ endpoint, nor an aged layer")
+check("https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer" in nws
+      and all(p in nws for p in ("service=WMS", "request=GetMap", "version=1.3.0", "layers=0", "crs=EPSG:3857",
+                                 "bbox={bbox-epsg-3857}", "width=256", "height=256", "format=image/png", "transparent=true")),
+      "its second source is NOAA's base reflectivity WMS, one image per map tile")
 check("setInterval(refreshStorms, STORM_CHECK_MS);" in script and "const STORM_PERIOD_MS = 5 * 60 * 1000;" in script,
       "the picture is renewed every five minutes")
 defaults = block(r"^const DEFAULT_ALERT_SETTINGS = \{.*?\};$")
@@ -67,7 +74,7 @@ check("storms: true" in defaults and "lightning" not in defaults,
 check("delete saved.lightning;" in script and "delete saved.lightningAlert;" in script,
       "a radar's stored lightning settings are dropped as they are read")
 row = next((l for l in script.splitlines() if "key: 'storms'" in l), "")
-check("available: () => stormsCover(home)" in row and "unavailableNote: 'Weather radar covers the US'" in row
+check("Iowa Environmental Mesonet" in row and "available: () => stormsCover(home)" in row and "unavailableNote: 'Weather radar covers the US'" in row
       and "RainViewer" not in row, "outside the US the setting is grayed and says the weather radar covers the US")
 check(not re.search(r"lightning", script.replace("delete saved.lightning", "").replace("lightning probe (removed since, #132)", "")
                     .replace("The lightning overlay and alert are gone (#132)", ""), re.I),
@@ -82,7 +89,7 @@ csp = "".join(re.findall(r'"([^"]*)"', m.group(1))) if m else ""
 connect = re.search(r"connect-src ([^\"]*?)(?=media-src|$)", csp)
 connect = connect.group(1) if connect else ""
 check("https://mapservices.weather.noaa.gov" in connect and "https://mesonet.agron.iastate.edu" in connect,
-      "the public page may fetch NOAA's radar and its fallback (MapLibre fetches tiles)")
+      "the public page may fetch IEM's radar tiles and NOAA's (MapLibre fetches tiles)")
 check("rainviewer" not in csp.lower() and "realearth" not in csp.lower(), "and neither RainViewer nor SSEC RealEarth")
 t = re.search(r"TAR1090_CSP_DIRECTIVES = \((.*?)\n\)", gateway, re.S)
 check(t and "rainviewer" not in t.group(1).lower(), "tar1090's public policy no longer lets it ask RainViewer")
@@ -90,10 +97,12 @@ check("https://api.rainviewer.com" not in tar1090_conf, "nor does its policy at 
 
 # ---- the page's storm code, run ------------------------------------------------
 src = "\n".join([
-    noaa, block(r"^const STORM_IEM_URL = .*?$"), block(r"^const STORM_PERIOD_MS = .*?$"),
+    block(r"^const STORM_IEM_URL = .*?$"), nws, block(r"^const STORM_PERIOD_MS = .*?$"),
     block(r"^const STORM_CHECK_MS = .*?$"), block(r"^const STORM_TILE_WAIT_MS = .*?$"),
     block(r"^const STORM_TILE_ERRORS = .*?$"), block(r"^const STORM_FALLBACK_MS = .*?$"),
-    block(r"^const STORM_COVERAGE = \[.*?^\];$"), function("function stormsCover("),
+    block(r"^const STORM_OPACITY = .*?$"),
+    block(r"^const STORM_COVERAGE = \[.*?^\];$"), function("function stormRegion("), function("function stormsCover("),
+    block(r"^const STORM_IEM_MAXZOOM = .*?$"), block(r"^const STORM_NWS_MAXZOOM = .*?$"),
     block(r"^let stormBuilt = .*?$"), block(r"^let stormFallbackUntil = .*?$"), block(r"^let stormTiles = .*?$"),
     function("function removeStorms("), function("function applyStormsVisibility("), function("function refreshStorms("),
     function("function armStormWait("), function("function stormFallBack("), function("function watchStormTiles("),
@@ -133,24 +142,24 @@ const now = () => ({ ids: [...sources.keys()], url: [...sources.values()].map(s 
                      layer: layers.has('storms') ? layers.get('storms').source : null,
                      credit: [...sources.keys()].flatMap(id => (MAP_CREDITS[id] || []).map(c => c[0])) });
 const out = {};
-refreshStorms(); out.first = now(); out.firstMax = sources.get('storms').maxzoom;
+refreshStorms(); out.first = now(); out.firstMax = sources.get('storms').maxzoom; out.opacity = layers.get('storms').paint['raster-opacity'];
 fire('sourcedata', { tile: {}, sourceId: 'storms' });
 const b1 = builds; advance(60 * 1000); refreshStorms(); out.sameMinute = builds === b1;
-advance(4 * 60 * 1000); refreshStorms(); out.later = now();
-// NOAA refuses: three tile errors, none arriving
+advance(4 * 60 * 1000); refreshStorms(); out.later = now(); out.rebuilt = builds !== b1;
+// IEM refuses: three tile errors, none arriving
 fire('error', { sourceId: 'storms' }); fire('error', { sourceId: 'storms' }); out.twoErrors = now().ids;
-fire('error', { sourceId: 'storms' }); out.fallback = now();
+fire('error', { sourceId: 'storms' }); out.fallback = now(); out.fallbackMax = (sources.get('storms-nws') || {}).maxzoom;
 advance(10 * 60 * 1000); refreshStorms(); out.stillFallback = now().ids;
-advance(21 * 60 * 1000); refreshStorms(); out.backToNoaa = now().ids;
-// NOAA silent: no tile and no error in the wait
+advance(21 * 60 * 1000); refreshStorms(); out.backToIem = now().ids;
+// IEM silent: no tile and no error in the wait
 advance(46 * 1000); out.silentFallback = now().ids;
-// a working NOAA with a refused tile or three stays
+// a working IEM with a refused tile or three stays
 advance(31 * 60 * 1000); refreshStorms(); fire('sourcedata', { tile: {}, sourceId: 'storms' });
 fire('error', { sourceId: 'storms' }); fire('error', { sourceId: 'storms' }); fire('error', { sourceId: 'storms' });
 advance(46 * 1000); out.workingStays = now().ids;
 // a hidden tab asks for no tiles, so silence there is not a failure
 advance(5 * 60 * 1000); document.visibilityState = 'hidden'; refreshStorms(); advance(3 * 60 * 1000); out.hiddenStays = now().ids;
-// the screen wakes just before the hidden wait comes round: NOAA gets a full
+// the screen wakes just before the hidden wait comes round: IEM gets a full
 // wait of visible time for its first tile, not the seconds left on the clock
 removeStorms(); refreshStorms(); advance(44 * 1000); turn('visible');
 advance(2 * 1000); out.wakeStays = now().ids;
@@ -167,6 +176,13 @@ out.cover = Object.fromEntries(Object.entries({
   guam: [13.48, 144.80], seattle: [47.45, -122.31], london: [51.47, -0.45], tokyo: [35.55, 139.78], sydney: [-33.94, 151.18],
 }).map(([k, [lat, lon]]) => [k, stormsCover({ lat, lon })]));
 out.noHome = stormsCover(null);
+// a region marked outside IEM's composite: NWS draws there from the start, and
+// nothing waits to fall back from it
+const hawaii = STORM_COVERAGE.find(r => r[0] === 18); hawaii[4] = false;
+home = { lat: 21.32, lon: -157.92 }; removeStorms(); refreshStorms(); out.nwsOnly = now();
+advance(46 * 1000); fire('error', { sourceId: 'storms-nws' }); fire('error', { sourceId: 'storms-nws' }); fire('error', { sourceId: 'storms-nws' });
+out.nwsOnlyStays = now().ids; out.nwsOnlyFallback = stormFallbackUntil;
+hawaii[4] = true; home = { lat: 35.8776, lon: -78.7875 }; removeStorms(); refreshStorms(); out.iemAgain = now().ids;
 home = { lat: 51.47, lon: -0.4543 }; removeStorms(); const b3 = builds; refreshStorms(); applyStormsVisibility();
 out.londonAsks = builds !== b3;
 out.visListener = visHandlers.length === 1;
@@ -181,32 +197,42 @@ console.log(JSON.stringify(out));
         print(r.stdout[-800:], r.stderr[-1500:])
     first = o.get("first") or {}
     period0 = 1_800_000_000_000 // (5 * 60 * 1000)
-    check(first.get("ids") == ["storms"] and first.get("layer") == "storms"
-          and (first.get("url") or "").startswith("https://mapservices.weather.noaa.gov/")
-          and (first.get("url") or "").endswith("&t=%d" % period0),
-          "it draws NOAA's radar, the five-minute period in the address")
-    check(first.get("credit") == ["Weather radar: NOAA National Weather Service"], "credited to the National Weather Service")
-    check(o.get("firstMax") == 8, "asked for no closer than z8 (MapLibre stretches those)")
+    iem = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png"
+    iem_credit = "Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet"
+    check(first.get("ids") == ["storms"] and first.get("layer") == "storms" and first.get("url") == iem + "?t=%d" % period0,
+          "it draws IEM's NEXRAD tiles, the five-minute period in the address")
+    check(first.get("credit") == [iem_credit], "credited to NOAA NEXRAD via the Iowa Environmental Mesonet")
+    check(o.get("firstMax") == 10, "asked for no closer than z10 (MapLibre stretches those)")
+    check(o.get("opacity") == 0.75, "drawn at 0.75 opacity")
     check(o.get("sameMinute") is True, "within a period nothing is asked again")
     later = o.get("later") or {}
-    check((later.get("url") or "").endswith("&t=%d" % (period0 + 1)), "a new period builds it again with the next picture")
+    check(o.get("rebuilt") is True and later.get("url") == iem + "?t=%d" % (period0 + 1),
+          "a new period builds it again with the next picture, never one the browser cached last period")
     check(o.get("twoErrors") == ["storms"], "a refused tile or two is not yet a failure")
     fb = o.get("fallback") or {}
-    check(fb.get("ids") == ["storms-iem"] and fb.get("layer") == "storms-iem"
-          and (fb.get("url") or "").startswith("https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/")
-          and "noaa" not in (fb.get("url") or ""),
-          "NOAA refusing its tiles brings the Iowa Environmental Mesonet's in their place")
-    check(fb.get("credit") == ["Weather radar: NOAA National Weather Service", "Iowa Environmental Mesonet"],
-          "credited to both while the fallback draws")
-    check(o.get("stillFallback") == ["storms-iem"] and o.get("backToNoaa") == ["storms"],
-          "for half an hour, and then NOAA is asked again")
-    check(o.get("silentFallback") == ["storms-iem"], "NOAA giving no tile at all in the wait is a failure too")
-    check(o.get("workingStays") == ["storms"], "a NOAA that is sending tiles is kept, a refused one or three aside")
-    check(o.get("hiddenStays") == ["storms"], "a hidden tab's silence is not taken for NOAA's")
+    check(fb.get("ids") == ["storms-nws"] and fb.get("layer") == "storms-nws"
+          and (fb.get("url") or "").startswith("https://mapservices.weather.noaa.gov/")
+          and "{bbox-epsg-3857}" in (fb.get("url") or "")
+          and (fb.get("url") or "").endswith("&t=%d" % (period0 + 1)),
+          "IEM refusing its tiles brings NOAA's National Weather Service WMS, the five-minute period in its address")
+    check(o.get("fallbackMax") == 8, "NWS's images, rendered to order, are asked for no closer than z8")
+    check(fb.get("credit") == [iem_credit, "NOAA National Weather Service"],
+          "credited to IEM and to the National Weather Service while NWS draws")
+    check(o.get("stillFallback") == ["storms-nws"] and o.get("backToIem") == ["storms"],
+          "for half an hour, and then IEM is asked again")
+    check(o.get("silentFallback") == ["storms-nws"], "IEM giving no tile at all in the wait is a failure too")
+    check(o.get("workingStays") == ["storms"], "an IEM that is sending tiles is kept, a refused one or three aside")
+    check(o.get("hiddenStays") == ["storms"], "a hidden tab's silence is not taken for IEM's")
     check(o.get("visListener") is True, "the page's visibilitychange listener is under test")
     check(o.get("wakeStays") == ["storms"] and o.get("wakeWaitFull") == ["storms"],
-          "a screen waking just before the wait comes round gives NOAA a full wait of visible time")
-    check(o.get("wakeThenSilent") == ["storms-iem"], "and silence through that whole wait still falls back")
+          "a screen waking just before the wait comes round gives IEM a full wait of visible time")
+    check(o.get("wakeThenSilent") == ["storms-nws"], "and silence through that whole wait still falls back")
+    nws_only = o.get("nwsOnly") or {}
+    check(nws_only.get("ids") == ["storms-nws"] and (nws_only.get("url") or "").startswith("https://mapservices.weather.noaa.gov/"),
+          "where IEM's composite does not reach, NWS draws from the start")
+    check(o.get("nwsOnlyStays") == ["storms-nws"] and o.get("nwsOnlyFallback") == 0,
+          "and with nothing to fall back to, its silence or refusals change nothing")
+    check(o.get("iemAgain") == ["storms"], "IEM draws again in a region it covers")
     check(o.get("off") == [] and o.get("offAsks") is False, "switched off, nothing is on the map and nothing is asked")
     check(o.get("onAgain") == ["storms"], "switched back on, it is built again at once")
     cover = o.get("cover") or {}

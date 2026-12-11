@@ -89,10 +89,14 @@ check("maplibregl.Popup" not in html and "setHTML(" not in html, "the page has n
 check("function renderMapCredits()" in html and "innerHTML" not in html.split("function renderMapCredits()")[1].split("\n}\n")[0],
       "the page draws the credits itself, without innerHTML")
 credits = html.split("const MAP_CREDITS = {")[1].split("\n};")[0]
-for src in ("openmaptiles", "offline", "storms", "'storms-iem'"):
+for src in ("openmaptiles", "offline", "storms", "'storms-nws'"):
     check(f"  {src}: [[" in credits, f"the {src} source keeps its credit")
-check("Weather radar: NOAA National Weather Service" in credits and "Iowa Environmental Mesonet" in credits.split("'storms-iem'")[1],
-      "the storm radar credits NOAA, and the Iowa Environmental Mesonet while its fallback draws (#130)")
+iem_credit = "Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet"
+storms_credit = credits.split("  storms: ")[1].split("\n")[0] if "  storms: " in credits else ""
+nws_credit = credits.split("'storms-nws'")[1] if "'storms-nws'" in credits else ""
+check(iem_credit in storms_credit and iem_credit in nws_credit and "NOAA National Weather Service" in nws_credit
+      and "National Weather Service" not in storms_credit,
+      "the storm radar always credits NOAA NEXRAD via the Iowa Environmental Mesonet, and the National Weather Service while it draws (#130)")
 check("lightning" not in credits and "RainViewer" not in credits and "RealEarth" not in credits,
       "RainViewer and the lightning layer are credited nowhere, being gone (#130, #132)")
 

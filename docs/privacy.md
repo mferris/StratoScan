@@ -95,12 +95,12 @@ turn on:
   they see an IP address and the area or aircraft being looked up. The
   area is the radar's location rounded to about 5 km (0.05°), never the
   location itself. The weather radar (in the US only, since #130) is map
-  tiles from NOAA's National Weather Service, which see the area the map
-  shows, in tiles many kilometers across; only while NOAA's service fails do
-  the same tiles come from the Iowa Environmental Mesonet (Iowa State
-  University) instead. The app also asks NOAA for one tile about 600 km
-  across round the map's center every 5 minutes, to tell whether NOAA is
-  answering. Nothing asks for lightning any more (#132). The radar's own
+  tiles of NOAA's NEXRAD radar from the Iowa Environmental Mesonet (Iowa
+  State University), which sees the area the map shows, in tiles many
+  kilometers across; only while IEM's tiles fail do they come from NOAA's
+  National Weather Service instead. The app also asks IEM for one tile about
+  600 km across round the map's center every 5 minutes, to tell whether IEM
+  is answering. Nothing asks for lightning any more (#132). The radar's own
   screen and browsers at home load the page's two typefaces from Google Fonts, which sees their IP address; the public
   page doesn't load them, and tells the services it uses nothing about the
   page that asked (no referrer).

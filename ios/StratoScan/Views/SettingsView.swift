@@ -219,18 +219,18 @@ private struct ThemeSection: View {
 }
 
 
-/// Weather on the map (#42, #130), as on the radar's screen: NOAA's radar,
-/// in the US only.
+/// Weather on the map (#42, #130), as on the radar's screen: NOAA's NEXRAD
+/// radar through the Iowa Environmental Mesonet, in the US only.
 private struct WeatherSection: View {
     @AppStorage("stratoscan.storms") private var storms = true
-    @AppStorage(WeatherRadar.sourceKey) private var source = WeatherRadar.Source.noaa.rawValue
+    @AppStorage(WeatherRadar.sourceKey) private var source = WeatherRadar.Source.iem.rawValue
 
     var body: some View {
         Section {
             Toggle(isOn: $storms) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rain and storms")
-                    Text("NOAA weather radar under the aircraft, every 5 minutes")
+                    Text("NOAA NEXRAD radar under the aircraft, every 5 minutes")
                         .font(.caption).foregroundColor(.secondary)
                 }
             }

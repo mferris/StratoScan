@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""The app's weather comes from NOAA, and its lightning is gone (#130, #132).
+"""The app's weather is NOAA's NEXRAD via IEM, and its lightning is gone (#130, #132).
 
-The owner chose NOAA for the weather radar: the National Weather Service's
-base reflectivity, drawn by its WMS for each map tile's own EPSG:3857 box,
-fresh every 5 minutes. Only while NOAA's service fails does the map use the
-Iowa Environmental Mesonet's NEXRAD tiles (also NOAA data). The radar covers
-the US (the lower 48, Alaska, Hawaii, Puerto Rico, Guam); elsewhere there is
-no weather layer and Settings says the radar covers the US. RainViewer is gone,
+The owner chose the Iowa Environmental Mesonet's NEXRAD n0q composite tiles
+as the weather radar's main source (the sharpest picture, classic radar
+colors), fresh every 5 minutes, at 0.75 opacity, native to zoom 10. Only
+while IEM's tiles fail does the map use the National Weather Service's base
+reflectivity WMS, drawn for each map tile's own EPSG:3857 box, for 30 minutes
+before IEM is asked again. The radar covers the US (the lower 48, Alaska,
+Hawaii, Puerto Rico, Guam; IEM's tiles had echoes in all of them); elsewhere
+there is no weather layer and Settings says the radar covers the US. RainViewer is gone,
 and so is lightning, with no switch left: the app asks neither
 rainviewer.com nor realearth.ssec.wisc.edu for anything.
 
@@ -46,47 +48,68 @@ for name in ("Info.plist",):
         check("rainviewer" not in t and "realearth" not in t, "nothing in %s" % p.relative_to(ROOT))
 
 mapbg = swift[ROOT / "ios/StratoScan/Views/MapBackgroundView.swift"]
-noaa = re.search(r'static let noaaTiles = "([^"]+)"', mapbg)
-check(noaa is not None, "the map has NOAA's tile URL")
-if noaa:
-    u = noaa.group(1)
+iem = re.search(r'static let iemTiles = "([^"]+)"', mapbg)
+check(iem is not None and iem.group(1) == "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png",
+      "IEM's NEXRAD n0q tiles from the 5-minute cache, as the main source")
+check("/c/tile.py" not in mapbg and "-m05m" not in mapbg, "never IEM's 14-day /c/ cache or its delayed layers")
+nws = re.search(r'static let nwsTiles = "([^"]+)"', mapbg)
+check(nws is not None, "the map has NWS's tile URL")
+if nws:
+    u = nws.group(1)
     check(u.startswith("https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer?"),
-          "NOAA's base reflectivity WMS")
+          "NWS's base reflectivity WMS as the fallback")
     for part in ("service=WMS", "request=GetMap", "version=1.3.0", "layers=0", "crs=EPSG:3857",
                  "bbox={bbox-epsg-3857}", "width=256", "height=256", "format=image/png", "transparent=true"):
         check(part in u, "  with " + part)
-iem = re.search(r'static let iemTiles = "([^"]+)"', mapbg)
-check(iem is not None and iem.group(1) == "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png",
-      "IEM's NEXRAD tiles as the fallback")
+check("static let iemMaxZoom = 10.0" in mapbg, "IEM's tiles native to zoom 10, stretched beyond")
+check("static let stormOpacity = 0.75" in mapbg and "0.65" not in mapbg, "the layer at 0.75 opacity")
+check(".maximumZoomLevel: maxZoom" in mapbg and "useIEM ? Self.iemMaxZoom : Self.nwsMaxZoom" in mapbg,
+      "each source with its own maximum zoom")
+apply = mapbg[mapbg.index("private func applyWeather()"):mapbg.index("private func refreshStorms(")]
 refresh = mapbg[mapbg.index("private func refreshStorms("):]
 refresh = refresh[:refresh.index("\n        }\n") + 10]
-check("WeatherRadar.noaaAnswers" in refresh and "useNOAA ?" in refresh,
-      "IEM only when NOAA does not answer")
-check('&t=\\(bucket)' in refresh and '?t=\\(bucket)' in refresh, "a fresh t for each 5-minute bucket, both sources")
+check("WeatherRadar.iemAnswers" in refresh and "useIEM ?" in refresh and "askIEM ?" in refresh,
+      "NWS only when IEM does not answer")
+check("let askIEM = bucket >= nwsUntilBucket" in apply
+      and "self.nwsUntilBucket = bucket + WeatherRadar.fallbackBuckets" in refresh
+      and "static let fallbackBuckets = 6" in mapbg,
+      "after IEM fails, NWS draws for 30 minutes before IEM is asked again")
+hold = refresh.find("self.nwsUntilBucket = bucket +")
+away = refresh.find("UIApplication.shared.applicationState != .active")
+check(0 <= away < hold and "self.stormsCheckedBucket = -1" in refresh[away:hold],
+      "a check cut off by the app leaving the screen is asked again, not taken for IEM failing")
+check('?t=\\(bucket)' in refresh and '&t=\\(bucket)' in refresh, "a fresh t for each 5-minute bucket, both sources")
 check("Int(now.timeIntervalSince1970) / 300" in mapbg, "the bucket is 5 minutes")
-apply = mapbg[mapbg.index("private func applyWeather()"):mapbg.index("private func refreshStorms(")]
 check("WeatherRadar.covers(" in apply and 'remove("storms"' in apply and ".outside" in apply,
       "outside the US the layer is removed and the source marked outside")
-answers = mapbg[mapbg.index("static func noaaAnswers("):]
+answers = mapbg[mapbg.index("static func iemAnswers("):]
 answers = answers[:answers.index("\n    }\n")]
-check("statusCode == 200" in answers and 'hasPrefix("image/")' in answers and "URLSession.bounded" in answers,
-      "NOAA counts as answering only with a picture, and the question has a time limit")
+check("statusCode == 200" in answers and 'hasPrefix("image/")' in answers and "URLSession.bounded" in answers
+      and "Coordinator.iemTiles" in answers,
+      "IEM counts as answering only with a picture, and the question has a time limit")
+check('case iem, nws = "noaa", outside' in mapbg, "the sources: IEM, NWS, or outside")
 
 content = swift[ROOT / "ios/StratoScan/Views/ContentView.swift"]
 check('@AppStorage("stratoscan.storms") private var showStorms = true' in content, "storms keep their switch, on by default")
-check("NOAA NATIONAL WEATHER SERVICE" in content and "IOWA ENVIRONMENTAL MESONET" in content,
-      "the map credits NOAA, and IEM while its tiles show")
+check("WeatherRadar.Source.iem.rawValue" in content, "IEM is the source until the map says otherwise")
+credit = content[content.index("private var mapCredit"):]
+credit = credit[:credit.index("return Button")]
+check(credit.count('"RADAR: IOWA ENVIRONMENTAL MESONET (NWS NEXRAD)"') == 2
+      and credit.count('"RADAR: NOAA NATIONAL WEATHER SERVICE"') == 1
+      and credit.index("case .nws:") < credit.index("NOAA NATIONAL WEATHER SERVICE"),
+      "the map credits IEM whenever the radar shows, and NWS too while NWS draws")
 settings = swift[ROOT / "ios/StratoScan/Views/SettingsView.swift"]
 check('@AppStorage("stratoscan.storms") private var storms = true' in settings, "Settings keeps the storms switch")
 check("Weather radar covers the US" in settings, "Settings says the radar covers the US")
 credits = swift[ROOT / "ios/StratoScan/Views/CreditsView.swift"]
-check("Weather radar: NOAA National Weather Service" in credits and "Iowa Environmental Mesonet" in credits,
-      "Credits name NOAA and IEM")
+check("Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet" in credits
+      and "Weather radar while IEM's tiles fail: NOAA National Weather Service" in credits,
+      "Credits name IEM as the main source and NWS as the fallback")
 
 # ---- the docs ---------------------------------------------------------------
 for doc in ("README.md", "docs/privacy.md", "THIRD_PARTY_NOTICES.md"):
     t = (ROOT / doc).read_text()
-    check("NOAA" in t, doc + " names NOAA")
+    check("NOAA" in t and "Iowa Environmental Mesonet" in t, doc + " names NOAA and the Iowa Environmental Mesonet")
     low = t.lower()
     check("realearth" not in low and "rainviewer.com" not in low,
           doc + " no longer lists RainViewer or RealEarth as sources")

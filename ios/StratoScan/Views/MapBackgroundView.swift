@@ -20,8 +20,8 @@ struct MapBackgroundView: UIViewRepresentable {
     let runwayGeoJSON: Data?
     /// The theme: its place-name colors (dark-on-light for Daylight).
     var palette: Palette = .classic
-    /// Weather (#42, #130), as on the radar's screen: the National Weather
-    /// Service's precipitation radar (on by default), in the US only.
+    /// Weather (#42, #130), as on the radar's screen: NOAA's NEXRAD radar
+    /// through the Iowa Environmental Mesonet (on by default), in the US only.
     var showStorms = true
 
     private static let styleURL = URL(string: "https://tiles.openfreemap.org/styles/liberty")!
@@ -77,16 +77,29 @@ struct MapBackgroundView: UIViewRepresentable {
             if styleLoaded, let style = map?.style { recolorLabels(style) }
         }
 
-        // ---- weather (#42, #130): NOAA's radar, as on the radar's screen -----
-        /// The National Weather Service's base reflectivity, drawn by its WMS
-        /// for each tile's own EPSG:3857 box (MapLibre fills `{bbox-epsg-3857}`).
-        static let noaaTiles = "https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true"
-        /// Used only while NOAA's service fails: the Iowa Environmental
-        /// Mesonet's NEXRAD tiles (also NOAA data, public domain).
+        // ---- weather (#42, #130): NOAA's NEXRAD radar, as on the radar's screen
+        /// The main source: the Iowa Environmental Mesonet's NEXRAD n0q
+        /// composite (NOAA data, public domain), the sharpest picture with the
+        /// classic radar colors. Its `/cache/` tiles carry a 5-minute
+        /// max-age; the mosaic is redrawn every 5 minutes.
         static let iemTiles = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png"
+        /// The n0q composite is about 1 km a pixel, so past zoom 10 the map
+        /// stretches IEM's tiles rather than asking for more.
+        static let iemMaxZoom = 10.0
+        /// Only while IEM's tiles fail: the National Weather Service's base
+        /// reflectivity, drawn by its WMS for each tile's own EPSG:3857 box
+        /// (MapLibre fills `{bbox-epsg-3857}`).
+        static let nwsTiles = "https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true"
+        static let nwsMaxZoom = 8.0
+        /// The layer's opacity: strong enough for the colors to read on the
+        /// dark map.
+        static let stormOpacity = 0.75
         private var storms = true, centre: Coordinate?
         private var stormURL: String?
         private var stormsCheckedBucket = -1
+        /// While IEM has failed, NWS draws until this bucket, and then IEM is
+        /// asked again (6 buckets: 30 minutes).
+        private var nwsUntilBucket = -1
 
         func setWeather(storms: Bool, at centre: Coordinate) {
             self.storms = storms
@@ -95,8 +108,8 @@ struct MapBackgroundView: UIViewRepresentable {
         }
 
         /// Called on every update; does work only when something is due: a new
-        /// five-minute bucket (NOAA's radar is redrawn about that often), or
-        /// the view moving into or out of the US.
+        /// five-minute bucket (the mosaic is redrawn that often), or the view
+        /// moving into or out of the US.
         private func applyWeather() {
             guard styleLoaded, let style = map?.style else { return }
             guard storms, let c = centre else {
@@ -115,29 +128,43 @@ struct MapBackgroundView: UIViewRepresentable {
             let bucket = WeatherRadar.bucket()
             if bucket != stormsCheckedBucket {
                 stormsCheckedBucket = bucket
-                Task { await refreshStorms(bucket: bucket, near: c) }
+                let askIEM = bucket >= nwsUntilBucket
+                Task { await refreshStorms(bucket: bucket, near: c, askIEM: askIEM) }
             }
         }
 
-        /// Asks NOAA for the tile under the view; if it answers with a picture
-        /// the map draws NOAA's tiles, and only if it fails, IEM's. A fresh
-        /// `t` each five minutes, or the tiles stay cached.
-        private func refreshStorms(bucket: Int, near c: Coordinate) async {
-            let useNOAA = await WeatherRadar.noaaAnswers(near: c)
-            let url = useNOAA ? "\(Self.noaaTiles)&t=\(bucket)" : "\(Self.iemTiles)?t=\(bucket)"
+        /// Asks IEM for the tile under the view; if it answers with a picture
+        /// the map draws IEM's tiles. If it fails, NWS's draw for the next 30
+        /// minutes, and then IEM is asked again. A fresh `t` each five minutes
+        /// (one URL for every phone in that bucket) makes MapLibre load the new
+        /// picture instead of keeping the tiles it has.
+        private func refreshStorms(bucket: Int, near c: Coordinate, askIEM: Bool) async {
+            let useIEM = askIEM ? await WeatherRadar.iemAnswers(near: c) : false
+            let url = useIEM ? "\(Self.iemTiles)?t=\(bucket)" : "\(Self.nwsTiles)&t=\(bucket)"
             await MainActor.run {
+                // A check cut off because the app left the screen (iOS
+                // suspends its network) says nothing about IEM: keep what is
+                // drawn and ask again on the next update, with no NWS hold.
+                if askIEM && !useIEM && UIApplication.shared.applicationState != .active {
+                    if self.stormsCheckedBucket == bucket { self.stormsCheckedBucket = -1 }
+                    return
+                }
+                if askIEM && !useIEM {
+                    self.nwsUntilBucket = bucket + WeatherRadar.fallbackBuckets
+                }
                 guard self.storms, self.stormsCheckedBucket == bucket, let style = self.map?.style else { return }
-                WeatherRadar.setSource(useNOAA ? .noaa : .iem)
+                WeatherRadar.setSource(useIEM ? .iem : .nws)
                 guard url != self.stormURL else { return }
                 self.stormURL = url
-                self.addRaster("storms", url: url, opacity: 0.65, to: style)
+                self.addRaster("storms", url: url, opacity: Self.stormOpacity,
+                               maxZoom: useIEM ? Self.iemMaxZoom : Self.nwsMaxZoom, to: style)
             }
         }
 
-        private func addRaster(_ id: String, url: String, opacity: Double, to style: MLNStyle) {
+        private func addRaster(_ id: String, url: String, opacity: Double, maxZoom: Double, to style: MLNStyle) {
             remove(id, from: style)
             let source = MLNRasterTileSource(identifier: id, tileURLTemplates: [url],
-                                             options: [.tileSize: 256, .maximumZoomLevel: 8])
+                                             options: [.tileSize: 256, .maximumZoomLevel: maxZoom])
             style.addSource(source)
             let layer = MLNRasterStyleLayer(identifier: id, source: source)
             layer.rasterOpacity = NSExpression(forConstantValue: opacity)
@@ -196,11 +223,14 @@ struct MapBackgroundView: UIViewRepresentable {
     }
 }
 
-/// The weather radar's coverage and source (#130). NOAA's radar covers the
-/// US: the lower 48, Alaska, Hawaii, Puerto Rico and Guam. Elsewhere the map
-/// has no weather layer, and Settings says why.
+/// The weather radar's coverage and source (#130). NOAA's NEXRAD covers the
+/// US: the lower 48, Alaska, Hawaii, Puerto Rico and Guam. IEM's n0q tiles
+/// had echoes in all of them when looked at (2026-12-10; IEM's docs do not
+/// promise it), so IEM draws everywhere the radar covers and NWS only while
+/// IEM fails. Elsewhere the map has no weather layer, and Settings says why.
 enum WeatherRadar {
-    enum Source: String { case noaa, iem, outside }
+    /// `nws` keeps the stored value it had when NOAA's WMS was the main source.
+    enum Source: String { case iem, nws = "noaa", outside }
     /// Which source the map last drew, for the credit line and Settings.
     static let sourceKey = "stratoscan.weatherSource"
 
@@ -221,6 +251,9 @@ enum WeatherRadar {
     /// The five-minute bucket that makes each refresh a fresh URL.
     static func bucket(_ now: Date = Date()) -> Int { Int(now.timeIntervalSince1970) / 300 }
 
+    /// How long NWS draws after IEM fails before IEM is asked again: 30 minutes.
+    static let fallbackBuckets = 6
+
     /// A Web Mercator tile's box in EPSG:3857 metres: minX,minY,maxX,maxY.
     static func bbox3857(z: Int, x: Int, y: Int) -> String {
         let half = 20037508.342789244, size = 2 * half / Double(1 << z)
@@ -228,15 +261,17 @@ enum WeatherRadar {
         return String(format: "%.3f,%.3f,%.3f,%.3f", minX, maxY - size, minX + size, maxY)
     }
 
-    /// Whether NOAA's WMS gives a picture for the zoom-6 tile under `c`.
-    static func noaaAnswers(near c: Coordinate) async -> Bool {
+    /// Whether IEM gives a picture for the zoom-6 tile under `c`.
+    static func iemAnswers(near c: Coordinate) async -> Bool {
         let z = 6, n = Double(1 << z)
         let lat = max(-85.0, min(85.0, c.lat)) * .pi / 180
         let x = Int((c.lon + 180) / 360 * n), y = Int((1 - log(tan(lat) + 1 / cos(lat)) / .pi) / 2 * n)
         let last = (1 << z) - 1
-        let tile = MapBackgroundView.Coordinator.noaaTiles
-            .replacingOccurrences(of: "{bbox-epsg-3857}", with: bbox3857(z: z, x: min(max(x, 0), last), y: min(max(y, 0), last)))
-        guard let url = URL(string: tile + "&t=\(bucket())"),
+        let tile = MapBackgroundView.Coordinator.iemTiles
+            .replacingOccurrences(of: "{z}", with: String(z))
+            .replacingOccurrences(of: "{x}", with: String(min(max(x, 0), last)))
+            .replacingOccurrences(of: "{y}", with: String(min(max(y, 0), last)))
+        guard let url = URL(string: tile + "?t=\(bucket())"),
               let (data, response) = try? await URLSession.bounded.data(for: URLRequest(url: url, timeoutInterval: 10)),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               (http.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("image/"),

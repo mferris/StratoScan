@@ -75,8 +75,9 @@ too.
   representative photo of the type
 - **Background map** — real terrain, roads, and runway outlines (cached once
   fetched, so a restart doesn't wait on a fresh query), darkened and centered
-  on the receiver, with NOAA's live weather radar under the aircraft in the
-  US (refreshed every 5 minutes)
+  on the receiver, with NOAA's live NEXRAD weather radar (through the Iowa
+  Environmental Mesonet) under the aircraft in the US (refreshed every 5
+  minutes)
 - **Approach visualization** — a real density heatmap of your home airport,
   built from actually observed landings over time rather than a canned
   flight-path overlay — busier stretches of the corridor read as more
@@ -230,7 +231,7 @@ scanning a QR code on its screen:
 - **Approaching you** (opt-in) — alerts for aircraft about to pass over
   where *you* are, not just the radar; your location is end-to-end
   encrypted to your own radar
-- **Weather and themes** — NOAA's rain and storms on the map in the US, and the
+- **Weather and themes** — NOAA NEXRAD rain and storms on the map in the US, and the
   radar's four color themes (Daylight by default)
 - **iPad** — a big radar with details alongside, and a wall mode that dims
   at night
@@ -486,7 +487,7 @@ several of these choices, but no code is shared):
 - **[MapLibre GL JS](https://maplibre.org/)** (BSD-3-Clause, vendored under [`vendor/`](vendor/) — self-hosted, no CDN dependency) + **[OpenFreeMap](https://openfreemap.org/)** — background map tiles/style
 - **[OpenStreetMap](https://www.openstreetmap.org/) via Overpass** — real runway/taxiway geometry
 - **[Virtual Radar Server standing data](https://github.com/vradarserver/standing-data)** (CC0) — route (city-pair) lookups. Route data: Virtual Radar Server standing data (CC0), contributed by VRS users. Fetched by the StratoScan relay only, never by radars or phones
-- **[NOAA National Weather Service](https://www.weather.gov/)** (public domain) — the live weather radar overlay in the US, NEXRAD base reflectivity from NWS's map service; while that service fails, the same NOAA data as tiles from the **[Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/)** (Iowa State University)
+- **[Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/)** (Iowa State University; public domain) — the live weather radar overlay in the US: NOAA's NEXRAD n0q composite as map tiles. While IEM's tiles fail, the overlay comes from the **[NOAA National Weather Service](https://www.weather.gov/)** (public domain) instead, NEXRAD base reflectivity from NWS's map service
 - **[planespotters.net](https://www.planespotters.net/)** — aircraft photos
 - **[Wikimedia Commons](https://commons.wikimedia.org/)** — representative type photos when no tail-specific one exists, credited with author and license
 - **[adsbdb.com](https://www.adsbdb.com/)** — registered-owner lookups for confirmed-private aircraft
@@ -660,8 +661,9 @@ and each one was a hard stop rather than a rough edge:
   America/New_York and US, with no way to change either from setup. A unit
   abroad timestamped every sighting wrongly and ran its radio on the wrong
   channel set.
-- **The weather radar is NOAA's**, which covers the US only (the lower 48,
-  Alaska, Hawaii, Puerto Rico and Guam). Elsewhere there is no weather layer,
+- **The weather radar is NOAA's NEXRAD**, through the Iowa Environmental
+  Mesonet, which covers the US only (the lower 48, Alaska, Hawaii, Puerto
+  Rico and Guam). Elsewhere there is no weather layer,
   and the setting says the radar covers the US.
 
 **Location is entered as an address by default.** Nobody knows their

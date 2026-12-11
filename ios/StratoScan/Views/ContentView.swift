@@ -39,9 +39,9 @@ struct ContentView: View {
     private var pal: Palette { Palette.named(themeID) }
     /// Weather on the map (#42): as the radar's default, storms on.
     @AppStorage("stratoscan.storms") private var showStorms = true
-    /// Which weather source the map last drew (#130): NOAA, IEM's tiles while
-    /// NOAA fails, or none outside the US.
-    @AppStorage(WeatherRadar.sourceKey) private var weatherSource = WeatherRadar.Source.noaa.rawValue
+    /// Which weather source the map last drew (#130): IEM's NEXRAD tiles,
+    /// NOAA NWS's while IEM fails, or none outside the US.
+    @AppStorage(WeatherRadar.sourceKey) private var weatherSource = WeatherRadar.Source.iem.rawValue
 
     /// An iPad, or any window wide enough to be treated like one.
     private var isPad: Bool { sizeClass == .regular }
@@ -473,10 +473,14 @@ struct ContentView: View {
         // one source to a line, so none is ever cut short
         var lines = ["MAP © OPENSTREETMAP · OPENMAPTILES · OPENFREEMAP"]
         if showStorms {
+            // IEM is the main source, so its line always shows; NWS's only
+            // while NWS draws
             switch WeatherRadar.Source(rawValue: weatherSource) {
-            case .iem: lines.append("WEATHER: NOAA NWS · IOWA ENVIRONMENTAL MESONET")
             case .outside: break
-            default: lines.append("WEATHER RADAR: NOAA NATIONAL WEATHER SERVICE")
+            case .nws:
+                lines.append("RADAR: IOWA ENVIRONMENTAL MESONET (NWS NEXRAD)")
+                lines.append("RADAR: NOAA NATIONAL WEATHER SERVICE")
+            default: lines.append("RADAR: IOWA ENVIRONMENTAL MESONET (NWS NEXRAD)")
             }
         }
         return Button { showCredits = true } label: {
