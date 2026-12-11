@@ -197,7 +197,7 @@ settings = SWIFT["ios/StratoScan/Views/SettingsView.swift"]
 part = settings[settings.index('Toggle("Aircraft from the public network"'):]
 part = part[:part.index("Airline marks")]
 lines = re.findall(r'Text\("([^"]*)"\)', part)
-check(lines == ["Public network", "Asks StratoScan's service about an area within about 30 miles of you or the map."],
+check(lines == ["Public network", "Aircraft from \\(NetworkCredit.current.name). StratoScan's service is told only an area within about 30 miles of you or the map."],
       "Settings says it in one short line: %s" % lines)
 
 # ---- compiled, against a stand-in radar ----------------------------------------------

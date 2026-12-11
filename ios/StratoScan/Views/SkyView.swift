@@ -198,7 +198,7 @@ struct SkyView: View {
             if viewModel.networkBusy { return "The public network is busy." }
             // offline, or the service down: not aircraft, over an empty sky
             if unanswered >= 2 && viewModel.nearMe.isEmpty { return "The public network isn't answering." }
-            return "Aircraft around you, from the public network."
+            return "Aircraft around you, from \(NetworkCredit.current.name)."
         }
         return "Point the phone at the sky."
     }

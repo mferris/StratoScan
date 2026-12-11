@@ -1678,6 +1678,8 @@ function renderMapCredits() {
     if (!map.getSource(id)) continue;
     for (const c of credits) if (!items.some(x => x[0] === c[0])) items.push(c);
   }
+  // The network's aircraft are CC BY-SA data: credited wherever they are drawn.
+  if (networkDrawn() && ghostTracks.size) items.push([networkCredit, null]);
   const key = items.map(x => x[0]).join('|');
   if (el._key === key) return;
   el._key = key;
@@ -3470,7 +3472,7 @@ function viewLooksBeyondRing() {
 }
 function viewFeedWhy(reason) {
   if (!reason) return '';
-  return reason === 'off' ? 'TURN ON HEALTH REPORTS TO SEE THIS AREA' : reason === 'busy' ? 'NETWORK BUSY' : 'NETWORK AWAY';
+  return reason === 'off' ? 'HEALTH REPORTS OFF: SEE THE SETUP PAGE' : reason === 'busy' ? 'NETWORK BUSY' : 'NETWORK AWAY';
 }
 async function refreshViewFeed() {
   const on = networkDrawn() && viewLooksBeyondRing();
@@ -5635,14 +5637,14 @@ function showGhostPanel(g) {
   const rare = rarityOf({ hex: g.hex, typeCode: g.typeCode || g.type, priorTotal: counts.total });
   detailPanelEl.innerHTML = `
     <div class="dp-close">&times;</div>
-    <div class="dp-ghost-tag">\u25cc DATA FROM THE INTERNET \u00b7 ${esc(String(src).toUpperCase())}</div>
+    <div class="dp-ghost-tag">\u25cc FROM THE NETWORK \u00b7 ${esc(String(src).toUpperCase())}</div>
     <div class="dp-photo" style="display:none"></div>
     <div class="dp-cs" style="color:${COLORS.ghost}">${esc(title)}</div>
     <div class="dp-badge" style="background:${badgeColor}">${esc(airlineLabel)}</div>
     <div class="dp-type">${esc(subtitle)}</div>
     ${isPrivate ? `<div class="dp-owner" style="display:none"></div>` : ''}
     ${routeTxt ? `<div class="dp-route${route.plausible ? '' : ' implausible'}">${esc(routeTxt)}</div>` : ''}
-    <div class="dp-ghost-note">Your antenna is not receiving this aircraft. Everything below is what ${esc(src)} reports.</div>
+    <div class="dp-ghost-note">Your antenna is not receiving this aircraft. Everything below is what ${esc(src)} reports. ${esc(networkCredit)}.</div>
     <div class="dp-grid">
       <div class="dp-field"><div class="dp-label">Altitude</div><div class="dp-value">${esc(alt)}</div></div>
       <div class="dp-field"><div class="dp-label">Speed</div><div class="dp-value">${esc(spd)}</div></div>
@@ -5650,7 +5652,7 @@ function showGhostPanel(g) {
       <div class="dp-field"><div class="dp-label">Vert. rate</div><div class="dp-value">${esc(vrateLabel(g.vrate ?? null))}</div></div>
       <div class="dp-field"><div class="dp-label">Squawk</div><div class="dp-value">${esc(g.squawk ?? '—')}</div></div>
       <div class="dp-field"><div class="dp-label">Range / Brg</div><div class="dp-value">${g.range.toFixed(1)} nm · ${Math.round(g.bearing)}°</div></div>
-      <div class="dp-field"><div class="dp-label">Heard on</div><div class="dp-value">The internet (${esc(src)})</div></div>
+      <div class="dp-field"><div class="dp-label">Heard on</div><div class="dp-value">The network (${esc(src)})</div></div>
       ${!rare ? '' : `<div class="dp-field dp-rare"><div class="dp-label">Notable</div><div class="dp-value">${esc(rare.label)}</div></div>`}
       <div class="dp-field"><div class="dp-label">Sightings</div><div class="dp-value">${esc(String(counts.total ?? 0))}</div></div>
       ${PUBLIC_PAGE ? '' : `<div class="dp-field"><div class="dp-label">Within 2mi</div><div class="dp-value">${esc(String(counts.nearby ?? 0))}</div></div>`}
@@ -7417,7 +7419,7 @@ function hideDetailPanel() {
 // away and nothing needs scrolling on a normal-length section.
 const SETTINGS_GROUPS = [
   { key: 'alerts',   label: 'Alerts',       sub: 'What interrupts you, and how' },
-  { key: 'overlays', label: 'Map overlays', sub: 'Weather radar and approach patterns' },
+  { key: 'overlays', label: 'Map overlays', sub: 'Weather radar, approach patterns and the network' },
   { key: 'display',  label: 'Display',      sub: 'Night dimming and color theme' },
   { key: 'stats',    label: 'Statistics',   sub: 'What has flown over, and how well you hear it' },
   { key: 'phone',    label: 'Phone & Watch', sub: 'Pair the StratoScan app for alerts on your phone' },
@@ -7441,11 +7443,11 @@ function alertSettingsMeta() { return [
   { group: 'alerts', key: 'airportPhase', label: `${AIRPORT.code} landing/takeoff chime`, sub: `Quiet tone when a plane lands or departs at ${AIRPORT.code}` },
   { group: 'alerts', key: 'bootSound', label: 'Take-off sound when plugged in', sub: 'Plays once at power-on, not after a restart' },
 
-  { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'Live NOAA NEXRAD weather radar over the map, via the Iowa Environmental Mesonet', available: () => stormsCover(home), unavailableNote: 'Weather radar covers the US' },
+  { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'Live NOAA weather radar over the map, from the Iowa Environmental Mesonet (or NOAA\u2019s own service if it is down)', available: () => stormsCover(home), unavailableNote: 'Weather radar covers the US' },
   { group: 'overlays', key: 'heatmap', label: `${AIRPORT.code} approach heatmap`, sub: `Built from ${AIRPORT.code} landings this radar has seen` },
   ...(networkPublic ? [] : [{
     group: 'overlays', key: 'networkCompare', label: 'Network comparison',
-    sub: 'Outlines aircraft you miss and scores your coverage. Sends StratoScan\u2019s service only an area within about 30 miles of this radar.',
+    sub: 'Outlines aircraft you miss and shows FlyItalyADSB\u2019s aircraft when you zoom out; needs health reports on (setup page). StratoScan\u2019s service is told only places rounded to about 30 miles.',
   }]),
   { group: 'display', key: 'nightDim', label: 'Dim at night', sub: 'Darkens the screen from sunset to sunrise' },
   { group: 'display', key: 'emptySky', label: 'Clock & weather when quiet', sub: 'Shows the time, the weather and today’s count when nothing is in range' },
@@ -8266,8 +8268,8 @@ function renderStatsScreen(key, st) {
       ${statRow('Seen but not heard', statNum(st.networkOnly), 'Aircraft only ever seen because the network reported them')}
       ${statRow('Aircraft in range, all sources', statNum(inRing), inRing ? `This antenna accounted for ${sharePct(st.heard, inRing)} of them` : '')}
       <div class="sp-sub" style="padding:12px 0;line-height:1.7">
-        The second group is only counted while Network comparison is on, so it
-        undercounts any period it was off.</div>`;
+        The second group is counted only while Network comparison and health
+        reports are both on, so it undercounts any time either was off.</div>`;
   }
 
   if (key === 'operators') {
@@ -8918,7 +8920,7 @@ function radiosRows() {
   const a = r['1090'], u = r['978'] || {};
   const aNow = a.on
     ? (a.running ? 'On — hearing aircraft on 1090 MHz' : 'On — starting')
-    : 'Off — shows only network aircraft (and 978 MHz, if on)';
+    : 'Off — shows only 978 MHz aircraft (if on), and the network\u2019s with Network comparison and health reports on';
   const row = (act, label, sub) => `
     <div class="sp-menu-row" data-act="${act}"><div><div class="sp-label">${label}</div>
       <div class="sp-sub">${esc(sub)}</div></div><div class="sp-chevron">${sub.startsWith('On') ? 'ON' : 'OFF'}</div></div>`;
@@ -10083,7 +10085,7 @@ async function start() {
   refreshNetStatus();
   setInterval(refreshNetStatus, NET_STATUS_POLL_MS);
   refreshNetworkCompare();
-  setInterval(refreshNetworkCompare, NETWORK_POLL_MS);
+  setInterval(() => refreshNetworkCompare().finally(renderMapCredits), NETWORK_POLL_MS);
   // The last known home stands in when the receiver is slow as well as when
   // it is down, and one request at a time: the retries used to pile up behind
   // one that hung.

@@ -15,7 +15,7 @@ struct CreditsView: View {
     var body: some View {
         List {
             Section {
-                Text("StratoScan shows the aircraft your own StratoScan radar hears, and sends you its alerts.")
+                Text("StratoScan shows the aircraft your StratoScan radar hears and the network's aircraft around you, and sends you your radar's alerts.")
                 LabeledContent("Version", value: version)
                 Link("Source code (MIT license)", destination: URL(string: "https://github.com/mferris/StratoScan")!)
             } footer: {

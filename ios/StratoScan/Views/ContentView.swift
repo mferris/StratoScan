@@ -825,7 +825,7 @@ struct ContentView: View {
                                 .overlay(Capsule().stroke(pal.mid.opacity(0.5), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
-                        Text("Live, from the public network. To find them, the app asks StratoScan's service about an area within about 30 miles of you.")
+                        Text("Live, from \(NetworkCredit.current.name). To find them, the app asks StratoScan's service about an area within about 30 miles of you.")
                             .font(.system(size: 11 * ui)).foregroundColor(pal.textDim)
                             .multilineTextAlignment(.center).frame(maxWidth: 300 * ui)
                         Button("Or try the demo") { viewModel.setDemo(true) }

@@ -66,7 +66,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Public network")
                 } footer: {
-                    Text("Asks StratoScan's service about an area within about 30 miles of you or the map.")
+                    Text("Aircraft from \(NetworkCredit.current.name). StratoScan's service is told only an area within about 30 miles of you or the map.")
                 }
 
                 Section {

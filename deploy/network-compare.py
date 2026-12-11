@@ -99,7 +99,7 @@ RELAY_RETRY_MAX_S = 600         # whatever Retry-After says
 # While the relay says to wait, nothing is asked, for the ring or a view.
 _hold = {"until": 0.0, "reason": None}
 WORDS = {
-    "off": "Turn on health reports to see the network's aircraft.",
+    "off": "Turn on health reports on the setup page to see the network's aircraft.",
     "busy": "The public network is busy.",
     "quota": "The public network's monthly limit is reached.",
     "unconfigured": "The public network is not available.",
