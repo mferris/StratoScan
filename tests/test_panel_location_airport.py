@@ -82,7 +82,7 @@ let wifiNets = [], airportRows = [], tzRows = [], tzCurrent = '', addrRows = [],
 let otaState = null, fleetState = null, radarName = '';
 let AIRPORT = { code: 'RDU', lat: 35.8776, lon: -78.7875, elevFt: 435 };
 const DEVICE_API_SLOW_MS = 200000;
-function otaRow() { return ''; } function radiosRows() { return ''; } function deviceNetLine() { return ''; }
+function otaRow() { return ''; } function radiosRows() { return ''; } function healthRow() { return ''; } function deviceNetLine() { return ''; }
 let panelHtml = '';
 function renderSettingsPanel() { panelHtml = renderDeviceSetup(); }
 const calls = [];

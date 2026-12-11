@@ -197,6 +197,12 @@ check("adsb.lol" not in page.lower() and "FROM THE NETWORK" in page and "${esc(n
       "the page names no adsb.lol, and credits the source the radar passes on")
 sub = re.search(r"key: 'networkCompare'.*?sub: '(.*?)',\n", page, re.S).group(1)
 check(sub.rstrip(".").count(". ") <= 1 and "30 miles" in sub, "the setting says in two short sentences what it does and what is sent")
+# Health reports bring the network's aircraft, so the screen has their switch
+# (2026-12-11), in Device setup, and the hints point there.
+check("${healthRow()}" in page and "deviceApi('/onboard/health', { method: 'POST'" in page
+      and "act === 'health-toggle'" in page and "await loadHealth();" in page,
+      "Device setup has a Health reports switch")
+check("(Device setup or the setup page)" in sub and "SEE SETTINGS" in page and "SEE THE SETUP PAGE" in page, "and the setting and the map say where it is")
 
 print("no network aircraft in public: checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

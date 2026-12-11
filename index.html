@@ -3472,7 +3472,7 @@ function viewLooksBeyondRing() {
 }
 function viewFeedWhy(reason) {
   if (!reason) return '';
-  return reason === 'off' ? 'HEALTH REPORTS OFF: SEE THE SETUP PAGE' : reason === 'busy' ? 'NETWORK BUSY' : 'NETWORK AWAY';
+  return reason === 'off' ? (ON_DEVICE ? 'HEALTH REPORTS OFF: SEE SETTINGS' : 'HEALTH REPORTS OFF: SEE THE SETUP PAGE') : reason === 'busy' ? 'NETWORK BUSY' : 'NETWORK AWAY';
 }
 async function refreshViewFeed() {
   const on = networkDrawn() && viewLooksBeyondRing();
@@ -5352,6 +5352,7 @@ async function refreshNetworkCompare() {
     networkStats = d.stats || null;
     if (typeof d.credit === 'string' && d.credit) networkCredit = d.credit;
     if (networkPublic) { ghosts = []; ghostTracks.clear(); return; }
+    if (d.reason === 'off') { ghosts = []; ghostTracks.clear(); return; }   // reports just turned off: none drawn
     const now = performance.now();
     for (const a of (d.ac || [])) {
       if (typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
@@ -7447,7 +7448,7 @@ function alertSettingsMeta() { return [
   { group: 'overlays', key: 'heatmap', label: `${AIRPORT.code} approach heatmap`, sub: `Built from ${AIRPORT.code} landings this radar has seen` },
   ...(networkPublic ? [] : [{
     group: 'overlays', key: 'networkCompare', label: 'Network comparison',
-    sub: 'Outlines aircraft you miss and shows FlyItalyADSB\u2019s aircraft when you zoom out; needs health reports on (setup page). StratoScan\u2019s service is told only places rounded to about 30 miles.',
+    sub: 'Outlines aircraft you miss and shows FlyItalyADSB\u2019s aircraft when you zoom out; needs health reports on (Device setup or the setup page). StratoScan\u2019s service is told only places rounded to about 30 miles.',
   }]),
   { group: 'display', key: 'nightDim', label: 'Dim at night', sub: 'Darkens the screen from sunset to sunrise' },
   { group: 'display', key: 'emptySky', label: 'Clock & weather when quiet', sub: 'Shows the time, the weather and today’s count when nothing is in range' },
@@ -8871,6 +8872,7 @@ function renderDeviceSetup() {
     <div class="sp-menu-row" data-dev="airport"><div><div class="sp-label">Home airport</div>
       <div class="sp-sub">${esc(airNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
     ${radiosRows()}
+    ${healthRow()}
     <div class="sp-menu-row" data-dev="remote"><div><div class="sp-label">Remote access</div>
       <div class="sp-sub">${esc(remNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
     ${fleetState && fleetState.available !== false ? `
@@ -8906,6 +8908,30 @@ function screenChangesRow(d) {
 }
 
 let fleetState = null;   // /onboard/fleet: { available, fleet: { name } | null }
+
+// ---- Health reports (2026-12-11) -------------------------------------------
+// The setup page's switch, here too: since #128 health reports also bring the
+// network's aircraft, which people look for at the screen. Same words as the
+// setup page's card about what goes out.
+let healthState = null;  // /onboard/health: { available, enabled, relayConfigured, last }
+function healthRow() {
+  const h = healthState;
+  if (!h || h.available === false) return '';
+  const last = h.last && h.last.at ? new Date(h.last.at * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+  const fleet = fleetState && fleetState.fleet;
+  const now = !h.enabled ? 'Off — no network aircraft or comparison'
+    : !h.relayConfigured ? 'On — waiting for the StratoScan service'
+    : last ? `On — last report ${last}${h.last.ok ? '' : ' (will retry)'}`
+    : 'On — the first report goes out within a few minutes';
+  return `
+    <div class="${fleet && h.enabled ? 'sp-stat' : 'sp-menu-row'}"${fleet && h.enabled ? '' : ' data-act="health-toggle"'}><div><div class="sp-label">Health reports</div>
+      <div class="sp-sub">${esc(now)}${fleet && h.enabled ? esc(`. Kept on while in "${fleet.name || ''}"`) : ''}</div>
+      <div class="sp-sub">A short check every few hours to the maintainer, never your location, network or what flew overhead. While on, the radar also gets the network\u2019s aircraft, routes and owners through StratoScan\u2019s service, which is told only places rounded to about 30 miles and keeps nothing about who asked.</div></div>
+      <div class="sp-chevron">${h.enabled ? 'ON' : 'OFF'}</div></div>`;
+}
+async function loadHealth() {
+  try { healthState = await deviceApi('/onboard/health'); } catch (e) { healthState = null; }
+}
 
 // ---- The receivers' switches (2026-10-10) --------------------------------
 // The 1090 MHz radio (ADS-B, every aircraft) and the 978 MHz one (UAT, some
@@ -8946,6 +8972,7 @@ async function loadDeviceStatus() {
   try { fleetState = await deviceApi('/onboard/fleet'); }
   catch (e) { fleetState = null; }
   await loadRadios();
+  await loadHealth();
 }
 
 // ---- Joining a WiFi network from this screen (#112, 2026-12-05) ----------
@@ -9276,6 +9303,17 @@ async function handleDeviceTap(row) {
     deviceView = null;
     deviceMsg = o && o.home ? `Home airport stays ${o.home.code}.` : '';
     return renderSettingsPanel();
+  }
+
+  if (act === 'health-toggle') {
+    const on = !(healthState && healthState.enabled);
+    deviceBusy = true; deviceMsg = ''; renderSettingsPanel();
+    try {
+      healthState = (await deviceApi('/onboard/health', { method: 'POST', body: JSON.stringify({ enabled: on }) })).result;
+      deviceMsg = on ? 'Health reports on. Network aircraft follow within a minute or two.' : 'Health reports off. No network aircraft until they are on again.';
+      refreshNetworkCompare();
+    } catch (e) { deviceMsg = e.message; await loadHealth(); }
+    deviceBusy = false; return renderSettingsPanel();
   }
 
   if (act === 'radio-1090' || act === 'radio-978') {

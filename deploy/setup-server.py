@@ -1991,6 +1991,25 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             elif r.get("ok") and body.get("action") == "remove":
                 note_screen_change("Phone unpaired")
             return self._relay(r)
+        if path == "/onboard/health":
+            # Health reports, as the setup page's card (2026-12-11): since
+            # #128 they are also what brings the network's aircraft, so the
+            # screen offers the switch too. {"enabled": bool}.
+            on = body.get("enabled")
+            if not isinstance(on, bool):
+                return self._json(400, {"error": {"message": "Say on or off."}})
+            # A fleet's administrator relies on them: from the screen, where
+            # nothing asks a password, they stay on until the radar leaves
+            # its fleet on the setup page.
+            if not on:
+                f = call_setupd("fleet_status", {}, timeout=10)
+                if not f.get("ok") or (f.get("result") or {}).get("fleet"):
+                    return self._json(409, {"error": {"code": "in_fleet", "message":
+                        "Health reports stay on while this radar is in a fleet. Leave the fleet on the setup page first."}})
+            r = call_setupd("set_health_report", {"enabled": on}, timeout=20)
+            if r.get("ok") and load_state().get("claimed"):
+                note_screen_change(f"Health reports turned {'on' if on else 'off'}", key=on)
+            return self._relay(r)
         if path == "/onboard/radios":
             # The receivers' switches: {"1090": bool, "978": bool}; either may be left out.
             params = {k: body[k] for k in ("1090", "978") if k in body}
@@ -2162,6 +2181,9 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             return self._json(200, visits_summary())
         if p == "/onboard/pair":
             return self._relay(pair_verb("status"))
+        if p == "/onboard/health":
+            r = call_setupd("health_status", {}, timeout=10)
+            return self._json(200, r.get("result") if r.get("ok") else {"available": False})
         if p == "/onboard/radios":
             r = call_setupd("radios_status", {}, timeout=20)
             return self._json(200, r.get("result") if r.get("ok") else {"available": False})

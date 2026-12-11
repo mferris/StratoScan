@@ -316,6 +316,31 @@ code, _, _ = ask("POST", "/onboard/name", {"name": "Den"})
 check(code == 200, "claimed: the panel names the radar with no password")
 code, _, _ = ask("POST", "/onboard/radios", {"1090": True})
 check(code == 200 and "set_radios" in verbs, "and switches its radios")
+# Health reports, from the screen too (2026-12-11): since #128 they bring the
+# network's aircraft. On or off only, and the change is listed as made here.
+verbs.clear()
+code, _, _ = ask("POST", "/onboard/health", {"enabled": True})
+check(code == 200 and verbs == ["set_health_report"], "and turns health reports on")
+check(any(r.get("what") == "Health reports turned on" and r.get("key")
+          for r in ss.load_state().get("screenChanges") or []),
+      "and the settings list that as a change made on this screen")
+verbs.clear()
+verbs.clear()
+code, _, _ = ask("POST", "/onboard/health", {"enabled": "yes"})
+check(code == 400 and not verbs, "but only with true or false")
+code, _, _ = ask("POST", "/onboard/health", {"enabled": False})
+check(code == 200 and verbs == ["fleet_status", "set_health_report"], "and off, outside a fleet")
+verbs.clear()
+_plain = ss.call_setupd
+ss.call_setupd = lambda verb, params=None, timeout=120: (verbs.append(verb), {"ok": True, "result": (
+    {"available": True, "fleet": {"name": "Family"}} if verb == "fleet_status" else {"verb": verb})})[1]
+code, body, _ = ask("POST", "/onboard/health", {"enabled": False})
+check(code == 409 and body["error"]["code"] == "in_fleet" and "set_health_report" not in verbs,
+      "but not off while in a fleet, whose administrator relies on them")
+ss.call_setupd = _plain
+verbs.clear()
+code, body, _ = ask("GET", "/onboard/health")
+check(code == 200 and verbs == ["health_status"], "and reads whether they are on")
 code, _, _ = ask("POST", "/onboard/reboot", {})
 check(code == 400 and "reboot" not in verbs, "restarting still needs the screen's confirm word")
 code, _, _ = ask("POST", "/onboard/reset", {})

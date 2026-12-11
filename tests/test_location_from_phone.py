@@ -324,7 +324,7 @@ else:
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 let deviceView = null, deviceStatus = null, deviceMsg = '', deviceBusy = false, rebootPending = false;
 let locationOffer = null, fleetState = null, otaState = null, radarName = '', settingsSection = 'device';
-function otaRow() { return ''; } function radiosRows() { return ''; } function deviceNetLine() { return ''; }
+function otaRow() { return ''; } function radiosRows() { return ''; } function healthRow() { return ''; } function deviceNetLine() { return ''; }
 """
     js = prelude + render_block + r"""
 const out = {};
