@@ -84,14 +84,25 @@ struct RelayClient {
         _ = try await send("POST", "/v1/phone/test", [:])
     }
 
-    // ---- the shared cache (#68): what the radars fetch, for a paired phone ----
-
-    /// One lattice disc, only the aircraft within `nm` of `near` (the view's
-    /// middle, already rounded to 0.05 degrees): adsb.lol's answer when the
-    /// relay has it, nil on a miss or any failure.
-    func netDisc(_ disc: NetLattice.Centre, near: Coordinate, nm: Int) async -> Data? {
-        await ask("GET", String(format: "/v1/net/disc/%.4f/%.4f", disc.lat, disc.lon),
-                  query: String(format: "near=%.2f,%.2f,%d", near.lat, near.lon, nm), body: Data())
+    /// The network's aircraft within `nm` of `at`, which is already rounded
+    /// to 0.5 degrees (the relay refuses anything finer), no older than
+    /// `maxAge` seconds (2026-12-11, #127, #128). Any signed phone may ask,
+    /// paired with a radar or not. The signature covers the path, not the
+    /// query. The status is 0 when the relay never answered.
+    func aircraft(around at: Coordinate, nm: Int, maxAge: Int) async -> (status: Int, data: Data, retryAfter: String?) {
+        let path = "/v1/net/aircraft"
+        guard var parts = URLComponents(url: Self.baseURL, resolvingAgainstBaseURL: false) else { return (0, Data(), nil) }
+        parts.path = path
+        parts.percentEncodedQuery = String(format: "near=%.1f,%.1f,%d&max_age=%d", at.lat, at.lon, nm, maxAge)
+        guard let url = parts.url,
+              let headers = try? RelayIdentity.headers(method: "GET", path: path, body: Data()) else { return (0, Data(), nil) }
+        // The relay gives FlyItalyADSB 5 s, and answers from its copy after that.
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        guard let (data, resp) = try? await URLSession.bounded.data(for: req),
+              let http = resp as? HTTPURLResponse else { return (0, Data(), nil) }
+        return (http.statusCode, data, http.value(forHTTPHeaderField: "Retry-After"))
     }
 
     /// Routes for up to 100 callsigns (#118): the relay looks them up in
@@ -112,25 +123,6 @@ struct RelayClient {
         guard let (data, resp) = try? await URLSession.bounded.data(for: req),
               let http = resp as? HTTPURLResponse else { return (0, Data(), nil) }
         return (http.statusCode, data, http.value(forHTTPHeaderField: "Retry-After"))
-    }
-
-    /// A signed request whose failure is only "no": the caller then asks the
-    /// public service itself. The signature covers the path, not the query.
-    private func ask(_ method: String, _ path: String, query: String?, body: Data) async -> Data? {
-        guard var parts = URLComponents(url: Self.baseURL, resolvingAgainstBaseURL: false) else { return nil }
-        parts.path = path
-        parts.percentEncodedQuery = query
-        guard let url = parts.url, let headers = try? RelayIdentity.headers(method: method, path: path, body: body) else { return nil }
-        var req = URLRequest(url: url, timeoutInterval: 6)
-        req.httpMethod = method
-        if method != "GET" {
-            req.httpBody = body
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-        guard let (data, resp) = try? await URLSession.bounded.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return data
     }
 
     private func send(_ method: String, _ path: String, _ payload: [String: Any]?) async throws -> Data {

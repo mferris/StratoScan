@@ -103,7 +103,8 @@ srv.shutdown()
 
 src = (ROOT / "deploy" / "core-feed.py").read_text()
 net = src[src.index("    def _network_raw(self):"):src.index("    def label(self, a, source")]
-check("self._note_trails(ac)" in net, "the network's aircraft are noted each time they are fetched")
+check("self._note_trails(ac, self.network_trails)" in net,
+      "the network's aircraft are noted each time they are fetched, apart from the antenna's (tests/test_network_not_public.py)")
 gw = (ROOT / "deploy" / "funnel-gateway.py").read_text()
 check('READ_ONLY_PUBLIC_PATHS = ("/sightings", "/approaches", "/network", "/api")' in gw,
       "the public gateway passes /api/trails read-only, as it does /api/aircraft")
@@ -121,7 +122,7 @@ res = vm[vm.index("    func resume() {"):vm.index("    private var needTrails")]
 check("needTrails = true" in res, "and again when the app comes back after a while")
 check(vm.count("applyRadarTrail(to:") >= 4, "aircraft that show up just after the fetch get theirs too")
 ps = (ROOT / "ios" / "StratoScan" / "Models" / "PlaneState.swift").read_text()
-seed = ps[ps.index("func seedHistory("):ps.index("init(hex: String, from n: NormalizedAircraft)")]
+seed = ps[ps.index("func seedHistory("):ps.index("    init(hex: String, from n: NormalizedAircraft")]
 check("$0.at < first" in seed and "history = add + history" in seed,
       "only points older than the phone's own go in front of its trail")
 

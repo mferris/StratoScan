@@ -95,6 +95,9 @@ struct RawAircraft: Decodable {
     let calcTrack: Double?
     let rDst: Double?
     let rDir: Double?
+    /// Seconds since this position was heard, as of the answer it came in:
+    /// "seen_pos", or "seenPos" from the core feed (read since 2026-12-11).
+    let seenPos: Double?
     // Core feed only; see FeedOperator above.
     let source: String?          // "antenna" or "network"
     let feedOperator: FeedOperator?
@@ -126,6 +129,8 @@ struct RawAircraft: Decodable {
         case calcTrack = "calc_track"
         case rDst = "r_dst"
         case rDir = "r_dir"
+        case seenPos = "seen_pos"
+        case feedSeenPos = "seenPos"
     }
 
     init(from decoder: Decoder) throws {
@@ -141,6 +146,7 @@ struct RawAircraft: Decodable {
         calcTrack = try c.decodeIfPresent(Double.self, forKey: .calcTrack)
         rDst = try c.decodeIfPresent(Double.self, forKey: .rDst)
         rDir = try c.decodeIfPresent(Double.self, forKey: .rDir)
+        seenPos = (try? c.decodeIfPresent(Double.self, forKey: .seenPos)) ?? (try? c.decodeIfPresent(Double.self, forKey: .feedSeenPos))
         altBaro = try Self.decodeAltitude(c, .altBaro) ?? Self.decodeAltitude(c, .alt)   // the core feed says "alt"
         altGeom = try Self.decodeAltitude(c, .altGeom)
         source = try? c.decodeIfPresent(String.self, forKey: .source)

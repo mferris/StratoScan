@@ -3,7 +3,7 @@ import SwiftUI
 /// What a StratoScan radar adds to the app (2026-11-15).
 ///
 /// The app works without a radar: the aircraft around the phone, from the
-/// public adsb.lol network. What a radar adds was nowhere said. Alerts were
+/// public network. What a radar adds was nowhere said. Alerts were
 /// a section missing from Settings, the logbook an explanation behind its
 /// button, the widgets an error, and the one card that asked "No StratoScan
 /// radar yet?" only showed with the public network switched off, which it
@@ -46,7 +46,7 @@ struct RadarInvite: View {
                 VStack(spacing: 10) {
                     StratoScanLogo(height: 34)
                     // only someone on the public network is told they are
-                    Text((viewModel.hasRadar || viewModel.isDemo ? "" : "You're seeing aircraft from the public adsb.lol network. ")
+                    Text((viewModel.hasRadar || viewModel.isDemo ? "" : "You're seeing aircraft from the public network. ")
                          + "A StratoScan radar hears the sky over your home itself.")
                         .font(.callout).multilineTextAlignment(.center).foregroundColor(.secondary)
                 }

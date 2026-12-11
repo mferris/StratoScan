@@ -105,9 +105,22 @@ def fake_get_json(url, timeout=6, limit=0, deadline_s=0):
         return {"lat": where["home"][0], "lon": where["home"][1]}
     if url == nc.LOCAL_AIRCRAFT:
         return {"aircraft": antenna}
-    return {"ac": [dict(a, t="B738") for a in network]}
+    raise AssertionError("asked " + url)
 
 
+class Relay:
+    """The relay's answer (2026-12-11: the network is asked only through it)."""
+    @staticmethod
+    def relay_on():
+        return True
+
+    @staticmethod
+    def relay_fetch(method, path, **k):
+        asked.append(path)
+        return 200, json.dumps({"ac": [dict(a, t="B738") for a in network], "age": 0}).encode(), {}
+
+
+nc.heartbeat, nc.RELAY = Relay, True
 nc.get_json = fake_get_json
 nc.load_store = lambda: {}
 
@@ -143,7 +156,8 @@ def trails_from(ghosts):
 
 ta, tb = trails_from(pa["ac"]), trails_from(pb["ac"])
 check(ta["trails"] and ta == tb, "and so are the network's trails (/api/trails) the core feed keeps from it")
-check(all("/35.88/-78.79/" in u for u in asked if u.startswith("https://")), "the question to the network is the rounded point")
+questions = {u for u in asked if u.startswith("/v1/")}
+check(len(questions) == 1 and "near=36,-79," in questions.pop(), "the question to the network is the same from both, to half a degree")
 check(nc.home() == (35.88, -78.79), "home() is the rounded position")
 
 print("ring cell checks passed" if not fails else "%d FAILED" % fails)

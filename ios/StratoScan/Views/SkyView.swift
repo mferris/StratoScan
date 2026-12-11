@@ -15,19 +15,21 @@ import SwiftUI
 ///
 /// Aimed from the phone's location when allowed, the radar's otherwise. Away
 /// from the radar, and only if the owner turns it on here, it also shows the
-/// aircraft around the phone from adsb.lol (through the relay's shared cache
-/// when it has them, #68) -- the one time the phone's location leaves it,
-/// rounded to about 5 km first. The camera picture is never recorded or sent.
+/// aircraft around the phone from the public network, through the relay --
+/// the one time the phone's location leaves it, and then only as an area
+/// within about 30 miles (NetworkFeed). The camera picture is never recorded or sent.
 struct SkyView: View {
     @ObservedObject var viewModel: RadarViewModel
     @ObservedObject var location: PhoneLocation
     @StateObject private var motion = SkyMotion()
     @StateObject private var camera = SkyCamera()
     @State private var cameraDenied = false
+    /// Questions in a row the network hasn't answered at all.
+    @State private var unanswered = 0
     @State private var selected: String?
     @State private var sideways: SidewaysDetail?
     /// The one network switch (roadmap 2.21): away from the radar, Sky view
-    /// shows the aircraft around the phone from adsb.lol when it is on.
+    /// shows the aircraft around the phone from the public network when it is on.
     private var nearMeOn: Bool { AircraftFeedClient.showNetwork }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -135,18 +137,28 @@ struct SkyView: View {
             viewModel.nearMe = [:]
             viewModel.networkPauseOwner = nil
         }
-        // Aircraft around the phone, every 5 s, while away and turned on.
+        // Aircraft around the phone, every 15 s, while away and turned on.
         .task(id: nearMeKey) {
-            guard nearMeOn, isAway, let me = location.coordinate else { viewModel.nearMe = [:]; viewModel.networkPauseOwner = nil; return }
+            guard nearMeOn, isAway, let me = location.coordinate else { viewModel.nearMe = [:]; viewModel.networkPauseOwner = nil; unanswered = 0; return }
             // one question to the network, not two: see networkPaused. Let go
             // only by the task that holds it: an older one ends after its
             // successor has begun.
             let mine = UUID()
             viewModel.networkPauseOwner = mine
             defer { if viewModel.networkPauseOwner == mine { viewModel.networkPauseOwner = nil } }
+            var answered = Date()
             while !Task.isCancelled {
-                if let list = await NetworkFeed.fetch(around: me) { NearMeFeed.apply(list, from: me, to: viewModel) }
-                try? await Task.sleep(for: .seconds(5))
+                let look = await NetworkFeed.fetch(around: me)
+                if Task.isCancelled { break }
+                viewModel.noteNetwork(busy: look.busy)
+                unanswered = look.busy || look.aircraft != nil ? 0 : unanswered + 1
+                if let list = look.aircraft {
+                    answered = Date()
+                    NearMeFeed.apply(list, from: me, to: viewModel)
+                } else if Date().timeIntervalSince(answered) > RadarViewModel.networkDropInterval {
+                    viewModel.nearMe = [:]
+                }
+                try? await Task.sleep(for: .seconds(look.aircraft == nil ? RadarViewModel.networkSoonInterval : RadarViewModel.networkInterval))
             }
         }
         .sheet(item: Binding(get: { selected.map(SkySelection.init) }, set: { selected = $0?.id })) { sel in
@@ -176,28 +188,18 @@ struct SkyView: View {
         return "\(r.lat),\(r.lon)"
     }
 
-    /// Where the aircraft is now, not where it was at its last report.
-    /// Reports come once a second from the radar, and every 5 s from
-    /// adsb.lol; placed at each report, labels jumped from one to the next.
-    /// In between, each moves along its own speed and track, at most 10 s
-    /// ahead, so a stale report can't fly a label off into the distance.
-    static func estimatedPosition(_ p: PlaneState, at now: Date) -> Coordinate? {
-        guard let lat = p.lat, let lon = p.lon else { return nil }
-        let age = min(10, max(0, now.timeIntervalSince(p.lastSeen)))
-        guard let gs = p.speed, gs > 30, age > 0 else { return Coordinate(lat: lat, lon: lon) }
-        let nm = gs * age / 3600
-        let t = p.hdg * .pi / 180
-        return Coordinate(lat: lat + nm * cos(t) / 60,
-                          lon: lon + nm * sin(t) / (60 * cos(lat * .pi / 180)))
-    }
-
     private var status: String {
         if !motion.available { return "This phone can't tell which way it's pointing." }
         if location.coordinate == nil {
             if viewModel.hasRadar { return "Aimed from the radar." }
             return location.denied ? "Location is off for StratoScan." : "Finding where you are…"
         }
-        if isAway && nearMeOn { return "Aircraft around you, from adsb.lol." }
+        if isAway && nearMeOn {
+            if viewModel.networkBusy { return "The public network is busy." }
+            // offline, or the service down: not aircraft, over an empty sky
+            if unanswered >= 2 && viewModel.nearMe.isEmpty { return "The public network isn't answering." }
+            return "Aircraft around you, from the public network."
+        }
         return "Point the phone at the sky."
     }
 
@@ -277,6 +279,11 @@ struct SkyView: View {
     /// that is on. The radar's copy wins when both have one.
     private var shown: [PlaneState] {
         var list = viewModel.planes.values.filter { $0.range <= viewModel.ringNm }
+        // At home but reading the radar's public address, which has only what
+        // it hears: the rest of the ring is the map's own copy (2026-12-11).
+        // Not while Sky view asks for itself: the map's copy stands still
+        // then, and hid the fresh one (review, 2026-12-11).
+        if viewModel.viaAway && !viewModel.networkPaused { list += viewModel.viewNetwork.values.filter { $0.range <= viewModel.ringNm } }
         let have = Set(list.map(\.hex))
         list += viewModel.nearMe.values.filter { !have.contains($0.hex) }
         return list
@@ -305,7 +312,7 @@ struct SkyView: View {
             let f = SkyLens.focalLength(size: size, longFovDegrees: camera.fieldOfView)
             let now = Date()
             let near = shown.compactMap { p -> (PlaneState, Coordinate, Double)? in
-                guard let fix = Self.estimatedPosition(p, at: now) else { return nil }
+                guard let fix = p.estimated(at: now) else { return nil }
                 return (p, fix, Geo.haversineBearingRange(lat1: from.lat, lon1: from.lon, lat2: fix.lat, lon2: fix.lon).range)
             }
             .sorted { $0.2 < $1.2 }
@@ -361,7 +368,7 @@ struct SkyView: View {
             let f = SkyLens.focalLength(size: size, longFovDegrees: camera.fieldOfView)
             let now = Date()
             return shown.compactMap { p in
-                guard let fix = Self.estimatedPosition(p, at: now) else { return nil }
+                guard let fix = p.estimated(at: now) else { return nil }
                 let br = Geo.haversineBearingRange(lat1: from.lat, lon1: from.lon, lat2: fix.lat, lon2: fix.lon)
                 let upM = (p.alt.feetValue ?? 0) * 0.3048
                 let el = atan2(upM, max(br.range * 1852, 1))
@@ -556,23 +563,19 @@ private final class TurnedController<Content: View>: UIViewController {
 }
 
 
-/// Aircraft around the phone, from adsb.lol's public API -- the same source
-/// the radar's network comparison uses.
 /// Sky view's copy of the network's aircraft around the phone (the fetch is
 /// Shared/NetworkFeed.swift, used by the radar view too).
 enum NearMeFeed {
-    typealias Extra = NetworkFeed.Extra
-
     @MainActor
-    static func apply(_ list: [(RawAircraft, Extra?)], from me: Coordinate, to vm: RadarViewModel) {
+    static func apply(_ list: [NetworkFeed.Item], from me: Coordinate, to vm: RadarViewModel) {
         var next: [String: PlaneState] = [:]
-        for (raw, extra) in list {
+        for item in list {
+            let raw = item.raw
             guard let n = NormalizedAircraft.normalize(raw, home: me, trustPrecomputed: false) else { continue }
-            let p = vm.nearMe[raw.hex] ?? PlaneState(hex: raw.hex, from: n)
-            p.apply(n)
-            p.isNetwork = true
-            if let r = extra?.r { p.reg = r }
-            if let t = extra?.t { p.typeLabel = t }
+            let p = vm.nearMe[raw.hex] ?? PlaneState(hex: raw.hex, from: n, reportedAt: item.reportedAt)
+            p.apply(n, reportedAt: item.reportedAt)
+            if let r = item.extra.r { p.reg = r }
+            if let t = item.extra.t { p.typeLabel = t }
             next[raw.hex] = p
         }
         vm.nearMe = next

@@ -400,13 +400,17 @@ def _call(method, path, payload=None):
 # network-compare.py and core-feed.py ask the relay for the network's
 # aircraft and owners -- one fetch there serves every radar that wants the
 # same thing -- when this radar reports to it at all. The owner's switch is
-# the health-reports one: nothing goes to the relay without it, and with it
-# off the services ask adsb.lol and adsbdb themselves. Routes (#118) come
+# the health-reports one: nothing goes to the relay without it. With it off
+# the owners are asked of adsbdb directly, and there are no network aircraft
+# (2026-12-11): they come only from the relay's GET /v1/net/aircraft, which
+# has the key to FlyItalyADSB's data, for a place rounded to half a degree,
+# and no radar asks an aircraft network itself any more. Routes (#118) come
 # only from the relay's POST /v1/routes, built from Virtual Radar Server's
 # standing data that the relay alone fetches: with reports off a radar shows
 # no routes, since nothing else may be asked for them, and a new radar shows
 # them once it has reported for about two days (a member of the shared
-# cache, as for owners and the network's aircraft).
+# cache, as for owners; the network's aircraft a new radar gets at once,
+# within the daily limits the relay keeps for non-members).
 
 def relay_on():
     """Whether this radar talks to the relay: reports on, and a key to sign with."""
@@ -416,11 +420,13 @@ def relay_on():
 def relay_fetch(method, path, body=None, timeout=TIMEOUT_S, limit=4 << 20, with_headers=False):
     """A signed request to the relay for a service that shares its cache.
 
+    `path` may carry a query. The signature covers the path without it, which
+    is what the relay checks (relay/src/auth.js, 2026-12-11).
+
     Returns (status, bytes); the bytes are at most limit + 1 long, so a
     caller can tell an answer that was too big. With with_headers, returns
     (status, bytes, headers) so a caller can read Retry-After. Raises OSError (urllib's
-    URLError is one) when the relay cannot be reached, so the caller can
-    ask the public service itself instead.
+    URLError is one) when the relay cannot be reached.
     """
     key = load_key(create=False)
     if key is None:
@@ -430,7 +436,7 @@ def relay_fetch(method, path, body=None, timeout=TIMEOUT_S, limit=4 << 20, with_
                "Accept": "application/json"}
     if body is not None:
         headers["Content-Type"] = "application/json"
-    headers.update(sign_headers(key, method, path, data))
+    headers.update(sign_headers(key, method, path.split("?", 1)[0], data))
     req = urllib.request.Request(RELAY_URL.rstrip("/") + path, data=None if body is None else data,
                                  headers=headers, method=method)
     try:

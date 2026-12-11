@@ -74,10 +74,48 @@ either (only the network-block fingerprint of an open pairing code, above). An e
 still says roughly where its unit is ("a helicopter passed within 2
 miles"), which is why events are opt-in and kept so briefly.
 
+For **the network's aircraft** (`src/aircraft.js`, 2026-12-11): nothing
+about who asked for where. `GET /v1/net/aircraft?near=LAT,LON,NM&max_age=S`
+answers any signed radar or phone, paired or not, with the aircraft other
+people's receivers hear. They come from
+[FlyItalyADSB](https://flyitalyadsb.com) (CC BY-SA 4.0), which only the
+relay asks, with one key kept as the Worker secret `FIA_API_KEY`; every
+answer carries the credit to show. In short:
+- **Place:** multiples of 0.5 degrees only (about 30 nautical miles), so
+  the relay is never told a finer one; FlyItalyADSB is asked for a 498 km
+  disc, for most views one of a fixed grid.
+- **Sharing:** a disc is kept 2 minutes in Cloudflare's per-data-center
+  cache, keyed by the disc alone, and fetched once however many ask.
+- **Pace:** the plan's monthly and per-minute limits are read from
+  FlyItalyADSB's answers. Copies may be 15 to 120 s old, longer as the
+  month's use runs ahead of the month. Well ahead of it, fetches stop until
+  the month catches up, first for wide views and askers that are not
+  members, so heavy use makes the copies older instead of using the month
+  up early. At 98% nothing more is fetched but one try an hour, which
+  notices a bigger plan. A refusal is respected for as long as it asks.
+- **Each minute:** 5 under FlyItalyADSB's limit, counted for a data center
+  as well as it can be. Askers that are not members get 40% of that between
+  them (6 a minute for an address, 8 for an IPv6 /48), and one radar with its
+  phones 60%.
+- **Who may cause a fetch:** radars that have reported for two days and
+  their phones, up to 10,000 a day for a radar and its phones together, or
+  2,000 while the month's use runs ahead (`MEMBER_BUDGET` in
+  `src/budget.js`). Everyone else within a smaller day's budget
+  (`FETCH_BUDGET`): 1,500 per address, 2,000 per IPv6 /48, 5,000 in all, of
+  which a third to a half at once and the rest as the day goes on. Answers
+  from the cache are free. What is counted is how many, under a fingerprint
+  that changes daily, never where.
+- **When there is nothing to give:** 503 with a Retry-After and a reason,
+  `busy`, `quota` or `unconfigured`.
+- **CPU** (Node on an Apple laptop, 2026-12-11; the free plan allows
+  10 ms): a request that fetches takes about 2 ms for 700 aircraft (560 KB)
+  and 6 ms for 2,000 (1.6 MB); one answered from the cache, 0.5 to 2 ms.
+
 For **the shared cache** (`src/netcache.js`, 2026-10-09): nothing per
-unit. The relay keeps, in Cloudflare's per-data-center cache, the public
-network's aircraft in 250 nm discs on a fixed world lattice (10 seconds)
-and registered owners from adsbdb by aircraft address (7 days). Entries
+unit. The relay keeps, in Cloudflare's per-data-center cache, for radars and
+apps from before 2026-12-11 only, adsb.lol's
+aircraft in 250 nm discs on a fixed world lattice (10 seconds),
+and for all of them registered owners from adsbdb by aircraft address (7 days). Entries
 are keyed by the thing asked for, never by who asked; a unit that has
 reported for two days (at least 4 reports) and still does, or a phone paired with one, may ask, and nothing
 else. Others are told 403 and ask the services themselves, as before. A disc is fetched from adsb.lol
@@ -143,7 +181,8 @@ It never shows a location (health reports carry none), phones or alerts. An admi
   headers look right.
 - What new keys write is also budgeted per address for the whole UTC day
   (`src/budget.js`): 250 changes per IPv4 address or IPv6 /64, 1,000 per
-  /48. A key is new until its radar has two days of reports or a pairing a
+  /48. (The network's aircraft have their own budget in the same table,
+  above.) A key is new until its radar has two days of reports or a pairing a
   day old, or its phone has such a pairing. See the quota arithmetic below.
 - Open pairing codes from new radars are capped at 8 per network block and
   500 in all (the oldest go first). A settled radar's code is never pushed
@@ -171,6 +210,9 @@ household is a few hundred rows a day at most. Anyone can mint keys, so:
 - At most 500 radars that reported in the last 30 days are accepted
   (`MAX_UNITS`), and a minted radar becomes settled (unbudgeted) only after
   two days of reports or a day-old pairing, each through the budget.
+- Fetches of the network's aircraft by keys that are not members write two
+  or three rows each, at most 15,000 a day in all. Members' are written
+  once in 100: about 14 rows a day for a radar's ring, some 100 at most.
 - What is left: a patient attacker with many addresses can still settle
   hundreds of keys and then write as fast as the per-key limits allow
   (one report per 10 minutes, 120 alerts an hour). Only enrollment (#65)
@@ -208,6 +250,8 @@ npx wrangler secret put APNS_KEY < AuthKey_XXXX.p8  # the APNs auth key from dev
 # optional, for given radars' public addresses (#48; docs/gifting-a-unit.md):
 # npx wrangler secret put TS_OAUTH_CLIENT_ID
 # npx wrangler secret put TS_OAUTH_CLIENT_SECRET
+# optional, for the network's aircraft (your own key from flyitalyadsb.com):
+# npx wrangler secret put FIA_API_KEY
 npm run deploy                                      # serves the custom domain in wrangler.toml (and https://stratoscan-relay.<you>.workers.dev)
 ```
 

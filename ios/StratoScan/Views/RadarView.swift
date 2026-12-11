@@ -28,7 +28,8 @@ struct RadarView: View {
     /// How far ahead of its last reported position a blip may be carried
     /// (seconds of its own speed and track): two of the away poll's 4 s, so a
     /// missed poll still moves smoothly, and no further, so a turn is not
-    /// drawn as a straight line for long.
+    /// drawn as a straight line for long. The network's aircraft come less
+    /// often and have a longer reach of their own (PlaneState.carryS).
     static let drMaxS: Double = 10
     private let labelGap: CGFloat = 10
     private let labelMargin: CGFloat = 4
@@ -245,8 +246,8 @@ struct RadarView: View {
             if var la = p.lat, var lo = p.lon {
                 // Carried forward from the last reported position at its
                 // reported speed and track, then eased toward that.
-                if let at = p.fixAt, let kt = p.speed, kt >= 40, !p.alt.isGround {
-                    let age = min(Self.drMaxS, max(0, now.timeIntervalSince(at)))
+                if let at = p.fixAt, let kt = p.speed, kt >= 40, !p.alt.isGround, p.realHdg != nil {
+                    let age = min(p.carryS ?? Self.drMaxS, max(0, now.timeIntervalSince(at)))
                     let nm = kt * age / 3600
                     let rad = p.hdg * .pi / 180
                     la += nm / 60 * cos(rad)

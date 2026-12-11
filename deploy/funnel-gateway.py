@@ -320,11 +320,20 @@ def _empty_nearby(d):
         d["nearby"] = None
 
 
+# The network's aircraft (2026-12-11) come from FlyItalyADSB for this radar's
+# own screens and are not to be published again, so a public answer has none
+# of them. core-feed.py and network-compare.py leave them out of anything
+# asked with the public marker; the rewrites here leave them out again, so a
+# mistake in one place is not enough.
+
 def public_core_feed(data):
-    """The core feed for a public viewer: no owners, no ring counts, no
-    close-pass counts."""
+    """The core feed for a public viewer: the antenna's aircraft only, no
+    owners, no ring counts, no close-pass counts."""
     data = strip_owners(data)
     if isinstance(data, dict):
+        if isinstance(data.get("aircraft"), list):
+            data["aircraft"] = [a for a in data["aircraft"]
+                                if not (isinstance(a, dict) and a.get("source") == "network")]
         if "counts" in data:
             data["counts"] = None
         for a in data.get("aircraft") if isinstance(data.get("aircraft"), list) else ():
@@ -333,12 +342,29 @@ def public_core_feed(data):
     return data
 
 
-def public_sighting_counts(data):
-    """GET /sightings for a public viewer: each aircraft's visits, no close passes."""
+def public_network(data):
+    """/network for a public viewer: the scorecard, no aircraft."""
     if isinstance(data, dict):
+        data["ac"], data["public"] = [], True
+    return data
+
+
+def public_sighting_counts(data):
+    """GET /sightings for a public viewer: each aircraft's visits, no close
+    passes, and not the aircraft the antenna never heard (no visits): those
+    are on file only because the network reported them."""
+    if isinstance(data, dict):
+        data = {h: v for h, v in data.items() if not (isinstance(v, dict) and v.get("total") == 0)}
         for v in data.values():
             _empty_nearby(v)
     return data
+
+
+def public_unclassified(data):
+    """/sightings/unclassified for a public viewer: nothing. It is the page's
+    to-do list for filling in the store, which a public page can't write, and
+    it names aircraft only the network reported."""
+    return {"hexes": [], "remaining": 0}
 
 
 def public_sighting_summary(data, range_records=None):
@@ -385,7 +411,9 @@ PUBLIC_REWRITES = {
     ROUNDED_PATH: round_receiver,
     STRIPPED_PATH: strip_antenna_relative,
     CORE_FEED_PATH: public_core_feed,
+    "/network": public_network,
     "/sightings": public_sighting_counts,
+    "/sightings/unclassified": public_unclassified,
     "/sightings/stats": public_sighting_summary,
     "/sightings/year": public_sighting_summary,
 }

@@ -2,7 +2,7 @@
 """The app without a radar, and what it says a radar adds (2026-11-15).
 
 The app works with no radar paired: the aircraft around the phone, from the
-public adsb.lol network (roadmap 2.13). Five things were wrong with it there:
+public network (roadmap 2.13). Five things were wrong with it there:
 
 - Sky view opened on an empty sky: the network's aircraft were only asked for
   "away from the radar", and with no radar there was nothing to be away from;
@@ -92,7 +92,7 @@ check(all(s in wants for s in ("!viewModel.hasRadar", "!viewModel.isDemo", "!inv
                                "viewModel.networkOn", "viewModel.hasViewCentre")),
       "the radar screen invites only someone with no radar, on the live sky, who hasn't put it away")
 check('@AppStorage("stratoscan.inviteDismissed")' in content and "inviteDismissed = true" in content
-      and "if wantsInvite { invitePill }" in content and "RadarInviteSheet(viewModel: viewModel" in content,
+      and "if wantsInvite { invitePill" in content and "RadarInviteSheet(viewModel: viewModel" in content,
       "it can be put away for good, and opens what a radar adds")
 check(len(re.findall(r'^\s+\("[a-z0-9.]+", "[^"]+",\s*$', invite, re.M)) >= 5
       and all(w in invite for w in ("Alerts", "A logbook", "Your own antenna, live")),
@@ -113,8 +113,9 @@ check("**Sky view away from home, or with no radar**" in privacy and "or no rada
       "the privacy page says Sky view asks for the aircraft around the phone with no radar too")
 
 # ---- the labels -------------------------------------------------------------------------
-check('"PUBLIC NETWORK · AROUND YOU"' in foot and '"PUBLIC NETWORK"' in foot and "DATA © ADSB.LOL (ODbL)" in foot,
-      "without a radar the screen says its aircraft are the public network's, with adsb.lol's credit")
+check('"PUBLIC NETWORK · AROUND YOU"' in foot and '"PUBLIC NETWORK"' in foot and "\\(why) · \\(networkCredit)" in foot
+      and 'return "DATA: \\(c.name.uppercased()) (\\(c.license))"' in content,
+      "without a radar the screen says its aircraft are the public network's, with its credit and license")
 check("} else if viewModel.source == .radar && !inWallMode {" in foot and '"YOUR RADAR · LIVE"' in foot,
       "with one, at home, it says they are the radar's own")
 
@@ -154,7 +155,7 @@ check('let wasRead = radar.host.map { APIConfig.baseURL == "http://\\($0)" } ?? 
 check("var networkPaused: Bool { networkPauseOwner != nil }" in model and "if networkPaused {" in model
       and "viewModel.networkPauseOwner = mine" in sky
       and "defer { if viewModel.networkPauseOwner == mine { viewModel.networkPauseOwner = nil } }" in sky
-      and sky.count("viewModel.networkPauseOwner = nil") >= 3 and "if !networkPaused, now.timeIntervalSince(viewNetworkFetchedAt)" in model,
+      and sky.count("viewModel.networkPauseOwner = nil") >= 3 and "if !networkPaused, now.timeIntervalSince(viewNetworkAnsweredAt)" in model,
       "while Sky view asks the network for the aircraft around the phone, the radar screen under it doesn't ask too")
 check("networkPaused ? nearMe[hex] ?? viewNetwork[hex] : viewNetwork[hex] ?? nearMe[hex]" in model,
       "and an aircraft's details then come from Sky view's fresh copy")

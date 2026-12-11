@@ -5,7 +5,7 @@ On the panel and in every browser at home the page's `home` is the antenna's
 exact position. The lightning alert (removed since, #132) sent it to SSEC
 RealEarth to about 11 m, with sixteen ring points round it, every two
 minutes; the weather asked Open-Meteo at 2 dp. Every third-party request is now built from homeArea(),
-`home` rounded to 0.05 degrees, as the radar asks Overpass and adsb.lol.
+`home` rounded to 0.05 degrees, as the radar asks Overpass.
 
 Two parts. A scan of the page's script: no top-level statement that reads
 home.lat or home.lon also names a third-party URL, fetches anything but the
@@ -101,7 +101,7 @@ for c in chunks:
 check(len(readers) >= 8 and "homeArea" in readers, "the scan finds the code that reads the position (%d places)" % len(readers))
 check(not bad, "no third-party URL is built from the unrounded home" + ("" if not bad else ": " + "; ".join(bad)))
 check(re.search(r"^const HOME_AREA_DEG = 0\.05;", code, re.M) is not None,
-      "homeArea() rounds to 0.05 degrees, as the radar asks Overpass and adsb.lol")
+      "homeArea() rounds to 0.05 degrees, as the radar asks Overpass")
 
 # ---- the page's own code, run -----------------------------------------------
 

@@ -1,170 +1,312 @@
 import Foundation
 
-/// The public network's aircraft around a point, from adsb.lol (ODbL):
-/// around the phone when it is away from the radar or has none, and around
-/// wherever the view has been panned to (roadmap 2.13, 2.21, 2.23).
-///
-/// The point asked for is rounded to about 5 km first: enough to find the
-/// sky's aircraft, not enough to find a house. Nothing else about the phone
-/// is sent.
-///
-/// A phone paired with a radar asks the relay's shared cache first (#68):
-/// the radars' discs of the world, of which it gets only the aircraft in its
-/// view. A phone may only take what a radar has fetched, so on a miss it
-/// asks adsb.lol itself, as before, and leaves that disc alone for a while.
-///
-/// A view near the owner's radar is asked of the radar before either (#88,
-/// 2026-10-26): it keeps the discs it fetched for its own screen, and asks
-/// adsb.lol for everyone who looks, so a phone looking where the kiosk looks
-/// costs adsb.lol nothing more. Only the view's rounded middle goes to it.
-enum NetworkFeed {
-    /// adsb.lol answers point queries up to this radius.
-    static let maxRadiusNm = 250
-    static let minRadiusNm = 25
+/// Whose data the network's aircraft are, and its license. The relay sends it
+/// with every answer, so a change of service needs no new app; FlyItalyADSB
+/// until it has said otherwise (2026-12-11, #127, #128).
+struct NetworkCredit: Codable, Equatable {
+    let name: String
+    let url: String
+    let credit: String
+    let license: String
+    let licenseURL: String
 
+    enum CodingKeys: String, CodingKey { case name, url, credit, license; case licenseURL = "license_url" }
+
+    static let standard = NetworkCredit(name: "FlyItalyADSB", url: "https://flyitalyadsb.com",
+                                        credit: "Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0",
+                                        license: "CC BY-SA 4.0",
+                                        licenseURL: "https://creativecommons.org/licenses/by-sa/4.0/")
+
+    /// Fit to show: something in every field, none of it long, links https.
+    private var isSound: Bool {
+        [name, url, credit, license, licenseURL].allSatisfy { !$0.isEmpty && $0.count <= 200 }
+            && [url, licenseURL].allSatisfy { URL(string: $0)?.scheme == "https" }
+    }
+
+    private static let key = "stratoscan.networkSource"
+    private static let lock = NSLock()
+    private static var kept: NetworkCredit?
+
+    static var current: NetworkCredit {
+        lock.withLock {
+            if let kept { return kept }
+            let saved = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(NetworkCredit.self, from: $0) }
+            let c = saved.flatMap { $0.isSound ? $0 : nil } ?? standard
+            kept = c
+            return c
+        }
+    }
+
+    static func keep(_ c: NetworkCredit?) {
+        guard let c, c.isSound, c != current else { return }
+        lock.withLock { kept = c }
+        if let d = try? JSONEncoder().encode(c) { UserDefaults.standard.set(d, forKey: key) }
+    }
+}
+
+/// The public network's aircraft around a point: around the phone when it is
+/// away from the radar or has none, and around wherever the view has been
+/// panned to (roadmap 2.13, 2.21, 2.23).
+///
+/// They come from FlyItalyADSB, which only the StratoScan relay asks
+/// (2026-12-11, #127, #128): the app asked adsb.lol itself before, which is
+/// not meant for an app many people run. Any phone may ask the relay, paired
+/// with a radar or not, and nothing else is asked when it has no answer.
+///
+/// The relay is told an area, not a place: the middle rounded to 0.5 degrees,
+/// about 30 miles at most, which is enough to find the sky's aircraft. Its
+/// answer is cut to the view here, on the phone.
+///
+/// A view near the owner's radar is asked of the radar first (#88,
+/// 2026-10-26): it keeps the aircraft it fetched for its own screen. Only the
+/// view's middle goes to it, rounded to about 5 km.
+enum NetworkFeed {
+    static let minRadiusNm = 25.0
+
+    /// For the owner's own radar: about 5 km.
     static func rounded(_ c: Coordinate) -> Coordinate {
         Coordinate(lat: (c.lat * 20).rounded() / 20, lon: (c.lon * 20).rounded() / 20)
     }
+
+    /// For the relay, which refuses anything finer. (The + 0 makes -0 plain 0.)
+    static func area(_ c: Coordinate) -> Coordinate {
+        Coordinate(lat: (c.lat * 2).rounded() / 2 + 0, lon: (c.lon * 2).rounded() / 2 + 0)
+    }
+    /// The farthest `area` moves a middle: 0.25 degrees each way is 21.2 nm.
+    /// Always added whole to the reach asked for. The real distance would
+    /// tell the relay how far from the rounded middle the phone is.
+    static let areaSlackNm = 22.0
+    /// The widest disc the relay answers for.
+    static let relayMaxNm = 269.0
 
     // A view wider than one disc (the owner's ask, 2026-10-08): several discs on
     // a square grid spaced so they leave no gap, at most 3 x 3 of them covering
     // the middle of the view; the rest of a continent stays empty, and the
     // footer says how far the picture reaches. Asked for less often than one
-    // disc, since it is up to nine questions to adsb.lol at once.
-    static let singleUpToNm = 190.0          // a view this far out still fits one disc (x1.3 <= 250)
-    static let tileNm = Double(maxRadiusNm)
-    static let tileSpacingNm = Double(maxRadiusNm) * 2.0.squareRoot()
+    // disc, since it is up to nine questions at once. The spacing leaves room
+    // for the flat grid being stretched toward the equator.
+    //
+    // The grid is laid from the rounded middle (`area`), never the view's own:
+    // nine discs each rounded for itself told the relay together where the
+    // phone was to about a tenth of that area (review, 2026-12-11). The view
+    // may sit a quarter of a degree off the grid's middle, so it is held to
+    // that much less (tileSlackNm).
+    static let singleUpToNm = 190.0          // a view this far out still fits one disc (x1.3, and the slack, <= 269)
+    static let tileSpacingNm = 330.0
     static let tileMaxN = 3
+    static let tileSlackNm = 15.0
 
-    /// Where to ask for a view `halfNm` out from `centre`: one disc round the
-    /// middle while it fits, else an n x n grid of 250 nm discs (n <= 3)
-    /// covering the middle; and the radius that covers.
-    static func discs(around centre: Coordinate, halfNm: Double) -> (discs: [(Coordinate, Double)], coveredNm: Double) {
-        if halfNm <= singleUpToNm {
-            let r = max(Double(minRadiusNm), min(Double(maxRadiusNm), halfNm * 1.3))
-            return ([(centre, r)], r)
+    /// How old an answer the relay may give: one disc, and a wide view's.
+    static let maxAgeS = 15
+    static let tiledMaxAgeS = 60
+
+    /// What to ask the relay for a view, and what it then covers.
+    struct Plan {
+        let centre: Coordinate
+        /// Middles already rounded (`area`), and reaches in whole nm.
+        let discs: [(at: Coordinate, nm: Int)]
+        let coveredNm: Double
+        var isTiled: Bool { discs.count > 1 }
+
+        /// Within the view, not only in a disc, which is wider.
+        func holds(_ lat: Double, _ lon: Double) -> Bool {
+            if !isTiled { return NetLattice.nm(centre.lat, centre.lon, lat, lon) <= coveredNm }
+            let o = Geo.localOffset(of: Coordinate(lat: lat, lon: lon), from: centre)
+            return abs(o.east) <= coveredNm && abs(o.north) <= coveredNm
         }
-        let n = max(2, min(tileMaxN, Int((2 * halfNm / tileSpacingNm).rounded(.up))))
-        var out: [(Coordinate, Double)] = []
-        for j in 0..<n {
-            for i in 0..<n {
-                let east = (Double(i) - Double(n - 1) / 2) * tileSpacingNm
-                let north = (Double(j) - Double(n - 1) / 2) * tileSpacingNm
-                out.append((Geo.moved(centre, east: east, north: north), tileNm))
-            }
+
+        /// This plan's view is still inside what `other` asked for, so there
+        /// is no need to ask again before the time is up. A wide view has to
+        /// move a good way (a quarter of the spacing).
+        func isWithin(_ other: Plan, halfNm: Double) -> Bool {
+            let need = min(halfNm, coveredNm)
+            guard need <= other.coveredNm + 1 else { return false }
+            let moved = NetLattice.nm(centre.lat, centre.lon, other.centre.lat, other.centre.lon)
+            return moved <= max(other.coveredNm - need, other.isTiled ? NetworkFeed.tileSpacingNm / 4 : 1)
         }
-        return (out, Double(n) * tileSpacingNm / 2)
     }
 
-    /// Between questions, and before one more try after a refusal: adsb.lol
-    /// refuses a burst (420 and 429, measured), and wants about one a second.
-    static let paceSeconds = 1.2
+    /// Where to ask for a view `halfNm` out from `centre`: one disc round the
+    /// middle while it fits, else an n x n grid of discs (n <= 3) covering
+    /// the middle.
+    static func discs(around centre: Coordinate, halfNm: Double) -> Plan {
+        if halfNm <= singleUpToNm {
+            let reach = max(minRadiusNm, halfNm * 1.3)
+            return Plan(centre: centre, discs: [(area(centre), Int(min(relayMaxNm, (reach + areaSlackNm).rounded(.up))))], coveredNm: reach)
+        }
+        let n = max(2, min(tileMaxN, Int((2 * (halfNm + tileSlackNm) / tileSpacingNm).rounded(.up))))
+        let mid = area(centre)
+        // Steps from the middle in whole half degrees, so nothing is rounded
+        // again: rows inward (two rows are 2.5 degrees out, not 2.75),
+        // columns to the nearest.
+        let out = Double(n - 1) / 2 * tileSpacingNm
+        let row = (out / 60 * 2).rounded(.down) / 2
+        let column = (out / (60 * cos(min(85, abs(mid.lat)) * .pi / 180)) * 2).rounded() / 2
+        var discs: [(at: Coordinate, nm: Int)] = []
+        for j in 0..<n {
+            for i in 0..<n {
+                let lat = max(-85, min(85, mid.lat + (Double(2 * j) / Double(n - 1) - 1) * row))
+                var lon = mid.lon + (Double(2 * i) / Double(n - 1) - 1) * column
+                if lon > 180 { lon -= 360 } else if lon < -180 { lon += 360 }
+                let at = area(Coordinate(lat: lat, lon: lon))
+                if !discs.contains(where: { $0.at == at }) { discs.append((at, Int(relayMaxNm))) }
+            }
+        }
+        return Plan(centre: centre, discs: discs, coveredNm: Double(n) * tileSpacingNm / 2 - tileSlackNm)
+    }
+
+    /// Between a wide view's questions, and before one more try after no answer.
+    static let paceSeconds = 0.2
     static let retrySeconds = 2.5
-    /// A view of several discs gets this long in all (#86, 2026-10-26): nine
-    /// discs answer in about 20 s, and with adsb.lol silent the nine, each
-    /// tried twice, took about three minutes. Discs not asked by then are
-    /// left out of this look.
+    /// A view of several discs gets this long in all (#86, 2026-10-26). Discs
+    /// not asked by then are left out of this look.
     static let viewBudgetSeconds = 25.0
+
+    struct Extra { let hex: String; let r: String?; let t: String? }
+    /// One aircraft: as reported, the registration and type the network
+    /// knows, and when it was where it is said to be, by this phone's clock.
+    struct Item { let raw: RawAircraft; let extra: Extra; let reportedAt: Date }
+
+    /// One look at a view.
+    struct Look {
+        /// nil when nothing answered: what is on screen stays until it is too old.
+        var aircraft: [Item]?
+        /// The relay said to come back later (429, 503).
+        var busy = false
+        /// Some of a wide view's discs are missing.
+        var partial = false
+        /// From the owner's radar, which may be asked more often.
+        var fromRadar = false
+    }
 
     /// The aircraft over a view: from the owner's radar when `radar` (its
     /// place, while it answers) is near enough and it has them (#88); else
-    /// every disc of `discs`, one after another, merged by hex. A disc that
-    /// is refused twice is left out; nil only when none answered.
-    static func fetchView(around centre: Coordinate, halfNm: Double, radar: Coordinate?) async -> [(RawAircraft, Extra?)]? {
+    /// every disc of the plan from the relay, one after another, merged by
+    /// hex, the newest report first. A disc with no answer twice is left out.
+    static func fetchView(around centre: Coordinate, halfNm: Double, radar: Coordinate?) async -> Look {
         if let radar, nearRadar(centre, halfNm: halfNm, radar: radar),
            let got = await fromRadar(around: centre, halfNm: halfNm) {
-            return got
+            return Look(aircraft: got, fromRadar: true)
         }
-        let (discs, _) = self.discs(around: centre, halfNm: halfNm)
-        if discs.count == 1 { return await fetch(around: discs[0].0, radiusNm: discs[0].1) }
+        let plan = discs(around: centre, halfNm: halfNm)
         let deadline = Date().addingTimeInterval(viewBudgetSeconds)
-        var merged: [String: (RawAircraft, Extra?)] = [:]
-        var answered = false
-        for (i, d) in discs.enumerated() {
+        var merged: [String: Item] = [:]
+        var answered = 0
+        var look = Look()
+        for (i, d) in plan.discs.enumerated() {
             if i > 0 { try? await Task.sleep(for: .seconds(paceSeconds)) }
             if Date() >= deadline || Task.isCancelled { break }
-            var list = await fetch(around: d.0, radiusNm: d.1)
-            if list == nil, Date().addingTimeInterval(retrySeconds) < deadline {
+            var got = await fromRelay(d.at, nm: d.nm, plan: plan)
+            if case .failed = got, plan.isTiled, Date().addingTimeInterval(retrySeconds) < deadline {
                 try? await Task.sleep(for: .seconds(retrySeconds))
-                list = await fetch(around: d.0, radiusNm: d.1)
+                got = await fromRelay(d.at, nm: d.nm, plan: plan)
             }
-            guard let got = list else { continue }
-            answered = true
-            for item in got where merged[item.0.hex] == nil { merged[item.0.hex] = item }
+            if case .busy = got { look.busy = true; break }      // the rest would only be refused too
+            guard case .list(let list) = got else { continue }
+            answered += 1
+            for item in list where merged[item.raw.hex].map({ $0.reportedAt < item.reportedAt }) ?? true { merged[item.raw.hex] = item }
         }
-        return answered ? Array(merged.values) : nil
+        if answered > 0 { look.aircraft = Array(merged.values) }
+        look.partial = answered < plan.discs.count
+        return look
     }
 
-    private struct Response: Decodable { let ac: [RawAircraft]? }
-    struct Extra: Decodable { let hex: String; let r: String?; let t: String? }
-    private struct ExtraResponse: Decodable { let ac: [Extra]? }
-
-    /// The aircraft within `radiusNm` of `centre` (clamped to what adsb.lol
-    /// serves), with the registration and type the network knows: from the
-    /// relay's cache when it has them, else from adsb.lol.
-    static func fetch(around centre: Coordinate, radiusNm: Double = Double(minRadiusNm)) async -> [(RawAircraft, Extra?)]? {
-        let at = rounded(centre)
-        let radius = max(minRadiusNm, min(maxRadiusNm, Int(radiusNm.rounded())))
-        if let data = await fromRelay(at: at, radius: radius), let got = decode(data, within: (at, Double(radius))) {
-            return got
-        }
-        guard let url = URL(string: String(format: "https://api.adsb.lol/v2/point/%.2f/%.2f/%d", at.lat, at.lon, radius)) else { return nil }
-        var req = URLRequest(url: url, timeoutInterval: 8)
-        req.setValue("StratoScan/1.0 (iOS app)", forHTTPHeaderField: "User-Agent")
-        guard let (data, resp) = try? await URLSession.bounded.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return decode(data, within: nil)
+    /// The aircraft around the phone, for Sky view: from the relay, never the
+    /// radar, which isn't told where the phone is.
+    static func fetch(around me: Coordinate) async -> Look {
+        await fetchView(around: me, halfNm: 1, radar: nil)      // the smallest view: minRadiusNm
     }
 
-    /// adsb.lol's answer, with each aircraft's registration and type (its
-    /// own, or `extras` from an answer that names them otherwise); only those
-    /// within `within` (a relay or a radar that sent more than the view).
-    private static func decode(_ data: Data, within: (Coordinate, Double)?, extras: [Extra]? = nil) -> [(RawAircraft, Extra?)]? {
-        guard var list = try? JSONDecoder().decode(Response.self, from: data).ac else { return nil }
-        if let (at, nm) = within {
-            list = list.filter { a in
-                guard let lat = a.lat, let lon = a.lon else { return false }
-                return NetLattice.nm(at.lat, at.lon, lat, lon) <= nm
-            }
+    // ---- an answer ----
+
+    /// One aircraft of an answer, read once. One that doesn't parse costs
+    /// only itself.
+    private struct Entry: Decodable {
+        let raw: RawAircraft?
+        let r: String?, t: String?, reg: String?, type: String?
+        enum CodingKeys: String, CodingKey { case r, t, reg, type }
+        init(from decoder: Decoder) throws {
+            raw = try? RawAircraft(from: decoder)
+            let c = try? decoder.container(keyedBy: CodingKeys.self)
+            func text(_ k: CodingKeys) -> String? { (try? c?.decodeIfPresent(String.self, forKey: k)) ?? nil }
+            r = text(.r); t = text(.t); reg = text(.reg); type = text(.type)
         }
-        let extras = extras ?? (try? JSONDecoder().decode(ExtraResponse.self, from: data).ac) ?? []
-        let byHex = Dictionary(extras.map { ($0.hex, $0) }, uniquingKeysWith: { a, _ in a })
-        return list.map { ($0, byHex[$0.hex]) }
+    }
+    private struct Credit: Decodable {
+        let value: NetworkCredit?
+        init(from decoder: Decoder) throws { value = try? NetworkCredit(from: decoder) }
+    }
+    /// The relay's answer, or the radar's, which also says how many discs are
+    /// still on their way ("pending") and how long ago it fetched ("fetched").
+    private struct Answer: Decodable {
+        let ac: [Entry]?
+        let source: Credit?
+        let pending: Int?
+        let fetched: Double?
     }
 
-    // ---- the relay's shared cache (#68) ----
+    /// The aircraft of an answer that are in the view. Its `seen_pos` is as
+    /// of the answer, the relay's and the radar's alike.
+    private static func items(_ entries: [Entry], plan: Plan, names: (Entry) -> (String?, String?)) -> [Item] {
+        let now = Date()
+        return entries.compactMap { e in
+            guard let a = e.raw, let lat = a.lat, let lon = a.lon, plan.holds(lat, lon) else { return nil }
+            let (r, t) = names(e)
+            return Item(raw: a, extra: Extra(hex: a.hex, r: r, t: t),
+                        reportedAt: now.addingTimeInterval(-max(0, a.seenPos ?? 0)))
+        }
+    }
+
+    // ---- the relay ----
 
     /// Set by the app (not the widget or the Watch: only the app holds the
-    /// phone's relay key), and only answers while a radar is paired: for a
-    /// lattice disc and a view inside it (the middle, already rounded, and
-    /// its reach), adsb.lol's answer for that view as the relay has it, or
-    /// nil when it hasn't.
-    typealias RelayDisc = @Sendable (_ disc: NetLattice.Centre, _ near: Coordinate, _ nm: Int) async -> Data?
-    static var relay: RelayDisc? {
+    /// phone's relay key): the aircraft within `nm` of `at`, no older than
+    /// `maxAge` seconds. Status 0 when the relay never answered.
+    typealias RelayAsk = @Sendable (_ at: Coordinate, _ nm: Int, _ maxAge: Int) async -> (status: Int, data: Data, retryAfter: String?)
+    static var relay: RelayAsk? {
         get { lock.withLock { relayHook } }
         set { lock.withLock { relayHook = newValue } }
     }
-    /// A disc the relay didn't have is left alone this long, adsb.lol asked
-    /// directly meanwhile: today most of the sky is a disc no radar is
-    /// looking at, and a phone asking the relay first every few seconds
-    /// would only double its questions.
-    static let relayMissSeconds: TimeInterval = 30
     private static let lock = NSLock()
-    private static var relayHook: RelayDisc?
-    private static var missedAt: [String: Date] = [:]
+    private static var relayHook: RelayAsk?
 
-    /// The view from the relay, when one disc holds it and the relay has it.
-    private static func fromRelay(at: Coordinate, radius: Int) async -> Data? {
-        guard let ask = relay, let disc = NetLattice.holding(at.lat, at.lon, wantNm: Double(radius)) else { return nil }
-        let key = "\(disc.lat),\(disc.lon)"
-        let recentMiss = lock.withLock { missedAt[key].map { Date().timeIntervalSince($0) < relayMissSeconds } ?? false }
-        if recentMiss { return nil }
-        if let data = await ask(disc, at, radius) { return data }
-        lock.withLock {
-            if missedAt.count > 64 { missedAt.removeAll() }
-            missedAt[key] = Date()
+    /// After a refusal the relay is left alone as long as its Retry-After
+    /// says, 15 s when it doesn't, and twice as long after each refusal in a
+    /// row, up to two minutes. Every view shares this: the map and Sky view.
+    static let refusedSeconds = 15.0
+    static let refusedMaxSeconds = 120.0
+    /// The most a Retry-After is believed: a month's quota may be raised.
+    static let retryAfterMaxSeconds = 600.0
+    private static var refusals = 0
+    private static var quietUntil = Date.distantPast
+
+    static func refusedWait(_ refusals: Int, retryAfter: String?) -> TimeInterval {
+        let said = retryAfter.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }.flatMap { $0 > 0 ? min($0, retryAfterMaxSeconds) : nil }
+        let doubled = (said ?? refusedSeconds) * pow(2, Double(min(max(refusals, 1), 10) - 1))
+        return max(said ?? 0, min(refusedMaxSeconds, doubled))
+    }
+
+    private enum RelayAnswer { case list([Item]), busy, failed }
+
+    private static func fromRelay(_ at: Coordinate, nm: Int, plan: Plan) async -> RelayAnswer {
+        guard let ask = relay else { return .failed }
+        if lock.withLock({ Date() < quietUntil }) { return .busy }
+        let got = await ask(at, nm, plan.isTiled ? tiledMaxAgeS : maxAgeS)
+        switch got.status {
+        case 200:
+            guard let answer = try? JSONDecoder().decode(Answer.self, from: got.data), let ac = answer.ac else { return .failed }
+            lock.withLock { refusals = 0; quietUntil = .distantPast }
+            NetworkCredit.keep(answer.source?.value)
+            return .list(items(ac, plan: plan) { ($0.r, $0.t) })
+        case 429, 503:
+            lock.withLock {
+                refusals += 1
+                quietUntil = Date().addingTimeInterval(refusedWait(refusals, retryAfter: got.retryAfter))
+            }
+            return .busy
+        default:
+            return .failed
         }
-        return nil
     }
 
     // ---- the owner's radar (#88) ----
@@ -173,8 +315,9 @@ enum NetworkFeed {
     /// disc, is asked of the radar first: the discs it fetches for its own
     /// screen are the ones round it.
     static let radarNearNm = 100.0
-    /// The radar answers within 3 s with whatever it has (AROUND_WAIT_S): an
-    /// answer later than this isn't coming, and the relay is asked instead.
+    /// The radar waits 1 s for a disc (TILE_WAIT_S in network-compare.py),
+    /// then answers with whatever it has: an answer later than this isn't
+    /// coming, and the relay is asked instead.
     static let radarSeconds: TimeInterval = 5
     /// An answer the radar has kept longer than this is not taken (as long as
     /// it shows a disc's last answer, TILE_KEEP_S): the network's aircraft
@@ -186,25 +329,15 @@ enum NetworkFeed {
         halfNm <= singleUpToNm && NetLattice.nm(radar.lat, radar.lon, centre.lat, centre.lon) <= radarNearNm
     }
 
-    /// network-compare.py's /network/around: adsb.lol's aircraft as the kiosk
-    /// draws them, the registration and type under names of their own, and
-    /// "pending" while more is on its way.
-    private struct RadarAnswer: Decodable {
-        struct Names: Decodable { let hex: String; let reg: String?; let type: String? }
-        let ac: [Names]?
-        let pending: Int?
-        let fetched: Double?
-    }
-
-    /// The view from the owner's radar, at the address its polling is using
-    /// (home, or its public one away): no look-up of its own, so a radar that
+    /// The view from the owner's radar (network-compare.py's /network/around:
+    /// the registration and type are under names of their own), at the
+    /// address its polling is using: no look-up of its own, so a radar that
     /// has gone quiet costs the view `radarSeconds` and no more. It gets the
-    /// middle rounded to 0.05°, as the relay and adsb.lol do, and the
-    /// half-size in whole nm. Whatever it has is taken, partial or still
-    /// filling in, kept to the disc the phone would have asked for; nil when
-    /// it has nothing to give: refused (429, 503), late, not its answer, too
+    /// middle rounded to 0.05° and the half-size in whole nm. Whatever it has
+    /// is taken, partial or still filling in, kept to the view; nil when it
+    /// has nothing to give: refused (429, 503), late, not its answer, too
     /// old, or nothing yet with more on its way.
-    static func fromRadar(around centre: Coordinate, halfNm: Double) async -> [(RawAircraft, Extra?)]? {
+    static func fromRadar(around centre: Coordinate, halfNm: Double) async -> [Item]? {
         let at = rounded(centre)
         let path = String(format: "/network/around?lat=%.2f&lon=%.2f&half=%d", at.lat, at.lon, max(1, Int(halfNm.rounded())))
         var req = URLRequest(url: APIConfig.url(path), timeoutInterval: radarSeconds)
@@ -212,10 +345,9 @@ enum NetworkFeed {
         req.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, resp) = try? await URLSession.radar.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
-              let answer = try? JSONDecoder().decode(RadarAnswer.self, from: data), let names = answer.ac,
-              !(names.isEmpty && (answer.pending ?? 0) > 0),
+              let answer = try? JSONDecoder().decode(Answer.self, from: data), let ac = answer.ac,
+              !(ac.isEmpty && (answer.pending ?? 0) > 0),
               (answer.fetched ?? 0) <= radarKeepSeconds else { return nil }
-        return decode(data, within: (at, discs(around: centre, halfNm: halfNm).coveredNm),
-                      extras: names.map { Extra(hex: $0.hex, r: $0.reg, t: $0.type) })
+        return items(ac, plan: discs(around: centre, halfNm: halfNm)) { ($0.reg, $0.type) }
     }
 }

@@ -125,10 +125,10 @@ struct AircraftDetailView: View {
                 }
                 if p.isNetwork {
                     // Said plainly: this came from the network, not the antenna.
-                    // adsb.lol's data is ODbL, which asks for this credit.
-                    Text(viewModel.planes[hex] == nil
-                         ? "Near you, reported by adsb.lol. Network data © ADSB.lol contributors (ODbL)."
-                         : "Reported by adsb.lol, not heard by this radar. Network data © ADSB.lol contributors (ODbL).")
+                    // The data's license (CC BY-SA 4.0) asks for this credit.
+                    let credit = NetworkCredit.current
+                    Text((viewModel.isNotHeard(p)
+                          ? "Reported by \(credit.name), not heard by this radar. " : "Reported by \(credit.name). ") + credit.credit + ".")
                         .font(.caption).foregroundColor(.orange)
                 }
             }

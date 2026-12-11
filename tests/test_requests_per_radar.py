@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fewer questions per radar (roadmap 1.20, #67).
 
-- The ring comparison asks the network at most once a minute (was every
+- The ring comparison asks the network about once a minute (was every
   15 s): the radar's service, the core feed's cache and the page's poll
   agree, and the page carries the network's aircraft forward long enough to
   cover a poll.
@@ -50,10 +50,10 @@ cache = num(core, r"\nNETWORK_CACHE_S = ([\d.]+)")
 poll_ms = num(html, r"const NETWORK_POLL_MS = (\d+) \* 1000")
 dr = num(html, r"const GHOST_DR_MAX_S = (\d+);")
 drop_ms = num(html, r"const GHOST_DROP_MS = (\d+) \* 1000")
-check(upstream == 60, "the ring comparison asks the network at most once a minute")
+check(upstream == 60, "the ring comparison asks the network about once a minute")
 check(cache == upstream, "the core feed keeps an answer as long as the service does")
 check(poll_ms == upstream, "the page asks no faster than the answer can change")
-check(dr is not None and dr >= upstream + 10, "network aircraft are carried forward past one poll (%s s)" % dr)
+check(dr is not None and dr >= 2 * upstream, "network aircraft are carried forward past one poll of a list a minute old (%s s)" % dr)
 check(drop_ms is not None and drop_ms >= 2 * upstream, "and dropped only after two polls without them (%s s)" % drop_ms)
 check(86400 / upstream <= 1440, "at most 1,440 ring questions a day with a screen open all day")
 
@@ -70,10 +70,21 @@ try:
             ncm.note_ring_question(t)
         ncm.note_ring_question(4700)
     out = buf.getvalue()
-    check("4 ring questions to adsb.lol in the last hour" in out and ncm._ring_asked["n"] == 0,
+    check("4 ring questions to the relay in the last hour" in out and ncm._ring_asked["n"] == 0,
           "the service logs its ring questions once an hour")
 except Exception as e:  # the module needs nothing exotic, but keep the other checks running
     check(False, "network-compare.py loads for the hourly count (%s)" % e)
+
+# the view beyond the ring (2026-12-11): one relay for every radar and phone,
+# and a fixed number of its questions a month for all of them
+single, wide = num(nc, r"\nTILE_FRESH_S = (\d+)"), num(nc, r"\nTILE_WIDE_FRESH_S = (\d+)")
+page_single, page_wide = num(html, r"const VIEW_FEED_SINGLE_MS = (\d+)"), num(html, r"const VIEW_FEED_TILED_MS = (\d+)")
+step = num(html, r"const VIEW_FEED_MS = (\d+)")
+check(single == 15 and wide == 55, "a view's circle is asked for at most every 15 s, a wide view's every 55 s")
+# An answer is dated when it lands, so asking at its age limit exactly gets
+# the old one again (what that does is played out in test_network_around.py).
+check(page_single == 16000 and page_wide == 60000 and page_single % step == 0 and page_wide % step == 0,
+      "and the page asks for the same view a little less often than that, on its own timer's steps")
 
 # the location poll
 check(num(events, r"\nLOCATION_POLL_S = (\d+)") == 60 and num(events, r"\nLOCATION_IDLE_POLL_S = (\d+)") == 600,

@@ -62,16 +62,11 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle(isOn: $viewModel.networkOn) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Aircraft from the public network")
-                            Text("adsb.lol, the same network your radar feeds").font(.caption).foregroundColor(.secondary)
-                        }
-                    }
+                    Toggle("Aircraft from the public network", isOn: $viewModel.networkOn)
                 } header: {
                     Text("Public network")
                 } footer: {
-                    Text("Adds aircraft your radar didn't hear, and those around you. Sends your position or the map's center, rounded to about 5 km, to adsb.lol, through the StratoScan relay first when a radar is paired.")
+                    Text("Asks StratoScan's service about an area within about 30 miles of you or the map.")
                 }
 
                 Section {

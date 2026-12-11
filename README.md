@@ -56,13 +56,10 @@ too.
   from about 2 nm across the dial to the whole world; the lock beside them keeps
   a view, and FOLLOW on an aircraft's details keeps it in the middle, zoomed in.
   Beyond the ring, where the antenna's picture ends, the network's aircraft
-  appear round the middle of the view: adsb.lol serves 250 nm discs, so a
-  wide view is a grid of up to nine of them, about 530 nm round the middle,
-  asked a second apart (the radar asks, so a visitor's browser still talks
-  only to the radar; the phone app does the same for itself). A visitor at
-  the radar's public address sees the network's aircraft only in a view
-  whose middle is within 100 nm of the radar; the radar's own screen and the
-  owner's app at home are unchanged. The map
+  appear round the middle of the view, out to about 500 nm (a wide view is
+  a grid of up to nine circles). The radar asks the StratoScan relay for
+  them, and only for its own screens and the owner's app at home: the
+  radar's public address shows the antenna's aircraft and nothing else. The map
   follows, the sweep turns about the radar wherever it is, and after 45
   seconds without a touch the view comes home by itself. The antenna's
   picture ends at its ring, and the display says so when you look past it
@@ -160,7 +157,8 @@ too.
   blip's shape. Plus all-time records — farthest contact, closest approach,
   highest, fastest — the busiest hour of the day and the busiest day of the
   week, and the most frequent visitors. The receiver scorecard lives here too
-- **Network comparison** (on by default, and switchable off) — outlines the aircraft a public
+- **Network comparison** (on by default, and switchable off; needs health
+  reports on) — outlines the aircraft a public
   ADS-B network can see in your ring that your antenna did not hear, and
   keeps a scorecard of how you compare: overall coverage, which altitude
   bands and which bearings you are blind in, and position freshness against
@@ -204,7 +202,8 @@ scanning a QR code on its screen:
 - **Home-screen and lock-screen widget** — how many aircraft are overhead and
   the nearest few; a radar widget for StandBy
 - **Every aircraft, not just the ones the antenna hears** — the aircraft a
-  public network (adsb.lol) reports are drawn half-filled with an outline,
+  public network (FlyItalyADSB, through the relay) reports are drawn
+  half-filled with an outline,
   with a "not heard" count; one switch covers everything the network adds
 - **The whole screen, anywhere** — the map fills the screen, with the radar's
   ring a line on it. Pinch from about a mile out to a continent, drag
@@ -236,7 +235,7 @@ scanning a QR code on its screen:
 - **iPad** — a big radar with details alongside, and a wall mode that dims
   at night
 - **No radar yet?** — see live aircraft around you from the public
-  adsb.lol network, on the map and in Sky view, or play the demo; the app
+  network, on the map and in Sky view, or play the demo; the app
   says what a radar adds (its own antenna, alerts, the logbook, widgets)
 - **Home and away** — on your WiFi the app talks to the radar directly; away
   from home it switches to the radar's public HTTPS page by itself. The away
@@ -496,28 +495,35 @@ several of these choices, but no code is shared):
 - **[plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db)** (ODbL) — the notable-aircraft list
 - **[tar1090-db](https://github.com/wiedehopf/tar1090-db)** — aircraft type and registration from the ICAO address, read from the unit's own tar1090 install
 - **[Open-Meteo](https://open-meteo.com/)** — current weather on the empty-sky screen (free for non-commercial use)
-- **[adsb.lol](https://adsb.lol/)** — community-run ADS-B aggregation, used only by the network comparison, which can be switched off. Queried at most once every 15s no matter how many people are viewing, with coordinates rounded to ~1.1km
+- **[FlyItalyADSB](https://flyitalyadsb.com)** — the aircraft other people's receivers hear, for the network comparison, views beyond the ring, and the app away from home. Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0. Asked by the StratoScan relay only, never by radars or phones
 
-**One cache for every radar.** A radar that reports to the relay (health
-reports on) gets the network's aircraft round its view and registered
-owners *through the relay* ([`relay/src/netcache.js`](relay/src/netcache.js)),
-which asks adsb.lol and adsbdb once and serves every radar that wants the
-same thing, so those volunteer-run services' load no longer grows with the
-fleet. The aircraft come as 250 nm discs on a fixed world lattice (two
-radars near each other ask for the same disc), kept ten seconds; owners a
-week. Routes come only from the relay (#118): radars and the app (for
+**One service asks for everyone.** Radars and phones get the network's
+aircraft only from the relay ([`relay/src/aircraft.js`](relay/src/aircraft.js)),
+which asks FlyItalyADSB with the project's key (since 2026-12-11; they came
+from adsb.lol before). A question names a place rounded to half a degree
+(the relay refuses a finer one) and how far out to look. The relay fetches a
+circle about 500 km in radius, for most views one of a fixed grid, keeps it
+up to two minutes for everyone who asks about that area, and keeps nothing
+about who asked. FlyItalyADSB's plan allows so many questions a month for
+all radars and phones together, so the relay serves older copies as that
+runs ahead, and says it is busy rather than go over. The screens then say so,
+and nothing else is asked.
+
+A radar needs health reports on for this: with them off it shows no network
+aircraft and no comparison. Registered owners also come through the relay
+([`relay/src/netcache.js`](relay/src/netcache.js)), which asks adsbdb once
+for every radar and keeps the answer a week; a radar with reports off, or in
+its first two days, or whose relay is unreachable, asks adsbdb itself.
+
+Routes come only from the relay too (#118): radars and the app (for
 aircraft its radar didn't send a route for, or with no radar at all) send
 it callsigns, never positions, to its `POST /v1/routes`
 ([`relay/src/routes.js`](relay/src/routes.js)), which answers from Virtual
 Radar Server's standing data, fetching each airline's file and each airport
 file from GitHub at most once a day (airports once a week) for everyone.
 Each radar and phone works out for itself whether a route fits where the
-aircraft is. The relay passes adsb.lol's answers through
-untouched, paces its own questions, and passes a refusal on rather than
-retrying. A radar whose relay is unreachable, or that has reports off, asks
-adsb.lol and adsbdb itself as before; it has no route fallback and shows no
-routes until the relay answers. A new radar gets routes from its first
-report; the two-day wait is only for the rest of the shared cache.
+aircraft is. There is no route fallback: a radar shows no routes until the
+relay answers, which it does from the radar's first report.
 
 Every obligation these carry, and how each is met, is in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please respect each
@@ -600,17 +606,21 @@ before you do:
   along with the credentials and coordinates. A settings-only reset keeps them, and keeps
   the network, so it is safe to run remotely.
 - **The network comparison is on by default and sends only a rounded
-  position.** It can be switched off in Settings, and switching it off stops
-  the device contacting adsb.lol (or the relay's cache of it) at all. The
-  device-side proxy makes no request of its own — it only fetches when a
-  page with the setting on asks it to — and it queries with coordinates
-  rounded to 2dp, the same precision the public gateway already exposes
-  (the view beyond the ring, through the relay, asks for fixed world discs,
-  which say even less). Asking a stranger "what is
-  near me" with survey-precision coordinates would undo the rounding the
-  rest of this project does deliberately. `/network` is readable publicly
-  but refuses writes, so nobody holding the URL can drive traffic at a
-  community-run service on this device's behalf.
+  position.** The radar asks the StratoScan relay, never an aircraft network
+  itself, and only with health reports on. It names a place rounded to half
+  a degree, which the relay insists on, and cuts the answer to its ring
+  itself. The device-side proxy makes no request of its own: it asks only
+  while a page or the app at home, with its setting on, asks it to. With
+  that setting off everywhere, nothing is asked. Asking "what is near me"
+  with survey-precision coordinates would undo the rounding the rest of this
+  project does deliberately.
+- **The network's aircraft never go out on the public address.** They are
+  FlyItalyADSB's, shared for this project's own radars and app, not to be
+  published again. `/network` answers a public request with the scorecard
+  and no aircraft, `/network/around` refuses it, `/api/aircraft` and
+  `/api/trails` leave network aircraft out, and the gateway strips them a
+  second time. Nobody holding the URL can make the radar ask the relay for
+  them.
 - **The display-wake endpoint answers only the device itself.** lighttpd
   refuses `/wake` from anything but `127.0.0.1` and `::1`, so a LAN device
   cannot power the panel on or fake the frozen-display heartbeat.

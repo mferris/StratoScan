@@ -16,6 +16,10 @@ struct StratoScanApp: App {
         // The public address is learned at home only from a radar paired here
         // (2026-10-26); the widget and the Watch don't learn it themselves.
         Endpoint.shared.pairedUnits = { PairingStore.savedUnits() }
+        // The network's aircraft come from the relay, for every phone, paired
+        // with a radar or not (2026-12-11, #127, #128), as routes do (#118;
+        // RouteLookupClient). Set here, before the first look wants them.
+        NetworkFeed.relay = { at, nm, maxAge in await RelayClient().aircraft(around: at, nm: nm, maxAge: maxAge) }
     }
 
     var body: some Scene {
@@ -40,17 +44,6 @@ struct StratoScanApp: App {
                 // A paired radar that has moved on the home network is found
                 // again by Bonjour, not retyped (#76).
                 .task { [pairing] in Endpoint.shared.finder = { await RadarFinder.find(pairing: pairing) } }
-                // The network's aircraft from the relay's shared cache while
-                // a radar is paired (#68): the relay serves only phones paired
-                // with a radar; adsb.lol directly otherwise, or when it doesn't
-                // have them. Routes come from the relay's /v1/routes for any
-                // phone, paired or not (#118; RouteLookupClient).
-                .task { [pairing] in
-                    let paired: @Sendable () async -> Bool = { await MainActor.run { !pairing.radars.isEmpty } }
-                    NetworkFeed.relay = { disc, near, nm in
-                        await paired() ? await RelayClient().netDisc(disc, near: near, nm: nm) : nil
-                    }
-                }
                 // The widget refreshes on iOS's budget; opening the app is a good moment too.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     WidgetCenter.shared.reloadAllTimelines()

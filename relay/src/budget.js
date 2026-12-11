@@ -54,6 +54,66 @@ export async function spend(env, request, now, weight = 1) {
   return true;
 }
 
+// Fetches of the network's aircraft that keys outside the shared cache's
+// membership may cause, per UTC day (aircraft.js, 2026-12-11): a new radar,
+// or a phone with no radar. The source allows 300,000 a month for everyone,
+// so `all` of them together may use about half of it; `addr` is one address
+// or /64, `net` one IPv6 /48, and neither can use up `all` by itself.
+//
+// Each is [at once, by the day's end]: what may be used grows evenly through
+// the day, so a burst leaves the rest of the day something. A new radar asks
+// for its ring about 60 times an hour, which `addr` always leaves room for.
+//
+// Counted in the same table with the same kind of fingerprints, and only
+// when something is really fetched, so this is at most 15,000 rows written a
+// day. Tests lower them.
+export const FETCH_BUDGET = { addr: [500, 1500], net: [1000, 2000], all: [2500, 5000] };
+
+// The day's counters for one more such fetch, to hand to countFetch; null
+// when one of them is used up for now. Writes nothing.
+export async function aircraftBudgetLeft(env, request, now) {
+  const ip = clientIp(request), addr = addressKey(ip) || ip, day = budgetDay(now);
+  const gone = now / 86400 - day;
+  const cap = ([first, last]) => first + (last - first) * gone;
+  const rows = [[await fingerprint('fetch-all', '', day), cap(FETCH_BUDGET.all)]];
+  if (addr) rows.push([await fingerprint('fetch-a', addr, day), cap(FETCH_BUDGET.addr)]);
+  if (isV6(ip)) rows.push([await fingerprint('fetch-n', netBlock(ip), day), cap(FETCH_BUDGET.net)]);
+  const { results } = await env.DB.prepare(
+    `SELECT tag, n FROM write_budget WHERE tag IN (${rows.map(() => '?').join(', ')})`
+  ).bind(...rows.map(([tag]) => tag)).all();
+  const used = new Map(results.map(r => [r.tag, r.n]));
+  if (rows.some(([tag, most]) => (used.get(tag) || 0) + 1 > most)) return null;
+  return { day, tags: rows.map(([tag]) => tag) };
+}
+
+export const countFetch = (env, { day, tags }) => env.DB.batch(tags.map(tag => env.DB.prepare(
+  'INSERT INTO write_budget (tag, day, n) VALUES (?1, ?2, 1) ON CONFLICT(tag) DO UPDATE SET n = n + 1'
+).bind(tag, day)));
+
+// Members' fetches per UTC day, a radar and its phones counted together
+// (2026-12-11: one settled key asking for new places all day could use up
+// everyone's month). A radar's ring is about 1,400 a day, and a wide view (9
+// discs a minute) left open all day about 7,000, because after `slow` a wide
+// view takes copies up to two minutes old. `ahead` is the limit while the
+// month's use runs ahead of the month; the last `ring` of either are kept
+// from wide views, so that they never stop their own radar's ring.
+// Counted in memory and the data center's cache (aircraft.js), and here only
+// every `step`: 14 rows written a day for a ring, about 100 at most.
+export const MEMBER_BUDGET = { day: 10000, slow: 2000, ahead: 2000, ring: 1500, step: 100 };
+
+export const memberTag = (unit, day) => fingerprint('fetch-m', unit, day);
+
+export async function memberFetches(env, tag) {
+  const row = await env.DB.prepare('SELECT n FROM write_budget WHERE tag = ?').bind(tag).first();
+  return row ? row.n : 0;
+}
+
+// Adds to the count and returns the new total, other data centers' included.
+export const addMemberFetches = async (env, tag, day, n) => (await env.DB.prepare(
+  `INSERT INTO write_budget (tag, day, n) VALUES (?1, ?2, ?3)
+   ON CONFLICT(tag) DO UPDATE SET n = n + ?3 RETURNING n`
+).bind(tag, day, n).first()).n;
+
 // A radar with two days of reports (as the shared cache counts them), or
 // with a pairing more than a day old. A radar whose health reports are off
 // has no reports, so it settles through its first pairing.

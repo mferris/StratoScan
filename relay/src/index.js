@@ -18,6 +18,7 @@
 // POST /v1/phone/test            send this phone a test notification
 // POST /v1/phone/activity        the token of a Live Activity the phone started (to end it later)
 // POST /v1/routes      signed by any unit or phone; callsigns in, routes out (#118; routes.js)
+// GET  /v1/net/aircraft   signed by any unit or phone; the network's aircraft near a rounded place (aircraft.js)
 // POST /v1/unit/tailnet          a given-away radar's one-time Tailscale key (#48; tailnet.js)
 // GET  /fleet          the maintainer's view of every unit (HTTP Basic auth)
 // GET  /fleet.json     the same, as JSON
@@ -50,6 +51,8 @@ import { netRoutes } from './netcache.js';
 // Routes from VRS standing data (#118): callsigns in, routes out; only the
 // relay fetches the files.
 import { vrsRoutes } from './routes.js';
+// The network's aircraft from FlyItalyADSB (2026-12-11), which only the relay asks.
+import { aircraftRoutes } from './aircraft.js';
 import { tailnetRoutes } from './tailnet.js';
 
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -955,6 +958,7 @@ async function nameUnit(request, env) {
 const fleets = fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, assess, esc, ago });
 const net = netRoutes({ json, readBody, nowS });
 const vrs = vrsRoutes({ json, readBody, nowS });
+const aircraft = aircraftRoutes({ json, readBody, nowS });
 const tailnet = tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, esc, ago });
 
 // Every response, whatever made it (security and privacy audit, 2026-10-12):
@@ -1046,6 +1050,7 @@ async function route(request, env, ctx) {
   if (pathname === '/v1/phone/boxkey' && m === 'POST') return phoneBoxKey(request, env);
   if (pathname === '/v1/phone/location' && m === 'POST') return phoneLocation(request, env);
   if (pathname === '/v1/routes') return (await vrs.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
+  if (pathname === '/v1/net/aircraft') return (await aircraft.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   if (pathname.startsWith('/v1/net/')) return (await net.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   const tailnetReply = await tailnet.route(request, env, pathname, m);
   if (tailnetReply) return tailnetReply;

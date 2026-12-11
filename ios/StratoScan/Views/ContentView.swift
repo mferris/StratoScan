@@ -637,7 +637,10 @@ struct ContentView: View {
     }
 
     private var countText: String {
-        if viewModel.beyondRadar || !viewModel.hasRadar {
+        // With the radar out of reach long enough for its own to be gone,
+        // what is there is the network's, heard by the radar or not.
+        let radarGone = !viewModel.connected && viewModel.networkOn && viewModel.planes.isEmpty
+        if viewModel.beyondRadar || !viewModel.hasRadar || radarGone {
             let n = viewModel.networkCount + viewModel.allPlanes.filter { !$0.fromView && viewModel.distanceFromCentre($0) <= viewModel.rangeNm }.count
             return "\(n) AIRCRAFT"
         }
@@ -682,6 +685,21 @@ struct ContentView: View {
         }
         guard let home = viewModel.home else { return "LOCATING…" }
         return place(home)
+    }
+
+    /// The network's data and its license, for the line at the bottom.
+    private var networkCredit: String {
+        let c = NetworkCredit.current
+        return "DATA: \(c.name.uppercased()) (\(c.license))"
+    }
+
+    /// The service said to come back later: what is there stays until it is
+    /// too old, and the next answer takes this away (2026-12-11).
+    @ViewBuilder private var networkBusyNote: some View {
+        if viewModel.networkBusy {
+            Text("The public network is busy.")
+                .font(.system(size: 13 * ui)).foregroundColor(pal.text).shadow(color: pal.bg, radius: 2)
+        }
     }
 
     /// The line at the bottom: where the aircraft are coming from, or what
@@ -743,12 +761,12 @@ struct ContentView: View {
             }
             .padding(.bottom, pad)
         } else if viewModel.source == .network && viewModel.networkFailing && viewModel.networkCount == 0 {
-            // Offline, or adsb.lol down or refusing: an empty map said
-            // nothing (#119). Without a radar, the demo is the way on.
+            // Offline, or the service down: an empty map said nothing
+            // (#119). Without a radar, the demo is the way on.
             VStack(spacing: 8) {
                 Text("THE PUBLIC NETWORK ISN'T ANSWERING").font(mono).tracking(2).foregroundColor(pal.bad)
                     .shadow(color: pal.bg, radius: 2)
-                Text("This phone may be offline, or adsb.lol may be busy. StratoScan keeps trying.")
+                Text("This phone may be offline. StratoScan keeps trying.")
                     .font(.system(size: 13 * ui)).foregroundColor(pal.text).multilineTextAlignment(.center)
                     .shadow(color: pal.bg, radius: 2)
                 if !viewModel.hasRadar {
@@ -768,12 +786,22 @@ struct ContentView: View {
             let reach = covered < viewModel.rangeNm ? " · WITHIN \(Int(covered)) NM OF THE MIDDLE" : ""
             // read as easily as the header's lines: in the dim color it
             // was lost on a dark map
-            Text("\(why) · DATA © ADSB.LOL (ODbL)\(reach)")
-                .font(mono).tracking(2).foregroundColor(pal.text.opacity(0.85)).shadow(color: pal.bg.opacity(0.9), radius: 2)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24).padding(.bottom, pad)
+            VStack(spacing: 4) {
+                Text("\(why) · \(networkCredit)\(reach)")
+                    .font(mono).tracking(2).foregroundColor(pal.text.opacity(0.85)).shadow(color: pal.bg.opacity(0.9), radius: 2)
+                    .multilineTextAlignment(.center)
+                networkBusyNote
+            }
+            .padding(.horizontal, 24).padding(.bottom, pad)
         } else if viewModel.viaAway && !viewModel.isStale {
-            Text("AWAY · VIA THE RADAR'S PUBLIC PAGE").font(mono).tracking(2).foregroundColor(pal.textDim).padding(.bottom, pad)
+            // the radar's own aircraft, and the network's, which the app
+            // asks for itself here (2026-12-11)
+            VStack(spacing: 4) {
+                Text("AWAY · VIA THE RADAR'S PUBLIC PAGE" + (viewModel.networkCount > 0 ? " · \(networkCredit)" : ""))
+                    .font(mono).tracking(2).foregroundColor(pal.textDim).multilineTextAlignment(.center)
+                networkBusyNote
+            }
+            .padding(.horizontal, 24).padding(.bottom, pad)
         } else if viewModel.hasRadar && viewModel.beyondRadar && !viewModel.networkOn {
             Text("NO RADAR DATA HERE · THE PUBLIC NETWORK IS OFF IN SETTINGS")
                 .font(mono).tracking(2).foregroundColor(pal.textDim).multilineTextAlignment(.center)
@@ -797,7 +825,7 @@ struct ContentView: View {
                                 .overlay(Capsule().stroke(pal.mid.opacity(0.5), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
-                        Text("Live, from the public adsb.lol network. To ask for them, the app sends adsb.lol your location rounded to about 5 km.")
+                        Text("Live, from the public network. To find them, the app asks StratoScan's service about an area within about 30 miles of you.")
                             .font(.system(size: 11 * ui)).foregroundColor(pal.textDim)
                             .multilineTextAlignment(.center).frame(maxWidth: 300 * ui)
                         Button("Or try the demo") { viewModel.setDemo(true) }
@@ -859,7 +887,7 @@ private struct WelcomeView: View {
                                 .background(pal.mid, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(.plain)
-                        Text("iOS will ask to use your location. To find the aircraft near you, the app asks the public adsb.lol network about a spot within about 5 km of you. You can turn this off in Settings.")
+                        Text("iOS will ask to use your location. To find the aircraft near you, the app asks StratoScan's service about an area within about 30 miles of you. You can turn this off in Settings.")
                             .font(.system(size: 15 * ui))
                             .foregroundColor(pal.textDim)
                             .multilineTextAlignment(.center)

@@ -1159,3 +1159,29 @@ statistics, app Credits, THIRD_PARTY_NOTICES). Airline marks are behind a
 Settings switch read by the app and the notification extension
 (`AirlineLogos.enabled`, app-group defaults); `AirlineLogos.defaultOn` is
 the one line a build meant for sale flips.
+
+## The network's aircraft come from FlyItalyADSB, through the relay only (2026-12-11; built, not released)
+This replaces how the two "network's aircraft" and "grid of discs" entries
+of 2026-10-08 say the data is fetched. adsb.lol refuses Cloudflare's
+addresses and its free access is not meant for an app many people run, so
+nothing current asks it. The relay asks FlyItalyADSB (key: the Worker secret
+`FIA_API_KEY`) and answers signed radars and phones at
+`GET /v1/net/aircraft?near=LAT,LON,NM&max_age=S` (`relay/src/aircraft.js`;
+limits and pace in `relay/README.md`). Places are multiples of 0.5 degrees;
+the radar and the app cut the answer to the real ring or view themselves.
+- **Radar** (`deploy/network-compare.py`): the ring every 60 s, a view of one
+  circle every 15 s, a wide one (up to 3 x 3 circles) every 60 s. With
+  health reports off there is no network: answers carry `reason` "off". A
+  refusal's Retry-After is respected for the ring and views alike.
+- **Public address:** no network aircraft, ever (CC BY-SA data, not ours to
+  republish). `funnel-gateway.py` marks the request `X-FR-Public`;
+  `core-feed.py` and `network-compare.py` leave them out, and the gateway
+  strips them again. The scorecard's totals stay.
+- **App** (`ios/Shared/NetworkFeed.swift`): the owner's radar at home, else
+  the relay, nothing after that. Through the radar's public address it asks
+  the relay for the ring itself.
+- **Order:** the relay must be live with the key set before radars get this.
+  `/v1/net/disc` stays for radars and apps from before.
+
+Tests: `relay/test/aircraft.test.js`, `tests/test_network_around.py`,
+`tests/test_network_not_public.py`, `tests/test_app_netview.py`.

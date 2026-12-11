@@ -29,9 +29,10 @@
     counts is unsettled; it is declared, to be safe: Precise Location, not
     linked (nobody but the owner's own radar can read it).
   - With the public network on, away from home the app asks for the aircraft
-    around the phone, with the location rounded to about 5 km, from the
-    relay's shared cache (which keeps none of it) or adsb.lol: Coarse
-    Location, not linked.
+    around the phone from the relay, naming only an area: the location
+    rounded to 0.5 degrees, within about 30 miles. The relay keeps none of
+    it, and passes only an area on to FlyItalyADSB, never which phone asked
+    (2026-12-11): Coarse Location, not linked.
 
   Location is otherwise used on the phone (the "You" marker, the compass,
   Sky view) and not sent. Setting up a new radar can send the phone's
@@ -40,8 +41,7 @@
 
   The relay also learns which radars a phone is paired with (against the
   phone's key, covered by Device ID above), and is asked for the routes of
-  aircraft on screen by callsign and the aircraft's position, which is not
-  the owner's data.
+  aircraft on screen by callsign only, which is not the owner's data.
 -->
 <plist version="1.0">
 <dict>

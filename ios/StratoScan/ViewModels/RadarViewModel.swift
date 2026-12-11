@@ -17,20 +17,20 @@ final class RadarViewModel: ObservableObject {
     /// How far the view reaches from its center: pinch from about a mile, to
     /// see which street an aircraft is over, out to a continent (roadmap 2.9,
     /// 2.23). Past the radar's ring the aircraft come from the public network.
-    @Published var rangeNm: Double = 20
+    @Published var rangeNm: Double = 20 { didSet { touched() } }
     static let minRangeNm = 1.0
     static let maxRangeNm = 2000.0
     /// An aircraft to keep in the middle of the view, chosen from its details.
-    @Published var followHex: String? { didSet { if followHex != nil { centreOnMe = false } } }
+    @Published var followHex: String? { didSet { touched(); if followHex != nil { centreOnMe = false } } }
     /// Center the view on this phone instead of the radar (roadmap 2.7).
-    @Published var centreOnMe = false { didSet { if centreOnMe { followHex = nil } } }
+    @Published var centreOnMe = false { didSet { touched(); if centreOnMe { followHex = nil } } }
     /// Where this phone is, when the owner has asked to be shown. Stays on the phone.
     @Published var me: Coordinate?
     /// Where the owner has dragged or pinched the view to; nil means the
     /// radar (or the phone, when there is no radar). Anywhere in the world
     /// (roadmap 2.23): the view is a map, the radar's own aircraft cover its
     /// ring and the public network covers the rest.
-    @Published var panCentre: Coordinate?
+    @Published var panCentre: Coordinate? { didSet { touched() } }
     /// A radar is paired or configured. Without one the view is the sky
     /// around the phone from the public network (roadmap 2.13).
     @Published var hasRadar = true
@@ -151,7 +151,7 @@ final class RadarViewModel: ObservableObject {
     @Published var networkOn: Bool = AircraftFeedClient.showNetwork {
         didSet {
             AircraftFeedClient.showNetwork = networkOn
-            if !networkOn { viewNetwork = [:]; networkCount = 0; awayCentred = false; networkFailures = 0; networkFailing = false }
+            if !networkOn { clearViewNetwork(); awayCentred = false; networkFailures = 0; networkFailing = false; networkBusy = false }
         }
     }
     /// What is under the view: the radar's own aircraft, the public
@@ -186,12 +186,23 @@ final class RadarViewModel: ObservableObject {
     }
     let staleInterval: TimeInterval = 15
     let dropInterval: TimeInterval = 45
-    /// The network's aircraft around the view are asked for this often while
-    /// the view rests there (adsb.lol's data changes about this often).
-    let networkInterval: TimeInterval = 5
-    /// A view wider than one disc is up to nine questions, a second apart,
-    /// and several megabytes: asked less often.
-    let networkTiledInterval: TimeInterval = 30
+    /// The network's aircraft around the view are asked of the relay this
+    /// often while the view rests there. Every radar and phone shares one
+    /// monthly allowance of them (2026-12-11, #127), and the blips move on
+    /// their own in between (PlaneState.carryS).
+    static let networkInterval: TimeInterval = 15
+    /// A screen nobody has touched for this long (a wall, a desk) asks half as often.
+    static let idleAfter: TimeInterval = 300
+    static let networkIdleInterval: TimeInterval = 30
+    /// A view wider than one disc is up to nine questions and several
+    /// megabytes: asked less often.
+    static let networkTiledInterval: TimeInterval = 60
+    /// The owner's own radar, which shares the copy it has (#88), and the
+    /// next try after no answer: these cost the allowance nothing.
+    static let networkSoonInterval: TimeInterval = 5
+    /// With no answer, the network's aircraft stay on screen this long, as
+    /// old as the relay ever serves them.
+    static let networkDropInterval: TimeInterval = 120
 
     @Published private(set) var home: Coordinate?
     @Published private(set) var connected: Bool = false
@@ -216,7 +227,7 @@ final class RadarViewModel: ObservableObject {
     /// The aircraft whose details are open, by hex.
     @Published var selectedHex: String? {
         // a Compass belongs to the details it was opened from
-        didSet { if let c = compass, c.onRadar, c.hex != selectedHex { compass = nil } }
+        didSet { touched(); if let c = compass, c.onRadar, c.hex != selectedHex { compass = nil } }
     }
     /// The Compass open over an aircraft's details: which aircraft, and
     /// whether those are the radar screen's details (sheet or side panel) or
@@ -261,12 +272,19 @@ final class RadarViewModel: ObservableObject {
     /// or there is no radar (roadmap 2.23). An aircraft the radar also has is
     /// the radar's.
     private(set) var viewNetwork: [String: PlaneState] = [:]
-    private var viewNetworkFetchedAt = Date.distantPast
-    private var viewNetworkCentre: Coordinate?
+    private var viewNetworkAskedAt = Date.distantPast
+    private var viewNetworkAnsweredAt = Date.distantPast
+    /// What the last question asked for, and how long to leave it.
+    private var viewNetworkPlan: NetworkFeed.Plan?
+    private var viewNetworkInterval: TimeInterval = 0
+    /// When the view was last moved, zoomed or tapped.
+    private var touchedAt = Date()
+    private func touched() { touchedAt = Date() }
+    private var isIdle: Bool { Date().timeIntervalSince(touchedAt) > Self.idleAfter }
     /// Every aircraft to draw.
     var allPlanes: [PlaneState] { Array(planes.values) + Array(viewNetwork.values) }
-    /// Aircraft around the phone when it is away from the radar, from
-    /// adsb.lol, for Sky view (roadmap 2.5). Kept apart from `planes` so the
+    /// Aircraft around the phone when it is away from the radar, from the
+    /// public network, for Sky view (roadmap 2.5). Kept apart from `planes` so the
     /// radar, its counts and its alerts never mix them in.
     @Published var nearMe: [String: PlaneState] = [:]
     /// An aircraft by hex, wherever it came from.
@@ -277,7 +295,7 @@ final class RadarViewModel: ObservableObject {
     }
     /// Sky view is open and asking the network for the aircraft around the
     /// phone: the radar screen under it stops asking for its own, so the
-    /// volunteer-run network gets one question every 5 s, not two (review,
+    /// shared allowance pays for one question, not two (review,
     /// 2026-11-15). What the screen had is kept for when Sky view closes.
     var networkPaused: Bool { networkPauseOwner != nil }
     /// Whichever of Sky view's polling tasks holds the pause. A plain switch
@@ -308,6 +326,7 @@ final class RadarViewModel: ObservableObject {
     /// The app is opening or coming back to the foreground: until the radar
     /// answers, the screen says it is connecting.
     func resume() {
+        touched()
         if Date().timeIntervalSince(lastGoodFetch) > staleInterval {
             connecting = true
             connectingSince = Date()
@@ -383,8 +402,7 @@ final class RadarViewModel: ObservableObject {
         home = nil
         runwayGeoJSON = nil
         planes.removeAll()
-        aircraftCount = 0
-        notHeardCount = 0
+        countRing()
         receiverLag = nil
     }
 
@@ -394,10 +412,8 @@ final class RadarViewModel: ObservableObject {
         isDemo = on
         WatchSync.shared.push()
         planes.removeAll()
-        viewNetwork.removeAll()
-        aircraftCount = 0
-        notHeardCount = 0
-        networkCount = 0
+        clearViewNetwork()
+        countRing()
         selectedHex = nil
         home = nil
         runwayGeoJSON = nil
@@ -469,13 +485,14 @@ final class RadarViewModel: ObservableObject {
         } else {
             connected = false
             connecting = false
-            if !planes.isEmpty { planes.removeAll(); aircraftCount = 0; notHeardCount = 0 }
+            if !planes.isEmpty { planes.removeAll(); countRing() }
         }
         // The public network around the view, wherever the radar's own
         // picture does not reach: beyond its ring, when it cannot be reached,
-        // or when there is none. In a task of its own (#86, 2026-10-26): a wide
-        // view is up to nine questions to adsb.lol, 8-20 s, and minutes when
-        // it was silent, and the radar's own aircraft stood still meanwhile.
+        // when there is none, or when it is read through its public address,
+        // which carries only what its own antenna hears (2026-12-11). In a
+        // task of its own (#86, 2026-10-26): a wide view is up to nine
+        // questions, and the radar's own aircraft stood still meanwhile.
         if networkPaused {
             // Sky view is asking; keep what the screen had
         } else if wantsViewNetwork {
@@ -485,32 +502,49 @@ final class RadarViewModel: ObservableObject {
                     self?.networkTask = nil
                 }
             }
-        } else if !viewNetwork.isEmpty {
-            viewNetwork.removeAll()
-            networkCount = 0
+        } else {
+            noteNetwork(busy: false)
+            clearViewNetwork()
         }
         autoCentre()
         checkStale()
     }
 
+    /// The network's aircraft are put away on purpose. What was asked is
+    /// forgotten too: the same view, back a moment later, counted as just
+    /// asked and stayed empty for up to a minute (review, 2026-12-11).
+    private func clearViewNetwork() {
+        viewNetworkPlan = nil
+        if networkCount != 0 { networkCount = 0 }
+        guard !viewNetwork.isEmpty else { return }
+        viewNetwork.removeAll()
+        countRing()
+    }
+
     private var networkTask: Task<Void, Never>?
-    /// The public network has not answered the view for a while (offline,
-    /// or adsb.lol down or refusing): said on screen, with the demo offered,
+    /// The public network has not answered the view for a while (offline, or
+    /// the service down): said on screen, with the demo offered,
     /// rather than an empty map (#119).
     @Published private(set) var networkFailing = false
     private var networkFailures = 0
-    private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && hasViewCentre && (!hasRadar || beyondRadar || !connected) }
+    /// The service said to come back later: said on screen, with what is
+    /// already there left until it is too old (2026-12-11).
+    @Published private(set) var networkBusy = false
+    /// For Sky view, which asks for itself.
+    func noteNetwork(busy: Bool) { if networkBusy != busy { networkBusy = busy } }
+    private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && hasViewCentre && (!hasRadar || beyondRadar || !connected || viaAway) }
     /// The radar, for a view of the network near it (#88, 2026-10-26): its
     /// place while its polling answers, so that view comes from the copy
     /// the radar keeps for its own screen. Not for a view that would say
     /// where the phone is: the phone's position never goes to the radar, and
-    /// around it the relay and adsb.lol are asked, rounded, as before. That
+    /// around it the relay is asked, about a rounded area. That
     /// is a view centered on the phone, and, with the phone away from home,
     /// any view it is inside: a small drag clears centreOnMe and leaves the
     /// middle beside the phone (review, 2026-10-26). At home the phone is
-    /// where the radar is, which the radar knows already.
+    /// where the radar is, which the radar knows already. Nor at the radar's
+    /// public address, which never has the network's aircraft (2026-12-11).
     private func radarForView(centre: Coordinate) -> Coordinate? {
-        guard hasRadar, !DemoFeed.isOn, connected, Date().timeIntervalSince(lastGoodFetch) < staleInterval,
+        guard hasRadar, !DemoFeed.isOn, connected, !viaAway, Date().timeIntervalSince(lastGoodFetch) < staleInterval,
               !(centreOnMe && me != nil), let home else { return nil }
         if let me, NetLattice.nm(home.lat, home.lon, me.lat, me.lon) > Self.phoneAwayNm,
            NetLattice.nm(me.lat, me.lon, centre.lat, centre.lon) <= rangeNm { return nil }
@@ -558,34 +592,41 @@ final class RadarViewModel: ObservableObject {
         }
     }
 
-    /// The network's aircraft around the middle of the view, every few
-    /// seconds while it rests there; at once when it has moved.
+    /// The network's aircraft around the middle of the view: again when the
+    /// time is up, or soon after the view has left what was asked for.
     private func pollNetworkAroundView() async {
         let centre = viewCentre
         let radar = radarForView(centre: centre)
-        let tiled = rangeNm > NetworkFeed.singleUpToNm
-        // One disc follows the middle closely; a tiled view only once the middle
-        // has moved a good way (a quarter of a disc), or the time is up.
-        let moved: Bool
-        if let prev = viewNetworkCentre {
-            if tiled {
-                let o = Geo.localOffset(of: centre, from: prev)
-                moved = (o.east * o.east + o.north * o.north).squareRoot() > NetworkFeed.tileSpacingNm / 4
-            } else {
-                moved = NetworkFeed.rounded(prev) != NetworkFeed.rounded(centre)
-            }
+        // Through the radar's public address its ring is asked for whole,
+        // however close the view: the header counts it.
+        let half = viaAway && !beyondRadar ? max(rangeNm, ringNm + (viewFromRadar?.range ?? 0)) : rangeNm
+        let plan = NetworkFeed.discs(around: centre, halfNm: half)
+        let since = Date().timeIntervalSince(viewNetworkAskedAt)
+        if let asked = viewNetworkPlan, plan.isWithin(asked, halfNm: half) {
+            // what this view may wait: zoomed in, or touched again, it is due sooner
+            let most = plan.isTiled ? Self.networkTiledInterval : isIdle ? Self.networkIdleInterval : Self.networkInterval
+            guard since >= min(viewNetworkInterval, most) else { return }
         } else {
-            moved = true
+            // on the move: not a question for every step of the way
+            // (sooner with nothing on screen to look at meanwhile)
+            guard since >= (plan.isTiled && !viewNetwork.isEmpty ? 10 : 3) else { return }
         }
-        guard moved || Date().timeIntervalSince(viewNetworkFetchedAt) >= (tiled ? networkTiledInterval : networkInterval) else { return }
-        viewNetworkFetchedAt = Date()
-        viewNetworkCentre = centre
-        guard let list = await NetworkFeed.fetchView(around: centre, halfNm: rangeNm, radar: radar) else {
+        viewNetworkAskedAt = Date()
+        viewNetworkPlan = plan
+        let look = await NetworkFeed.fetchView(around: centre, halfNm: half, radar: radar)
+        noteNetwork(busy: look.busy)
+        guard let list = look.aircraft else {
             if Date().timeIntervalSince(connectingSince) > connectGrace { connecting = false }
-            networkFailures += 1
-            if networkFailures >= 2 && !networkFailing { networkFailing = true }
+            // Busy: NetworkFeed holds its questions back itself, so this only looks again.
+            viewNetworkInterval = look.busy || networkFailures < 3 ? Self.networkSoonInterval : Self.networkInterval
+            networkFailures = look.busy ? 0 : networkFailures + 1
+            let failing = networkFailures >= 2
+            if failing != networkFailing { networkFailing = failing }
             return
         }
+        viewNetworkInterval = look.fromRadar ? Self.networkSoonInterval
+            : plan.isTiled && !look.partial ? Self.networkTiledInterval : isIdle ? Self.networkIdleInterval : Self.networkInterval
+        viewNetworkAnsweredAt = Date()
         networkFailures = 0
         if networkFailing { networkFailing = false }
         // the radar's polling went on meanwhile: the view may be back on it
@@ -594,20 +635,30 @@ final class RadarViewModel: ObservableObject {
         // bearing and range are from the radar when there is one, else from
         // the phone: what the labels and the ring count read
         let origin = radarPlace ?? me ?? centre
+        // each is carried on until the next answer: a minute off for a wide view
+        let every = max(Self.networkInterval, viewNetworkInterval)
         var next: [String: PlaneState] = [:]
-        for (raw, extra) in list {
+        for item in list {
+            let raw = item.raw
             guard planes[raw.hex] == nil,
                   let n = NormalizedAircraft.normalize(raw, home: origin, trustPrecomputed: false) else { continue }
-            let p = viewNetwork[raw.hex] ?? { let q = PlaneState(hex: raw.hex, from: n); applyRadarTrail(to: q); return q }()
-            p.apply(n)
-            p.isNetwork = true
+            let p = viewNetwork[raw.hex] ?? { let q = PlaneState(hex: raw.hex, from: n, reportedAt: item.reportedAt, every: every); applyRadarTrail(to: q); return q }()
+            p.apply(n, reportedAt: item.reportedAt, every: every)
             p.fromView = true
-            if let r = extra?.r { p.reg = r }
-            if p.typeLabel == nil, let t = extra?.t { p.typeLabel = t }
+            if let r = item.extra.r { p.reg = r }
+            if p.typeLabel == nil, let t = item.extra.t { p.typeLabel = t }
             next[raw.hex] = p
+        }
+        if look.partial {
+            // part of a wide view didn't answer: its aircraft stay until too old
+            for (hex, p) in viewNetwork where next[hex] == nil && planes[hex] == nil
+                && Date().timeIntervalSince(p.lastSeen) < Self.networkDropInterval {
+                if let c = p.coordinate, plan.holds(c.lat, c.lon) { next[hex] = p }
+            }
         }
         viewNetwork = next
         networkCount = next.count
+        countRing()
         if let h = followHex, plane(h) == nil { followHex = nil }
     }
 
@@ -651,10 +702,31 @@ final class RadarViewModel: ObservableObject {
         }
 
         planes = planes.filter { seen.contains($0.key) }
-        aircraftCount = planes.values.filter { $0.range <= ringNm && !$0.isNetwork }.count
-        notHeardCount = planes.values.filter { $0.range <= ringNm && $0.isNetwork }.count
+        countRing()
         // A followed aircraft that has left the picture: back to the radar.
         if let h = followHex, plane(h) == nil { followHex = nil }
+    }
+
+    /// The header's counts: what the radar hears within its ring, and what
+    /// only the network reports there, whichever way that came. Away from
+    /// home the radar leaves it out and the app asks for it itself. With the
+    /// radar out of reach nobody knows what it hears, so those don't count.
+    private func countRing() {
+        let heard = planes.values.filter { $0.range <= ringNm && !$0.isNetwork }.count
+        let notHeard = planes.values.filter { $0.range <= ringNm && $0.isNetwork }.count
+            + (radarPlace == nil || !radarAnswers ? 0 : viewNetwork.values.filter { $0.range <= ringNm }.count)
+        if heard != aircraftCount { aircraftCount = heard }
+        if notHeard != notHeardCount { notHeardCount = notHeard }
+    }
+
+    private var radarAnswers: Bool { Date().timeIntervalSince(lastGoodFetch) <= staleInterval }
+    /// The radar is there to hear it, it is within the ring, and only the
+    /// network reports it. Elsewhere "not heard by this radar" says nothing,
+    /// or nobody knows (review, 2026-12-11).
+    func isNotHeard(_ p: PlaneState) -> Bool {
+        // measured here: Sky view's own copies have their range from the phone
+        guard p.isNetwork, !isDemo, radarAnswers, let r = radarPlace, let c = p.coordinate else { return false }
+        return NetLattice.nm(r.lat, r.lon, c.lat, c.lon) <= ringNm
     }
 
     /// The aircraft under a tap: its label first (the big target), then the
@@ -675,12 +747,12 @@ final class RadarViewModel: ObservableObject {
         let now = Date()
         if now.timeIntervalSince(lastGoodFetch) > dropInterval, !planes.isEmpty {
             planes.removeAll()
-            aircraftCount = 0
-            notHeardCount = 0
+            countRing()
         }
-        if !networkPaused, now.timeIntervalSince(viewNetworkFetchedAt) > dropInterval, !viewNetwork.isEmpty {
+        if !networkPaused, now.timeIntervalSince(viewNetworkAnsweredAt) > Self.networkDropInterval, !viewNetwork.isEmpty {
             viewNetwork.removeAll()
             networkCount = 0
+            countRing()
         }
     }
 

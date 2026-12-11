@@ -1937,8 +1937,8 @@ function airlineFor(cs, hasCallsign, hex) {
 // ---- State -----------------------------------------------------
 let home = null;                 // { lat, lon } of the receiver
 // Where the radar is, as a third party is told it (2026-10-26): `home` rounded
-// to 0.05 degrees (about 5 km), as the radar asks Overpass and adsb.lol and as
-// the app sends it. On the panel and at home `home` is the antenna's exact
+// to 0.05 degrees (about 5 km), as the radar asks Overpass and as the app
+// sends it. On the panel and at home `home` is the antenna's exact
 // position, so no outside service is ever asked anything built from `home`
 // itself -- the lightning probe (removed since, #132) sent it to about 11 m
 // every two minutes. Weather loses nothing at 5 km.
@@ -2122,7 +2122,7 @@ const locEl = document.getElementById('loc');
 //   sweepJs     turn the sweep from the page's frame loop, as before, not the compositor
 //   sweepSteps  compositor sweep in this many steps a second instead of every display frame
 //   noHeatmap   hide the landing heatmap      noWeather  no storm radar overlay
-//   noNetwork   no network (adsb.lol) aircraft
+//   noNetwork   no network aircraft
 // These three override only what is drawn, never the saved settings (2026-10-15:
 // finding what doubled the renderer's shared-memory growth, 2 MB blocks).
 // The sweep turns on the compositor, not in tick(). tick() only redraws the
@@ -3446,29 +3446,37 @@ function syncMapToView() {
 
 // ---- the network's aircraft round the view (roadmap 2.23, 2026-10-08) ----
 // Zoomed out past the ring, or panned beyond it, the radar's own picture has
-// nothing to show; the unit then asks adsb.lol for the aircraft round the
-// middle of the view (250 nm at most, as the app does) and they are drawn
-// as ghosts, by the map's projection. Through the unit, so a visitor's
-// browser still talks to nothing but the radar; off with the network
-// comparison switch; nothing recorded or counted, it is a look, not a
-// sighting.
+// nothing to show; the unit then asks the StratoScan relay for the
+// network's aircraft round the middle of the view (about 500 nm out at
+// most) and they are drawn as ghosts, by the map's projection. Off with the
+// network comparison switch, and never on the public page (networkDrawn);
+// nothing recorded or counted, it is a look, not a sighting.
 const VIEW_FEED_URL = '/network/around';
-const VIEW_FEED_MS = 5000;             // one disc round the middle, this often...
-const VIEW_FEED_TILED_MS = 20000;      // ...a wide view, several discs (the unit tiles it), this often
+const VIEW_FEED_MS = 4000;             // how often it is looked at: a view that moved, or one still filling in
+// The same view is asked for again this often (2026-12-11). A second more than
+// the 15 s the unit and the relay keep an answer: they date it from when it
+// landed, so at 15 s exactly it was still kept, and every second one was old.
+const VIEW_FEED_SINGLE_MS = 16000;
+const VIEW_FEED_TILED_MS = 60000;      // and a wide one, several discs (the unit tiles it), this often
 const VIEW_FEED_SINGLE_UP_TO_NM = 190; // the unit's TILE_SINGLE_UP_TO_NM
 let viewFeedOn = false;
 let viewFeedCount = 0;
 let viewFeedCovered = 0;               // how far round the middle the last answer reached, nm
 let viewFeedLast = { at: -1e9, key: '' };
+let viewFeedNote = '';                   // why the network isn't answering, for the HUD
 let viewFeedAsking = false;              // one request at a time, however the view moves (#86)
 function viewLooksBeyondRing() {
   return !!home && (view.scale < 0.66 || Math.hypot(view.ox, view.oy) > R * view.scale);
 }
+function viewFeedWhy(reason) {
+  if (!reason) return '';
+  return reason === 'off' ? 'TURN ON HEALTH REPORTS TO SEE THIS AREA' : reason === 'busy' ? 'NETWORK BUSY' : 'NETWORK AWAY';
+}
 async function refreshViewFeed() {
-  const on = alertSettings.networkCompare && !PERF.noNetwork && viewLooksBeyondRing();
+  const on = networkDrawn() && viewLooksBeyondRing();
   if (!on) {
     if (viewFeedOn) { for (const [hex, t] of ghostTracks) if (t.fromView) ghostTracks.delete(hex); }
-    viewFeedOn = false; viewFeedCount = 0; viewFeedCovered = 0; viewFeedLast = { at: -1e9, key: '' };
+    viewFeedOn = false; viewFeedCount = 0; viewFeedCovered = 0; viewFeedLast = { at: -1e9, key: '' }; viewFeedNote = '';
     return;
   }
   viewFeedOn = true;
@@ -3479,19 +3487,26 @@ async function refreshViewFeed() {
   // once the middle has moved a way (a quarter of a disc) or the time is up.
   const key = tiled ? `${Math.round(c.lat * 2)}|${Math.round(c.lon * 2)}|${Math.round(half / 100)}` : `${c.lat.toFixed(2)}|${c.lon.toFixed(2)}|${Math.round(half)}`;
   const now0 = performance.now();
-  if (key === viewFeedLast.key && now0 - viewFeedLast.at < (tiled ? VIEW_FEED_TILED_MS : VIEW_FEED_MS) - 500) return;
+  const every = tiled ? VIEW_FEED_TILED_MS : VIEW_FEED_SINGLE_MS;
+  if (key === viewFeedLast.key && now0 - viewFeedLast.at < every - 500) return;
   if (viewFeedAsking) return;
+  const soon = { at: now0 - every + VIEW_FEED_MS, key };    // asked again in a few seconds
   viewFeedLast = { at: now0, key };
   viewFeedAsking = true;
   try {
     const res = await fetch(`${VIEW_FEED_URL}?lat=${c.lat.toFixed(3)}&lon=${c.lon.toFixed(3)}&half=${Math.round(half)}`,
                             { cache: 'no-store', signal: timeLimit(LOCAL_SLOW_TIMEOUT_MS) });
-    if (!res.ok) return;              // asked too soon, or the network is away: keep what we have
+    if (!res.ok) {                    // asked too soon, or the network is away: keep what we have
+      viewFeedLast = soon;
+      viewFeedNote = viewFeedWhy((await res.json().catch(() => ({}))).reason);
+      return;
+    }
     const d = await res.json();
+    viewFeedNote = viewFeedWhy(d.reason);
     viewFeedCovered = typeof d.covered === 'number' ? d.covered : 0;
     // The unit answers at once with the discs it has and fetches the rest
     // behind; while any is pending, ask again in a few seconds.
-    if (d.pending > 0) viewFeedLast = { at: now0 - VIEW_FEED_TILED_MS + VIEW_FEED_MS, key };
+    if (d.pending > 0 || d.reason) viewFeedLast = soon;
     const now = performance.now();
     let n = 0;
     for (const a of (d.ac || [])) {
@@ -3516,7 +3531,7 @@ async function refreshViewFeed() {
     }
     viewFeedCount = n;
   } catch (e) {
-    /* keep what we have */
+    viewFeedLast = soon;              // keep what we have
   } finally {
     viewFeedAsking = false;
   }
@@ -3536,7 +3551,7 @@ function viewRangeText() {
   const followed = followHex && planes.get(followHex);
   if (followed) return t + ' · FOLLOWING ' + followed.cs + fingers;
   const parts = [t];
-  if (viewFeedOn) parts.push('NETWORK VIEW');
+  if (viewFeedOn) parts.push(viewFeedNote || 'NETWORK VIEW');
   else if (!viewIsHome() && Math.hypot(view.ox, view.oy) > R * view.scale) parts.push('NO LOCAL DATA HERE');
   if (viewLocked) parts.push('LOCKED');
   else if (!viewIsHome()) parts.push('BACK IN 45 S');
@@ -5292,12 +5307,15 @@ function checkNearbyAlert(pl, range) {
 //   SCORECARD what the running comparison says about this receiver -- overall
 //             coverage, and which altitude bands and bearings it is blind in.
 //
-// OFF by default. These units get given away, and a recipient's radar should
-// not contact a third party unless they have chosen to. The proxy makes no
-// upstream request of its own: it only fetches when this page asks, so with
-// the setting off the device is exactly as self-contained as before.
+// The proxy makes no upstream request of its own: it only asks when this page
+// does, and only the StratoScan relay (2026-12-11), with the owner's health
+// reports on. With the setting off nothing is asked.
+//
+// On the public page only the scorecard is shown: the network's aircraft are
+// not this radar's to publish (FlyItalyADSB's terms), so the radar sends
+// none there, and the page neither offers the switch nor draws any.
 const NETWORK_URL = '/network';
-const NETWORK_POLL_MS = 60 * 1000;   // the proxy asks the network at most once a minute (#67)
+const NETWORK_POLL_MS = 60 * 1000;   // the proxy asks the network about once a minute (#67)
 // Ghosts are TRACKED, not replaced. A poll arrives every 60s (#67), and a 450kt
 // aircraft covers 7.5nm in that time, so redrawing
 // from each payload would make them teleport, and a trail built from those
@@ -5309,19 +5327,29 @@ const NETWORK_POLL_MS = 60 * 1000;   // the proxy asks the network at most once 
 // so this is the network's own reported velocity, not a guess of ours.
 const ghostTracks = new Map();   // hex -> persistent track record
 let ghosts = [];                 // in-ring snapshots, rebuilt each frame
-const GHOST_DR_MAX_S = 75;       // a 60 s poll plus slack (#67); beyond it we are inventing
+// A 60 s poll of a list up to a minute old (the relay's shared copy, whose
+// age is in seen_pos); it was 75 when the list was fresh (2026-12-11). Beyond
+// it we are inventing.
+const GHOST_DR_MAX_S = 120;
 const GHOST_DROP_MS = 150 * 1000; // forget one absent from the feed this long: two missed polls and more
 let networkStats = null;  // last scorecard
 let networkError = null;
+let networkPublic = PUBLIC_PAGE;   // the address says so, or the radar's answer does
+let networkCredit = 'Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0';   // until the radar passes the relay's on
+function networkOn() { return (networkPublic || alertSettings.networkCompare) && !PERF.noNetwork; }
+function networkDrawn() { return networkOn() && !networkPublic; }
 
 async function refreshNetworkCompare() {
-  if (!alertSettings.networkCompare || PERF.noNetwork) { ghosts = []; ghostTracks.clear(); return; }
+  if (!networkOn()) { ghosts = []; ghostTracks.clear(); return; }
   try {
     const res = await fetch(NETWORK_URL, { cache: 'no-store', signal: timeLimit(LOCAL_SLOW_TIMEOUT_MS) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const d = await res.json();
+    const d = await res.json();       // a 503 says why too
+    if (d.public) networkPublic = true;
+    networkError = networkPublic ? null : (d.error || null);
+    if (!res.ok) return;
     networkStats = d.stats || null;
-    networkError = d.stale ? 'network unreachable — showing the last comparison' : null;
+    if (typeof d.credit === 'string' && d.credit) networkCredit = d.credit;
+    if (networkPublic) { ghosts = []; ghostTracks.clear(); return; }
     const now = performance.now();
     for (const a of (d.ac || [])) {
       if (typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
@@ -5362,7 +5390,7 @@ async function refreshNetworkCompare() {
       classifyGhost(ghostTracks.get(a.hex));
     }
   } catch (e) {
-    networkError = 'comparison unavailable';
+    networkError = networkPublic ? null : 'The comparison is unavailable.';
     // Deliberately NOT clearing the tracks: one failed poll should not erase
     // trails that took minutes to build. They age out via GHOST_DROP_MS.
   }
@@ -5412,7 +5440,7 @@ function classifyGhost(t) {
 // Called once per drawn frame, before anything reads `ghosts`.
 function updateGhosts(nowMs) {
   ghosts = [];
-  if (!alertSettings.networkCompare || !home) return;
+  if (!networkDrawn() || !home) return;
   for (const [hex, t] of ghostTracks) {
     if (nowMs - t.lastSeenAt > GHOST_DROP_MS) { ghostTracks.delete(hex); continue; }
     // age of the underlying fix: how long ago the NETWORK saw it, plus how
@@ -5440,7 +5468,7 @@ function updateGhosts(nowMs) {
 // Ghost trails: same geometry as the real ones, but dashed and dimmer so the
 // display stays dominated by what this antenna actually heard.
 function drawGhostTrails() {
-  if (!alertSettings.networkCompare || !ghosts.length) return;
+  if (!networkDrawn() || !ghosts.length) return;
   ctx.save();
   ctx.lineWidth = 2.4;
   ctx.setLineDash([6, 4]);
@@ -5472,7 +5500,7 @@ function ghostXY(g) {
 const GHOST_DENSE_FROM = 600;   // this many ghosts on the dial: plain squares in one stroke of the pen
 
 function drawGhosts() {
-  if (!alertSettings.networkCompare || !ghosts.length) return;
+  if (!networkDrawn() || !ghosts.length) return;
   ghostK = W / stage.getBoundingClientRect().width;
   ctx.save();
   if (ghosts.length >= GHOST_DENSE_FROM) {
@@ -6988,14 +7016,14 @@ function drawPlanes(dt) {
   // the overlay, and it should be readable without hunting for faint rings.
   let fromView = 0;
   if (viewFeedOn) for (const g of ghosts) if (g.fromView) fromView++;
-  const missed = alertSettings.networkCompare ? ghosts.length - fromView : 0;
+  const missed = networkDrawn() ? ghosts.length - fromView : 0;
   emptySkyTick(inRange.length);
   // How many of them came in on 978 MHz (UAT), when any did (2026-10-10).
   const on978 = inRange.filter(pl => pl.band && pl.band.startsWith('978')).length;
   setText(countEl, countEl, inRange.length + ' AIRCRAFT'
     + (on978 ? ` · ${on978} ON 978` : '')
     + (missed ? ` · ${missed} NOT HEARD` : '')
-    + (fromView ? ` · ${fromView} FROM ADSB.LOL` + (viewFeedCovered && viewFeedCovered < RANGE_NM / view.scale ? ` WITHIN ${viewFeedCovered}NM` : '') : ''));
+    + (fromView ? ` · ${fromView} FROM THE NETWORK` + (viewFeedCovered && viewFeedCovered < RANGE_NM / view.scale ? ` WITHIN ${viewFeedCovered}NM` : '') : ''));
 }
 
 let lastNetPillState = null;
@@ -7415,10 +7443,10 @@ function alertSettingsMeta() { return [
 
   { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'Live NOAA NEXRAD weather radar over the map, via the Iowa Environmental Mesonet', available: () => stormsCover(home), unavailableNote: 'Weather radar covers the US' },
   { group: 'overlays', key: 'heatmap', label: `${AIRPORT.code} approach heatmap`, sub: `Built from ${AIRPORT.code} landings this radar has seen` },
-  {
+  ...(networkPublic ? [] : [{
     group: 'overlays', key: 'networkCompare', label: 'Network comparison',
-    sub: 'Outlines aircraft you miss and scores your coverage. Sends this radar\u2019s approximate location to adsb.lol',
-  },
+    sub: 'Outlines aircraft you miss and scores your coverage. Sends StratoScan\u2019s service only an area within about 30 miles of this radar.',
+  }]),
   { group: 'display', key: 'nightDim', label: 'Dim at night', sub: 'Darkens the screen from sunset to sunrise' },
   { group: 'display', key: 'emptySky', label: 'Clock & weather when quiet', sub: 'Shows the time, the weather and today’s count when nothing is in range' },
   { group: 'alerts', key: 'notableNames', label: 'Name well-known people', sub: 'Says whose aircraft it is. Never on the public page' },
@@ -7776,13 +7804,12 @@ let otaState = null, otaPoll = null;
 
 function renderScorecard() {
   const st = networkStats;
-  if (!alertSettings.networkCompare) {
+  if (!networkOn()) {
     return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Statistics</div><div class="sp-title">Receiver scorecard</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
         Compares what your antenna hears with a public network, to show
         where you are blind.<br><br>
-        Turn on <b>Network comparison</b> under Map overlays to start; it
-        contacts adsb.lol only while on.
+        Turn on <b>Network comparison</b> under Map overlays to start.
       </div>`;
   }
   if (!st || !st.ready) {
@@ -7830,7 +7857,7 @@ function renderScorecard() {
     <div class="sp-section-title">By direction</div>
     <div class="sp-sub" style="padding:6px 0;line-height:1.7">${esc(dirTxt)}</div>
     <div class="sp-sub" style="padding:10px 0;line-height:1.7">${esc(verdict)}</div>
-    <div class="sp-sub" style="padding:6px 0;opacity:0.7">Network data © ADSB.lol contributors, ODbL 1.0 · Aircraft types and registrations: Mictronics aircraft database via tar1090-db, ODC-By 1.0</div>`;
+    <div class="sp-sub" style="padding:6px 0;opacity:0.7">${esc(networkCredit)} · Aircraft types and registrations: Mictronics aircraft database via tar1090-db, ODC-By 1.0</div>`;
 }
 
 
@@ -8095,7 +8122,8 @@ const KIND_LABELS = {
 };
 
 function scorecardSubtitle() {
-  if (!alertSettings.networkCompare) return 'Turn on Network comparison in Map overlays to measure this antenna';
+  if (!networkOn()) return 'Turn on Network comparison in Map overlays to measure this antenna';
+  if (networkError && !(networkStats && networkStats.ready)) return networkError;
   if (networkStats && networkStats.ready) return `Hearing ${networkStats.coveragePct}% of the traffic in range`;
   return 'Collecting — check back in a few minutes';
 }
@@ -8235,7 +8263,7 @@ function renderStatsScreen(key, st) {
       ${statRow('Visits', statNum(st.visits), 'Separate passes overhead, not one per aircraft')}
       ${PUBLIC_PAGE ? '' : statRow(`Came within ${ALERT_RADIUS_MI} miles`, statNum(st.nearby), 'Passes that triggered the nearby alert')}
       <div class="sp-section-title">With the network comparison</div>
-      ${statRow('Seen but not heard', statNum(st.networkOnly), 'Aircraft only ever seen because adsb.lol reported them')}
+      ${statRow('Seen but not heard', statNum(st.networkOnly), 'Aircraft only ever seen because the network reported them')}
       ${statRow('Aircraft in range, all sources', statNum(inRing), inRing ? `This antenna accounted for ${sharePct(st.heard, inRing)} of them` : '')}
       <div class="sp-sub" style="padding:12px 0;line-height:1.7">
         The second group is only counted while Network comparison is on, so it

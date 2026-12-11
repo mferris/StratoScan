@@ -88,7 +88,7 @@ extension URLSession {
     /// setting waits on: 12 s in all (its public gateway gives up on the
     /// radar itself after 10).
     static let radar = capped(at: 12)
-    /// Everything else (the relay, adsb.lol, Overpass, airline marks, photos,
+    /// Everything else (the relay, Overpass, airline marks, photos,
     /// weather, the radar's larger files): 30 s in all.
     static let bounded = capped(at: 30)
 

@@ -9,6 +9,9 @@ struct CreditsView: View {
         return "\(v) (\(b))"
     }
 
+    /// The public network's credit, as its service last gave it.
+    private let network = NetworkCredit.current
+
     var body: some View {
         List {
             Section {
@@ -40,8 +43,9 @@ struct CreditsView: View {
                        nil, "https://github.com/vradarserver/standing-data")
                 credit("Aircraft types and registrations: Mictronics aircraft database via tar1090-db (ODC-By 1.0), read from your radar",
                        nil, "https://github.com/wiedehopf/tar1090-db")
-                credit("Aircraft your radar didn't hear: network data © ADSB.lol contributors",
-                       "Available under the Open Database License.", "https://www.adsb.lol/")
+                credit("Aircraft your radar didn't hear, and around you: \(network.name)",
+                       network.credit + ".", network.url)
+                credit("The \(network.license) license", nil, network.licenseURL)
                 credit("Registered owners of private aircraft from adsbdb",
                        nil, "https://www.adsbdb.com/")
             }

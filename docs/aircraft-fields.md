@@ -55,7 +55,7 @@ owner's own screens: the kiosk and the app at home read it from the radar's
 
 Each side's own controls are not fields: the kiosk's Follow; the app's Follow,
 Compass and Find in the sky. The app also says plainly when an aircraft came
-from the network (adsb.lol) rather than this radar's antenna.
+from the network (FlyItalyADSB) rather than this radar's antenna.
 
 ## Where the data comes from
 

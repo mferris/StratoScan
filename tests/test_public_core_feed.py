@@ -57,7 +57,9 @@ check(pub["counts"] is None, "the public feed carries no ring counts (they are w
 check(pub["aircraft"][0]["sightings"] == {"total": 7, "nearby": None} and pub["aircraft"][1]["sightings"]["nearby"] is None,
       "nor any aircraft's close passes; its visits stay")
 check(pub["aircraft"][0]["owner"] is None and "A Private Person" not in json.dumps(pub), "and no owners")
-check(pub["aircraft"][0]["lat"] == 35.9 and pub["aircraft"][2] == feed["aircraft"][2] and pub["now"] == 1.0,
+check([a["hex"] for a in pub["aircraft"] if isinstance(a, dict)] == ["a00001", "a00002"],
+      "and none of the network's aircraft (2026-12-11; tests/test_network_not_public.py)")
+check(pub["aircraft"][0]["lat"] == 35.9 and pub["aircraft"][2] == "not an aircraft" and pub["now"] == 1.0,
       "everything else is as the feed sent it")
 check(public_core_feed({"aircraft": "odd"}) == {"aircraft": "odd"} and public_core_feed([1]) == [1]
       and public_core_feed({"aircraft": [{"sightings": "odd"}]}) == {"aircraft": [{"sightings": "odd"}]},

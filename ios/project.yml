@@ -94,7 +94,7 @@ targets:
         # The radar advertises itself on the home network (#76), so the app finds
         # it again after the router gives it a new address.
         NSBonjourServices: [_stratoscan._tcp]
-        NSLocationWhenInUseUsageDescription: "To show the aircraft around you and where you are on the radar, and to aim the compass and Sky view. To find nearby aircraft, the app asks the public adsb.lol network about a spot within about 5 km of you; turn off Public network in Settings to stop that."
+        NSLocationWhenInUseUsageDescription: "To show the aircraft around you and where you are on the radar, and to aim the compass and Sky view. To find nearby aircraft, the app asks StratoScan's service about an area within about 30 miles of you; the service passes only an area on to FlyItalyADSB. Turn off Public network in Settings to stop that."
         # Asked only at radar setup with Precise Location off (#109, 2026-12-04).
         NSLocationTemporaryUsageDescriptionDictionary:
           RadarSetup: "To place the radar you are setting up where this phone is. Its position is sent once, over your home network, to that radar only."

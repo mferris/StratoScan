@@ -61,7 +61,7 @@ check({k: d[P + "Linked"] for k, d in declared.items()}
       "what the relay keeps readable against the phone is linked; the sealed location and the rounded one are not")
 header = " ".join(manifest_text[manifest_text.index("<!--"):manifest_text.index("-->")].split())
 check(all(w in header for w in ("APNs device token", "random public key", "phone's name", "alert choices",
-                                "sealed", "at most 6 hours", "about 5 km", "to be safe"))
+                                "sealed", "at most 6 hours", "within about 30 miles", "to be safe"))
       and "The only thing that leaves the phone" not in header,
       "its comment lists each thing that leaves the phone, and says why the sealed location is declared")
 
@@ -89,6 +89,12 @@ check("encrypted so only your own radar can read it" in always and "Turn it off 
       "and still says it is encrypted for the owner's own radar and can be turned off, in two sentences")
 check('"Where I am"' in privacy and "Approaching me" in privacy,
       "the privacy policy names both too")
+
+# 2b. the "when in use" question says who is told what (2026-12-11, #127)
+using = info["NSLocationWhenInUseUsageDescription"]
+check("the app asks StratoScan's service about an area within about 30 miles of you" in using
+      and "passes only an area on to FlyItalyADSB" in using and "Turn off Public network in Settings" in using,
+      "the other says an area goes to StratoScan's service, only an area on to FlyItalyADSB, and how to stop it")
 
 # 3. project.yml and the plist xcodegen writes from it agree
 for key in ("NSLocationAlwaysAndWhenInUseUsageDescription", "NSLocationWhenInUseUsageDescription",

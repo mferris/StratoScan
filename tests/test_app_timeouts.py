@@ -8,7 +8,7 @@ request may go quiet: on URLSession.shared a server that keeps trickling holds
 it for up to 7 days. And several waits a person sees were longer than they
 needed to be:
 
-- the network's aircraft (up to nine adsb.lol discs, minutes when it was
+- the network's aircraft (up to nine adsb.lol discs then, minutes when it was
   silent) were fetched inside the radar's polling, so the radar's own
   aircraft stood still meanwhile;
 - the app read the radar's position again before its first look at the

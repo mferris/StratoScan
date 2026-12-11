@@ -1,22 +1,47 @@
 #!/usr/bin/env python3
-"""/network/around (roadmap 2.23 on the kiosk, 2026-10-08): the network's
-aircraft round a point the radar's screen is looking at, from adsb.lol
-through the unit. The point is rounded to 0.05 degrees, the radius clamped
-to 25-250 nm, an answer kept per place for a few seconds, and adsb.lol asked
-at most every few seconds whoever asks (the public page can)."""
+"""The network's aircraft on the radar come only from the StratoScan relay
+(2026-12-11), through network-compare.py.
+
+- Nothing on the radar asks an aircraft network itself any more.
+- The relay is never told a place finer than half a degree, and the circle
+  asked for still holds the whole ring, or the whole view, round the real one.
+- Nor is it told more by the questions together: they are the same from
+  everywhere in one half-degree area.
+- A view too wide for one circle is a grid of them that leaves no gap.
+- One stream of questions, each circle at most every 15 s (a wide view's every
+  55 s), and none while the relay's Retry-After runs.
+- A screen that keeps asking gets a new answer every time, not every second.
+- With health reports off there is no comparison, and the answers say so.
+- The signature covers the path, not the query.
+(What the public address gets is tests/test_network_not_public.py.)
+
+Run: python3 tests/test_network_around.py
+"""
+import http.client
 import importlib.util
+import json
+import math
 import os
 import pathlib
+import re
 import sys
 import tempfile
+import threading
+import time
+import urllib.error
 
 os.environ["STATE_DIRECTORY"] = tempfile.mkdtemp()
-os.environ["STRATOSCAN_NET_RELAY"] = "0"      # the cases below ask adsb.lol directly; the relay's are at the end
 root = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("nc", root / "deploy" / "network-compare.py")
-nc = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(nc)
 
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, root / "deploy" / file)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+nc = load("nc", "network-compare.py")
 fails = 0
 
 
@@ -27,414 +52,383 @@ def check(cond, msg):
         fails += 1
 
 
-asked = []
-sample = {"ac": [
+sample = [
     {"hex": "A1B2C3", "flight": "UAL123 ", "lat": 36.1, "lon": -79.2, "alt_baro": 35000, "gs": 450, "track": 90,
      "seen_pos": 1.5, "t": "B738", "r": "N123UA", "squawk": "1200", "baro_rate": -500, "category": "A3"},
     {"hex": "~c0ffee1", "lat": 36.2, "lon": -79.1},        # a placeholder address: dropped
     {"hex": "a3d3f6", "lat": None, "lon": -79.0},          # no position: dropped
     {"hex": "abcdef", "lat": 35.9, "lon": -78.9, "geom_rate": 200},
-]}
+]
+SOURCE = {"id": "flyitalyadsb", "name": "FlyItalyADSB", "url": "https://flyitalyadsb.com",
+          "credit": "Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0"}
 
 
-def fake_get_json(url, timeout=6, limit=0):
-    asked.append((url, limit))
-    return sample
+class FakeRelay:
+    """Stands in for heartbeat.py: whether the relay is on, and its answers."""
+    on, asked, answer, delay = True, [], None, 0
+    ac = sample
+
+    @staticmethod
+    def relay_on():
+        return FakeRelay.on
+
+    @staticmethod
+    def relay_fetch(method, path, body=None, timeout=0, limit=0, with_headers=False):
+        FakeRelay.asked.append((method, path))
+        time.sleep(FakeRelay.delay)
+        a = FakeRelay.answer
+        if isinstance(a, Exception):
+            raise a
+        if a:
+            return a
+        return 200, json.dumps({"now": 1, "ac": FakeRelay.ac, "total": len(FakeRelay.ac), "age": 0, "stale": False,
+                                "source": SOURCE}).encode(), {}
 
 
-nc.get_json = fake_get_json
-out = nc.around_payload(35.8776, -78.7875, 300, now=1000.0)
-check(asked and asked[-1][0].endswith("/v2/point/35.9/-78.8/250"), "the point is rounded to 0.05 degrees and the radius clamped to 250: %s" % (asked and asked[-1][0]))
-check(asked[-1][1] == nc.AROUND_MAX_BODY, "a busy disc may be a few MB")
-check([a["hex"] for a in out["ac"]] == ["a1b2c3", "abcdef"], "real 24-bit addresses only, lower case")
+def reset():
+    nc._tiles.update(discs={}, calls=[], busy=set(), fetching=False)
+    nc._hold.update(until=0.0, reason=None)
+    FakeRelay.asked.clear()
+    FakeRelay.on, FakeRelay.answer, FakeRelay.delay = True, None, 0
+
+
+def settle():
+    for _ in range(200):
+        if not nc._tiles["fetching"]:
+            return
+        time.sleep(0.02)
+
+
+ASK = re.compile(r"/v1/net/aircraft\?near=(-?[\d.]+),(-?[\d.]+),(\d+)&max_age=(\d+)$")
+
+
+def questions():
+    return [tuple(float(x) for x in ASK.match(p).groups()) for _, p in FakeRelay.asked]
+
+
+nc.heartbeat = FakeRelay
+nc.RELAY = True
+nc.TILE_PACE_S = 0
+nc.TILE_IN_THREAD = False
+RDU = (35.8776, -78.7875)
+
+# ---- what is asked --------------------------------------------------------------
+src = (root / "deploy" / "network-compare.py").read_text()
+code = src[src.index('"""\n', 30) + 4:]                   # past the docstring
+check("api.adsb.lol" not in src and not re.search(r"https://(?!github\.com)", code) and "/v1/net/disc" not in src,
+      "network-compare.py names no aircraft network's address and hands no discs up")
+check(code.count("relay_fetch(") == 1, "one place asks the relay")
+
+out = nc.around_payload(*RDU, 100, now=1000.0)
+check([m for m, _ in FakeRelay.asked] == ["GET"] and ASK.match(FakeRelay.asked[0][1]), "a view is one question to the relay")
+check(questions()[0][:2] == (36.0, -79.0), "round a place to half a degree: %s" % (questions()[0],))
+check(questions()[0][3] == 15, "at most 15 s old")
+check([a["hex"] for a in out["ac"]] == ["a1b2c3", "abcdef"], "real 24-bit addresses with a position only, lower case")
 a = out["ac"][0]
 check(a["flight"] == "UAL123" and a["type"] == "B738" and a["reg"] == "N123UA" and a["vrate"] == -500 and a["alt"] == 35000,
       "the fields the page draws survive")
 check(out["ac"][1]["vrate"] == 200, "geom_rate is the fallback vertical rate")
-check(out["centre"] == {"lat": 35.9, "lon": -78.8} and out["radius"] == 250 and out["fetched"] == 0.0, "the answer says where and how far")
+check(out["covered"] == 130 and out["answered"] == 1 and out["pending"] == 0 and not out["partial"] and out["fetched"] == 0.0,
+      "the answer says how far it reaches and that it is whole")
+check(out["source"] == "FlyItalyADSB" and out["credit"] == SOURCE["credit"], "and whose data it is")
 
-n = len(asked)
-again = nc.around_payload(35.88, -78.79, 250, now=1004.0)
-check(len(asked) == n and again["fetched"] == 4.0 and "stale" not in again, "the same place within %d s: the kept answer, nothing asked" % nc.AROUND_CACHE_S)
-elsewhere = nc.around_payload(40.7, -74.0, 100, now=1003.0)
-check(elsewhere is None and len(asked) == n, "another place within %d s of the last question: refused (429)" % nc.AROUND_UPSTREAM_GAP_S)
-elsewhere = nc.around_payload(40.7, -74.0, 100, now=1006.0)
-check(elsewhere is not None and len(asked) == n + 1 and asked[-1][0].endswith("/v2/point/40.7/-74.0/100"), "and asked once the gap has passed")
-later = nc.around_payload(35.88, -78.79, 250, now=1010.5)
-check(len(asked) == n + 1 and later.get("stale") is True, "the first place, past its keep time but inside the gap: its last answer, marked stale")
-small = nc.around_payload(35.88, -78.79, 3, now=1030.0)
-check(asked[-1][0].endswith("/25"), "a radius below 25 nm is raised to it")
-check(not any(k.startswith("/network/around") for k in []) and "/network/around" in open(root / "deploy" / "network-compare.py").read(), "the handler routes it")
+bad = []
+for lat10 in range(-840, 841, 73):
+    for lon10 in range(-1800, 1801, 97):
+        for half in (3, 25, 100, 123, 190):
+            lat, lon = lat10 / 10 + 0.0776, lon10 / 10 * 0.999
+            (c,), reach = nc.view_circles(lat, lon, half)
+            off = nc.haversine(lat, lon, c[0], c[1])[0]
+            assert off <= nc.PLACE_SLACK_NM
+            if (c[0] * 2) % 1 or (c[1] * 2) % 1 or not (1 <= c[2] <= 269) or off + reach > c[2] + 1e-6 \
+                    or reach != int(max(25, min(250, half * 1.3))) or not -180 <= c[1] <= 180:
+                bad.append((lat, lon, half, c))
+check(not bad, "anywhere on Earth, a view's circle is round a half-degree place, within 269 nm, and holds the view %s" % bad[:2])
+check(nc.place(-0.1, 179.9) == (0.0, -180.0) and "-0" not in "%g,%g" % nc.place(-0.1, -0.1), "never -0, and the date line wraps")
 
-# A wide view: discs on a grid, merged, within a window of questions.
-d, covered = nc.view_discs(35.0, -80.0, 100)
-check(len(d) == 1 and d[0][2] == 130 and covered == 130, "a view 100 nm out: one disc of 130")
-d, covered = nc.view_discs(35.0, -80.0, 300)
-check(len(d) == 4 and covered == 353 and all(r == 250 for _, _, r in d), "300 nm out: a 2 x 2 grid of 250 nm discs covering 353")
-d, covered = nc.view_discs(35.0, -80.0, 900)
-check(len(d) == 9 and covered == 530, "900 nm out: 3 x 3 at most, covering 530")
-import math as _m
-gap = _m.hypot((d[1][1] - d[0][1]) * 60 * _m.cos(_m.radians(35.0)), (d[1][0] - d[0][0]) * 60)
-check(abs(gap - nc.TILE_SPACING_NM) < 2, "discs spaced %.0f nm, so they leave no gap" % gap)
-asked.clear()
-nc.TILE_PACE_S = 0; nc.TILE_RETRY_S = 0          # no waiting in a test
-nc.TILE_IN_THREAD = False                        # and the discs fetched inline, not in the background
-out = nc.tiles_payload(35.0, -80.0, 900, now=2000.0)
-check(len(asked) == 9 and out["discs"] == 9 and out["covered"] == 530 and out["answered"] == 9 and out["partial"] is False and out["pending"] == 0,
-      "nine questions for nine discs, all answered")
-check([a["hex"] for a in out["ac"]] == ["a1b2c3", "abcdef"], "the same aircraft in several discs is one aircraft")
-again = nc.tiles_payload(35.01, -80.01, 900, now=2005.0)
-check(len(asked) == 9 and again["fetched"] == 5.0, "the same view again: the kept answer")
-other = nc.tiles_payload(45.0, -90.0, 900, now=2006.0)
-check(other is None and len(asked) == 9, "another wide view inside the window: refused, nine questions already")
-other = nc.tiles_payload(45.0, -90.0, 900, now=2021.0)
-check(other is not None and len(asked) == 18, "and answered once the window has passed")
+# Every question is the same from everywhere in one half-degree area
+# (2026-12-11): its size used to say how far the radar was from the rounded
+# place, and a wide view's circles, laid round the real one, the rest.
+cell = [(35.76 + 0.48 * i / 12, -79.24 + 0.48 * j / 12) for i in range(13) for j in range(13)] + [RDU]
 
-# A refusal: one more try, then the disc is left out and the answer says partial.
-import urllib.error as _ue
-calls = {"n": 0}
-def refusing_get_json(url, timeout=6, limit=0):
-    calls["n"] += 1
-    asked.append((url, limit))
-    if "/44." in url or "/45." in url:            # the top row of discs is refused every time
-        raise _ue.HTTPError(url, 429, "calm", {}, None)
-    return sample
-nc.get_json = refusing_get_json
-asked.clear()
-nc._tiles["cache"].clear(); nc._tiles["discs"].clear(); nc._tiles["calls"] = []
-out = nc.tiles_payload(40.0, -80.0, 900, now=3000.0)
-check(out is not None and out["partial"] is True and out["answered"] == 6 and out["discs"] == 9,
-      "three refused discs are left out, six answered, and the answer says partial")
-refused = [u for u, _ in asked if "/45.89/" in u]
-check(len(refused) == 6, "each refused disc was asked twice (%d asks)" % len(refused))
-# In the background (as on the unit): the first answer comes at once with what is known.
-def slow_get_json(url, timeout=6, limit=0):
-    _t.sleep(0.1)                                # a real question takes a moment
-    return fake_get_json(url, timeout, limit)
-import time as _t
-nc.get_json = slow_get_json
-asked.clear(); nc._tiles["cache"].clear(); nc._tiles["discs"].clear(); nc._tiles["calls"] = []; nc._tiles["busy"].clear()
+
+def all_questions(lat, lon):
+    reset()
+    nc.around_payload(lat, lon, 25, now=500.0)
+    for i, half in enumerate((30, 40, 60, 95, 100, 110, 123, 150, 190, 191, 300, 600, 900)):     # zooming out at home
+        nc._tiles["calls"].clear()
+        nc.around_payload(lat, lon, half, now=501.0 + i)
+    return [nc.circle(lat, lon, nc.RADIUS_NM)] + questions()
+
+
+told = {tuple(all_questions(*at)) for at in cell}
+check(len(told) == 1 and len(next(iter(told))) > 20, "everywhere in one half-degree area the questions are identical (%d kinds)" % len(told))
+check(nc.place(35.7476, -78.79) == nc.place(round(35.7476, 2), -78.79), "and the ring and a view name the same place at its edge")
+check(nc.circle(36.0, -79.0, 25) == (36.0, -79.0, 47), "the room for the rounding is always added whole")
+reset()
+out = nc.around_payload(*RDU, 100, now=1000.0)
+
+# ---- how often ------------------------------------------------------------------
+n = len(FakeRelay.asked)
+again = nc.around_payload(*RDU, 100, now=1010.0)
+check(len(FakeRelay.asked) == n and again["fetched"] == 10.0, "the same view within 15 s: nothing asked")
+check(again["ac"][0]["seen_pos"] == 11.5, "and each position's age is as of this answer, not the relay's")
+nc.around_payload(35.95, -78.9, 95, now=1011.0)
+check(len(FakeRelay.asked) == n, "a view moved or zoomed a little, still inside that circle: nothing asked")
+nc.around_payload(*RDU, 100, now=1015.5)
+check(len(FakeRelay.asked) == n + 1, "after 15 s it is asked for again")
+far = nc.around_payload(40.7, -74.0, 30, now=1016.0)
+check(len(FakeRelay.asked) == n + 2 and far["ac"] == [] and far["answered"] == 1, "another place is asked at once, cut to the view")
+
+reset()
+for i in range(30):
+    nc.around_payload(10 + i * 2, 0, 50, now=2000.0 + i * 0.1)
+check(len(FakeRelay.asked) == nc.TILE_CALLS and nc.TILE_CALLS * 60 / nc.TILE_WINDOW_S < 45,
+      "however the view moves, %d questions in %d s at most, well under the relay's 60 a minute" % (nc.TILE_CALLS, nc.TILE_WINDOW_S))
+check(nc.around_payload(80, 0, 50, now=2005.0) is None, "and past that the page is told to try again (429)")
+
+# ---- a wide view ------------------------------------------------------------------
+gaps, worst = [], 0
+# the middles of areas, and near their corners, where the rounding moves a view most
+for lat, lon in [(la + d, lo) for la in (-75, -60, -36, -10, 0, 12.5, 36, 48, 60, 70) for d, lo in ((0, -79.0), (0.245, -78.755), (-0.245, -79.245))]:
+    for half in (191, 300, 900):
+        circles, reach = nc.view_circles(lat, lon, half)
+        if len(circles) > 9 or any((c[0] * 2) % 1 or (c[1] * 2) % 1 or c[2] != 269 for c in circles):
+            gaps.append((lat, half, "grid"))
+        for r in range(0, reach + 1, 15):
+            for brg in range(0, 360, 5):
+                b, d = math.radians(brg), r / 3440.065
+                p1 = math.radians(lat)
+                p2 = math.asin(math.sin(p1) * math.cos(d) + math.cos(p1) * math.sin(d) * math.cos(b))
+                lo = math.radians(lon) + math.atan2(math.sin(b) * math.sin(d) * math.cos(p1),
+                                                         math.cos(d) - math.sin(p1) * math.sin(p2))
+                near = min(nc.haversine(math.degrees(p2), math.degrees(lo), c[0], c[1])[0] for c in circles)
+                worst = max(worst, near)
+                if near > 269:
+                    gaps.append((lat, half, r, brg, round(near)))
+check(not gaps, "a wide view's circles leave no gap within its reach (farthest point %.0f nm from a center) %s" % (worst, gaps[:3]))
+reset()
+wide = nc.around_payload(*RDU, 900, now=3000.0)
+check(wide["discs"] == 9 and wide["answered"] == 9 and wide["covered"] == 495 and len(FakeRelay.asked) == 9
+      and {q[3] for q in questions()} == {55.0}, "900 nm out: nine questions, each up to 55 s old, covering 495 nm")
+check([a["hex"] for a in wide["ac"]] == ["a1b2c3", "abcdef"], "the same aircraft in several circles is one aircraft")
+nc.around_payload(*RDU, 900, now=3050.0)
+check(len(FakeRelay.asked) == 9, "asked again within a minute: nothing more")
+nc.around_payload(*RDU, 900, now=3061.0)
+check(len(FakeRelay.asked) == 18, "and after it, the nine again")
+
+# In the background, as on the unit.
+reset()
 nc.TILE_IN_THREAD = True
-nc.TILE_PACE_S = 0.05
-first = nc.tiles_payload(50.0, -100.0, 900, now=4000.0)
-check(first is not None and first["pending"] == 9 and first["answered"] == 0 and first["ac"] == [], "a new wide view answers at once: nothing yet, nine discs pending")
-for _ in range(100):
-    if not nc._tiles["busy"]: break
-    _t.sleep(0.05)
-later = nc.tiles_payload(50.0, -100.0, 900, now=4001.0)
-check(later["pending"] == 0 and later["answered"] == 9 and len(later["ac"]) == 2, "a moment later the discs have been fetched and the view is whole")
-# While one worker is fetching, another view starts no second one.
-asked.clear(); nc._tiles["cache"].clear(); nc._tiles["discs"].clear(); nc._tiles["calls"] = []; nc._tiles["busy"].clear()
-nc.TILE_PACE_S = 0.3
-one = nc.tiles_payload(50.0, -100.0, 900, now=5000.0)
-_t.sleep(0.15)
-two = nc.tiles_payload(30.0, -100.0, 900, now=5000.2)
-check(one["pending"] == 9 and two is None, "a second wide view while the first is being fetched: nothing started, 429 for now")
-for _ in range(200):
-    if not nc._tiles["busy"]: break
-    _t.sleep(0.05)
-check(len(asked) == 9 and not nc._tiles["fetching"], "the first worker alone asked its nine, then stopped")
-nc.get_json = fake_get_json
-
-# ---- the lattice, through the relay (performance audit 2026-10-09) ----------
-import json as _json
-# The unit and the relay must agree on the lattice to four decimals, or the
-# relay refuses the disc: these are relay/src/netcache.js's answers.
-for (lat, lon), want in [((35.8776, -78.7875), (34.8387, -77.6471)), ((51.5, -0.1), (52.2581, -4.7368)),
-                         ((-33.9, 151.2), (-34.8387, 148.2353)), ((89.9, 10), (87.0968, 45.0)),
-                         ((0, 0), (0.0, 2.9032)), ((40, -74), (40.6452, -76.5957))]:
-    check(nc.lattice_centre(lat, lon) == want, "lattice center for %s is %s (the relay's)" % ((lat, lon), want))
-worst = 0
-for lat10 in range(-899, 900, 37):
-    for lon10 in range(-1800, 1800, 43):
-        c = nc.lattice_centre(lat10 / 10, lon10 / 10)
-        worst = max(worst, nc.haversine(lat10 / 10, lon10 / 10, c[0], c[1])[0])
-check(worst < nc.LATTICE_R_NM, "no point on Earth is farther than %.0f nm from its nearest center" % worst)
-
-def covers(lat, lon, discs, reach):
-    for k in range(36):
-        b = math.radians(k * 10)
-        plat = lat + reach * math.cos(b) / 60
-        plon = lon + reach * math.sin(b) / (60 * math.cos(math.radians(lat)))
-        if min(nc.haversine(plat, plon, d[0], d[1])[0] for d in discs) > nc.LATTICE_R_NM:
-            return False
-    return True
-
-import math
-c = nc.lattice_centre(35.8, -78.8)
-d, reach = nc.plan_discs(c[0], c[1], 100, lattice=True)
-check(d == [(c[0], c[1], 250)] and reach == 130, "a view at a lattice center: that one disc, reaching 130")
-d, reach = nc.plan_discs(35.8776, -78.7875, 100, lattice=False)
-check(d == [(35.8776, -78.7875, 130)] and reach == 130, "without the relay, a disc round the view as before")
-ok_all, counts = True, []
-for lat10 in range(-600, 601, 73):
-    for lon10 in range(-1800, 1800, 97):
-        for half in (30, 100, 300, 900):
-            d, reach = nc.plan_discs(lat10 / 10, lon10 / 10, half, lattice=True)
-            counts.append(len(d))
-            if not (1 <= len(d) <= nc.LATTICE_MAX_DISCS and reach >= 25 and covers(lat10 / 10, lon10 / 10, d, reach)):
-                ok_all = False
-            if half <= 190 and reach != int(max(25, min(250, half * 1.3))):
-                ok_all = False
-check(ok_all, "every view's discs cover its reach, and a view that fits one disc reaches as far as before (max %d discs)" % max(counts))
-d, reach = nc.plan_discs(35.8776, -78.7875, 900, lattice=True)
-check(len(d) == nc.LATTICE_MAX_DISCS and reach >= 300, "a continent-wide view: %d discs reaching %d nm" % (len(d), reach))
-
-class FakeRelay:
-    """Stands in for heartbeat.py: whether the relay is on, and its answers."""
-    on = True
-    asked = []               # (method, path)
-    answer = None            # (status, bytes), an exception to raise, a list of them in turn, or None for the sample
-    shared = []              # discs handed up
-    delay = 0                # how long a GET takes
-    @staticmethod
-    def relay_on():
-        return FakeRelay.on
-    @staticmethod
-    def relay_fetch(method, path, body=None, timeout=0, limit=0):
-        FakeRelay.asked.append((method, path))
-        if method == "PUT":
-            FakeRelay.shared.append(_json.loads(body))
-            return 204, b""
-        _t.sleep(FakeRelay.delay)
-        a = FakeRelay.answer
-        if isinstance(a, list):
-            a = a.pop(0) if a else None
-        if isinstance(a, Exception):
-            raise a
-        return a if a else (200, _json.dumps(sample).encode())
-
-def reset():
-    nc._tiles["cache"].clear(); nc._tiles["discs"].clear(); nc._tiles["calls"] = []; nc._tiles["busy"].clear()
-    nc._tiles["fetching"] = False
-    FakeRelay.asked.clear(); FakeRelay.shared.clear(); asked.clear()
-
-nc.heartbeat = FakeRelay
-nc.RELAY = True
-nc.TILE_IN_THREAD = True; nc.TILE_RETRY_S = 0
-check(nc.relay_on() is True, "with reports on, the discs come through the relay")
+FakeRelay.delay = 0.05
+t0 = time.monotonic()
+first = nc.around_payload(*RDU, 900)
+check(first["pending"] == 9 and first["ac"] == [] and time.monotonic() - t0 < 0.5, "a new wide view answers at once: nine circles pending")
+other = nc.around_payload(0, 0, 900)
+check(other is None, "another wide view meanwhile starts no second stream")
+settle()
+check(len(FakeRelay.asked) == 9 and nc.around_payload(*RDU, 900)["answered"] == 9, "a moment later the view is whole")
 reset()
-FakeRelay.delay = 0.5
-t0 = _t.monotonic()
-first = nc.tiles_payload(c[0], c[1], 100, now=6000.0)
-check(first is not None and first["answered"] == 0 and first["pending"] == 1 and _t.monotonic() - t0 < 0.4,
-      "a single lattice disc is fetched behind the answer too, which says it is pending, so the page asks again (#86)")
-FakeRelay.delay = 0
-for _ in range(100):
-    if not nc._tiles["fetching"]: break
-    _t.sleep(0.02)
-check(FakeRelay.asked == [("GET", "/v1/net/disc/%s/%s" % (c[0], c[1]))] and not asked, "the one disc is asked of the relay, not adsb.lol")
-out = nc.tiles_payload(c[0], c[1], 100, now=6000.5)
-check(out is not None and out["via"] == "relay" and out["answered"] == 1 and out["pending"] == 0 and out["covered"] == 130,
-      "and the next look has it")
-check([a["hex"] for a in out["ac"]] == ["a1b2c3", "abcdef"], "both aircraft are within 130 nm of the view")
-near = nc.tiles_payload(c[0], c[1], 25, now=6001.0)
-check(near["ac"] == [] and near["answered"] == 1 and len(FakeRelay.asked) == 1,
-      "a closer view of the same disc: nothing asked again, and aircraft beyond its reach are left out")
+FakeRelay.delay = 0.1
+one = nc.around_payload(*RDU, 100)
+check(one["answered"] == 1 and one["pending"] == 0, "a view of one circle waits for a quick relay, so the first answer has it")
 reset()
+FakeRelay.delay = nc.TILE_WAIT_S + 0.6
+t0 = time.monotonic()
+slow = nc.around_payload(*RDU, 100)
+check(slow["pending"] == 1 and time.monotonic() - t0 < nc.TILE_WAIT_S + 0.4, "and not for a slow one: pending after %.0f s (#86)" % nc.TILE_WAIT_S)
+settle()
+
+# ---- when the relay says no ---------------------------------------------------------
 nc.TILE_IN_THREAD = False
-wide = nc.tiles_payload(35.8776, -78.7875, 900, now=7000.0)
-check(wide is not None and wide["discs"] == 16 and wide["answered"] == 16 and len(FakeRelay.asked) == 16 and not asked,
-      "a continent-wide view: sixteen lattice discs from the relay")
-check(all(p.count("/") == 5 and p.startswith("/v1/net/disc/") for _, p in FakeRelay.asked), "disc paths carry the center only; the relay fixes the radius")
-# Not cached yet, and this unit's turn to fetch: adsb.lol itself, then the disc is handed up for the others.
+
+
+def away(fn):
+    try:
+        fn()
+    except nc.NetworkAway as e:
+        return e.reason
+    return None
+
+
 reset()
-FakeRelay.answer = (404, b'{"error":"not cached","fetch":true}')
-out = nc.tiles_payload(c[0], c[1], 100, now=8000.0)
-check(out is not None and len(asked) == 1 and asked[0][0].endswith("/v2/point/%s/%s/250" % (c[0], c[1])),
-      "'not cached, you fetch': the same lattice disc from adsb.lol directly")
-check([m for m, _ in FakeRelay.asked] == ["GET", "PUT"] and FakeRelay.shared == [sample], "and handed up to the relay, as adsb.lol gave it")
-# Another radar is fetching it: wait, ask again, and it is there.
+nc.around_payload(*RDU, 100, now=4000.0)
+FakeRelay.answer = (503, b'{"error":"busy","reason":"busy"}', {"Retry-After": "40"})
+kept = nc.around_payload(*RDU, 100, now=4020.0)
+check(len(kept["ac"]) == 2 and kept["reason"] == "busy" and kept["error"] == "The public network is busy.",
+      "503: the last answer stays, and says the network is busy")
+n = len(FakeRelay.asked)
+check(away(lambda: nc.around_payload(0, 0, 900, now=4021.0)) == "busy" and len(FakeRelay.asked) == n,
+      "nothing is asked, for any view, while its Retry-After runs")
+check(away(lambda: nc.compare(*RDU) if not setattr(nc, "get_json", lambda *a, **k: {"aircraft": []}) else None) == "busy"
+      and len(FakeRelay.asked) == n, "nor for the ring")
+check(35 < nc._hold["until"] - time.monotonic() <= 40, "for the 40 s it named")
+check(away(lambda: nc.around_payload(*RDU, 100, now=4000.0 + nc.TILE_KEEP_S + 1)) == "busy",
+      "and after %d s the old aircraft are no longer shown" % nc.TILE_KEEP_S)
+for answer, reason, low, high in (
+        ((429, b"{}", {}), "busy", 10, 15), ((503, b'{"reason":"quota"}', {"Retry-After": "86400"}), "quota", 500, 600),
+        ((503, b'{"reason":"unconfigured"}', {"Retry-After": "300"}), "unconfigured", 200, 300),
+        ((404, b"<html>", {}), "busy", 10, 15), ((200, b"[1]", {}), "busy", 10, 15),
+        ((503, b'{"reason":["odd"]}', {"Retry-After": "nan"}), "busy", 10, 15),
+        (urllib.error.URLError("no route"), "unreachable", 10, 15), (http.client.IncompleteRead(b""), "unreachable", 10, 15)):
+    reset()
+    FakeRelay.answer = answer
+    got = away(lambda: nc.relay_aircraft((36.0, -79.0, 50), 60))
+    left = nc._hold["until"] - time.monotonic()
+    check(got == reason and low <= left <= high, "%s: %s, quiet for %.0f s" % (answer if isinstance(answer, Exception) else answer[:2], got, left))
 reset()
-nc.RELAY_WAIT_S = 0
-FakeRelay.answer = [(404, b'{"error":"not cached","fetching":true,"retry_after":2}'), None]
-out = nc.tiles_payload(c[0], c[1], 100, now=8100.0)
-check(out is not None and not asked and [m for m, _ in FakeRelay.asked] == ["GET", "GET"] and len(out["ac"]) == 2,
-      "'another radar is fetching it': waited, asked again, served from the relay, adsb.lol left alone")
-reset()
-FakeRelay.answer = [(404, b'{"fetching":true}'), (404, b'{"fetching":true}'), (404, b'{"fetching":true}')]
-out = nc.tiles_payload(c[0], c[1], 100, now=8200.0)
-check(out is not None and len(asked) == 1 and not FakeRelay.shared, "a lease that never delivers: adsb.lol itself after two waits, nothing handed up")
-# The relay will not serve this unit (reports only just turned on): adsb.lol itself, for the same lattice disc.
-reset()
-FakeRelay.answer = (403, b'{"error":"turn health reports on first"}')
-out = nc.tiles_payload(c[0], c[1], 100, now=9000.0)
-check(out is not None and len(asked) == 1 and not FakeRelay.shared, "403 from the relay: adsb.lol directly, nothing handed up")
-reset()
-FakeRelay.answer = _ue.URLError("no route to host")
-out = nc.tiles_payload(c[0], c[1], 100, now=10000.0)
-check(out is not None and len(asked) == 1 and out["via"] == "relay", "the relay unreachable: adsb.lol directly, the picture unchanged")
-FakeRelay.answer = None
-nc.RELAY = False
-check(nc.relay_on() is False, "STRATOSCAN_NET_RELAY=0 keeps everything direct whatever heartbeat says")
-nc.TILE_IN_THREAD = True
-
-# ---- what the public address may ask (SR-24, 2026-11-15) --------------------
-# A request the gateway marked public is answered only for a view near the
-# radar and no wider than one disc; the kiosk and the LAN ask as before.
-import http.client
-import threading
-HOME = (35.88, -78.79)                 # RDU, as the public receiver.json gives it
-may = nc.public_may_ask
-check(may(35.88, -78.79, 25, None, HOME) and may(35.9, -78.8, 250, 100, HOME) and may(36.9, -78.0, 25, 190, HOME),
-      "public: a view near the radar, up to one disc wide, is answered")
-check(not may(40.7, -74.0, 25, 30, HOME) and not may(51.5, -0.1, 25, None, HOME) and not may(-35.88, 101.21, 25, 30, HOME),
-      "public: a view anywhere else is not")
-check(not may(35.88, -78.79, 25, 191, HOME) and not may(35.88, -78.79, 25, 100000, HOME)
-      and not may(35.88, -78.79, 25, float("nan"), HOME) and not may(35.88, -78.79, float("inf"), None, HOME),
-      "public: nor a view wider than one disc, wherever it is")
-check(not may(35.88, -78.79, 25, 30, None), "public: nor anything while the radar's position can't be read")
-edge = nc.PUBLIC_AROUND_NM / 60
-check(may(35.88 + edge * 0.99, -78.79, 25, 30, HOME) and not may(35.88 + edge * 1.01, -78.79, 25, 30, HOME),
-      "public: the line is %d nm from the radar, as the app asks the radar for" % nc.PUBLIC_AROUND_NM)
-spec_fg = importlib.util.spec_from_file_location("fg", root / "deploy" / "funnel-gateway.py")
-fg = importlib.util.module_from_spec(spec_fg)
-spec_fg.loader.exec_module(fg)
-check(nc.HOME_DP == fg.COORD_PRECISION and nc.PUBLIC_MARKER == fg.PUBLIC_MARKER,
-      "measured from the position as the public receiver.json rounds it, on the gateway's own marker")
-
-# ---- public askers have a budget of their own (SR-24, 2026-11-15) -----------
-# The real payload functions, a clock handed in, and adsb.lol stood in for.
-steps = sorted({nc.public_half(r, h) for r in (1, 25, 100, 250) for h in [None] + list(range(-5, 191))})
-check(steps == list(nc.PUBLIC_HALF_STEPS_NM) and len(steps) <= 4 and steps[-1] == nc.TILE_SINGLE_UP_TO_NM,
-      "public: however far a view reaches, it is asked as one of %s nm" % (steps,))
-check(nc.public_half(25, 37) == 50 and nc.public_half(25, 50) == 50 and nc.public_half(25, 51) == 100
-      and nc.public_half(25, 190) == 190 and nc.public_half(250, None) == 190 and nc.public_half(60, None) == 50,
-      "public: snapped up, so the view asked for is always covered")
-check(nc.PUBLIC_UPSTREAM_GAP_S == 30, "public: one new question upstream every 30 s")
-
-
-def fresh_around():
-    nc._around["cache"].clear(); nc._around["last_upstream"] = 0.0
-    nc._public_budget["last"] = -1e9
-    asked.clear()
-
-
-nc.get_json = fake_get_json
-fresh_around()
-T = 50000.0
-check(nc.around_payload(35.9, -78.8, 65, now=T) is not None and len(asked) == 1, "the kiosk asks about a place")
-check(nc.around_payload(36.5, -78.0, 65, now=T + 1, public=True) is not None and len(asked) == 2,
-      "a public asker, a second later and elsewhere, is not held to the kiosk's gap: it has its own")
-got = [nc.around_payload(35.0 + i * 0.05, -79.5, 65, now=T + 1.5 + i, public=True) for i in range(28)]
-check(all(g is None for g in got) and len(asked) == 2,
-      "28 more public questions about 28 new places in the next 29 s: none asked upstream, each told to try again")
-check(nc.around_payload(34.0, -79.0, 65, now=T + 5.5) is not None and len(asked) == 3
-      and nc.around_payload(34.5, -77.5, 65, now=T + 11) is not None and len(asked) == 4,
-      "and the kiosk, meanwhile, asks about new places every %d s as it always did" % nc.AROUND_UPSTREAM_GAP_S)
-check(nc._public_budget["last"] == T + 1, "the kiosk's questions take nothing from the public budget")
-hit = nc.around_payload(34.5, -77.5, 65, now=T + 12, public=True)
-check(hit is not None and hit["fetched"] == 1.0 and "stale" not in hit and len(asked) == 4,
-      "a public asker looking where the kiosk just looked gets the kept answer, nothing asked")
-old = nc.around_payload(36.5, -78.0, 65, now=T + 20, public=True)
-check(old is not None and old.get("stale") is True and len(asked) == 4,
-      "and its own place, past its keep time with the budget spent: the last answer, marked stale")
-check(nc.around_payload(35.0, -79.5, 65, now=T + 31.5, public=True) is not None and len(asked) == 5,
-      "30 s after the last public question, the next one is asked")
-last = nc._around["last_upstream"]
-check(last == T + 11, "a public question does not reset the kiosk's gap")
-
-# The same through the relay's lattice: one disc per 30 s, outside the
-# kiosk's window and its one stream of questions.
-fetched = []
-real_fetch_disc = nc.fetch_disc
-nc.fetch_disc = lambda d, lattice: fetched.append(d) or []
+FakeRelay.answer = (429, b"{}", {})
 nc.TILE_IN_THREAD = False
-reset()
-nc._public_budget["last"] = -1e9
-T = 60000.0
-wide, _ = nc.plan_discs(35.88, -78.79, 190, lattice=True)
-check(len(wide) > 1, "(a public view at its widest needs %d lattice discs here)" % len(wide))
-first = nc.tiles_payload(35.88, -78.79, 190, now=T, lattice=True, public=True)
-check(len(fetched) == 1 and first is not None and first["partial"] and first["answered"] == 1,
-      "public, through the relay: one disc fetched for a view that needs several, the answer partial")
-check(nc._tiles["calls"] == [] and nc._tiles["fetching"] is False,
-      "it is not counted in the kiosk's window and does not hold the kiosk's stream")
-for i in range(1, 30):
-    nc.tiles_payload(35.88 + (i % 5) * 0.3, -78.79 - (i % 7) * 0.3, 190, now=T + i, lattice=True, public=True)
-check(len(fetched) == 1, "29 more public views in the next 29 s: no more discs fetched")
-nc.tiles_payload(35.88, -78.79, 190, now=T + 30, lattice=True, public=True)
-check(len(fetched) == 2 and fetched[1] != fetched[0], "after 30 s, the next disc")
-check(not nc._tiles["cache"], "a public view is not written over the kiosk's kept views")
-nc._tiles["discs"].clear(); nc._tiles["busy"].clear()
-nc._public_budget["last"] = T + 40
-check(nc.tiles_payload(35.88, -78.79, 50, now=T + 41, lattice=True, public=True) is None and len(fetched) == 2,
-      "nothing kept and the budget spent: the usual 429, nothing asked")
-k = nc.tiles_payload(35.88, -78.79, 900, now=T + 42, lattice=True)
-check(k is not None and len(fetched) == 2 + min(nc.RELAY_CALLS, nc.LATTICE_MAX_DISCS) and len(nc._tiles["calls"]) == len(fetched) - 2,
-      "the kiosk's wide view right after still gets its whole window of questions")
-nc.fetch_disc = real_fetch_disc
-nc.TILE_IN_THREAD = True
-reset()
+away(lambda: nc.around_payload(*RDU, 900, now=5000.0))
+check(len(FakeRelay.asked) == 1, "a wide view stops at the first refusal, not nine of them")
 
-# What the documents tell a visitor and an owner about it.
-privacy = " ".join((root / "docs" / "privacy.md").read_text().split())
-readme = " ".join((root / "README.md").read_text().split())
-check("middle is within %d nm of the radar" % nc.PUBLIC_AROUND_NM in privacy
-      and "one new question every %d seconds" % nc.PUBLIC_UPSTREAM_GAP_S in privacy
-      and "The public page and the app (below) can do the same" not in privacy,
-      "privacy.md: a visitor's view has its middle within 100 nm of the radar, one new question in 30 s")
-check("middle is within %d nm of the radar" % nc.PUBLIC_AROUND_NM in readme,
-      "README: the same limit on a visitor's view")
+# ---- the ring comparison -------------------------------------------------------------
+reset()
+check(nc.circle(35.88, -78.79, nc.RADIUS_NM)[:2] == (36.0, -79.0) and nc.circle(35.88, -78.79, nc.RADIUS_NM)[2] <= 50,
+      "the ring is asked for round the half-degree place, wide enough for the real one")
+mine = [{"hex": "abc001", "lat": 35.9, "lon": -78.8, "seen_pos": 0.4}, {"hex": "abc002", "lat": 36.4, "lon": -78.8, "seen_pos": 0.5}]
+theirs = [{"hex": "abc001", "lat": 35.9, "lon": -78.8, "seen_pos": 33.0, "alt_baro": 9000},      # heard
+          {"hex": "abc002", "lat": 36.1, "lon": -78.8, "seen_pos": 40.0, "alt_baro": 9000},      # heard, and out of the ring by now
+          {"hex": "abc003", "lat": 35.8, "lon": -78.7, "seen_pos": 31.0, "alt_baro": 1200},      # missed
+          {"hex": "abc004", "lat": 36.5, "lon": -79.4, "seen_pos": 31.0, "alt_baro": 1200}]      # beyond the ring
+nc.get_json = lambda url, **k: ({"lat": 35.8776, "lon": -78.7875} if url == nc.LOCAL_RECEIVER else {"aircraft": mine})
+FakeRelay.ac, real = theirs, sample
+FakeRelay.answer = (200, json.dumps({"ac": theirs, "age": 30, "source": {"name": "Another\nNetwork", "credit": "x" * 999}}).encode(), {})
+nc._source.update(name=nc.SOURCE_NAME, credit=nc.SOURCE_CREDIT)
+nc._store = nc.fresh_store()
+p = nc.build_payload()
+check(questions()[0][3] == 55, "up to 55 s old")
+check([a["hex"] for a in p["ac"]] == ["abc003"] and p["network"] == 3 and p["mine"] == 1,
+      "cut to the ring; an aircraft heard here that has since left the ring is not called missed")
+check(p["stats"]["heard"] == 2 and p["stats"]["networkTotal"] == 3, "and counts as heard in the scorecard")
+check(p["stats"]["medianAgeNetwork"] in (3.0, 10.0), "the network's freshness leaves out how long the relay kept its copy")
+check(p["source"] == "FlyItalyADSB" and p["credit"] == nc.SOURCE_CREDIT, "a malformed source changes nothing; the credit has a default")
 
-answered = []
-passed = []            # what the handler handed each payload function
-nc.around_payload = lambda lat, lon, radius, now=None, **kw: (
-    passed.append(("around", radius, kw)), answered.append((lat, lon))) and None or {"ac": [], "radius": 25}
-nc.tiles_payload = lambda lat, lon, half, now=None, lattice=None, **kw: (
-    passed.append(("tiles", half, lattice, kw)), answered.append((lat, lon))) and None or {"ac": [], "covered": 25}
-home_reads = []
-nc.home = lambda: home_reads.append(1) or HOME
+# ---- over HTTP -------------------------------------------------------------------------
 srv = nc.http.server.ThreadingHTTPServer(("127.0.0.1", 0), nc.Handler)
+srv.daemon_threads = True
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
-def around(query, public):
+def get(path):
     c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
-    c.request("GET", "/network/around?" + query, headers={nc.PUBLIC_MARKER: "1"} if public else {})
+    c.request("GET", path)
     r = c.getresponse()
-    body = r.read()
+    body = json.loads(r.read())
     c.close()
     return r.status, body
 
 
-check(around("lat=35.900&lon=-78.800&half=100", True)[0] == 200 and answered == [(35.9, -78.8)],
-      "through the gateway: the page's view near the radar is answered")
-far = [around(q, True) for q in ("lat=40.700&lon=-74.000&half=30", "lat=51.5&lon=-0.1&r=250", "lat=-33.9&lon=151.2&half=100",
-                                 "lat=35.900&lon=-78.800&half=5000", "lat=35.900&lon=-78.800&half=nan")]
-check(all(st == 400 for st, _ in far) and len({b for _, b in far}) == 1 and len(answered) == 1,
-      "through the gateway: a far or wide view is 400, in the same words each time, and nothing is asked")
-check(not any(t in far[0][1] for t in (b"35.", b"78.", b"nm", b"within")), "the refusal names no place and no distance")
-check(len(home_reads) == 1, "the radar's position is read once for all of them, not per public request")
-check(around("lat=40.700&lon=-74.000&half=30", False)[0] == 200 and around("lat=51.5&lon=-0.1&half=5000", False)[0] == 200
-      and answered[1:] == [(40.7, -74.0), (51.5, -0.1)] and len(home_reads) == 1,
-      "the kiosk and the LAN, which never pass the gateway, ask for any view as before")
-check(passed[0] == ("around", 100 * 1.3, {"public": True}),
-      "through the gateway: asked at a snapped reach, on the public budget")
-check(passed[1:] == [("around", 30 * 1.3, {}), ("tiles", 5000.0, False, {})],
-      "the kiosk and the LAN: the reach as sent and the call exactly as before today")
-del passed[:]
-around("lat=35.900&lon=-78.800&half=37", True); around("lat=35.900&lon=-78.800&r=60", True)
-around("lat=35.900&lon=-78.800&r=60", False)
-check(passed == [("around", 50 * 1.3, {"public": True}), ("around", 50 * 1.3, {"public": True}), ("around", 60.0, {})],
-      "a public half=37 and a public r=60 are the same question; the LAN's r=60 is its own, unsnapped")
-del passed[:]
-nc.relay_on = lambda: True
-around("lat=35.900&lon=-78.800&half=37", True); around("lat=35.900&lon=-78.800&half=37", False)
-around("lat=35.900&lon=-78.800&r=60", False)
-check(passed == [("tiles", 50, True, {"public": True}), ("tiles", 37.0, True, {}), ("tiles", 60 / 1.3, True, {})],
-      "with the relay on: the public view snapped and on its budget, the LAN's as before")
-nc.relay_on = lambda: False
+reset()
+FakeRelay.ac = sample
+code_, d = get("/network")
+check(code_ == 200 and "public" not in d and d["credit"] == SOURCE["credit"] and isinstance(d["ac"], list), "/network answers")
+check(get("/network/around?lat=35.9&lon=-78.8&half=100")[0] == 200 and get("/network/around?lat=35.9&lon=-78.8&r=130")[1]["covered"] == 130,
+      "/network/around takes half, or an older caller's r")
+check(get("/network/around?lat=x&lon=1")[0] == 400 and get("/network/around?lat=91&lon=1")[0] == 400
+      and get("/network/around?lat=1&lon=1&half=nan")[0] == 400, "and refuses nonsense")
+n = len(FakeRelay.asked)
+FakeRelay.on = False
+code_, d = get("/network")
+check(code_ == 200 and d["ac"] == [] and d["reason"] == "off" and "health reports" in d["error"] and d["stats"]["samples"] >= 1,
+      "health reports off: no aircraft, the scorecard so far, and a sentence saying why")
+code_, d = get("/network/around?lat=35.9&lon=-78.8&half=100")
+check(code_ == 503 and d["reason"] == "off" and d["error"] == nc.WORDS["off"] and len(FakeRelay.asked) == n,
+      "the same round a view, and nothing is asked of anyone")
+FakeRelay.on = True
+nc._cache["at"] = time.time() - nc.NETWORK_KEEP_S - 5
+FakeRelay.answer = (503, b'{"reason":"quota"}', {"Retry-After": "600"})
+code_, d = get("/network")
+check(code_ == 200 and d["stale"] and d["ac"] == [] and d["reason"] == "quota" and d["stats"]["ready"],
+      "the network away for long: the scorecard stays, old aircraft do not")
+
+# ---- a screen that keeps asking (2026-12-11) ----------------------------------------------
+# The whole way, on a clock 40 times as fast: the page's own intervals, the
+# service in its threads, and a relay that, as the real one does, keeps its
+# copy dated from when the fetch landed, and takes no max_age under 15.
+class Fast:
+    began = time.time()
+    time = staticmethod(lambda: Fast.began + (time.time() - Fast.began) * 40)
+    monotonic = staticmethod(lambda: time.monotonic() * 40)
+    sleep = staticmethod(lambda s: time.sleep(s / 40))
 
 
-def no_home():
-    raise OSError("receiver.json not there")
+class CopyRelay:
+    copies, fetched = {}, 0
+    relay_on = staticmethod(lambda: True)
+
+    @staticmethod
+    def relay_fetch(method, path, **k):
+        lat, lon, nm, max_age = ASK.match(path).groups()
+        at = CopyRelay.copies.get((lat, lon))
+        if at is None or Fast.time() - at > max(15, int(max_age)):
+            Fast.sleep(0.4)                                  # the fetch
+            at = CopyRelay.copies[(lat, lon)] = Fast.time()
+            CopyRelay.fetched += 1
+        age = Fast.time() - at
+        return 200, json.dumps({"ac": [dict(sample[3], seen_pos=round(age, 1))], "age": age}).encode(), {}
 
 
-nc.home = no_home
-nc._public_home.update(at=-1e9, pos=None)
-unknown = around("lat=35.900&lon=-78.800&half=100", True)
-check(unknown == far[0], "position unreadable: the same refusal, word for word")
+page = (root / "index.html").read_text()
+
+
+def every(pattern):
+    n = 1
+    for part in re.search(pattern, page).group(1).split("*"):
+        n *= int(part)
+    return n / 1000
+
+
+def ask_repeatedly(path, period, times):
+    """How many fetches each ask after the first causes, by the time of the next."""
+    reset()
+    nc._cache.update(at=0.0, payload=None, worker=None, failed_at=0.0, reason=None)
+    CopyRelay.copies, CopyRelay.fetched = {}, 0
+    start, counts = time.monotonic(), []
+    for i in range(times):
+        time.sleep(max(0, start + i * period / 40 - time.monotonic()))
+        assert get(path)[0] == 200
+        time.sleep(0.2)                                    # 8 s: let a wide view's stream end
+        counts.append(CopyRelay.fetched)
+    return [b - a for a, b in zip(counts, counts[1:])]
+
+
+nc.heartbeat, nc.time, nc.TILE_IN_THREAD, nc.TILE_PACE_S = CopyRelay, Fast, True, 0.2
+single = every(r"const VIEW_FEED_SINGLE_MS = ([\d *]+);")
+got = ask_repeatedly("/network/around?lat=35.88&lon=-78.79&half=60", single, 6)
+check(got == [1] * 5, "a view of one circle asked for every %d s is new every time: %s" % (single, got))
+got = ask_repeatedly("/network", every(r"const NETWORK_POLL_MS = ([\d *]+);"), 4)
+check(got == [1] * 3, "so is the ring, every minute: %s" % got)
+got = ask_repeatedly("/network/around?lat=35.88&lon=-78.79&half=300", every(r"const VIEW_FEED_TILED_MS = ([\d *]+);"), 4)
+check(got == [4] * 3, "and all four circles of a wide view: %s" % got)
+nc.heartbeat, nc.time, nc.TILE_IN_THREAD = FakeRelay, time, False
 srv.shutdown()
+
+# ---- the signature --------------------------------------------------------------------
+hb = load("hb", "heartbeat.py")
+signed, sent = [], []
+hb.load_key = lambda create=True: "key"
+hb.sign_headers = lambda key, method, path, body, ts=None: signed.append((method, path)) or {"X-FR-Sig": "s"}
+
+
+class Answer:
+    status, headers = 200, {"Retry-After": "7"}
+
+    def read(self, n=None):
+        return b"{}"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+hb.urllib.request.urlopen = lambda req, timeout=0: sent.append(req.full_url) or Answer()
+hb.relay_fetch("GET", "/v1/net/aircraft?near=36,-79,60&max_age=15")
+hb.relay_fetch("POST", "/v1/routes", b"{}")
+check(signed == [("GET", "/v1/net/aircraft"), ("POST", "/v1/routes")] and sent[0].endswith("/v1/net/aircraft?near=36,-79,60&max_age=15"),
+      "relay_fetch signs the path without its query and sends it whole")
+
 print("network around checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

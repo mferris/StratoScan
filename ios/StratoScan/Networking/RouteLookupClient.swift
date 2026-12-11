@@ -36,7 +36,7 @@ extension FeedRoute {
 }
 
 /// Looks up the routes of aircraft the radar didn't send one for (a radar
-/// from before the core feed, or adsb.lol's aircraft beyond the ring), from
+/// from before the core feed, or the network's aircraft beyond the ring), from
 /// the StratoScan relay's POST /v1/routes (#118). The relay answers from
 /// Virtual Radar Server's standing data (CC0), which only the relay fetches,
 /// from GitHub: neither the phone nor a radar ever asks GitHub itself. The

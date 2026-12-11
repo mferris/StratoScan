@@ -32,6 +32,23 @@ final class PlaneState: Identifiable {
     /// moving between polls -- every 4 s away from home (#67) -- as the
     /// kiosk's aircraft do between their own reports.
     var fixAt: Date?
+    /// How far from `fixAt` it may be carried, when that isn't the usual
+    /// (RadarView.drMaxS): the network's aircraft come every 15 s or more,
+    /// not every second or four (2026-12-11), so they are carried until the
+    /// next answer is in, and carryMaxS at most.
+    var carryS: Double?
+    /// How often the network is asked round a view, unless the caller says
+    /// otherwise, and how often the radar asks for its own ring.
+    static let networkEveryS = 15.0
+    static let ringEveryS = 60.0
+    /// What an answer may take to arrive once it is due.
+    static let networkLateS = 5.0
+    /// A report older than this is carried no further, as on the kiosk
+    /// (GHOST_DR_MAX_S in index.html).
+    static let carryMaxS = 120.0
+    /// What the last report moved the estimate by, let out over the next
+    /// second or so, so Sky view's label glides there instead of jumping.
+    private var jump: (lat: Double, lon: Double, at: Date)?
     var airlineIcao: String?
     var airlineLabel: String = AirlineTable.privateLabel
     var badgeColor: Color = AirlineTable.privateColor
@@ -74,6 +91,25 @@ final class PlaneState: Identifiable {
         return Coordinate(lat: dispLat, lon: dispLon)
     }
 
+    /// Where it is now by its last report, speed and track, for Sky view; the
+    /// radar eases its own blips along (RadarView.drawPlanes). In the sky
+    /// only a reported heading will do: without one it stays put.
+    func estimated(at now: Date) -> Coordinate? {
+        guard let c = carried(to: now) else { return nil }
+        guard let j = jump else { return c }
+        let left = exp(-max(0, now.timeIntervalSince(j.at)) / 0.5)
+        return Coordinate(lat: c.lat + j.lat * left, lon: c.lon + j.lon * left)
+    }
+
+    private func carried(to now: Date) -> Coordinate? {
+        guard let lat, let lon else { return nil }
+        let age = min(carryS ?? RadarView.drMaxS, max(0, now.timeIntervalSince(fixAt ?? lastSeen)))
+        guard let gs = speed, gs > 30, !alt.isGround, realHdg != nil else { return Coordinate(lat: lat, lon: lon) }
+        let nm = gs * age / 3600, t = hdg * .pi / 180
+        return Coordinate(lat: lat + nm * cos(t) / 60,
+                          lon: lon + nm * sin(t) / (60 * max(0.2, cos(lat * .pi / 180))))
+    }
+
     // Screen-space layout state, recomputed every frame by RadarView.
     var anchorX: CGFloat = 0
     var anchorY: CGFloat = 0
@@ -110,9 +146,9 @@ final class PlaneState: Identifiable {
         if history.count > Self.historyPoints { history.removeFirst(history.count - Self.historyPoints) }
     }
 
-    init(hex: String, from n: NormalizedAircraft) {
+    init(hex: String, from n: NormalizedAircraft, reportedAt: Date? = nil, every: Double? = nil) {
         self.hex = hex
-        apply(n)
+        apply(n, reportedAt: reportedAt, every: every)
         bearing = n.bearing
         range = n.range
         targetBearing = n.bearing
@@ -121,10 +157,37 @@ final class PlaneState: Identifiable {
         dispLon = n.lon
     }
 
-    func apply(_ n: NormalizedAircraft) {
+    /// `reportedAt` is when it was there, for an aircraft from the network's
+    /// own answer, which can be many seconds old. Its blip is carried on
+    /// from that moment, not from when the answer came, or every answer
+    /// would pull it back. The network's aircraft in the radar's own feed say
+    /// their age themselves: up to two minutes (2026-12-11). `every` is how
+    /// many seconds apart the network's answers come.
+    func apply(_ n: NormalizedAircraft, reportedAt given: Date? = nil, every: Double? = nil) {
+        let now = Date()
+        let was = estimated(at: now)
+        let inRing = n.raw.isNetwork
+        let reportedAt = given ?? (inRing ? n.raw.seenPos.map { now.addingTimeInterval(-max(0, $0)) } : nil)
+        // The relay's discs, and the radar's, are of different ages: an
+        // older report than the one in hand doesn't move it.
+        let older = reportedAt.map { at in fixAt.map { at < $0.addingTimeInterval(-2) } ?? false } ?? false
+        if !older { applyReport(n, reportedAt: reportedAt, now: now) }
+        isNetwork = inRing || reportedAt != nil
+        carryS = isNetwork
+            ? min(Self.carryMaxS, max(0, now.timeIntervalSince(fixAt ?? now)) + (every ?? (inRing ? Self.ringEveryS : Self.networkEveryS)) + Self.networkLateS)
+            : nil
+        if !older || n.raw.feedOperator != nil { applyLabels(n) }
+        lastSeen = now
+        jump = nil
+        if let was, let c = carried(to: now), abs(was.lat - c.lat) < 1, abs(was.lon - c.lon) < 1 {
+            jump = (was.lat - c.lat, was.lon - c.lon, now)
+        }
+    }
+
+    /// Where it was and what it was doing.
+    private func applyReport(_ n: NormalizedAircraft, reportedAt: Date?, now: Date) {
         targetBearing = n.bearing
         targetRange = n.range
-        cs = n.cs
         alt = n.alt
         hdg = n.hdg
         realHdg = n.realHdg
@@ -133,25 +196,29 @@ final class PlaneState: Identifiable {
         lon = n.lon
         if dispLat == nil { dispLat = n.lat; dispLon = n.lon }
         if let la = n.lat, let lo = n.lon {
-            let now = Date()
             if history.last.map({ $0.lat != la || $0.lon != lo }) ?? true {
                 let ft: Double = n.alt == .ground ? 0 : (n.alt.feetValue ?? history.last?.altFt ?? 0)
-                history.append(Fix(lat: la, lon: lo, altFt: ft, at: now))
+                history.append(Fix(lat: la, lon: lo, altFt: ft, at: reportedAt ?? now))
                 fixAt = now
+                if let reportedAt, reportedAt < now { fixAt = reportedAt }
             }
             if let keep = history.firstIndex(where: { now.timeIntervalSince($0.at) <= Self.historySeconds }), keep > 0 {
                 history.removeFirst(keep)
             }
             if history.count > Self.historyPoints { history.removeFirst(history.count - Self.historyPoints) }
         }
+        squawk = n.raw.squawk
+        vrate = n.raw.vrate
+    }
+
+    /// Who it is.
+    private func applyLabels(_ n: NormalizedAircraft) {
+        cs = n.cs
         airlineIcao = n.airlineIcao
-        isNetwork = n.raw.isNetwork
         fromFeed = n.raw.feedOperator != nil
         feedRoute = n.raw.feedRoute
         if let r = n.raw.reg { reg = r }
         owner = n.raw.owner
-        squawk = n.raw.squawk
-        vrate = n.raw.vrate
         band = n.raw.band
         rare = n.raw.rare
         if let s = n.raw.sightings { sightings = s }
@@ -168,7 +235,6 @@ final class PlaneState: Identifiable {
             airlineLabel = n.airline?.name ?? AirlineTable.privateLabel
             badgeColor = n.airline?.color ?? AirlineTable.privateColor
         }
-        lastSeen = Date()
     }
 
     /// The chosen theme's altitude color (see Palette).

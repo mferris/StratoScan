@@ -60,5 +60,8 @@ APNS_TOPIC = "com.example.stratoscan"
 #   npx wrangler secret put APNS_KEY < AuthKey_<KEY ID>.p8    (the APNs auth key)
 #   npx wrangler secret put TS_OAUTH_CLIENT_ID       (optional: given radars' public
 #   npx wrangler secret put TS_OAUTH_CLIENT_SECRET    addresses, #48; docs/gifting-a-unit.md)
-# Optional, with them: TAILNET_MAX_GRANTS = "45" under [vars], below your
+#   npx wrangler secret put FIA_API_KEY              (optional: the network's aircraft,
+#       from flyitalyadsb.com; your own key. Without it radars and phones are told
+#       "unconfigured" and show only what the radar itself hears; src/aircraft.js)
+# Optional, with the Tailscale pair: TAILNET_MAX_GRANTS = "45" under [vars], below your
 # Tailscale plan's limit on tagged devices.

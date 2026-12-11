@@ -85,7 +85,7 @@ def timed(fn, *a, **k):
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 
-# ---- the core feed never makes the app's poll wait on adsb.lol -------------------
+# ---- the core feed never makes the app's poll wait on the network ----------------
 os.environ["STRATOSCAN_CORE_LOOKUPS"] = "0"
 cf = load("core_feed", D / "core-feed.py")
 
@@ -149,7 +149,7 @@ class Answer(http.server.BaseHTTPRequestHandler):
 ans_srv, ans_url = serve(Answer)
 cf.NETWORK_URL = ans_url + "/network"
 noted = []
-feed._note_trails = lambda ac: noted.append(ac)
+feed._note_trails = lambda ac, trails=None: noted.append(ac)
 plane = {"hex": "c0ffee", "lat": 35.9, "lon": -78.8, "seen_pos": 1.0}
 
 
@@ -237,10 +237,11 @@ def fake_build():
     built["started"] += 1
     time.sleep(built["delay"])
     built["n"] += 1
-    return {"ac": [], "mine": built["n"], "network": 0, "stats": {"ready": False}, "source": "adsb.lol", "at": time.time()}
+    return {"ac": [], "mine": built["n"], "network": 0, "stats": {"ready": False}, "source": "FlyItalyADSB", "at": time.time()}
 
 
 nc.build_payload = fake_build
+nc.relay_on = lambda: True
 nc_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), nc.Handler)
 nc_srv.daemon_threads = True
 threading.Thread(target=nc_srv.serve_forever, daemon=True).start()
@@ -256,12 +257,12 @@ def get_network():
 
 
 (code, d), took = timed(get_network)
-check(code == 200 and d["mine"] == 1, "the first /network question is answered when adsb.lol is quick")
+check(code == 200 and d["mine"] == 1, "the first /network question is answered when the relay is quick")
 nc._cache["at"] -= nc.MIN_UPSTREAM_S + 1          # a minute later
 built["delay"] = 5.0
 (code, d), took = timed(get_network)
 check(code == 200 and d["mine"] == 1 and took < 3.7,
-      "adsb.lol taking 5 s: /network answers in %.1f s with the last comparison" % took)
+      "the relay taking 5 s: /network answers in %.1f s with the last comparison" % took)
 (code, d), took = timed(get_network)
 check(code == 200 and took < 3.7 and built["started"] == 2, "asked again meanwhile: one refresh, not two")
 for _ in range(80):
@@ -279,12 +280,12 @@ def landed():
         time.sleep(0.1)
 
 
-# Nothing asked for an hour, then adsb.lol slow (review, 2026-10-26): last
+# Nothing asked for an hour, then the relay slow (review, 2026-10-26): last
 # night's comparison is not handed out as the current one.
 nc._cache["at"] -= 3600
 (code, d), took = timed(get_network)
 check(code == 503 and d.get("detail") == "still asking" and d.get("pending") == 1 and took < 3.7,
-      "with the last comparison an hour old and adsb.lol slow, /network says it is still asking (%.1f s)" % took)
+      "with the last comparison an hour old and the relay slow, /network says it is still asking (%.1f s)" % took)
 landed()
 (code, d), took = timed(get_network)
 check(code == 200 and d["mine"] == 3 and "pending" not in d and not d.get("stale"),

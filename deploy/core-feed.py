@@ -19,8 +19,12 @@ alerts use -- and the lookups are made once and cached.
                                   (source "network"), fetched through
                                   network-compare.py only because a client
                                   asked -- that service's promise that nothing
-                                  contacts the network on its own still holds
-    GET /api/trails               where each aircraft has been (#84)
+                                  contacts the network on its own still holds.
+                                  Never for the public address (2026-12-11):
+                                  the network's aircraft are not this radar's
+                                  to publish, so there it is ignored
+    GET /api/trails               where each aircraft has been (#84); for the
+                                  public address, as the antenna heard it
     GET /api/runways              the runway outlines round the radar, as
                                   offline-map.py keeps them (#87): from disk,
                                   never fetched while a screen waits
@@ -118,7 +122,7 @@ AIRCRAFT_CACHE_S = 1.0  # one read of aircraft.json per second, however many cli
 NETWORK_CACHE_S = 60.0  # network-compare caches upstream for 60 s itself (#67)
 # How long an answer waits for a refresh of the network's aircraft before it
 # goes out with the last list (#86, 2026-10-26). The list is refreshed behind
-# the feed, one refresh at a time: the app's poll used to wait on adsb.lol
+# the feed, one refresh at a time: the app's poll used to wait on the network
 # through network-compare, and a slow answer there failed the whole poll,
 # the antenna's aircraft too.
 NETWORK_WAIT_S = 2.0
@@ -131,6 +135,10 @@ NETWORK_WAIT_S = 2.0
 # app as live aircraft for a minute and into the trails.
 NETWORK_RETRY_S = 5.0
 NETWORK_OLD_S = 120.0
+# Set by funnel-gateway.py (which drops a client's own) and passed on by
+# lighttpd: the request came from the public internet, and gets no network
+# aircraft, in the list or in the trails (2026-12-11).
+PUBLIC_MARKER = "X-FR-Public"
 LOOKUP_TICK_S = 4.0     # how often the lookup thread wakes (owners go every tick)
 # One /v1/routes question per ROUTE_BATCH_S at most, kept by _flush_routes
 # itself whoever calls it, with up to ROUTE_BATCH_MAX callsigns (the relay's
@@ -646,6 +654,12 @@ def _trail_point(a, now):
     return [round(t, 1), round(lat, 5), round(lon, 5), alt]
 
 
+def _older(records, by):
+    """Copies of network records with their position's age `by` s on."""
+    return [dict(a, seen_pos=round(a["seen_pos"] + by, 1))
+            if isinstance(a.get("seen_pos"), (int, float)) else a for a in records]
+
+
 class Trails:
     def __init__(self):
         self.lock = threading.Lock()
@@ -669,10 +683,8 @@ class Trails:
             if len(pts) > TRAIL_MAX_POINTS:
                 del pts[0]
 
-    def payload(self, now):
-        """{"now", "trails": {hex: [[seconds ago, lat, lon, alt], ...]}} for the
-        last TRAIL_KEEP_S. Ages, not times, so a screen with a different clock
-        reads them right."""
+    def recent(self, now):
+        """{hex: points} for the last TRAIL_KEEP_S, forgetting what is older."""
         out = {}
         with self.lock:
             for h in list(self.d):
@@ -681,8 +693,18 @@ class Trails:
                     del self.d[h]
                     continue
                 self.d[h] = pts
-                if len(pts) >= 2:
-                    out[h] = [[round(now - q[0], 1), q[1], q[2], q[3]] for q in pts]
+                out[h] = list(pts)
+        return out
+
+    def payload(self, now, more=None):
+        """{"now", "trails": {hex: [[seconds ago, lat, lon, alt], ...]}} for the
+        last TRAIL_KEEP_S. Ages, not times, so a screen with a different clock
+        reads them right. `more`: another Trails whose points are joined in."""
+        all_ = self.recent(now)
+        for h, pts in (more.recent(now) if more else {}).items():
+            all_[h] = sorted(all_[h] + pts, key=lambda q: q[0]) if h in all_ else pts
+        out = {h: [[round(now - q[0], 1), q[1], q[2], q[3]] for q in pts]
+               for h, pts in all_.items() if len(pts) >= 2}
         return {"now": round(now, 1), "keepS": TRAIL_KEEP_S, "trails": out}
 
 
@@ -763,7 +785,9 @@ class Feed:
         self._network_due = 0.0         # when they are asked for again
         self._network_worker = None     # the one refresh of the network's aircraft running, if any
         self.lock = threading.Lock()
+        # Kept apart, so the public address can be given the antenna's alone.
         self.trails = Trails()
+        self.network_trails = Trails()
         self.runways = Runways()
         if trails:
             threading.Thread(target=self._trail_loop, daemon=True).start()
@@ -778,13 +802,14 @@ class Feed:
             except Exception as e:      # never the end of the feed
                 print(f"core: trail sample failed: {e}", flush=True)
 
-    def _note_trails(self, records):
+    def _note_trails(self, records, trails=None):
         now = _now()
+        trails = trails or self.trails
         for a in records:
             if isinstance(a, dict) and a.get("hex"):
                 p = _trail_point(a, now)
                 if p:
-                    self.trails.note(a["hex"].lower().lstrip("~"), p)
+                    trails.note(a["hex"].lower().lstrip("~"), p)
 
     def _receiver(self):
         r = _read_json(RECEIVER_JSON) or {}
@@ -817,19 +842,24 @@ class Feed:
         when it is due (NETWORK_CACHE_S after network-compare fetched a
         current one, NETWORK_RETRY_S after anything else). An answer waits at
         most NETWORK_WAIT_S for a refresh, then goes out with what is known,
-        unless that is older than NETWORK_OLD_S."""
+        unless that is older than NETWORK_OLD_S. Each position's age
+        (seen_pos) is as of now, however long the list has been kept."""
         with self.lock:
-            at, ac = self._network
             if _now() < self._network_due:
-                return ac if _now() - at < NETWORK_OLD_S else []
+                return self._network_now()
             worker = self._network_worker
             if worker is None:
                 worker = self._network_worker = threading.Thread(target=self._refresh_network, daemon=True)
                 worker.start()
         worker.join(NETWORK_WAIT_S)
         with self.lock:
-            at, ac = self._network
-            return ac if _now() - at < NETWORK_OLD_S else []
+            return self._network_now()
+
+    def _network_now(self):
+        """The kept list as of now (holding the lock), or none when too old."""
+        at, ac = self._network
+        age = _now() - at
+        return _older(ac, age) if age < NETWORK_OLD_S else []
 
     def _refresh_network(self):
         ac, age, current = [], 0.0, False
@@ -837,7 +867,7 @@ class Feed:
             req = urllib.request.Request(NETWORK_URL, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=12) as r:
                 doc = json.load(r)
-            fetched = doc.get("fetched")            # how long ago network-compare asked adsb.lol
+            fetched = doc.get("fetched")            # how long ago network-compare asked the relay
             age = max(0.0, float(fetched)) if isinstance(fetched, (int, float)) else 0.0
             ac = [a for a in doc.get("ac") or [] if isinstance(a, dict)]
             current = not doc.get("pending") and not doc.get("stale") and age < NETWORK_CACHE_S
@@ -851,7 +881,8 @@ class Feed:
         finally:
             with self.lock:
                 now = _now()
-                self._network = (now - age, ac)
+                # seen_pos came as of now; kept as of when the list was fetched
+                self._network = (now - age, _older(ac, -age))
                 # A current list is kept until network-compare's own copy is due again.
                 self._network_due = now - age + NETWORK_CACHE_S if current else now + NETWORK_RETRY_S
                 self._network_worker = None
@@ -860,7 +891,7 @@ class Feed:
         # Only from a current answer: an old one's points were noted when it
         # was new, or are too old to be stamped with now.
         if current:
-            self._note_trails(ac)
+            self._note_trails(ac, self.network_trails)
 
     def label(self, a, source, counts=None):
         hex_ = a["hex"].lower().lstrip("~")
@@ -881,7 +912,7 @@ class Feed:
         # readsb's own "type" is the message type ("adsb_icao"), never the
         # aircraft's: it was shown as one when the type database had no entry
         # (2026-10-15). network-compare.py's records do put the aircraft type
-        # there (adsb.lol's "t"), so only theirs is read.
+        # there (the network's "t"), so only theirs is read.
         code = info.get("type_code") or a.get("t") or (a.get("type") if source == "network" else None)
         out["type"] = {"code": code, "name": info.get("type"), "desc": info.get("desc")}
         nb = self.notable.get(hex_)
@@ -987,15 +1018,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
+        public = self.headers.get(PUBLIC_MARKER) is not None
         if url.path == "/api/trails":
-            return self._send(200, FEED.trails.payload(_now()))
+            return self._send(200, FEED.trails.payload(_now(), None if public else FEED.network_trails))
         if url.path == "/api/runways":
             return self._runways()
         if url.path != "/api/aircraft":
             return self._send(404, {"error": "not found"})
         q = urllib.parse.parse_qs(url.query)
         try:
-            self._send(200, FEED.build(with_network=q.get("network", ["0"])[0] == "1"))
+            self._send(200, FEED.build(with_network=not public and q.get("network", ["0"])[0] == "1"))
         except Exception as e:  # never a traceback to a client
             print(f"core: build failed: {e}", flush=True)
             self._send(500, {"error": "unavailable"})

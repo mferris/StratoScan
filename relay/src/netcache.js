@@ -19,6 +19,11 @@
 // anything StratoScan runs. The old path stays, answering 503, for radars
 // and apps from before the move.
 //
+// THE NETWORK'S AIRCRAFT MOVED TOO, to GET /v1/net/aircraft (aircraft.js,
+// 2026-12-11): the relay now fetches them itself, from FlyItalyADSB.
+// /v1/net/disc below stays exactly as it was, for radars and apps from
+// before that; current ones no longer ask adsb.lol or hand discs up.
+//
 // The discs are on a lattice rather than round each radar on purpose: two
 // radars looking at the same part of the sky then ask for the same disc,
 // and it is fetched once. A radar asks for the discs that cover its view
@@ -83,7 +88,8 @@ export const ROUTES_RETRY_S = 3600;
 export const OWNER_TTL_S = 7 * 86400;
 // routes: POST /v1/routes (routes.js, #118); a radar or phone asks at most
 // once every 5 s, so 30 leaves room for a retry or two.
-export const LIMITS = { disc: 120, owner: 90, routes: 30 };   // per asker, per minute
+// aircraft: GET /v1/net/aircraft (aircraft.js); a wide view is at most 9 discs.
+export const LIMITS = { disc: 120, owner: 90, routes: 30, aircraft: 60 };   // per asker, per minute
 export const MEMBER_TTL_MS = 60_000;               // how long "is a member" is remembered
 // How long adsbdb is waited on (#86, 2026-10-26): less than a radar waits
 // for the relay (8 s for owners), so a slow answer still reaches the asker
@@ -129,7 +135,7 @@ export function isLatticeCentre(lat, lon) {
 // Workers keep a module's state between requests on the same machine, not
 // across machines, so these are best-effort: enough to stop one busy radar
 // from turning into a burst upstream.
-const members = new Map();      // "unit:<id>" / "phone:<id>" -> remembered until (ms)
+const members = new Map();      // "unit:<id>" / "phone:<id>" -> { until (ms), unit }
 const buckets = new Map();      // "<id>|<kind>" -> {n, start}
 let lastUpstream = 0;
 
@@ -160,23 +166,28 @@ export function allow(id, kind) {
 // freshly minted key used to be enough to hand discs up and to ask routes
 // for everyone). A unit not yet a member is told 403 and asks the services
 // itself, as it always did.
-export async function isMember(env, kind, id) {
+export const isMember = async (env, kind, id) => !!(await memberUnit(env, kind, id));
+
+// The same question, answered with the member's radar: itself, or the one a
+// phone has been paired with longest (aircraft.js counts by it). null when
+// not a member.
+export async function memberUnit(env, kind, id) {
   const key = `${kind}:${id}`, now = Date.now();
-  const until = members.get(key);
-  if (until && until > now) return true;
+  const known = members.get(key);
+  if (known && known.until > now) return known.unit;
   const s = Math.floor(now / 1000);
   const row = kind === 'phone'
     ? await env.DB.prepare(
-      `SELECT 1 AS x FROM pairings p JOIN units u ON u.id = p.unit
-        WHERE p.phone = ? AND u.first_seen <= ? AND u.last_seen >= ? AND u.reports >= ? LIMIT 1`
+      `SELECT p.unit AS unit FROM pairings p JOIN units u ON u.id = p.unit
+        WHERE p.phone = ? AND u.first_seen <= ? AND u.last_seen >= ? AND u.reports >= ? ORDER BY p.created, p.unit LIMIT 1`
     ).bind(id, s - MEMBER_MIN_AGE_S, s - MEMBER_RECENT_S, MEMBER_MIN_REPORTS).first()
     : await env.DB.prepare(
-      'SELECT 1 AS x FROM units WHERE id = ? AND first_seen <= ? AND last_seen >= ? AND reports >= ? LIMIT 1'
+      'SELECT id AS unit FROM units WHERE id = ? AND first_seen <= ? AND last_seen >= ? AND reports >= ? LIMIT 1'
     ).bind(id, s - MEMBER_MIN_AGE_S, s - MEMBER_RECENT_S, MEMBER_MIN_REPORTS).first();
-  if (!row) return false;
+  if (!row) return null;
   if (members.size > 10_000) members.clear();
-  members.set(key, now + MEMBER_TTL_MS);
-  return true;
+  members.set(key, { until: now + MEMBER_TTL_MS, unit: row.unit });
+  return row.unit;
 }
 
 // ---- the cache ----------------------------------------------------------------
@@ -205,7 +216,7 @@ export function cachePut(env, ctx, name, body, ttlS, contentType = 'application/
 
 const cacheDrop = (env, name) => cacheOf(env).delete(CACHE_ORIGIN + name);
 
-function nmBetween(lat1, lon1, lat2, lon2) {
+export function nmBetween(lat1, lon1, lat2, lon2) {
   const r = Math.PI / 180, p1 = lat1 * r, p2 = lat2 * r;
   const a = Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin((lon2 - lon1) * r / 2) ** 2;
   return 3440.065 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
@@ -271,13 +282,13 @@ function looksRight(d, centre) {
 // short strings only. The disc is rewritten only when something changed,
 // which for adsb.lol's own answer is never, so the usual case costs one
 // walk and no re-serializing.
-const AC_FORMS = {
+export const AC_FORMS = {
   flight: /^[A-Z0-9 ]{1,8}$/,
   r: /^[A-Z0-9-]{1,10}$/,
   t: /^[A-Z0-9]{2,4}$/,
   squawk: /^[0-7]{4}$/,
 };
-const AC_HEX = /^~?[0-9a-f]{6}$/;
+export const AC_HEX = /^~?[0-9a-f]{6}$/;
 const AC_NUM_MAX = 1e9;            // message counters run to millions; 1e300 is what crashed the app
 const AC_STR_MAX = 100;
 
