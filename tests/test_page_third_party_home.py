@@ -127,7 +127,7 @@ src = "\n".join([
     re.search(r"^const STORM_COVERAGE = \[.*?^\];$", code, re.M | re.S).group(0),
     function("function stormRegion("), function("function stormsCover("),
     line(r"^const STORM_IEM_MAXZOOM = .*$"), line(r"^const STORM_NWS_MAXZOOM = .*$"), line(r"^const STORM_OPACITY = .*$"), line(r"^let stormBuilt = .*$"), line(r"^let stormFallbackUntil = .*$"),
-    line(r"^let stormTiles = .*$"), function("function removeStorms("), function("function applyStormsVisibility("),
+    line(r"^let stormTiles = .*$"), line(r"^let stormWaitDrawn = .*$"), function("function removeStorms("), function("function applyStormsVisibility("),
     function("function refreshStorms("), function("function armStormWait("),
     line(r"^const US_TIME_ZONES = .*$"), function("function useFahrenheit("),
     line(r"^let weatherAt = .*$"), function("async function refreshWeather("),

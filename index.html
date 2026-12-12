@@ -3769,6 +3769,7 @@ const STORM_IEM_MAXZOOM = 10;
 let stormBuilt = null;          // { source, period } of the layer on the map, or null
 let stormFallbackUntil = 0;     // Date.now() until which IEM stands in for NOAA
 let stormTiles = 0, stormErrors = 0, stormWaitTimer = null;
+let stormWaitDrawn = false;     // the map has drawn since the wait began (see armStormWait)
 
 function removeStorms() {
   clearTimeout(stormWaitTimer);
@@ -3833,13 +3834,21 @@ function refreshStorms() {
   applyStormsVisibility(); // new layer defaults to visible -- match the current setting immediately
 }
 
-// NOAA built and nothing arrived: no answer, unless nobody is looking (a
-// hidden tab asks for no tiles), in which case it is looked at again later.
-function armStormWait(forMap) {
+// NOAA built and nothing arrived: no answer, unless nothing was drawn, in
+// which case it is looked at again later. A hidden tab asks for no tiles;
+// nor does a page whose screen the screensaver has switched off, which stays
+// "visible" but gets no frames, and MapLibre asks for tiles only as it draws.
+// Taking that silence for NOAA's put IEM's speckle on the screen every
+// morning: it fell back while the panel slept and showed IEM when woken
+// (2026-12-12, #134). So the wait runs from the first frame drawn: the
+// render handler (watchStormTiles) starts it again then, drawn, and only a
+// full wait of drawing without a tile is a failure.
+function armStormWait(forMap, drawn = false) {
   clearTimeout(stormWaitTimer);
+  stormWaitDrawn = drawn;
   stormWaitTimer = setTimeout(() => {
     if (map !== forMap || !stormBuilt || stormBuilt.source !== 'storms' || stormTiles > 0) return;
-    if (document.visibilityState !== 'visible') { armStormWait(forMap); return; }
+    if (document.visibilityState !== 'visible' || !stormWaitDrawn) { armStormWait(forMap); return; }
     stormFallBack();
   }, STORM_TILE_WAIT_MS);
 }
@@ -3850,8 +3859,12 @@ function stormFallBack() {
   refreshStorms();
 }
 
-// Counts NOAA's tiles as they come or fail, for each map built (initMap).
+// Counts NOAA's tiles as they come or fail, and starts the wait for them at
+// the first frame drawn, for each map built (initMap).
 function watchStormTiles(m) {
+  m.on('render', () => {
+    if (m === map && !stormWaitDrawn && stormBuilt && stormBuilt.source === 'storms' && stormTiles === 0) armStormWait(m, true);
+  });
   m.on('sourcedata', e => { if (e.tile && e.sourceId === 'storms') stormTiles++; });
   m.on('error', e => {
     if (e.sourceId !== 'storms' || m !== map || !stormBuilt || stormBuilt.source !== 'storms') return;

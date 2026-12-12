@@ -107,7 +107,7 @@ src = "\n".join([
     block(r"^const STORM_OPACITY = .*?$"),
     block(r"^const STORM_COVERAGE = \[.*?^\];$"), function("function stormRegion("), function("function stormsCover("),
     block(r"^const STORM_IEM_MAXZOOM = .*?$"), block(r"^const STORM_NWS_MAXZOOM = .*?$"),
-    block(r"^let stormBuilt = .*?$"), block(r"^let stormFallbackUntil = .*?$"), block(r"^let stormTiles = .*?$"),
+    block(r"^let stormBuilt = .*?$"), block(r"^let stormFallbackUntil = .*?$"), block(r"^let stormTiles = .*?$"), block(r"^let stormWaitDrawn = .*?$"),
     function("function removeStorms("), function("function applyStormsVisibility("), function("function refreshStorms("),
     function("function armStormWait("), function("function stormFallBack("), function("function watchStormTiles("),
     block(r"^const MAP_CREDITS = \{.*?^\};$"),
@@ -158,8 +158,8 @@ advance(10 * 60 * 1000); refreshStorms(); out.stillFallback = now().ids;
 fire('error', { sourceId: 'storms-iem' }); fire('error', { sourceId: 'storms-iem' }); fire('error', { sourceId: 'storms-iem' });
 advance(46 * 1000); out.iemErrorsStay = now().ids;
 advance(21 * 60 * 1000); refreshStorms(); out.backToNoaa = now().ids;
-// NOAA silent: no tile and no error in the wait
-advance(46 * 1000); out.silentFallback = now().ids;
+// NOAA silent: no tile and no error in the wait, the map drawing all along
+fire('render'); advance(20 * 1000); fire('render'); advance(26 * 1000); out.silentFallback = now().ids;
 // a working NOAA with a refused tile or three stays
 advance(31 * 60 * 1000); refreshStorms(); fire('sourcedata', { tile: {}, sourceId: 'storms' });
 fire('error', { sourceId: 'storms' }); fire('error', { sourceId: 'storms' }); fire('error', { sourceId: 'storms' });
@@ -170,8 +170,18 @@ advance(5 * 60 * 1000); document.visibilityState = 'hidden'; refreshStorms(); ad
 // wait of visible time for its first tile, not the seconds left on the clock
 removeStorms(); refreshStorms(); advance(44 * 1000); turn('visible');
 advance(2 * 1000); out.wakeStays = now().ids;
-advance(42 * 1000); out.wakeWaitFull = now().ids;
-advance(2 * 1000); out.wakeThenSilent = now().ids;
+fire('render'); advance(42 * 1000); out.wakeWaitFull = now().ids;
+advance(4 * 1000); out.wakeThenSilent = now().ids;   // a full wait from the first frame
+stormFallbackUntil = 0;
+// the screensaver switches the panel off: the page stays "visible" but draws
+// nothing, so it asks for nothing, and that silence is not NOAA's
+removeStorms(); refreshStorms(); advance(30 * 60 * 1000); refreshStorms(); out.asleepStays = now().ids;
+// woken, the map draws; NOAA still silent through a full wait of drawing falls back
+fire('render'); advance(46 * 1000); out.awakeSilent = now().ids;
+stormFallbackUntil = 0;
+// woken near the end of a wait: NOAA gets a full wait from the first frame, not the second left
+removeStorms(); refreshStorms(); advance(44 * 1000); fire('render'); advance(2 * 1000); out.lateWakeStays = now().ids;
+fire('render'); advance(44 * 1000); out.lateWakeSilent = now().ids;
 stormFallbackUntil = 0;
 // switched off: nothing on the map, and nothing asked
 alertSettings.storms = false; applyStormsVisibility(); out.off = now().ids;
@@ -235,6 +245,11 @@ console.log(JSON.stringify(out));
     check(o.get("wakeStays") == ["storms"] and o.get("wakeWaitFull") == ["storms"],
           "a screen waking just before the wait comes round gives NOAA a full wait of visible time")
     check(o.get("wakeThenSilent") == ["storms-iem"], "and silence through that whole wait still falls back")
+    check(o.get("asleepStays") == ["storms"],
+          "a panel the screensaver switched off draws no frames and asks for no tiles: half an hour of that is not NOAA failing")
+    check(o.get("awakeSilent") == ["storms-iem"], "woken and drawing, NOAA silent through a full wait still falls back")
+    check(o.get("lateWakeStays") == ["storms"], "woken a second before the wait comes round, NOAA gets a full wait from the first frame")
+    check(o.get("lateWakeSilent") == ["storms-iem"], "and silence through that full wait still falls back")
     check(o.get("regions") == [["storms"]] * 4,
           "NOAA draws first in Hawaii, Alaska, Guam and Puerto Rico too (its service covers them all)")
     check(o.get("off") == [] and o.get("offAsks") is False, "switched off, nothing is on the map and nothing is asked")
