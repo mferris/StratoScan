@@ -53,13 +53,18 @@ turn on:
   away at midnight and never written down; only counts are saved. Nothing
   identifies a visitor, and the counts don't leave the radar unless it's in
   a fleet (roadmap 1.13).
-- **Health reports** (off unless you turn them on; on a radar built to be
-  given, on from its first setup. They go to the StratoScan relay's
-  maintainer, as every radar's do, not to whoever gave you the radar. You
-  see them on, with these words, on the radar's screen under Device setup
-  and on its setup page, where you can turn them off. Once off they stay
-  off until the radar is erased, which makes it a new radar: its next
-  setup turns them on again, as a new given radar's does): software version,
+- **Health reports** (asked at first setup, on the radar's screen, its
+  setup page or the app, with on pre-selected and what goes out said
+  beside the switch. Your answer is kept either way, and a radar already
+  set up is never asked or changed. A copy of the app from before this
+  question sets a radar up without asking: its reports then stay off, or
+  on for a given radar, until changed under Device setup. On a radar built to be given they are
+  on from its first setup, and its recipient can turn them off right there.
+  They go to the StratoScan relay's maintainer, as every radar's do, not
+  to whoever gave you the radar. You see them, with these words, on the
+  radar's screen under Device setup and on its setup page, where you can
+  turn them off. Once off they stay off until the radar is erased, which
+  makes it a new radar: its next setup asks again): software version,
   receiver health, storage wear, temperature, how many times the power
   dipped. No location, no network details, nothing about what flew over.
   With them on, the radar also asks the StratoScan relay for three things:

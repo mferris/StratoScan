@@ -142,6 +142,9 @@ the policy never meets a gift.
 3. Health reports are on from first setup (#135): a give radar turns them
    on once, when it is first set up, unless someone already switched them
    on or off; it makes its key then, on the radar (the image carries none).
+   First setup (#136) shows the question with on already chosen, on the
+   screen, the setup page and the app; whoever sets it up may turn it off
+   there, and that answer is kept.
    Check the screen's Device setup row "Health reports": it says On, and
    within a few minutes "last report" with a time (or the setup page's
    card, ticked). Tell the giftee: they can turn them off on the screen or

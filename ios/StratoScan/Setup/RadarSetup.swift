@@ -47,7 +47,7 @@ final class RadarSetup: ObservableObject {
     }
 
     enum Step: Equatable {
-        case joining, claiming, details, name, wifi, switching, pairing, finding, done
+        case joining, health, claiming, details, name, wifi, switching, pairing, finding, done
         case failed(String)
     }
 
@@ -238,6 +238,18 @@ final class RadarSetup: ObservableObject {
     @Published var ssid = ""
     @Published var psk = ""
     @Published private(set) var busy = false
+    /// Health reports, asked before the claim (#136, 2026-12-12), with on
+    /// pre-selected, as on the radar's screen and its setup page: the answer
+    /// goes in the claim itself, which the radar saves before it counts as
+    /// set up, so a given radar's #135 turn-on never comes first and no
+    /// radar is set up without an answer. Asked when the radar's hello says
+    /// it has them (healthAvailable); healthGiven adds the given-radar line.
+    @Published var sendHealthReports = true
+    @Published private(set) var healthAvailable = false
+    @Published private(set) var healthGiven = false
+    /// Why the answer couldn't be saved; the claim was refused, so the
+    /// question stays up to try again.
+    @Published private(set) var healthProblem: String?
     /// Why the last join didn't work, or why Join was refused, for the WiFi
     /// step (#112, 2026-12-05).
     @Published private(set) var wifiProblem: String?
@@ -414,6 +426,7 @@ final class RadarSetup: ObservableObject {
         settingsPlace = nil
         sharingWithRadar = false
         retakeFix = false
+        sendHealthReports = true; healthAvailable = false; healthGiven = false; healthProblem = nil
         work?.cancel()
         run += 1
         work = Task { await connect() }
@@ -429,6 +442,7 @@ final class RadarSetup: ObservableObject {
         phoneResult = nil
         locationProblem = nil
         settingsPlace = nil
+        healthAvailable = false; healthProblem = nil
         if let s = link?.ssid { NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: s) }
         link = nil
     }
@@ -468,18 +482,55 @@ final class RadarSetup: ObservableObject {
         if first.claimed == true {
             return await resumeClaimed(first)
         }
+        // Health reports first (#136): the question, then the claim with
+        // its answer. A radar whose hello doesn't offer it (no health
+        // reporting installed, or software from before #136) is claimed
+        // straight away, as before.
+        if first.health?.available == true {
+            healthAvailable = true
+            healthGiven = first.health?.given == true
+            step = .health
+            return
+        }
+        await claim()
+    }
 
+    /// The owner's answer to the health reports question: claim with it.
+    func answerHealth() {
+        guard step == .health, !busy else { return }
+        healthProblem = nil
+        step = .claiming                 // at once, so a second tap finds no question
+        work?.cancel()
+        work = Task { await claim() }
+    }
+
+    /// 2, the claim, and on to the name.
+    private func claim() async {
+        guard let l = link else { return }
+        let mine = run
         step = .claiming
         detail = "Claiming the radar…"
         let password = Self.randomToken(18)
+        var body: [String: Any] = ["claimCode": l.code, "password": password]
+        if healthAvailable { body["healthReports"] = sendHealthReports }
         do {
-            struct Claimed: Decodable { let token: String }
-            let r: Claimed = try await api("POST", "claim", ["claimCode": l.code, "password": password])
+            struct Claimed: Decodable { struct H: Decodable { let saved: Bool? }; let token: String; let health: H? }
+            let r: Claimed = try await api("POST", "claim", body)
             token = r.token
             if let u = unit { AdminPassword.save(password, unit: u, certificate: l.fingerprint) }
+            if healthAvailable && r.health?.saved == false {
+                healthProblem = "Health reports couldn\u{2019}t be saved; check them on the radar\u{2019}s screen under Device setup."
+            }
+        } catch let e as Failure where e.code == "health_unsaved" && healthAvailable {
+            // Nothing was claimed: ask again, with why.
+            guard mine == run, !Task.isCancelled else { return }
+            healthProblem = e.message
+            step = .health
+            return
         } catch {
             return fail("The radar didn't accept the setup code: \(error.localizedDescription)")
         }
+        guard mine == run else { return }
 
         step = .details
         await sendDetails()
@@ -924,6 +975,14 @@ final class RadarSetup: ObservableObject {
         /// How the radar's last WiFi join went (#112, 2026-12-05): its state
         /// (joining, ok, failed) and, when it failed, why, never the network.
         let join: Join?
+        /// Before setup only (#136): whether first setup asks about health
+        /// reports, and whether this is a given radar (#135).
+        let health: HealthOffer?
+    }
+
+    struct HealthOffer: Decodable {
+        let available: Bool?
+        let given: Bool?
     }
 
     struct Join: Decodable {
@@ -978,6 +1037,7 @@ final class RadarSetup: ObservableObject {
 
     struct Failure: LocalizedError {
         let message: String
+        var code: String? = nil
         var errorDescription: String? { message }
     }
 
@@ -996,9 +1056,9 @@ final class RadarSetup: ObservableObject {
         let (data, resp) = try await session.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            struct E: Decodable { struct M: Decodable { let message: String? }; let error: M? }
-            let msg = (try? JSONDecoder().decode(E.self, from: data))?.error?.message
-            throw Failure(message: msg ?? "HTTP \(status)")
+            struct E: Decodable { struct M: Decodable { let message: String?; let code: String? }; let error: M? }
+            let e = (try? JSONDecoder().decode(E.self, from: data))?.error
+            throw Failure(message: e?.message ?? "HTTP \(status)", code: e?.code)
         }
         return data
     }

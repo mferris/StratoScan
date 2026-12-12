@@ -263,8 +263,8 @@ scanning a QR code on its screen:
 ```
 
 The **relay** ([`relay/`](relay/)) is the project's one server. Units send it
-signed events and health reports (opt-in; on from setup on a radar built
-to be given, see [docs/privacy.md](docs/privacy.md)); it pairs phones with units and holds
+signed events and health reports (asked at first setup, on pre-selected;
+on from setup on a radar built to be given, see [docs/privacy.md](docs/privacy.md)); it pairs phones with units and holds
 Apple's push key, so no unit ever carries a secret that can act for the whole
 fleet; and it is the one cache through which reporting radars get the public
 network's aircraft and owners (see *Data sources*). The radar never

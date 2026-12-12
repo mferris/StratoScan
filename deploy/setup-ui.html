@@ -76,6 +76,20 @@
        then choose a password.</p>
     <label>Code on the screen</label>
     <input id="claimCode" autocomplete="off" autocapitalize="characters" placeholder="ABCD1234">
+    <!-- Asked at first setup, on pre-selected (#136); the same words as the
+         Health reports card below. Saved with the claim either way. -->
+    <div id="claimHealthBits">
+      <label>Health reports</label>
+      <p class="note">A short check every few hours to the maintainer, <b>never</b> your location, network or
+        what flew overhead. While on, the radar also gets the network&rsquo;s aircraft (from FlyItalyADSB),
+        routes and owners through StratoScan&rsquo;s service, which is told only places rounded to about
+        30 miles and keeps nothing about who asked.</p>
+      <label><input type="checkbox" id="claimHealth" checked> Send health reports</label>
+      <p class="note hide" id="claimHealthGiven">On from setup, because this radar was built to be given.
+        Reports go to the StratoScan maintainer. Untick to turn them off; the radar won&rsquo;t turn them
+        back on unless it is erased.</p>
+      <p class="note">You can change this later, here or on the radar's screen.</p>
+    </div>
   </div>
   <label id="pwLabel">Password</label>
   <input id="password" type="password" autocomplete="current-password">
@@ -278,9 +292,10 @@
   <!-- health reports -->
   <div class="card">
     <h2>Health reports</h2>
-    <p class="note">Optional. Every few hours, a short health check to the maintainer,
-      <b>never</b> your location, network or what flew overhead. While on, the radar also gets
-      network aircraft (from FlyItalyADSB, asking only for places rounded to about 30 miles), routes and owners via the StratoScan service, which keeps nothing about who asked.</p>
+    <p class="note">A short check every few hours to the maintainer, <b>never</b> your location, network or
+      what flew overhead. While on, the radar also gets the network&rsquo;s aircraft (from FlyItalyADSB),
+      routes and owners through StratoScan&rsquo;s service, which is told only places rounded to about
+      30 miles and keeps nothing about who asked.</p>
     <label><input type="checkbox" id="healthOn"> Send health reports</label>
     <div class="note" id="healthNow"></div>
     <div class="msg" id="healthMsg"></div>
@@ -429,6 +444,11 @@ async function boot() {
       $('claimBits').classList.remove('hide');
       $('pwLabel').textContent = 'Choose a password';
       $('password').autocomplete = 'new-password';
+      // Health reports (#136): asked unless the radar says it has none; a
+      // given radar's line says they are on from setup (#135).
+      const hh = h.health || null;
+      $('claimHealthBits').classList.toggle('hide', !!hh && hh.available === false);
+      $('claimHealthGiven').classList.toggle('hide', !(hh && hh.given));
       if (!h.hasScreen) show($('authMsg'), 'warn',
         'The device could not show a setup code on its screen. Check the display is connected.');
     }
@@ -451,10 +471,13 @@ $('authBtn').onclick = async () => {
   const pw = $('password').value;
   const code = $('claimCode').value;
   const claiming = !$('claimBits').classList.contains('hide');
+  const askHealth = claiming && !$('claimHealthBits').classList.contains('hide');
+  const body = claiming ? { password: pw, claimCode: code } : { password: pw };
+  if (askHealth) body.healthReports = $('claimHealth').checked;
   try {
     const r = await api(claiming ? 'claim' : 'login', {
       method: 'POST',
-      body: JSON.stringify(claiming ? { password: pw, claimCode: code } : { password: pw }),
+      body: JSON.stringify(body),
     });
     TOKEN = r.token;
     $('cardAuth').classList.add('hide');
@@ -464,6 +487,9 @@ $('authBtn').onclick = async () => {
     // These cards need the session: loading them before sign-in was
     // refused, and left them saying "not available" until a reload.
     otaLoad(); healthLoad(); faLoad(); pairLoad(); visitsLoad(); fleetLoad();
+    // The answer could not be saved (#136): say so, by its card.
+    if (askHealth && r.health && r.health.saved === false)
+      show($('healthMsg'), 'warn', "Health reports couldn't be saved; check them here.");
   } catch (e) { show($('authMsg'), 'err', e.message); }
 };
 

@@ -214,6 +214,63 @@ def call_setupd(verb, params=None, timeout=120):
         s.close()
 
 
+# ---- Health reports, asked at first setup (#136, 2026-12-12) ---------------
+# Every first-setup surface (this page, the radar's screen, the app) asks
+# about health reports with on pre-selected, and sends the answer with the
+# claim. It is saved as an explicit choice either way (heartbeat.json),
+# BEFORE the claim is saved, so a given radar's #135 mark, which acts only
+# on a claimed radar with no heartbeat.json, finds the answer already there
+# and never turns on reports its recipient unticked. Only on a radar being
+# set up now: one already set up is never asked or changed.
+
+def first_health_choice(body):
+    """(ok, value): value None when the request does not say (older clients)."""
+    v = (body or {}).get("healthReports")
+    if v is None:
+        return True, None
+    return isinstance(v, bool), v
+
+
+HEARTBEAT_PY = "/opt/stratoscan/heartbeat.py"   # setupd's HEARTBEAT: installed or not
+
+
+def first_health_offer(st):
+    """What a radar not yet set up offers to ask, for the claim's surfaces
+    before anyone signs in (hello, /onboard): whether health reporting is
+    installed, and whether this is a given radar (#135), whose question says
+    they are on from setup. From two files, never setupd, so a busy or
+    restarting setupd can't make a first setup skip the question. None once
+    the radar is set up: it is never asked again."""
+    if st.get("claimed"):
+        return None
+    return {"available": os.path.exists(HEARTBEAT_PY), "given": os.path.exists(GIVE_FLAG)}
+
+
+class HealthUnsaved(Exception):
+    """The first-setup answer could not be saved: the claim must not go on,
+    or a given radar's #135 mark would later turn on reports its recipient
+    unticked, and a new radar would be set up with no answer at all."""
+
+
+def first_health_save(choice):
+    """Save the first-setup answer; the outcome for the reply. A radar
+    without health reporting installed sets up all the same ({saved: False,
+    code: unavailable}); any other failure (setupd down, slow or erring)
+    raises HealthUnsaved, so the claim is refused and can be tried again."""
+    if choice is None:
+        return None
+    r = call_setupd("set_health_report", {"enabled": choice}, timeout=20)
+    if r.get("ok"):
+        return r.get("result")
+    if r.get("code") == "unavailable":
+        return {"saved": False, "code": "unavailable"}
+    raise HealthUnsaved(r.get("code") or "error")
+
+
+HEALTH_UNSAVED_MSG = ("The radar couldn't save your answer about health reports, so it isn't set up yet. "
+                      "Wait a moment and try again.")
+
+
 # ------------------------------------------------------------ who is asking
 # Both listeners are on loopback, so every caller is 127.0.0.1 and the
 # address says nothing about who it is: the kiosk browser, lighttpd passing a
@@ -661,6 +718,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # A given radar's public address being set up (#48,
                 # 2026-12-05); absent on every other radar.
                 "publicSetup": public_setup(_probe_cached()),
+                # Before setup only (#136): whether first setup asks about
+                # health reports, and whether this is a given radar.
+                "health": first_health_offer(st),
             })
         if path == "/setup/api/visits":
             # The public page's visitor counts (1.12), for the owner's app at
@@ -798,6 +858,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._err(429, "too_many_attempts", "Too many tries. Wait a moment.")
         b = self._body() or {}
         code, pw = b.get("claimCode") or "", b.get("password") or ""
+        ok, health = first_health_choice(b)
+        if not ok:                          # before the code: a bad request never claims
+            return self._err(400, "bad_health", "Say on or off for health reports.")
         expected = claim_code()
         if expected is None:
             return self._err(503, "no_claim_code",
@@ -814,10 +877,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             cur = load_state()
             if cur.get("claimed"):          # claimed from another surface meanwhile
                 return self._err(409, "already_claimed", "This device has already been set up.")
+            # The health answer first (#136): see first_health_save.
+            try:
+                health_out = first_health_save(health)
+            except HealthUnsaved:
+                return self._err(503, "health_unsaved", HEALTH_UNSAVED_MSG)
             cur.update({"schema": 1, "claimed": True, "password": rec,
                         "steps": cur.get("steps", {})})
             save_state(cur)
-        return self._send(200, {"token": new_session(), "expiresIn": SESSION_TTL})
+        out = {"token": new_session(), "expiresIn": SESSION_TTL}
+        if health is not None:
+            out["health"] = health_out
+        return self._send(200, out)
 
     def _login(self, st):
         if not st.get("claimed"):
@@ -2050,15 +2121,31 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             pw = body.get("password") or ""
             if not (8 <= len(pw) <= 128):
                 return self._json(400, {"error": {"message": "Use at least 8 characters."}})
+            ok, health = first_health_choice(body)
+            if not ok:
+                return self._json(400, {"error": {"code": "bad_health",
+                                                  "message": "Say on or off for health reports."}})
             rec = hash_password(pw)
-            with edit_state() as st:
-                was_claimed = bool(st.get("claimed"))
-                st.update({"schema": 1, "claimed": True, "password": rec})
-                st.setdefault("steps", {})["password"] = True
+            health_out = None
+            try:
+                with edit_state() as st:
+                    was_claimed = bool(st.get("claimed"))
+                    # First setup only (#136): the answer is saved before the
+                    # claim (saved as this block ends). A password change on a
+                    # radar already set up leaves its health reports as they are.
+                    if not was_claimed:
+                        health_out = first_health_save(health)
+                    st.update({"schema": 1, "claimed": True, "password": rec})
+                    st.setdefault("steps", {})["password"] = True
+            except HealthUnsaved:       # raised before the state is saved: nothing claimed
+                return self._json(503, {"error": {"code": "health_unsaved", "message": HEALTH_UNSAVED_MSG}})
             drop_sessions()
             if was_claimed:
                 note_screen_change("Admin password changed", key=True)
-            return self._json(200, {"result": {"claimed": True}})
+            res = {"claimed": True}
+            if health is not None and not was_claimed:
+                res["health"] = health_out
+            return self._json(200, {"result": res})
         if path == "/onboard/hotspot":
             return self._verb("hotspot_start" if body.get("on") else "hotspot_stop",
                               timeout=90)
@@ -2245,6 +2332,8 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             "join": join_public(st, net),
             "screenChanges": screen_changes(st),
             "screenChangesHidden": screen_changes_hidden(st),
+            # The screen's first-setup question (#136), as in hello.
+            "firstHealth": first_health_offer(st),
         }).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

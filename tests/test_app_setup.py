@@ -286,10 +286,11 @@ check("the radar's own word that it has no certificate changes nothing: tls is r
 
 details = body(rs, "private func sendDetails()")
 check("after the claim the phone sends the time zone and region, and no position",
-      '"locale"' in details and "oneLocation" not in details and '"location"' not in details and "await sendDetails()" in connect)
+      '"locale"' in details and "oneLocation" not in details and '"location"' not in details
+      and "await sendDetails()" in body(rs, "private func claim()"))   # the claim left connect() for #136
 check("the position is asked of iOS, and sent, in one place",
       len(re.findall(r'"location"', rs)) == 1 and '"location"' in body(rs, "private func sendPhoneLocation(")
-      and "sendPhoneLocation" not in connect)
+      and "sendPhoneLocation" not in connect and "sendPhoneLocation" not in body(rs, "private func claim()"))
 check("only with the owner's choice made, from the name screen",
       "if usePhoneLocation {" in body(rs, "func saveName()")
       and body(rs, "func saveName()").index("if usePhoneLocation {") < body(rs, "func saveName()").index("await sendPhoneLocation(stillWanted:")

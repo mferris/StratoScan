@@ -12,6 +12,7 @@ struct RadarSetupView: View {
         NavigationStack {
             Group {
                 switch setup.step {
+                case .health: healthStep
                 case .name: nameStep
                 case .wifi: wifiStep
                 case .done: doneStep
@@ -52,10 +53,35 @@ struct RadarSetupView: View {
     private var stepCaption: String {
         switch setup.step {
         case .joining: return "Step 1 of 5"
-        case .claiming, .details: return "Step 2 of 5"
+        case .health, .claiming, .details: return "Step 2 of 5"
         case .switching, .pairing: return "Step 4 of 5"
         case .finding: return "Step 5 of 5"
         default: return ""
+        }
+    }
+
+    /// The words about what goes out, as on the radar's screen and its
+    /// setup page (#136).
+    static let healthConsent = "A short check every few hours to the maintainer, never your location, network or what flew overhead. While on, the radar also gets the network\u{2019}s aircraft (from FlyItalyADSB), routes and owners through StratoScan\u{2019}s service, which is told only places rounded to about 30 miles and keeps nothing about who asked."
+    static let healthGivenLine = "On from setup, because this radar was built to be given. Reports go to the StratoScan maintainer. Switch them off here; the radar won\u{2019}t turn them back on unless it is erased."
+
+    /// Health reports, asked before the radar is claimed (#136, 2026-12-12),
+    /// with on pre-selected: the answer goes with the claim.
+    private var healthStep: some View {
+        Form {
+            Section {
+                Toggle("Send health reports", isOn: $setup.sendHealthReports)
+            } header: {
+                Text("Health reports")
+            } footer: {
+                Text(Self.healthConsent + (setup.healthGiven ? "\n\n" + Self.healthGivenLine : "")
+                     + "\n\nChange it later on the radar's screen or its setup page.")
+            }
+            Section {
+                Button { setup.answerHealth() } label: { Text("Continue").bold() }
+            } footer: {
+                if let p = setup.healthProblem { Text(p).foregroundStyle(Color.orange) }
+            }
         }
     }
 
@@ -69,6 +95,10 @@ struct RadarSetupView: View {
                 Text("Name this radar")
             } footer: {
                 Text("Shown on its screen and paired phones, not its public page. Change it later on the radar.")
+            }
+            // The health answer couldn't be saved with the claim (#136).
+            if let p = setup.healthProblem {
+                Section { Text(p).foregroundStyle(Color.orange) }
             }
             // Where the radar is (#109, 2026-12-04): this phone's position is
             // the first, suggested choice, as the radar is usually right beside

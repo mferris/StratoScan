@@ -7796,7 +7796,7 @@ async function handlePhoneTap(row) {
   if (phoneState && phoneState.offer) startPhonePolling();
 }
 
-let deviceView = null;   // null | 'wifi' | 'location' | 'airport' | 'reset' | 'password'
+let deviceView = null;   // null | 'wifi' | 'location' | 'airport' | 'reset' | 'password' | 'healthAsk'
 let deviceStatus = null; // last /onboard payload, so screens can show what is already set
 let deviceMsg = '';
 let deviceShowsNet = false;   // Device setup was opened from the pill: show its state, live, at the top
@@ -8792,6 +8792,24 @@ function renderDeviceSetup() {
              <div class="sp-sub">Shows a link to open on your phone</div></div>
         <div class="sp-chevron">&#8250;</div></div>`;
   }
+  if (deviceView === 'healthAsk') {
+    // First setup asks about health reports, with on pre-selected (#136):
+    // the same words as the Health reports row; the answer goes with the
+    // new password, which is what sets the radar up.
+    const offer = deviceStatus && deviceStatus.firstHealth;
+    const given = !!((offer && offer.given) || (healthState && healthState.given));
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Health reports</div>
+      <div class="sp-sub" style="padding:10px 0;line-height:1.7">${esc(HEALTH_CONSENT)}${given ? '<br><br>' + esc(HEALTH_GIVEN_LINE + ' Tap to turn them off; ' + HEALTH_KEPT_OFF) : ''}<br><br>You can change this later in Device setup or on the setup page.</div>
+      ${busy}${msg}
+      <div class="sp-menu-row" data-act="health-ask-toggle">
+        <div><div class="sp-label">Send health reports</div>
+             <div class="sp-sub">${firstHealth ? 'On — tap to turn off' : 'Off — tap to turn on'}</div></div>
+        <div class="sp-chevron">${firstHealth ? 'ON' : 'OFF'}</div></div>
+      <div class="sp-menu-row" data-act="health-ask-next">
+        <div><div class="sp-label">Next: choose a password</div>
+             <div class="sp-sub">That finishes setting up this radar</div></div>
+        <div class="sp-chevron">&#8250;</div></div>`;
+  }
   if (deviceView === 'reboot') {
     return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Restart this radar</div>
       <div class="sp-sub" style="padding:10px 0;line-height:1.7">
@@ -8922,6 +8940,15 @@ let fleetState = null;   // /onboard/fleet: { available, fleet: { name } | null 
 // network's aircraft, which people look for at the screen. Same words as the
 // setup page's card about what goes out.
 let healthState = null;  // /onboard/health: { available, enabled, relayConfigured, last }
+// The words about what goes out, shared by the row and first setup's question (#136).
+const HEALTH_CONSENT = 'A short check every few hours to the maintainer, never your location, network or what flew overhead. While on, the radar also gets the network\u2019s aircraft (from FlyItalyADSB), routes and owners through StratoScan\u2019s service, which is told only places rounded to about 30 miles and keeps nothing about who asked.';
+// The given radar's line (#135); each surface adds its own control's words
+// ("Tap", "Untick", "Switch") before HEALTH_KEPT_OFF.
+const HEALTH_GIVEN_LINE = 'On from setup, because this radar was built to be given. Reports go to the StratoScan maintainer.';
+const HEALTH_KEPT_OFF = 'the radar won\u2019t turn them back on unless it is erased.';
+// First setup's answer (#136): on, pre-selected, every time it is asked, even
+// on an erased radar whose reports were off before.
+let firstHealth = true;
 function healthRow() {
   const h = healthState;
   if (!h || h.available === false) return '';
@@ -8934,7 +8961,7 @@ function healthRow() {
   return `
     <div class="${fleet && h.enabled ? 'sp-stat' : 'sp-menu-row'}"${fleet && h.enabled ? '' : ' data-act="health-toggle"'}><div><div class="sp-label">Health reports</div>
       <div class="sp-sub">${esc(now)}${fleet && h.enabled ? esc(`. Kept on while in "${fleet.name || ''}"`) : ''}${!fleet && h.given && h.enabled ? esc('. On from setup, because this radar was built to be given; tap to turn off') : ''}</div>
-      <div class="sp-sub">A short check every few hours to the maintainer, never your location, network or what flew overhead. While on, the radar also gets the network\u2019s aircraft, routes and owners through StratoScan\u2019s service, which is told only places rounded to about 30 miles and keeps nothing about who asked.</div></div>
+      <div class="sp-sub">${esc(HEALTH_CONSENT)}</div></div>
       <div class="sp-chevron">${h.enabled ? 'ON' : 'OFF'}</div></div>`;
 }
 async function loadHealth() {
@@ -9117,17 +9144,35 @@ async function handleDeviceTap(row) {
     deviceBusy = false; return renderSettingsPanel();
   }
 
-  if (act === 'set-password') {
+  // First setup asks about health reports before the password (#136); a
+  // radar already set up just changes its password, with no question.
+  // Asked unless health reporting is positively not installed: the radar's
+  // own answer (/onboard's firstHealth, from files, not setupd), so a slow
+  // or restarting setupd never lets first setup skip the question.
+  const firstSetup = !(deviceStatus && deviceStatus.claimed);
+  const offer = deviceStatus && deviceStatus.firstHealth;
+  if (act === 'set-password' && firstSetup && !(offer && offer.available === false)) {
+    firstHealth = true; deviceMsg = ''; deviceView = 'healthAsk';
+    settingsPanelEl.scrollTop = 0; return renderSettingsPanel();
+  }
+  if (act === 'health-ask-toggle') { firstHealth = !firstHealth; return renderSettingsPanel(); }
+
+  if (act === 'set-password' || act === 'health-ask-next') {
+    const asked = act === 'health-ask-next' && firstSetup;
     // One prompt, for the new password only (#112, 2026-12-05).
     const pw = await openKeyboard('NEW ADMIN PASSWORD  (8+ characters)', '', { secret: true });
     if (pw === null) return;
     deviceBusy = true; renderSettingsPanel();
     try {
-      await deviceApi('/onboard/password', { method: 'POST',
-        body: JSON.stringify({ password: pw }) });
-      deviceMsg = 'Password set. Setup is complete.';
+      const done = await deviceApi('/onboard/password', { method: 'POST',
+        body: JSON.stringify(asked ? { password: pw, healthReports: firstHealth } : { password: pw }) });
+      const hs = done && done.result && done.result.health;
+      deviceMsg = 'Password set. Setup is complete.' + (asked && hs && hs.saved === false
+        ? ' Health reports couldn\u2019t be saved; check them in Device setup.' : '');
+      deviceView = null;
       await loadDeviceStatus();
       refreshOnboarding();     // dismisses the first-run screen
+      if (asked) { await loadHealth(); refreshNetworkCompare(); }
     } catch (e) { deviceMsg = e.message; }
     deviceBusy = false; return renderSettingsPanel();
   }
