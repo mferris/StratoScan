@@ -1658,12 +1658,11 @@ const MAP_CREDITS = {
   openmaptiles: [['OpenFreeMap', 'https://openfreemap.org'], ['© OpenMapTiles', 'https://www.openmaptiles.org/'],
                  ['© OpenStreetMap', 'https://www.openstreetmap.org/copyright']],
   offline: [['© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ['Protomaps', 'https://protomaps.com']],
-  // The storm radar is NOAA's NEXRAD either way, and IEM, its main source, is
-  // always named; the National Weather Service is named too while its
-  // stand-in draws (see refreshStorms).
-  storms: [['Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet', 'https://mesonet.agron.iastate.edu/']],
-  'storms-nws': [['Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet', 'https://mesonet.agron.iastate.edu/'],
-                 ['NOAA National Weather Service', 'https://www.weather.gov/']],
+  // The storm radar is NOAA's NEXRAD either way. Whichever source draws is
+  // named: NOAA's National Weather Service, its main source, or the Iowa
+  // Environmental Mesonet while it stands in (see refreshStorms).
+  storms: [['Weather radar: NOAA National Weather Service', 'https://www.weather.gov/']],
+  'storms-iem': [['Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet', 'https://mesonet.agron.iastate.edu/']],
 };
 function renderMapCredits() {
   if (!map) return;
@@ -3230,7 +3229,7 @@ function armMapLoadTimer(thisMap) {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  // IEM waiting on its first tile while nobody looked: a hidden page asks for
+  // NOAA waiting on its first tile while nobody looked: a hidden page asks for
   // none, so give it a full wait of visible time before calling it dead.
   if (map && stormBuilt && stormBuilt.source === 'storms' && stormTiles === 0) armStormWait(map);
   if (!home) return;
@@ -3707,53 +3706,50 @@ async function loadRunways() {
 }
 
 // ---- Storm radar overlay -----------------------------------------------
-// NOAA's NEXRAD radars, drawn from the Iowa Environmental Mesonet's n0q
-// composite (owner's choice, 2026-12-10): ready-made map tiles, the sharpest
-// of the public mosaics and in the classic radar colors. No key and no
-// account; IEM's materials are public domain, it asks only to be credited,
-// and it is, whenever the layer shows.
+// NOAA's NEXRAD radars, drawn from NOAA's own National Weather Service map
+// service (radar_base_reflectivity), which is MRMS: the radars' base
+// reflectivity on a 1 km grid, quality controlled, every 10 minutes. The
+// quality control is why it comes first (owner's choice, 2026-12-12, #134):
+// it removes the clear-air returns -- birds, insects, dust, ground clutter --
+// that covered the raw composite in speckle on a dry day, so what is left is
+// rain and snow. No key and no account; NOAA's work is public domain and it
+// asks to be credited, and it is, whenever the layer shows.
 //
-// The tiles come from IEM's /cache/ endpoint, which serves them for five
-// minutes (Cache-Control max-age=300), the same as the composite's own
-// cadence. (Its /c/ endpoint caches for 14 days and is not for a layer that
-// changes.) The address still carries the five-minute period (t=), as the
-// app's does: the layer is built again at about the same second of each
-// period as the tiles were fetched in the last one, so their five-minute
-// cache runs out just then, and without t= about half the rebuilds would be
-// served the old picture from the browser's cache for another period. Every
-// radar and phone asks the same address within a period, so IEM's own cache
-// still answers them all; IEM answers the query string like the plain tile.
+// Its images are rendered to order, one per map tile (the tile's box in the
+// address). The address carries the five-minute period (t=): the layer is
+// built again each period, and without t= a rebuild could be served the old
+// picture from the browser's cache. Every radar and phone asks the same
+// address within a period. NOAA updates every 10 minutes; looking every five
+// costs one cheap rebuild and never shows a picture more than five minutes
+// late.
 //
-// NOAA's own National Weather Service base reflectivity WMS is the second
-// source, credited while it draws:
-//   - when IEM fails -- its tiles refused with none arriving, or none at all
-//     after a while -- for STORM_FALLBACK_MS, and then IEM is asked again;
-//   - wherever IEM's composite does not reach (the `iem` flag in
-//     STORM_COVERAGE). Its tiles were seen with echoes over Alaska, Hawaii,
-//     Puerto Rico and Guam on 2026-12-10, though IEM does not promise them;
-//     a region it stops drawing is flipped to NWS there.
-// NWS's images are rendered to order; its address carries the period too.
+// The Iowa Environmental Mesonet's n0q composite (the same NEXRAD radars,
+// raw, as ready-made tiles from its five-minute /cache/ endpoint; its /c/
+// endpoint caches for 14 days and is not for a layer that changes) stands in,
+// credited while it draws, only when NOAA fails -- its tiles refused with
+// none arriving, or none at all after a while -- for STORM_FALLBACK_MS, and
+// then NOAA is asked again. It shows the speckle, but some radar beats none.
 //
-// The radars are the US's: the lower 48, Alaska, Hawaii, Puerto Rico and Guam.
-// Anywhere else nothing is asked for, and the setting says why.
-const STORM_IEM_URL = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png';
+// The radars are the US's: the lower 48, Alaska, Hawaii, Puerto Rico and Guam
+// (NOAA's service covers them all). Anywhere else nothing is asked for, and
+// the setting says why.
 const STORM_NWS_URL = 'https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer'
   + '?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}'
   + '&width=256&height=256&format=image/png&transparent=true';
-const STORM_PERIOD_MS = 5 * 60 * 1000;      // a new picture every five minutes
+const STORM_IEM_URL = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png';
+const STORM_PERIOD_MS = 5 * 60 * 1000;      // the period looked for: a new picture at most every five minutes
 const STORM_CHECK_MS = 60 * 1000;           // how often the period is looked at (nothing is fetched unless it changed)
-const STORM_TILE_WAIT_MS = 45 * 1000;       // IEM built and not one tile in this long: no answer
+const STORM_TILE_WAIT_MS = 45 * 1000;       // NOAA built and not one tile in this long: no answer
 const STORM_TILE_ERRORS = 3;                // or this many refused with none arriving
-const STORM_FALLBACK_MS = 30 * 60 * 1000;   // how long NWS draws before IEM is asked again
+const STORM_FALLBACK_MS = 30 * 60 * 1000;   // how long IEM stands in before NOAA is asked again
 const STORM_OPACITY = 0.75;                 // strong enough for the colors to read on the dark map
-// [south, west, north, east, iem], generous round each radar network's reach;
-// iem: whether IEM's composite covers it (otherwise NWS draws there).
+// [south, west, north, east], generous round each radar network's reach.
 const STORM_COVERAGE = [
-  [23, -126, 51, -65, true],      // the lower 48 (and the edges of Canada and Mexico its radars see)
-  [51, -170, 72, -129, true],     // Alaska
-  [18, -161, 23, -154, true],     // Hawaii
-  [17, -68, 19.5, -64.5, true],   // Puerto Rico and the Virgin Islands
-  [12.5, 144, 15.5, 146.5, true], // Guam and the Northern Marianas
+  [23, -126, 51, -65],      // the lower 48 (and the edges of Canada and Mexico its radars see)
+  [51, -170, 72, -129],     // Alaska
+  [18, -161, 23, -154],     // Hawaii
+  [17, -68, 19.5, -64.5],   // Puerto Rico and the Virgin Islands
+  [12.5, 144, 15.5, 146.5], // Guam and the Northern Marianas
 ];
 function stormRegion(h) {
   return h ? STORM_COVERAGE.find(([s, w, n, e]) => h.lat >= s && h.lat <= n && h.lon >= w && h.lon <= e) : undefined;
@@ -3763,15 +3759,15 @@ function stormsCover(h) {
 }
 
 // How close each source is asked for; MapLibre stretches the last zoom over
-// the closer ones. IEM serves every zoom, but under them is a ~1 km grid:
-// past z10 its tiles are enlarged pixels. NWS renders each image to order, so
-// it stays at z8 (about 600 m a pixel, finer than the radar near the edge of
-// a 20 nm disc), not four times the images for the same data.
-const STORM_IEM_MAXZOOM = 10;
+// the closer ones. NOAA renders each image to order from 1 km data, so it
+// stays at z8 (about 600 m a pixel, finer than the radar near the edge of a
+// 20 nm disc), not four times the images for the same data. IEM serves every
+// zoom, but under them is a ~1 km grid: past z10 its tiles are enlarged pixels.
 const STORM_NWS_MAXZOOM = 8;
+const STORM_IEM_MAXZOOM = 10;
 
 let stormBuilt = null;          // { source, period } of the layer on the map, or null
-let stormFallbackUntil = 0;     // Date.now() until which NWS stands in for IEM
+let stormFallbackUntil = 0;     // Date.now() until which IEM stands in for NOAA
 let stormTiles = 0, stormErrors = 0, stormWaitTimer = null;
 
 function removeStorms() {
@@ -3779,7 +3775,7 @@ function removeStorms() {
   stormBuilt = null;
   if (!map) return;
   if (map.getLayer('storms')) map.removeLayer('storms');
-  for (const id of ['storms', 'storms-nws']) if (map.getSource(id)) map.removeSource(id);
+  for (const id of ['storms', 'storms-iem']) if (map.getSource(id)) map.removeSource(id);
 }
 
 // Applies the current alertSettings.storms value to the actual map layer --
@@ -3811,8 +3807,7 @@ function refreshStorms() {
   // decoded, no textures uploaded. Outside the US's radars every tile would
   // be empty, so nothing is asked for there either.
   if (!map || !alertSettings.storms || PERF.noWeather || !stormsCover(home)) return;
-  const iemHere = stormRegion(home)[4];
-  const source = iemHere && Date.now() >= stormFallbackUntil ? 'storms' : 'storms-nws';
+  const source = Date.now() >= stormFallbackUntil ? 'storms' : 'storms-iem';
   const period = Math.floor(Date.now() / STORM_PERIOD_MS);
   // Same picture already on the map: nothing to do. This is looked at every
   // minute, and only a new period or a change of source costs anything.
@@ -3826,19 +3821,19 @@ function refreshStorms() {
   // layer and source first releases those textures, and each refresh has to
   // load new tiles either way, so it costs nothing extra in bandwidth.
   removeStorms();
-  // The source id ('storms' for IEM, 'storms-nws') is what the credits go by.
-  const iem = source === 'storms';
-  const url = iem ? `${STORM_IEM_URL}?t=${period}` : `${STORM_NWS_URL}&t=${period}`;
-  map.addSource(source, { type: 'raster', tiles: [url], tileSize: 256, maxzoom: iem ? STORM_IEM_MAXZOOM : STORM_NWS_MAXZOOM });
+  // The source id ('storms' for NOAA, 'storms-iem') is what the credits go by.
+  const noaa = source === 'storms';
+  const url = noaa ? `${STORM_NWS_URL}&t=${period}` : `${STORM_IEM_URL}?t=${period}`;
+  map.addSource(source, { type: 'raster', tiles: [url], tileSize: 256, maxzoom: noaa ? STORM_NWS_MAXZOOM : STORM_IEM_MAXZOOM });
   map.addLayer({ id: 'storms', type: 'raster', source, paint: { 'raster-opacity': STORM_OPACITY } });
   stormBuilt = { source, period };
   stormTiles = 0;
   stormErrors = 0;
-  if (source === 'storms') armStormWait(map);   // only IEM has somewhere to fall back to
+  if (noaa) armStormWait(map);   // only NOAA has somewhere to fall back to
   applyStormsVisibility(); // new layer defaults to visible -- match the current setting immediately
 }
 
-// IEM built and nothing arrived: no answer, unless nobody is looking (a
+// NOAA built and nothing arrived: no answer, unless nobody is looking (a
 // hidden tab asks for no tiles), in which case it is looked at again later.
 function armStormWait(forMap) {
   clearTimeout(stormWaitTimer);
@@ -3855,7 +3850,7 @@ function stormFallBack() {
   refreshStorms();
 }
 
-// Counts IEM's tiles as they come or fail, for each map built (initMap).
+// Counts NOAA's tiles as they come or fail, for each map built (initMap).
 function watchStormTiles(m) {
   m.on('sourcedata', e => { if (e.tile && e.sourceId === 'storms') stormTiles++; });
   m.on('error', e => {
@@ -7444,7 +7439,7 @@ function alertSettingsMeta() { return [
   { group: 'alerts', key: 'airportPhase', label: `${AIRPORT.code} landing/takeoff chime`, sub: `Quiet tone when a plane lands or departs at ${AIRPORT.code}` },
   { group: 'alerts', key: 'bootSound', label: 'Take-off sound when plugged in', sub: 'Plays once at power-on, not after a restart' },
 
-  { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'Live NOAA weather radar over the map, from the Iowa Environmental Mesonet (or NOAA\u2019s own service if it is down)', available: () => stormsCover(home), unavailableNote: 'Weather radar covers the US' },
+  { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'NOAA\u2019s quality-controlled weather radar: rain and snow only (the Iowa Environmental Mesonet\u2019s while NOAA is down)', available: () => stormsCover(home), unavailableNote: 'Weather radar covers the US' },
   { group: 'overlays', key: 'heatmap', label: `${AIRPORT.code} approach heatmap`, sub: `Built from ${AIRPORT.code} landings this radar has seen` },
   ...(networkPublic ? [] : [{
     group: 'overlays', key: 'networkCompare', label: 'Network comparison',

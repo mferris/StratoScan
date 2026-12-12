@@ -488,8 +488,8 @@ SECURITY_HEADERS = {
 # handlers and no javascript: links (tests/test_csp.py keeps it so).
 #
 # The hosts are everything the page talks to (tiles and glyphs, fonts, the
-# weather and places APIs, the storm radar from the Iowa Environmental
-# Mesonet and NOAA's National Weather Service, whose tiles MapLibre
+# weather and places APIs, the storm radar from NOAA's National Weather
+# Service and the Iowa Environmental Mesonet, whose tiles MapLibre
 # fetches); the unit's own data is 'self'.
 # Styles stay 'unsafe-inline': MapLibre and the page set them from script,
 # and an attacker who can inject style but not script gains little.
@@ -514,7 +514,7 @@ CSP_DIRECTIVES = (
     # No Overpass since #87 (2026-10-26): the page reads the radar's runway
     # outlines from /api/runways.
     "connect-src 'self' https://tiles.openfreemap.org https://api.open-meteo.com "
-    "https://mapservices.weather.noaa.gov https://mesonet.agron.iastate.edu "   # storm radar: NWS, IEM (#130)
+    "https://mapservices.weather.noaa.gov https://mesonet.agron.iastate.edu "   # storm radar: NWS, IEM while NWS is down (#130, #134)
     "https://fonts.googleapis.com "
     "https://api.planespotters.net",   # the public page asks planespotters itself (their terms)
     "media-src 'self' blob:",

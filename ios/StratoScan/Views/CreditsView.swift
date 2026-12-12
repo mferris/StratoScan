@@ -29,11 +29,12 @@ struct CreditsView: View {
                        nil, "https://openfreemap.org/")
                 credit("Runways: OpenStreetMap data via the Overpass API",
                        "© OpenStreetMap contributors, ODbL.", "https://overpass-api.de/")
-                credit("Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet",
-                       "Iowa Environmental Mesonet, Iowa State University (NWS NEXRAD), in the US. Public domain.",
+                credit("Weather radar: NOAA National Weather Service",
+                       "Quality-controlled NEXRAD radar, rain and snow only, in the US. Public domain.",
+                       "https://www.weather.gov/")
+                credit("Weather radar while NOAA is down: Iowa Environmental Mesonet",
+                       "Iowa State University (NWS NEXRAD). Public domain.",
                        "https://mesonet.agron.iastate.edu/")
-                credit("Weather radar while IEM's tiles fail: NOAA National Weather Service",
-                       "NEXRAD base reflectivity. Public domain.", "https://www.weather.gov/")
             }
 
             Section("Aircraft") {

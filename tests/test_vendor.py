@@ -89,14 +89,15 @@ check("maplibregl.Popup" not in html and "setHTML(" not in html, "the page has n
 check("function renderMapCredits()" in html and "innerHTML" not in html.split("function renderMapCredits()")[1].split("\n}\n")[0],
       "the page draws the credits itself, without innerHTML")
 credits = html.split("const MAP_CREDITS = {")[1].split("\n};")[0]
-for src in ("openmaptiles", "offline", "storms", "'storms-nws'"):
+for src in ("openmaptiles", "offline", "storms", "'storms-iem'"):
     check(f"  {src}: [[" in credits, f"the {src} source keeps its credit")
 iem_credit = "Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet"
+noaa_credit = "Weather radar: NOAA National Weather Service"
 storms_credit = credits.split("  storms: ")[1].split("\n")[0] if "  storms: " in credits else ""
-nws_credit = credits.split("'storms-nws'")[1] if "'storms-nws'" in credits else ""
-check(iem_credit in storms_credit and iem_credit in nws_credit and "NOAA National Weather Service" in nws_credit
-      and "National Weather Service" not in storms_credit,
-      "the storm radar always credits NOAA NEXRAD via the Iowa Environmental Mesonet, and the National Weather Service while it draws (#130)")
+iem_line = credits.split("'storms-iem'")[1].split("\n")[0] if "'storms-iem'" in credits else ""
+check(noaa_credit in storms_credit and "https://www.weather.gov/" in storms_credit and "Mesonet" not in storms_credit
+      and iem_credit in iem_line and "https://mesonet.agron.iastate.edu/" in iem_line and "National Weather Service" not in iem_line,
+      "the storm radar credits whichever source draws: the National Weather Service, or the Iowa Environmental Mesonet while it stands in (#130, #134)")
 check("lightning" not in credits and "RainViewer" not in credits and "RealEarth" not in credits,
       "RainViewer and the lightning layer are credited nowhere, being gone (#130, #132)")
 

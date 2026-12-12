@@ -184,8 +184,8 @@ async function everything(h) {
         o = {}
         print(r.stdout[-800:], r.stderr[-1500:])
     rdu = o.get("rdu") or []
-    check(any("mesonet.agron.iastate.edu" in u and "{z}/{x}/{y}" in u for u in rdu),
-          "the storm radar asks the Iowa Environmental Mesonet by map tile, never by position")
+    check(any("mapservices.weather.noaa.gov" in u and "bbox={bbox-epsg-3857}" in u for u in rdu),
+          "the storm radar asks NOAA by map tile, never by position")
     check(not any("realearth" in u or "rainviewer" in u for u in rdu),
           "neither SSEC RealEarth nor RainViewer is asked anything (#130, #132)")
     check(any("api.open-meteo.com" in u and "latitude=35.90&longitude=-78.80" in u for u in rdu),

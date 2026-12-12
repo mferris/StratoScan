@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""The app's weather is NOAA's NEXRAD via IEM, and its lightning is gone (#130, #132).
+"""The app's weather is NOAA's quality-controlled radar, IEM only while NOAA
+is down, and its lightning is gone (#130, #132, #134).
 
-The owner chose the Iowa Environmental Mesonet's NEXRAD n0q composite tiles
-as the weather radar's main source (the sharpest picture, classic radar
-colors), fresh every 5 minutes, at 0.75 opacity, native to zoom 10. Only
-while IEM's tiles fail does the map use the National Weather Service's base
-reflectivity WMS, drawn for each map tile's own EPSG:3857 box, for 30 minutes
-before IEM is asked again. The radar covers the US (the lower 48, Alaska,
-Hawaii, Puerto Rico, Guam; IEM's tiles had echoes in all of them); elsewhere
-there is no weather layer and Settings says the radar covers the US. RainViewer is gone,
+The owner chose NOAA's National Weather Service base reflectivity WMS (MRMS,
+quality controlled, so clear-air speckle is gone and only rain and snow show)
+as the weather radar's main source (2026-12-12, #134), drawn for each map
+tile's own EPSG:3857 box, native to zoom 8, checked every 5 minutes, at 0.75
+opacity. Only while NOAA's tiles fail does the map use the Iowa Environmental
+Mesonet's NEXRAD n0q composite (native to zoom 10), for 30 minutes before
+NOAA is asked again. The radar covers the US (the lower 48, Alaska, Hawaii,
+Puerto Rico, Guam; NOAA's map covers all of them); elsewhere there is no
+weather layer and Settings says the radar covers the US. RainViewer is gone,
 and so is lightning, with no switch left: the app asks neither
 rainviewer.com nor realearth.ssec.wisc.edu for anything.
 
@@ -50,61 +52,76 @@ for name in ("Info.plist",):
 mapbg = swift[ROOT / "ios/StratoScan/Views/MapBackgroundView.swift"]
 iem = re.search(r'static let iemTiles = "([^"]+)"', mapbg)
 check(iem is not None and iem.group(1) == "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png",
-      "IEM's NEXRAD n0q tiles from the 5-minute cache, as the main source")
+      "IEM's NEXRAD n0q tiles from the 5-minute cache, as the fallback")
 check("/c/tile.py" not in mapbg and "-m05m" not in mapbg, "never IEM's 14-day /c/ cache or its delayed layers")
 nws = re.search(r'static let nwsTiles = "([^"]+)"', mapbg)
 check(nws is not None, "the map has NWS's tile URL")
 if nws:
     u = nws.group(1)
     check(u.startswith("https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer?"),
-          "NWS's base reflectivity WMS as the fallback")
+          "NOAA NWS's base reflectivity WMS as the main source")
     for part in ("service=WMS", "request=GetMap", "version=1.3.0", "layers=0", "crs=EPSG:3857",
                  "bbox={bbox-epsg-3857}", "width=256", "height=256", "format=image/png", "transparent=true"):
         check(part in u, "  with " + part)
 check("static let iemMaxZoom = 10.0" in mapbg, "IEM's tiles native to zoom 10, stretched beyond")
+check("static let nwsMaxZoom = 8.0" in mapbg, "NOAA's 1 km tiles native to zoom 8, stretched beyond")
+check("#134" in mapbg and "speckle" in mapbg and "2026-12-10" not in mapbg,
+      "the code says why NOAA is first (#134: quality control removes speckle), not the old reason")
 check("static let stormOpacity = 0.75" in mapbg and "0.65" not in mapbg, "the layer at 0.75 opacity")
-check(".maximumZoomLevel: maxZoom" in mapbg and "useIEM ? Self.iemMaxZoom : Self.nwsMaxZoom" in mapbg,
+check(".maximumZoomLevel: maxZoom" in mapbg and "useNOAA ? Self.nwsMaxZoom : Self.iemMaxZoom" in mapbg,
       "each source with its own maximum zoom")
 apply = mapbg[mapbg.index("private func applyWeather()"):mapbg.index("private func refreshStorms(")]
 refresh = mapbg[mapbg.index("private func refreshStorms("):]
 refresh = refresh[:refresh.index("\n        }\n") + 10]
-check("WeatherRadar.iemAnswers" in refresh and "useIEM ?" in refresh and "askIEM ?" in refresh,
-      "NWS only when IEM does not answer")
-check("let askIEM = bucket >= nwsUntilBucket" in apply
-      and "self.nwsUntilBucket = bucket + WeatherRadar.fallbackBuckets" in refresh
+check("WeatherRadar.noaaAnswers" in refresh and "useNOAA ?" in refresh and "askNOAA ?" in refresh
+      and "iemAnswers" not in mapbg,
+      "IEM only when NOAA does not answer")
+check('useNOAA ? "\\(Self.nwsTiles)' in refresh, "NOAA's tiles when NOAA answers")
+check("let askNOAA = bucket >= iemUntilBucket" in apply
+      and "self.iemUntilBucket = bucket + WeatherRadar.fallbackBuckets" in refresh
       and "static let fallbackBuckets = 6" in mapbg,
-      "after IEM fails, NWS draws for 30 minutes before IEM is asked again")
-hold = refresh.find("self.nwsUntilBucket = bucket +")
+      "after NOAA fails, IEM draws for 30 minutes before NOAA is asked again")
+check("setSource(useNOAA ? .nws : .iem)" in refresh, "the source drawn is the one recorded for the credit")
+check('remove(id, from: style)' in mapbg[mapbg.index("private func addRaster("):],
+      "each period the layer is rebuilt, not re-pointed")
+hold = refresh.find("self.iemUntilBucket = bucket +")
 away = refresh.find("UIApplication.shared.applicationState != .active")
 check(0 <= away < hold and "self.stormsCheckedBucket = -1" in refresh[away:hold],
-      "a check cut off by the app leaving the screen is asked again, not taken for IEM failing")
+      "a check cut off by the app leaving the screen is asked again, not taken for NOAA failing")
 check('?t=\\(bucket)' in refresh and '&t=\\(bucket)' in refresh, "a fresh t for each 5-minute bucket, both sources")
 check("Int(now.timeIntervalSince1970) / 300" in mapbg, "the bucket is 5 minutes")
 check("WeatherRadar.covers(" in apply and 'remove("storms"' in apply and ".outside" in apply,
       "outside the US the layer is removed and the source marked outside")
-answers = mapbg[mapbg.index("static func iemAnswers("):]
+answers = mapbg[mapbg.index("static func noaaAnswers("):]
 answers = answers[:answers.index("\n    }\n")]
 check("statusCode == 200" in answers and 'hasPrefix("image/")' in answers and "URLSession.bounded" in answers
-      and "Coordinator.iemTiles" in answers,
-      "IEM counts as answering only with a picture, and the question has a time limit")
+      and "Coordinator.nwsTiles" in answers and "bbox3857(" in answers and '"{bbox-epsg-3857}"' in answers,
+      "NOAA counts as answering only with a picture for a real tile box, and the question has a time limit")
 check('case iem, nws = "noaa", outside' in mapbg, "the sources: IEM, NWS, or outside")
 
 content = swift[ROOT / "ios/StratoScan/Views/ContentView.swift"]
 check('@AppStorage("stratoscan.storms") private var showStorms = true' in content, "storms keep their switch, on by default")
-check("WeatherRadar.Source.iem.rawValue" in content, "IEM is the source until the map says otherwise")
+check("WeatherRadar.Source.nws.rawValue" in content and "Source.iem.rawValue" not in content,
+      "NOAA is the source until the map says otherwise")
 credit = content[content.index("private var mapCredit"):]
 credit = credit[:credit.index("return Button")]
-check(credit.count('"RADAR: IOWA ENVIRONMENTAL MESONET (NWS NEXRAD)"') == 2
+iem_line = 'case .iem: lines.append("RADAR: IOWA ENVIRONMENTAL MESONET (NWS NEXRAD)")'
+check(credit.count('"RADAR: IOWA ENVIRONMENTAL MESONET (NWS NEXRAD)"') == 1 and iem_line in credit
       and credit.count('"RADAR: NOAA NATIONAL WEATHER SERVICE"') == 1
-      and credit.index("case .nws:") < credit.index("NOAA NATIONAL WEATHER SERVICE"),
-      "the map credits IEM whenever the radar shows, and NWS too while NWS draws")
+      and 'default: lines.append("RADAR: NOAA NATIONAL WEATHER SERVICE")' in credit
+      and "case .outside: break" in credit,
+      "the map credits whichever source draws: NOAA, or IEM only while it stands in")
 settings = swift[ROOT / "ios/StratoScan/Views/SettingsView.swift"]
 check('@AppStorage("stratoscan.storms") private var storms = true' in settings, "Settings keeps the storms switch")
 check("Weather radar covers the US" in settings, "Settings says the radar covers the US")
+subtitle = 'Text("NOAA\'s quality-controlled weather radar under the aircraft: rain and snow only (IEM\'s while NOAA is down)")'
+check(subtitle in settings and "Source.nws.rawValue" in settings,
+      "Settings' visible subtitle says NOAA's quality-controlled radar, rain and snow only, IEM's while NOAA is down")
 credits = swift[ROOT / "ios/StratoScan/Views/CreditsView.swift"]
-check("Weather radar: NOAA NEXRAD via Iowa Environmental Mesonet" in credits
-      and "Weather radar while IEM's tiles fail: NOAA National Weather Service" in credits,
-      "Credits name IEM as the main source and NWS as the fallback")
+check("Weather radar: NOAA National Weather Service" in credits
+      and "Weather radar while NOAA is down: Iowa Environmental Mesonet" in credits
+      and credits.index("NOAA National Weather Service") < credits.index("Iowa Environmental Mesonet"),
+      "Credits name NOAA as the main source and IEM as the fallback")
 
 # ---- the docs ---------------------------------------------------------------
 for doc in ("README.md", "docs/privacy.md", "THIRD_PARTY_NOTICES.md"):
