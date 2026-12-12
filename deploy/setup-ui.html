@@ -1339,6 +1339,8 @@ function healthRender(st) {
     : !st.relayConfigured ? 'On. Waiting for the maintainer to set up the receiving service.'
     : last ? `On. Last report ${last}${st.last.ok ? '' : ' (did not go through; will retry)'}.`
     : 'On. The first report goes out within a few minutes.';
+  // A given radar starts with them on (#135): say why, and that it's theirs to change.
+  if (st.given && st.enabled) now.textContent += ' On from setup, because this radar was built to be given. Reports go to the StratoScan maintainer. Untick to turn them off; the radar won\u2019t turn them back on unless it is erased.';
 }
 async function healthLoad() {
   try { healthRender((await api('health')).result); } catch (e) { healthRender(null); }

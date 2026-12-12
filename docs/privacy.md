@@ -53,7 +53,13 @@ turn on:
   away at midnight and never written down; only counts are saved. Nothing
   identifies a visitor, and the counts don't leave the radar unless it's in
   a fleet (roadmap 1.13).
-- **Health reports** (off unless you turn them on): software version,
+- **Health reports** (off unless you turn them on; on a radar built to be
+  given, on from its first setup. They go to the StratoScan relay's
+  maintainer, as every radar's do, not to whoever gave you the radar. You
+  see them on, with these words, on the radar's screen under Device setup
+  and on its setup page, where you can turn them off. Once off they stay
+  off until the radar is erased, which makes it a new radar: its next
+  setup turns them on again, as a new given radar's does): software version,
   receiver health, storage wear, temperature, how many times the power
   dipped. No location, no network details, nothing about what flew over.
   With them on, the radar also asks the StratoScan relay for three things:
@@ -278,7 +284,7 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 | A phone's push address and alert choices, and the push addresses of its Live Activities | Until it is no longer paired with any radar (a Live Activity's, until it ends) |
 | A phone's location, if it shares one with its radar for approach alerts: sealed so only that radar can read it | At most 6 hours |
 | Alerts waiting to be delivered | At most 48 hours (500 per radar) |
-| Health reports (only if turned on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days |
+| Health reports (only while on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days |
 | A one-time pairing code's fingerprint (never the code itself), and a fingerprint of the network block it came from (its /24 or /48, never the address), used only to limit how many codes one network can have open | Until used, or 10 minutes |
 | How many changes new radars and phones, and phones with no radar, made today from one address, and how many times they had the relay fetch the network's aircraft: a fingerprint of the address's /64 (an IPv4 address itself) or IPv6 /48, mixed with the date, never the address or the place asked about, used only to cap what they can use in a day | Until the day is over |
 | Fingerprints of fleet invite codes and administrator links (never the codes) | Until replaced or the fleet is removed |

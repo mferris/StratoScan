@@ -139,10 +139,20 @@ the policy never meets a gift.
    published.
 2. Flash it and do first setup at home: the radar's screen or the app, then
    pair **your** phone with it (the app's last step does).
-3. Within a few minutes the screen's Remote access says "Public address:
+3. Health reports are on from first setup (#135): a give radar turns them
+   on once, when it is first set up, unless someone already switched them
+   on or off; it makes its key then, on the radar (the image carries none).
+   Check the screen's Device setup row "Health reports": it says On, and
+   within a few minutes "last report" with a time (or the setup page's
+   card, ticked). Tell the giftee: they can turn them off on the screen or
+   the setup page, and the radar never turns them back on. An erase makes
+   it a new radar, so its next setup turns them on again. Reports go to
+   the relay's maintainer, as every radar's do; outside a fleet nothing
+   shows them to you as the giver.
+4. Within a few minutes the screen's Remote access says "Public address:
    on". It can take a minute to answer the first time. Check it on a phone
    with WiFi off.
-4. Run it for an hour on its own charger, as in step 4 of "Preparing a
+5. Run it for an hour on its own charger, as in step 4 of "Preparing a
    managed radar". Before it goes, check that these three addresses all
    answer through its public address (each should load, not say "Not
    Found" or "Bad Gateway"):
@@ -158,7 +168,7 @@ the policy never meets a gift.
    (and uses one of your phone's 20 radar places). Hand it over. The giftee
    pairs their own phone; the app picks up the public address from the
    pairing.
-5. Watch `/fleet`, "Public addresses for given radars": every radar that
+6. Watch `/fleet`, "Public addresses for given radars": every radar that
    has asked, how it was approved (`phone <id>` or `fleet`), when it got a
    key and when it said it joined. Anything there you don't recognize:
    **Forget** it, and remove its device in the admin console.

@@ -115,6 +115,7 @@ for f in /var/lib/stratoscan-relay/unit.key /var/lib/stratoscan-setup/setup.json
          /var/lib/stratoscan-setup/hotspot-psk /var/lib/tailscale/tailscaled.state \
          /var/lib/stratoscan-setupd/hotspot-psk /var/lib/stratoscan-setupd/readsb.default.orig \
          /var/lib/stratoscan-relay/events.json /var/lib/stratoscan-relay/heartbeat.json \
+         /var/lib/stratoscan-setupd/health-default-pending \
          /etc/xdg/autostart/piwiz.desktop /etc/sudoers.d/010_wiz-nopasswd \
          /etc/stratoscan/tls/unit.pem \
          /var/lib/stratoscan-ota/os-update.json \
@@ -130,6 +131,9 @@ else
   mustnot /etc/stratoscan/controls.json
 fi
 # A give image has the flag, holding just "1"; any other has none (#48).
+# Its health reports start on at first setup (#135), from that flag alone:
+# no key and no heartbeat.json ship (both checked above); the radar makes
+# them when it is set up.
 if [ "$GIVE" = "1" ]; then
   [ "$(cat "$MNT/etc/stratoscan/give" 2>/dev/null)" = "1" ] || { echo "  give: /etc/stratoscan/give is not 1"; fail=1; }
 else
@@ -240,7 +244,7 @@ TAR_GIT=$MNT/usr/local/share/tar1090/git
   [ "$CONTROLS" = "1" ] && echo "control arc: on (Retro or Kitten with Dials)" || echo "control arc: off (no arc)"
   echo "rollout ring: $RING"
   [ "$RTC_RECHARGEABLE" = "1" ] && echo "RTC cell charging: on (ML-2020 only)" || echo "RTC cell charging: off"
-  [ "$GIVE" = "1" ] && echo "given radars: yes (asks the relay for a public address at setup; #48)" || echo "given radars: no"
+  [ "$GIVE" = "1" ] && echo "given radars: yes (asks the relay for a public address at setup; #48; health reports on from setup; #135)" || echo "given radars: no"
   echo "dump978: $DUMP978_TAG ($DUMP978_COMMIT)"
   echo "piper-tts: $(chroot "$MNT" /opt/stratoscan/tts/venv/bin/pip show piper-tts | awk '/^Version/{print $2}')"
   echo

@@ -1919,8 +1919,13 @@ def health_status():
     hb = _heartbeat()
     if hb is None:
         return {"available": False}
+    with contextlib.suppress(Exception):
+        health_default_apply()          # #135: a given radar just set up
     key = hb.load_key(create=False)
     return {"available": True, "enabled": hb.enabled(),
+            # A given radar starts with them on (#135); the screen and the
+            # setup page say so beside the switch.
+            "given": os.path.exists(GIVE_FLAG),
             "relayConfigured": bool(hb.RELAY_URL),
             "unit": hb.unit_id(key)[:10] if key else None,
             "last": hb._json(hb.LAST) or None}
@@ -1958,6 +1963,64 @@ def set_health_report(enabled):
         raise Err("unavailable", "health reporting is not installed")
     hb.set_enabled(enabled)
     return health_status()
+
+
+# ---- Health reports start on for a given radar (#135) ----------------------
+# A radar built from a give image (GIVE_FLAG) has health reports on from its
+# first setup (they go to the relay's maintainer); every other radar keeps
+# them off until its owner turns them on. Once only, and never over a
+# choice: ensure_claim_code() marks an unclaimed given radar (on its first
+# boot, and again after an erase, which makes it a new radar), and the first
+# look after it is claimed turns reports on only if heartbeat.json is still
+# missing, that is, nobody has switched them either way. The mark goes
+# then, so a recipient who turns them off later is never overridden. A
+# radar given before this existed was claimed before any mark was made, so
+# it is left as it is. The key is made here, on the radar (set_enabled).
+HEALTH_DEFAULT_MARK = os.path.join(PRIVATE_DIR, "health-default-pending")
+_health_default_lock = threading.Lock()
+
+
+def health_default_mark():
+    """On an unclaimed given radar: reports start on once it is set up."""
+    if not os.path.exists(GIVE_FLAG):
+        return False
+    # Only a radar positively unclaimed: no setup.json (a fresh image, or just
+    # erased) or one that reads "not claimed". ensure_claim_code treats an
+    # UNREADABLE one as unclaimed too, so as never to lock an owner out; that
+    # must not mark a gift set up before #135, whose reports would then turn
+    # on by themselves once the file reads again.
+    path = os.path.join(STATE_DIR, "setup.json")
+    if os.path.lexists(path):
+        try:
+            if json.loads(read_shared(path) or "").get("claimed"):   # unreadable: raises
+                return False
+        except Exception:
+            return False
+    atomic_write(HEALTH_DEFAULT_MARK, "1\n", mode=0o600)
+    return True
+
+
+def health_default_apply():
+    """The once-only turn-on above; True when it turned reports on now. Asked
+    by tailnet_enrol (net-watchdog, every couple of minutes on a claimed
+    given radar) and by health_status, so the setup page and the screen show
+    them on from the first look after setup."""
+    if not os.path.exists(HEALTH_DEFAULT_MARK):
+        return False
+    with _health_default_lock:
+        if not os.path.exists(HEALTH_DEFAULT_MARK) or not _setup_claimed():
+            return False
+        hb = _heartbeat()
+        if hb is None:
+            return False
+        turned = False
+        if os.path.exists(GIVE_FLAG) and not os.path.exists(hb.CONFIG):
+            hb.set_enabled(True)
+            turned = True
+            print("setupd: health reports on, as a given radar starts (#135)", flush=True)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(HEALTH_DEFAULT_MARK)
+        return turned
 
 
 # ---- The receivers' switches (2026-10-10) ----------------------------------
@@ -2696,6 +2759,8 @@ def tailscale_funnel_by_hand(enabled):
 def tailnet_enrol(now=None):
     """One step of a given radar's public address; see above. A step already
     under way answers with the state as it stands."""
+    with contextlib.suppress(Exception):
+        health_default_apply()          # #135: health reports start on
     if not _enrol_step.acquire(blocking=False):
         return enrol_read() or {"state": "starting"}
     try:
@@ -2991,10 +3056,15 @@ def reset_full():
             run(["/usr/bin/python3", FEEDING, "reset"], timeout=120)
 
     # 4a. health reports were agreed to by the previous owner, not this one.
+    # Off; on a given radar nobody's choice at all (#135), so that its next
+    # setup starts them on again, as a new given radar's does (step 5 marks
+    # it). Off until then: enabled() is false without the file.
     with contextlib.suppress(Exception):
         hb = _heartbeat()
         if hb:
             hb.set_enabled(False)
+            if os.path.exists(GIVE_FLAG):
+                os.unlink(hb.CONFIG)
 
     # 4a1. phones paired with this unit are the previous owner's. Unpair
     # them, and retire the unit's identity so that even if the relay could
@@ -3218,6 +3288,9 @@ def ensure_claim_code():
     alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
     code = "".join(_s.choice(alphabet) for _ in range(8))
     atomic_write(os.path.join(RUN_DIR, "claim-code"), code, mode=0o640)
+    # Unclaimed: a given radar's health reports start on at setup (#135).
+    with contextlib.suppress(Exception):
+        health_default_mark()
     return code
 
 

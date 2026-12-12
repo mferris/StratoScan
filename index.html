@@ -8933,7 +8933,7 @@ function healthRow() {
     : 'On — the first report goes out within a few minutes';
   return `
     <div class="${fleet && h.enabled ? 'sp-stat' : 'sp-menu-row'}"${fleet && h.enabled ? '' : ' data-act="health-toggle"'}><div><div class="sp-label">Health reports</div>
-      <div class="sp-sub">${esc(now)}${fleet && h.enabled ? esc(`. Kept on while in "${fleet.name || ''}"`) : ''}</div>
+      <div class="sp-sub">${esc(now)}${fleet && h.enabled ? esc(`. Kept on while in "${fleet.name || ''}"`) : ''}${!fleet && h.given && h.enabled ? esc('. On from setup, because this radar was built to be given; tap to turn off') : ''}</div>
       <div class="sp-sub">A short check every few hours to the maintainer, never your location, network or what flew overhead. While on, the radar also gets the network\u2019s aircraft, routes and owners through StratoScan\u2019s service, which is told only places rounded to about 30 miles and keeps nothing about who asked.</div></div>
       <div class="sp-chevron">${h.enabled ? 'ON' : 'OFF'}</div></div>`;
 }
