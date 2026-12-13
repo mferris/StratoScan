@@ -2334,6 +2334,9 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             "screenChangesHidden": screen_changes_hidden(st),
             # The screen's first-setup question (#136), as in hello.
             "firstHealth": first_health_offer(st),
+            # First boot still finishing the install (#137, 2026-12-12): the
+            # screen says to keep it plugged in instead of showing the code.
+            "finishing": firstboot_finishing(),
         }).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -2493,6 +2496,40 @@ def set_name(v):
 RSTS_PATH = "/proc/device-tree/chosen/bootloader/rsts"
 RSTS_HADPOR = 0x1000
 RSTS_RESET_BITS = 0x0FFF
+
+# A factory-image radar's first boot still running (#137, 2026-12-12).
+# image/firstboot.sh finishes the install on the first power-on, about ten
+# minutes, while the screen already shows the setup code; owners took that
+# as ready and unplugged it, and the next power-on started over. The script
+# keeps this marker for as long as it runs, holding the uptime it began at.
+# It is in /run, a tmpfs, so a power cut can never leave one behind. The age
+# limit is past the unit's 30-minute TimeoutStartSec, for a run killed too
+# hard for its trap to remove the marker. The age is by uptime, not the
+# clock: a radar with no network can start from the image's saved time and
+# jump days forward when it first reaches a time server, which would make a
+# fresh marker look stale. The file's mtime is the fallback for a marker
+# without a readable uptime in it.
+FIRSTBOOT_RUNNING = "/run/stratoscan-firstboot.running"
+UPTIME_FILE = "/proc/uptime"
+FIRSTBOOT_RUNNING_MAX_S = 35 * 60
+
+
+def firstboot_finishing():
+    """Is first boot finishing the install right now (#137)? A read of one
+    tiny file in /run and of the uptime; any doubt is no, so a fault can
+    only ever show the normal setup screen, never hold it back."""
+    try:
+        with open(FIRSTBOOT_RUNNING) as f:
+            began = f.read(64).split()
+        st = os.stat(FIRSTBOOT_RUNNING)
+    except OSError:
+        return False
+    try:
+        with open(UPTIME_FILE) as f:
+            age = float(f.read().split()[0]) - float(began[0])
+    except (OSError, ValueError, IndexError):
+        age = time.time() - st.st_mtime
+    return 0 <= age < FIRSTBOOT_RUNNING_MAX_S
 
 
 def boot_info():

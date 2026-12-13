@@ -137,8 +137,13 @@ the policy never meets a gift.
 1. Run the **Build factory image** workflow with **give** on, and ring 1
    (family). It is kept as a 14-day artifact named `...-give`, and is never
    published.
-2. Flash it and do first setup at home: the radar's screen or the app, then
-   pair **your** phone with it (the app's last step does).
+2. Flash it and power it on. The first power-on finishes the install, about
+   ten minutes, and the screen says "Finishing setting up. Keep it plugged
+   in." with a turning ring (#137). Leave it plugged in until that goes and
+   the setup steps appear: pulling the power part way means the next
+   power-on starts it over. Then do first setup at home: the radar's
+   screen or the app, then pair **your** phone with it (the app's last step
+   does).
 3. Health reports are on from first setup (#135): a give radar turns them
    on once, when it is first set up, unless someone already switched them
    on or off; it makes its key then, on the radar (the image carries none).

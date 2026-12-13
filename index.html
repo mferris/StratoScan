@@ -4030,6 +4030,15 @@ const ONBOARD_WAIT_LONG_S = 180;
 // every five-second poll would make a new ring and restart its turn from the
 // top, so the ring would jump; it is written only when its text changes.
 let onboardWaitHtml = '';
+// When an answer last said first boot was finishing (#137, 2026-12-12). The
+// install first boot runs restarts the setup service this screen asks, so a
+// poll can be refused part way through; that used to take the screen down
+// and show the bare map for a poll, which looks done. A refused poll within
+// two minutes of a "finishing" answer keeps the screen up; any real answer
+// replaces it, and the cap means a service that never comes back cannot
+// hold "keep it plugged in" up forever.
+let onboardFinishingAt = 0;
+const ONBOARD_FINISHING_HOLD_MS = 120000;
 
 function askOnboard() {
   if (!onboardAsk) {
@@ -4058,9 +4067,37 @@ async function refreshOnboarding() {
   // shows on this screen and never on the public page.
   if (d && typeof d.name === 'string') radarName = d.name;
   showWifiNudge(d);
+  if (d) onboardFinishingAt = d.finishing === true ? Date.now() : 0;
+  else if (onboardFinishingAt && Date.now() - onboardFinishingAt < ONBOARD_FINISHING_HOLD_MS) return;
+  else onboardFinishingAt = 0;
   if (!d || d.claimed) { el.classList.remove('show'); return; }
   // Never reappear on top of someone who is actively using the setup screens.
   if (settingsPanelEl.classList.contains('show')) { el.classList.remove('show'); return; }
+
+  // First boot still finishing the install (#137, 2026-12-12). A radar
+  // flashed from the factory image finishes on its first power-on, about ten
+  // minutes, and this screen used to show the code and the steps from the
+  // start: owners took that as ready, unplugged it part way, and the next
+  // power-on started over. Now it says to keep it plugged in, with the
+  // turning ring, and nothing to do yet: no code, no steps, no on-screen
+  // setup, which would be working on a radar half installed. Ahead of the
+  // wait for the setup network, which first boot is also why. When it
+  // finishes, the screens below take over at the next poll.
+  if (d.finishing === true) {
+    onboardWaitSince = 0;
+    const html =
+      `<h2>SET UP THIS RADAR</h2>` +
+      `<div class="ob-wait"><span class="ob-spin"></span>` +
+      `<div>Finishing setting up. Keep it plugged in.</div></div>` +
+      `<div class="foot">This happens once, on the first power-on, and takes about 10 minutes.
+       The setup steps appear here when it is done.</div>`;
+    if (html !== onboardWaitHtml) {
+      document.getElementById('onboardInner').innerHTML = html;
+      onboardWaitHtml = html;
+    }
+    el.classList.add('show');
+    return;
+  }
 
   const hs = d.hotspot || {};
   const addr = (d.addresses || [])[0];

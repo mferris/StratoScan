@@ -18,6 +18,20 @@ LOG=/var/log/stratoscan-firstboot.log
 ( umask 077; : >>"$LOG" )
 chmod 0600 "$LOG"
 umask 022
+# While this runs, the screen says to keep the radar plugged in instead of
+# showing the setup code (#137, 2026-12-12): the code used to show from the
+# start, owners took it as ready and unplugged it part way, and the next
+# power-on started over. The marker holds the uptime this began at, so the
+# setup service can tell its age whatever the clock does (setup-server.py's
+# firstboot_finishing). It is in /run, a tmpfs, so a power cut can't leave
+# it behind, and it goes however this ends: done, failed, or stopped by
+# systemd's timeout (TERM). Readable by all, as the setup service runs as
+# its own user. Never fatal: without it the screen shows the code, as before.
+RUNNING=/run/stratoscan-firstboot.running
+trap 'rm -f "$RUNNING"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+( cut -d' ' -f1 /proc/uptime 2>/dev/null >"$RUNNING"; chmod 0644 "$RUNNING" ) 2>/dev/null || :
 {
   echo "== StratoScan first boot: $(date -Is)"
   # Raspberry Pi OS keeps WiFi blocked until a country is set, which would
