@@ -199,7 +199,10 @@ def join(psk, ssid="Home WiFi", hidden=False, **nm):
 
 def add_argv(ssid, hidden=False):
     return [N, "connection", "add", "type", "wifi", "con-name", C, "ifname", "wlan0", "ssid", ssid,
-            "connection.autoconnect", "no"] + (["wifi.hidden", "yes"] if hidden else [])
+            "connection.autoconnect", "no",
+            # IPv4 required, IPv6 not (#139, 2026-12-13)
+            "ipv4.method", "auto", "ipv4.may-fail", "no", "ipv4.dhcp-timeout", str(d.WIFI_DHCP_TIMEOUT_S),
+            "ipv6.method", "auto", "ipv6.may-fail", "yes"] + (["wifi.hidden", "yes"] if hidden else [])
 
 
 KEYMGMT = [N, "connection", "modify", C, "wifi-sec.key-mgmt", "wpa-psk"]

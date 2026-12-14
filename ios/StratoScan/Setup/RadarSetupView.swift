@@ -7,6 +7,10 @@ import SwiftUI
 struct RadarSetupView: View {
     @ObservedObject var setup: RadarSetup
     @FocusState private var pskFocused: Bool
+    /// The Done step's "Choose a password" (#142, 2026-12-13).
+    @State private var choosingPassword = false
+    @State private var newPassword = ""
+    @State private var againPassword = ""
 
     var body: some View {
         NavigationStack {
@@ -41,6 +45,8 @@ struct RadarSetupView: View {
             Text(stepCaption).font(.caption).foregroundStyle(.tertiary)
             // After a minute with no radar online (#112, 2026-12-05): look on
             // its setup network for why, instead of waiting out the clock.
+            // Since #140 (2026-12-13) the wait also looks by itself from 90 s;
+            // Retry looks now.
             if setup.step == .pairing && setup.stillWaiting {
                 Button(setup.retrying ? "Checking…" : "Retry") { Task { await setup.retryFromRadar() } }
                     .buttonStyle(.bordered)
@@ -288,12 +294,63 @@ struct RadarSetupView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.top, 8)
+                passwordSection
+                    .padding(.top, 8)
                 Button("Done") { setup.cancel() }
                     .buttonStyle(.borderedProminent)
                     .padding(.top, 8)
             }
             .padding(32)
         }
+    }
+
+    static let passwordExplainer = "This phone made a password for the radar when it set it up, and keeps it to itself. It unlocks the radar's setup web page, which has what this app doesn't, such as FlightAware sharing, fleets and the public page. Choose one you'll remember to sign in there."
+    static let passwordElsewhere = "The radar's setup web page has a password this phone made and keeps to itself. To sign in there, set one on the radar's own screen: Device setup › Admin password."
+
+    /// The setup page's password (#142, 2026-12-13): offered only while this
+    /// phone can reach the radar on the home network, over the session
+    /// pinned to its certificate; otherwise where else to set it.
+    @ViewBuilder private var passwordSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Setup page password").font(.headline)
+            if setup.passwordChanged {
+                Label("Password changed. Sign in to the radar's setup page with it; this phone keeps it too.", systemImage: "checkmark.circle")
+                    .font(.footnote)
+            } else if setup.canChoosePassword {
+                Text(Self.passwordExplainer).font(.footnote).foregroundStyle(.secondary)
+                if choosingPassword {
+                    SecureField("New password", text: $newPassword)
+                        .textContentType(.newPassword)
+                        .textFieldStyle(.roundedBorder)
+                    SecureField("Again", text: $againPassword)
+                        .textContentType(.newPassword)
+                        .textFieldStyle(.roundedBorder)
+                    if !againPassword.isEmpty && againPassword != newPassword {
+                        Text("The two don't match.").font(.footnote).foregroundStyle(.orange)
+                    }
+                    Button {
+                        Task {
+                            await setup.choosePassword(newPassword)
+                            if setup.passwordChanged { newPassword = ""; againPassword = ""; choosingPassword = false }
+                        }
+                    } label: {
+                        HStack { Text("Save password"); if setup.passwordBusy { ProgressView() } }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(setup.passwordBusy || newPassword != againPassword
+                              || !RadarSetup.passwordLength.contains(newPassword.unicodeScalars.count))
+                } else {
+                    Button("Choose a password") { choosingPassword = true }
+                        .buttonStyle(.bordered)
+                }
+            } else {
+                Text(Self.passwordElsewhere).font(.footnote).foregroundStyle(.secondary)
+            }
+            if let p = setup.passwordProblem {
+                Text(p).font(.footnote).foregroundStyle(.orange)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func failedStep(_ why: String) -> some View {

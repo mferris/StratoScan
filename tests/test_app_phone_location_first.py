@@ -149,7 +149,11 @@ check("the radar knows that source: setupd takes \"phone\" and nothing else",
       'LOCATION_SOURCES = ("phone",)' in setupd and '"bad_source"' in setupd and '"address_and_source"' in setupd)
 check("it goes to the radar being set up, through the setup session, and nowhere else",
       "RelayClient" not in spl and "relay" not in spl.lower() and "URLSession.shared" not in rs
-      and "l.base + \"/setup/api/\"" in body(rs, "private func apiRaw("))
+      # The one other address is where the radar answered on the home
+      # network, for the Done step's password (#142, 2026-12-13); the
+      # location call never names one, so it goes to the link's own.
+      and "(at ?? l.base) + \"/setup/api/\"" in body(rs, "private func apiRaw(")
+      and not re.search(r"\bat:", spl))
 check("never logged",
       not any(re.search(r"\b(print|NSLog|os_log|debugPrint|dump)\(|Logger\(|logger\.\w+\(", t)
               for f, t in SWIFT.items() if f.startswith("ios/StratoScan/Setup/")))

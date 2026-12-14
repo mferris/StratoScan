@@ -483,6 +483,87 @@ check("a name step still waiting when its setup is canceled does nothing more: n
       and "await afterName(mine)" in answered
       and rest.count("guard mine == run else { return }") >= 2
       and "func cancel() {\n        run += 1" in rs)
+
+# ---- the wait looks at the radar itself (#140, 2026-12-13) -------------------------------
+# A radar whose join was rolled back is on its setup network with no
+# internet: asking only the relay ran the seven minutes out every time.
+pr = body(rs, "private func pair()")
+rt = body(rs, "func retryFromRadar()")
+check("the wait looks at the radar itself from 90 s, then every minute, until the deadline",
+      "static let firstRadarCheck: TimeInterval = 90" in rs and "static let radarCheckEvery: TimeInterval = 60" in rs
+      and "var nextCheck = started.addingTimeInterval(Self.firstRadarCheck)" in pr
+      and "nextCheck = Date().addingTimeInterval(Self.radarCheckEvery)" in pr
+      and "while Date() < deadline, !Task.isCancelled, step == .pairing {" in pr
+      and "static let pairWait: TimeInterval = 420" in rs)
+check("   only after a join from the setup network, never while the owner's Retry is looking",
+      "if link?.onSetupNetwork == true, Date() >= nextCheck, !retrying {" in pr
+      and pr.index("autoCheck =") < pr.index("await retryFromRadar()"))
+check("   each look is Retry's own: the home network first, which asks iOS nothing",
+      "await radarOnHomeNetwork()" in rt and rt.index("await radarOnHomeNetwork()") < rt.index("NEHotspotConfiguration(")
+      and "guard automatic != .homeNetworkOnly" in rt
+      and "Self.homeCandidates(hostname: hostname, lan: link?.lan)" in body(rs, "private func radarOnHomeNetwork()")
+      and "h.unit == unit" in body(rs, "private func radarOnHomeNetwork()"))
+check("   the setup network on every other look, and not again once the owner said no",
+      "static let rejoinEvery = 2" in rs
+      and "checks % Self.rejoinEvery == 0 && !rejoinDeclined ? .homeThenSetupNetwork : .homeNetworkOnly" in pr
+      and "NEHotspotConfigurationError.userDenied.rawValue" in rt and "self?.rejoinDeclined = true" in rt
+      and "rejoinDeclined = false" in body(rs, "func start("))
+check("   the rejoin isn't awaited: an unanswered question or a missing network can't hold the wait",
+      "try await NEHotspotConfigurationManager.shared.apply(cfg)" in rt
+      and rt.index("Task { [weak self] in") < rt.index("apply(cfg)") < rt.index("waitForHello(l.base, seconds: 30)"))
+check("   and unless the join failed the phone goes back to its own WiFi, where the relay is",
+      rt.count("leaveSetupNetwork()") >= 3
+      and "removeConfiguration(forSSID: w)" in body(rs, "private func leaveSetupNetwork()")
+      and rt.index('j.state == "failed"') < rt.rindex("leaveSetupNetwork()"))
+check("   a radar that answers at home is read for its join, and the phone leaves the setup network",
+      "private func radarOnHomeNetwork() async -> Hello?" in rs
+      and "let atHome = await radarOnHomeNetwork()" in rt
+      and 'if let h = atHome, h.join?.state != "failed" {' in rt
+      and "leaveSetupNetwork()" in body(rt, 'if let h = atHome, h.join?.state != "failed" {')
+      and "leaveSetupNetwork()" in body(rt, "guard automatic != .homeNetworkOnly, !Task.isCancelled else {")
+      and rt.index("var answer = atHome") < rt.index('if let j = h.join, j.state == "failed" {'))
+fl = body(rt, 'if let j = h.join, j.state == "failed" {')
+check("a failed join goes back to the WiFi step with the reason, from the wait as from Retry",
+      "step = .wifi" in fl and "wifiProblem = j.message" in fl and "await scan()" in fl
+      and "if automatic == nil {" in fl and "work?.cancel()" in body(fl, "if automatic == nil {")
+      and "guard step == .pairing, !Task.isCancelled else { return }" in pr
+      and pr.rindex("guard step == .pairing else { return }") < pr.index('fail("The radar didn\'t come online'))
+check("autoCheck is read and cleared before anything else, so a Retry never takes it for the wait's",
+      rt.index("let automatic = autoCheck") < rt.index("autoCheck = nil") < rt.index("guard let l = link, !retrying"))
+check("the waiting words no longer promise that only Retry finds out",
+      "Retry shows why" not in rs and "detail = Self.stillWaitingText" in pr
+      and "this phone looks for it on your WiFi, and every couple of minutes on its setup network" in rs
+      and "when iOS asks to join the radar's network, say Join" in rs
+      and 'Button(setup.retrying ? "Checking…" : "Retry")' in rv)
+
+# ---- the setup page's password (#142, 2026-12-13) ------------------------------------------
+cl = body(rs, "private func claim()")
+check("the claim says the app made the password", 'body["source"] = "app"' in cl
+      and cl.index('body["source"] = "app"') < cl.index('api("POST", "claim", body)'))
+cp = body(rs, "func choosePassword(")
+check("Choose a password signs in with the kept one, changes it, and keeps the new one only on success",
+      'api("POST", "login", ["password": kept], at: at)' in cp
+      and 'apiRaw("POST", "password", ["currentPassword": kept, "newPassword": new], at: at)' in cp
+      and cp.index('"password", ["currentPassword"') < cp.index("AdminPassword.save(new, unit: u, certificate: l.fingerprint)")
+      and cp.index("AdminPassword.save(") < cp.index("} catch"))
+check("   a kept password the radar refuses is dropped, and the owner told where to set one",
+      'catch let e as Failure where e.code == "bad_password"' in cp and "AdminPassword.forget(unit: u)" in cp
+      and re.search(r'static let keptPasswordRefused = "[^"\n]*Device setup › Admin password\."', rs) is not None
+      and "static func forget(unit: String)" in rs)
+check("   checked as the radar checks it: 8 to 128 code points, not graphemes",
+      "nonisolated static let passwordLength = 8...128" in rs
+      and "Self.passwordLength.contains(new.unicodeScalars.count)" in cp
+      and "RadarSetup.passwordLength.contains(newPassword.unicodeScalars.count)" in rv
+      and ".count)" not in re.sub(r"unicodeScalars\.count\)", "", body(rv, "@ViewBuilder private var passwordSection")))
+check("   only where this phone reached the radar by its id over the pinned session",
+      "var canChoosePassword: Bool { radarAddress != nil && link?.fingerprint != nil && unit != nil }" in rs
+      and "radarAddress = nil" in body(rs, "func start(") and "radarAddress = nil" in body(rs, "func cancel()"))
+ps_ = body(rv, "@ViewBuilder private var passwordSection")
+check("the Done step offers it in plain words, and says where else to set it when it can't",
+      "passwordSection" in body(rv, "private var doneStep") and 'Button("Choose a password")' in ps_
+      and "setup.canChoosePassword" in ps_ and "await setup.choosePassword(newPassword)" in ps_
+      and "unlocks the radar's setup web page" in rv and "Device setup › Admin password" in rv
+      and "newPassword != againPassword" in ps_)
 print(f"{checks - len(failures)}/{checks} app setup checks passed")
 for f in failures:
     print("  FAILED:", f)

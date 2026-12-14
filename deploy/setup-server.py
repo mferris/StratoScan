@@ -97,6 +97,33 @@ def load_state():
 _state_mutex = threading.RLock()
 
 
+# Where the admin password came from (#142, 2026-12-13). The StratoScan app
+# claims with a long random password it keeps only in the phone's Keychain,
+# so nothing ever shows it, and the setup page (FlightAware sharing, fleets,
+# public page visitors, Change password) is shut to an owner who set up
+# with the app. Recording "app" lets the radar's screen say so and offer to
+# choose one by hand (/onboard/password, which needs no old one there).
+#   app     the app's claim, which says source "app"
+#   page    the setup page's claim or its Change password
+#   screen  the radar's screen (Device setup > Admin password)
+PASSWORD_SOURCES = ("app", "page", "screen")
+
+
+def claim_password_source(body):
+    """A claim's source: "app" only when the app says so; anything else,
+    an older app included, counts as typed on the setup page."""
+    return "app" if (body or {}).get("source") == "app" else "page"
+
+
+def password_source(st):
+    """The recorded source on a claimed radar, or None (not set up, or set
+    up before this was recorded)."""
+    if not st.get("claimed"):
+        return None
+    v = st.get("passwordSource")
+    return v if v in PASSWORD_SOURCES else None
+
+
 def save_state(st):
     with _state_mutex:
         os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
@@ -873,6 +900,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._err(400, "weak_password", "Use at least 8 characters.")
         note_success(self._who())
         rec = hash_password(pw)
+        source = claim_password_source(b)
         with _state_mutex:
             cur = load_state()
             if cur.get("claimed"):          # claimed from another surface meanwhile
@@ -883,6 +911,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except HealthUnsaved:
                 return self._err(503, "health_unsaved", HEALTH_UNSAVED_MSG)
             cur.update({"schema": 1, "claimed": True, "password": rec,
+                        "passwordSource": source,
                         "steps": cur.get("steps", {})})
             save_state(cur)
         out = {"token": new_session(), "expiresIn": SESSION_TTL}
@@ -926,6 +955,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         rec = hash_password(new)
         with edit_state() as cur:
             cur["password"] = rec
+            cur["passwordSource"] = "page"      # chosen by hand here (#142)
         drop_sessions()
         return self._send(200, {"changed": True})
 
@@ -1533,7 +1563,8 @@ JOIN_OFFER_GAP_S = 10
 # call, and records the outcome in the state as "join": whoever started it,
 # or a page reloaded later, reads it from /onboard, /setup/api/hello or
 # /setup/api/status. setupd's worst case, every command at its limit, is
-# about 37 minutes (setupd.wifi_connect_worst_s, with a chip reset after
+# about 39 minutes since the longer DHCP wait (#139, 2026-12-13;
+# setupd.wifi_connect_worst_s, with a chip reset after
 # each wedged try); a real join takes seconds to a minute, two to five with
 # a chip reset.
 WIFI_CONNECT_TIMEOUT_S = 40 * 60
@@ -2135,7 +2166,8 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                     # radar already set up leaves its health reports as they are.
                     if not was_claimed:
                         health_out = first_health_save(health)
-                    st.update({"schema": 1, "claimed": True, "password": rec})
+                    st.update({"schema": 1, "claimed": True, "password": rec,
+                               "passwordSource": "screen"})       # #142
                     st.setdefault("steps", {})["password"] = True
             except HealthUnsaved:       # raised before the state is saved: nothing claimed
                 return self._json(503, {"error": {"code": "health_unsaved", "message": HEALTH_UNSAVED_MSG}})
@@ -2334,6 +2366,12 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             "screenChangesHidden": screen_changes_hidden(st),
             # The screen's first-setup question (#136), as in hello.
             "firstHealth": first_health_offer(st),
+            # Where the admin password came from (#142, 2026-12-13): "app"
+            # means the phone app made one up and keeps it, so nobody has
+            # seen it; the screen then offers to choose one for the setup
+            # page. Never the password itself. None before setup, and on a
+            # radar set up before this was recorded.
+            "passwordSource": password_source(st),
             # First boot still finishing the install (#137, 2026-12-12): the
             # screen says to keep it plugged in instead of showing the code.
             "finishing": firstboot_finishing(),

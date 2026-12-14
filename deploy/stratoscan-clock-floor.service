@@ -1,0 +1,16 @@
+[Unit]
+Description=StratoScan clock floor (keeps the saved time current without the network)
+Documentation=https://github.com/mferris/StratoScan
+# #143, 2026-12-13: moves /var/lib/systemd/timesync/clock forward to the
+# current time, never back, so a radar with no network and no set RTC starts
+# no earlier than it was last on. See deploy/clock-floor.py.
+After=local-fs.target time-set.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1min
+# Hourly: systemd's own "Starting"/"Finished" lines would be ~50 journal
+# lines a day, each ~60 KB of card writes. The script says nothing unless
+# it fails, at warning.
+LogLevelMax=notice
+ExecStart=/usr/bin/python3 /opt/stratoscan/clock-floor.py

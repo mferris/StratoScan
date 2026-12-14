@@ -337,7 +337,7 @@ install -d -m 0755 /opt/stratoscan
 for f in setupd.py setup-server.py funnel-gateway.py offline-map.py heartbeat.py notable-db.py \
          events.py pairing.py feeding.py ota.py ota-auto.sh net-watchdog.py tls-cert.sh sighting-store.py approach-store.py \
          network-compare.py photo-proxy.py tts-service.py shm-guard.sh screen-resume.sh wake-listener.py \
-         core-feed.py labels.py radio-select.py boot-cover.py controls.py os-update.py; do
+         core-feed.py labels.py radio-select.py boot-cover.py controls.py clock-floor.py os-update.py; do
   install -m 0755 "deploy/$f" "/opt/stratoscan/$f"
 done
 install -m 0644 deploy/setup-ui.html deploy/airports.json deploy/airlines.json deploy/os-packages.json /opt/stratoscan/
@@ -410,9 +410,16 @@ for u in stratoscan-setupd.service stratoscan-setup.service stratoscan-funnel-ga
          stratoscan-netwatchdog.service stratoscan-tls-cert.service \
          stratoscan-radio.service stratoscan-uat.service stratoscan-controls.service \
          stratoscan-os-update.service stratoscan-os-update.timer stratoscan-os-confirm.service \
-         stratoscan-os-restart.service stratoscan-os-restart.timer stratoscan-https.service; do
+         stratoscan-os-restart.service stratoscan-os-restart.timer stratoscan-https.service \
+         stratoscan-clock-floor.service stratoscan-clock-floor.timer stratoscan-clock-floor-stop.service; do
   install -m 0644 "deploy/$u" /etc/systemd/system/
 done
+# The clock floor (#143, 2026-12-13): a radar with no network and an RTC
+# never set starts its clock from timesyncd's saved time, which nothing kept
+# current, so a new radar said "Monday 5 October" in December. The timer
+# moves it forward hourly, at boot and at shutdown, never back (see
+# deploy/clock-floor.py). Here rather than in an update: ota.py installs no
+# units, so a unit from before this gets it the next time this runs.
 # The control arc (Retro with Dials, roadmap 5.1): its service runs only once
 # /etc/stratoscan/controls.json exists. CONTROLS=1 says the arc is fitted;
 # the factory image passes it unless built with CONTROLS=0 (image/build.sh).
@@ -940,7 +947,7 @@ for u in stratoscan-setupd.service stratoscan-setup.service stratoscan-funnel-ga
          stratoscan-tls-cert.service stratoscan-radio.service stratoscan-uat.service \
          stratoscan-controls.service lighttpd.service readsb.service \
          stratoscan-os-update.timer stratoscan-os-restart.timer stratoscan-os-confirm.service \
-         stratoscan-https.service; do
+         stratoscan-https.service stratoscan-clock-floor.timer stratoscan-clock-floor-stop.service; do
   enable_unit "$u"
 done
 # The connection filter (SR-10), apart from the rest: it is the one unit here

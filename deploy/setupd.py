@@ -691,7 +691,13 @@ def connectivity_ok():
 # so the wait never slows that answer down.
 GATEWAY_WAIT_S = 30
 GATEWAY_POLL_S = 2
-GATEWAY_ADDR_WAIT_S = 10            # for DHCP's address and its gateway
+# 2026-12-13 (#139): 30 s, and counted for each field from when its own wait
+# starts. At 10 s, shared by the address and the gateway, a new radar next to
+# its router failed with wifi_no_ip twice: `nmcli connection up` had returned
+# on IPv6 alone while DHCPv4 was still going. The candidate now makes IPv4
+# required (see add_candidate), so this is the second line, for a DHCP server
+# that answers slowly after NetworkManager has reported the profile up.
+GATEWAY_ADDR_WAIT_S = 30            # for DHCP's address, and then for its gateway
 IP = "/bin/ip"
 
 
@@ -706,7 +712,6 @@ def _neighbour_reachable(gw, iface="wlan0"):
 def gateway_answers(wait_s=GATEWAY_WAIT_S, iface="wlan0"):
     """(True, None) once the router on `iface` answers; otherwise (False,
     why): wifi_no_ip, wifi_no_gateway or wifi_gateway_unreachable."""
-    start = time.monotonic()
 
     def field(name):
         # A slow NetworkManager (common just after the AP-to-station switch)
@@ -720,17 +725,23 @@ def gateway_answers(wait_s=GATEWAY_WAIT_S, iface="wlan0"):
         return p.stdout.decode("utf-8", "replace").strip().split(":", 1)[-1]
 
     for want, code in (("IP4.ADDRESS", "wifi_no_ip"), ("IP4.GATEWAY", "wifi_no_gateway")):
+        # Each field has its own deadline (#139, 2026-12-13): a slow address
+        # used to eat the gateway's time as well.
+        since = time.monotonic()
         tries = GATEWAY_ADDR_WAIT_S // GATEWAY_POLL_S + 1
         for i in range(tries):
             value = field(want)
             if value and (want != "IP4.ADDRESS" or "/" in value):
                 break
-            if i == tries - 1 or time.monotonic() - start >= GATEWAY_ADDR_WAIT_S:
+            if i == tries - 1 or time.monotonic() - since >= GATEWAY_ADDR_WAIT_S:
                 return False, code
             time.sleep(GATEWAY_POLL_S)
     gw = field("IP4.GATEWAY")
     if not gw:
         return False, "wifi_no_gateway"
+    # The router's wait_s starts once its address is known (#139), not when
+    # the join began, so a slow DHCP never shortens it.
+    start = time.monotonic()
     tries = wait_s // GATEWAY_POLL_S + 1
     for i in range(tries):
         try:
@@ -874,9 +885,20 @@ def wifi_connect(ssid, psk, hidden=False, confirm=False):
         nm_delete_profile(CANDIDATE_PROFILE)
 
     def add_candidate():
+        # IPv4 is required, IPv6 is not (#139, 2026-12-13). NetworkManager's
+        # defaults let either one fail (ipv4.may-fail and ipv6.may-fail both
+        # yes), so `connection up` could report the profile up on IPv6 alone,
+        # before DHCPv4 had an address, and the radar needs IPv4 to reach its
+        # router. With may-fail no, `up` waits for DHCPv4 (up to
+        # ipv4.dhcp-timeout, inside WIFI_UP_WAIT_S) and fails with NM's "IP
+        # configuration" error if it never comes, which _up_failure reads as
+        # wifi_no_ip. These are for the join only: _promote_candidate puts
+        # NetworkManager's defaults back, so later reconnects behave as before.
         argv = [NMCLI, "connection", "add", "type", "wifi", "con-name", CANDIDATE_PROFILE,
                 "ifname", "wlan0", "ssid", ssid,
-                "connection.autoconnect", "no"]
+                "connection.autoconnect", "no",
+                "ipv4.method", "auto", "ipv4.may-fail", "no", "ipv4.dhcp-timeout", str(WIFI_DHCP_TIMEOUT_S),
+                "ipv6.method", "auto", "ipv6.may-fail", "yes"]
         if hidden:
             argv += ["wifi.hidden", "yes"]
         run(argv, timeout=20, check=True)
@@ -962,15 +984,26 @@ def wifi_connect(ssid, psk, hidden=False, confirm=False):
 # with pending.json still there and the setup network down until net-watchdog
 # next looked. Now nmcli is told how long to wait, and is given 15 s more.
 WIFI_UP_WAIT_S = 45
+# How long DHCPv4 gets inside that wait (#139, 2026-12-13): less than
+# WIFI_UP_WAIT_S, so NetworkManager says why (no address) before nmcli gives up.
+WIFI_DHCP_TIMEOUT_S = 30
 
 
 def _up_failure(err, psk):
+    """The reason for a failed `nmcli connection up`, from its stderr,
+    already lowercased."""
     if "secrets" in err or "password" in err:
         # NetworkManager asked for a password: with none given, that is the
         # answer, rather than "that password was not accepted" (#112).
         return "wifi_auth_failed" if psk else "wifi_psk_required"
     if "not found" in err or "no network" in err:
         return "wifi_ssid_not_found"
+    if "ip configuration" in err or "dhcp" in err:
+        # "IP configuration could not be reserved (no available address,
+        # timeout, etc.)": the router took the password but DHCPv4 gave no
+        # address in time (#139, 2026-12-13). After the password check, so a
+        # password NetworkManager refused is still called that.
+        return "wifi_no_ip"
     return "wifi_failed"
 
 
@@ -1001,8 +1034,18 @@ def _promote_candidate(ssid):
     # and the second, two minutes later, got back. A power cut after this and
     # before clear_pending is safe: rollback deletes the candidate by its old
     # name, which this profile no longer has.
+    #
+    # The join's strict IPv4 settings go back to NetworkManager's defaults in
+    # the same modify (#139, 2026-12-13). ipv4.may-fail no with a 30 s DHCP
+    # timeout is right for the first join, where an answer is wanted fast. On
+    # a saved network it would change reconnects: after a router reboot whose
+    # DHCP server comes up after its WiFi, the link would drop at 30 s and
+    # loop through autoconnect retries (net-watchdog counting each failed
+    # probe) instead of staying up on IPv6 until DHCPv4 answers, as saved
+    # networks always have. dhcp-timeout 0 means NetworkManager's default.
     run([NMCLI, "connection", "modify", CANDIDATE_PROFILE,
          "connection.autoconnect", "yes", "connection.autoconnect-retries", "0",
+         "ipv4.may-fail", "yes", "ipv4.dhcp-timeout", "0",
          "connection.id", f"fr-{ssid[:24]}"], timeout=20)
 
 

@@ -257,6 +257,24 @@ final class RadarSetup: ObservableObject {
     /// pairing screen offers Retry (#112, 2026-12-05).
     @Published private(set) var stillWaiting = false
     @Published private(set) var retrying = false
+    /// The owner said no to iOS's question about joining the radar's setup
+    /// network during the wait (#140, 2026-12-13): the wait stops asking it
+    /// on its own, and only Retry asks again.
+    private var rejoinDeclined = false
+    /// What pair()'s own check asks of retryFromRadar (#140, 2026-12-13):
+    /// nil for the owner's Retry. Read and cleared as retryFromRadar starts.
+    private var autoCheck: AutoCheck?
+    private enum AutoCheck { case homeNetworkOnly, homeThenSetupNetwork }
+
+    /// Where the radar answered on the home network once paired (#142,
+    /// 2026-12-13), as "https://<host>": the Done step's "Choose a password"
+    /// talks to it there, over the session pinned to the radar's
+    /// certificate. Nil when it wasn't found or has no certificate.
+    @Published private(set) var radarAddress: String?
+    @Published private(set) var passwordBusy = false
+    @Published private(set) var passwordChanged = false
+    @Published private(set) var passwordProblem: String?
+    var canChoosePassword: Bool { radarAddress != nil && link?.fingerprint != nil && unit != nil }
 
     private var token: String?
     private var unit: String?
@@ -417,6 +435,8 @@ final class RadarSetup: ObservableObject {
         token = nil; unit = nil; hostname = nil; secret = nil
         networks = []; ssid = ""; psk = ""; name = ""
         wifiProblem = nil; stillWaiting = false
+        rejoinDeclined = false; autoCheck = nil
+        radarAddress = nil; passwordBusy = false; passwordChanged = false; passwordProblem = nil
         usePhoneLocation = false
         phoneResult = nil
         locationProblem = nil
@@ -443,6 +463,7 @@ final class RadarSetup: ObservableObject {
         locationProblem = nil
         settingsPlace = nil
         healthAvailable = false; healthProblem = nil
+        radarAddress = nil; passwordProblem = nil; passwordChanged = false
         if let s = link?.ssid { NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: s) }
         link = nil
     }
@@ -513,6 +534,10 @@ final class RadarSetup: ObservableObject {
         let password = Self.randomToken(18)
         var body: [String: Any] = ["claimCode": l.code, "password": password]
         if healthAvailable { body["healthReports"] = sendHealthReports }
+        // Who made the password (#142, 2026-12-13): this app, which keeps it
+        // in the Keychain and never shows it, so the radar's screen can say
+        // where it came from. A radar from before #142 ignores the field.
+        body["source"] = "app"
         do {
             struct Claimed: Decodable { struct H: Decodable { let saved: Bool? }; let token: String; let health: H? }
             let r: Claimed = try await api("POST", "claim", body)
@@ -836,9 +861,31 @@ final class RadarSetup: ObservableObject {
     /// stillWaitingAfter seconds.
     nonisolated static let pairWait: TimeInterval = 420
     nonisolated static let stillWaitingAfter: TimeInterval = 60
+    /// The wait's own look at the radar (#140, 2026-12-13): first at
+    /// firstRadarCheck seconds, then every radarCheckEvery. A radar whose
+    /// join failed is back on its setup network with no internet, so the
+    /// relay never hears of it, and asking only the relay ran the whole
+    /// seven minutes out. Each look tries the home network first; every
+    /// other one (rejoinEvery) also rejoins the setup network, since each
+    /// rejoin is a question from iOS, and three over the wait cover a radar
+    /// that takes five minutes to give up and bring it back.
+    nonisolated static let firstRadarCheck: TimeInterval = 90
+    nonisolated static let radarCheckEvery: TimeInterval = 60
+    nonisolated static let rejoinEvery = 2
+
+    /// The words while waiting past a minute (#140, 2026-12-13): the app
+    /// looks by itself now, so Retry is no longer the only way to find out.
+    /// They say how often each look happens (rejoinEvery) and that iOS will
+    /// ask to join the radar's network (#140 review, 2026-12-13): a question
+    /// that comes unannounced is easily declined, and a no ends the wait's
+    /// own looks on the setup network.
+    nonisolated static let stillWaitingText = "Still waiting. Check on the radar: its screen says when it has joined. Every minute or so this phone looks for it on your WiFi, and every couple of minutes on its setup network in case it couldn't join: when iOS asks to join the radar's network, say Join. Retry looks now."
 
     /// 5: pair with the secret only this phone holds. The radar offers its
-    /// hash once it's online, so until then the relay says "not yet".
+    /// hash once it's online, so until then the relay says "not yet". From
+    /// firstRadarCheck on, the radar itself is looked at too (#140): a join
+    /// that failed goes back to the WiFi step with the radar's reason, as
+    /// Retry does, instead of waiting out the clock.
     private func pair() async {
         guard let u = unit, let s = secret, let store = pairing else {
             return fail("Something went missing during setup. Start again from the radar's screen.")
@@ -848,11 +895,24 @@ final class RadarSetup: ObservableObject {
         let relay = RelayClient()
         let started = Date()
         let deadline = started.addingTimeInterval(Self.pairWait)
+        var nextCheck = started.addingTimeInterval(Self.firstRadarCheck)
+        var checks = 0
         var lastError = ""
-        while Date() < deadline, !Task.isCancelled {
+        while Date() < deadline, !Task.isCancelled, step == .pairing {
             if !stillWaiting, Date().timeIntervalSince(started) > Self.stillWaitingAfter {
                 stillWaiting = true
-                detail = "Still waiting. Check on the radar: its screen says when it has joined. If it is back on its setup network, Retry shows why."
+                detail = Self.stillWaitingText
+            }
+            // Only after a join from the setup network: a radar already on
+            // Ethernet has no setup network to look on. Not while the
+            // owner's own Retry is looking.
+            if link?.onSetupNetwork == true, Date() >= nextCheck, !retrying {
+                autoCheck = checks % Self.rejoinEvery == 0 && !rejoinDeclined ? .homeThenSetupNetwork : .homeNetworkOnly
+                checks += 1
+                await retryFromRadar()
+                nextCheck = Date().addingTimeInterval(Self.radarCheckEvery)
+                // the join failed: retryFromRadar has put up the WiFi step
+                guard step == .pairing, !Task.isCancelled else { return }
             }
             do {
                 try await relay.pair(unit: u, secret: s, name: PhoneName.current)
@@ -866,35 +926,113 @@ final class RadarSetup: ObservableObject {
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+        // Retry may have put up the WiFi step meanwhile: not a failure.
+        guard step == .pairing else { return }
         let net = ssid.isEmpty ? "the network" : ssid
         fail("The radar didn't come online on \(net). Retry, or finish on the radar's screen: Settings › Device setup › Wi-Fi. (\(lastError))")
+    }
+
+    /// The radar's hello at the places homeCandidates allows, if it answers
+    /// there by its own id (#140, 2026-12-13). No question from iOS.
+    ///
+    /// An answer is not proof that the radar is on the home network
+    /// (#140 review, 2026-12-13): "<host>.local" answers over the radar's
+    /// setup network too, with the same id and certificate, and the phone
+    /// can be on that network when the owner said Join to an earlier look's
+    /// question. So the hello is handed back for its join state to be read.
+    private func radarOnHomeNetwork() async -> Hello? {
+        for host in Self.homeCandidates(hostname: hostname, lan: link?.lan) {
+            if let h = try? await hello("\(scheme)://\(host)", timeout: 3), h.unit == unit { return h }
+            if Task.isCancelled { return nil }
+        }
+        return nil
+    }
+
+    /// Leaves the radar's setup network for the home WiFi again (#140,
+    /// 2026-12-13): the relay, which the wait asks, is reachable only there.
+    private func leaveSetupNetwork() {
+        if let w = link?.ssid { NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: w) }
     }
 
     /// Retry while waiting for the radar (#112, 2026-12-05): rejoin its setup
     /// network and ask how its join went. If it failed, back to the WiFi step
     /// with the network kept, the password cleared and the radar's reason
     /// shown; if it is still joining or has joined, the wait goes on.
+    ///
+    /// Since #140 (2026-12-13) the wait runs this by itself too (autoCheck),
+    /// and it looks on the home network first, which needs no question from
+    /// iOS: a radar found there has joined, and the wait goes on for the
+    /// relay. The rejoin is not awaited before the radar is asked: iOS's
+    /// question, or a setup network that isn't there, must not hold the wait
+    /// (an unanswered question never returns). A no to it stops the wait's
+    /// own rejoins. Unless the join failed, the phone then leaves the setup
+    /// network again, so it is back where the relay can be reached.
     func retryFromRadar() async {
+        let automatic = autoCheck
+        autoCheck = nil
         guard let l = link, !retrying else { return }
         retrying = true
         defer { retrying = false }
-        detail = "Looking for the radar's setup network…"
-        if let s = l.ssid, let k = l.psk {
-            let cfg = NEHotspotConfiguration(ssid: s, passphrase: k, isWEP: false)
-            cfg.joinOnce = true
-            try? await NEHotspotConfigurationManager.shared.apply(cfg)
-        }
-        guard let h = await waitForHello(l.base, seconds: 30) else {
-            // Not back yet is not the same as joined (#112 review,
-            // 2026-12-05): a join whose WiFi chip has to be reset takes two
-            // to five minutes before the setup network comes back, if it
-            // fails. The wait goes on, and Retry stays.
-            detail = "The radar's setup network isn't back yet: it may still be trying \(ssid.isEmpty ? "your WiFi" : ssid), which can take up to about five minutes if it has to reset its WiFi. Still waiting; Retry again in a minute if its screen says it couldn't join."
+        if automatic == nil { detail = "Looking for the radar on your WiFi…" }
+        // A radar that answers and has not failed its join is on the home
+        // network, or still joining: the phone leaves the setup network in
+        // case a Join to an earlier look's question put it there, since the
+        // relay is reachable only from home (#140 review, 2026-12-13). One
+        // that answers with a failed join answered over its setup network,
+        // and goes to the failed path below like any other.
+        let atHome = await radarOnHomeNetwork()
+        if let h = atHome, h.join?.state != "failed" {
+            leaveSetupNetwork()
+            detail = h.join?.state == "joining"
+                ? "The radar is still joining. Waiting…"
+                : "The radar is on your WiFi. Waiting for it to reach the StratoScan service…"
             return
         }
+        var answer = atHome
+        if answer == nil {
+            // Nothing at home, and this look stops there: off the setup
+            // network too, for the same reason (#140 review, 2026-12-13).
+            guard automatic != .homeNetworkOnly, !Task.isCancelled else {
+                leaveSetupNetwork()
+                return
+            }
+            detail = "Looking for the radar's setup network…"
+            if let s = l.ssid, let k = l.psk {
+                let cfg = NEHotspotConfiguration(ssid: s, passphrase: k, isWEP: false)
+                cfg.joinOnce = true
+                Task { [weak self] in
+                    do {
+                        try await NEHotspotConfigurationManager.shared.apply(cfg)
+                        // answered only after the look gave up: go home again
+                        if let self, !self.retrying, self.step == .pairing { self.leaveSetupNetwork() }
+                    } catch let e as NSError where e.domain == NEHotspotConfigurationErrorDomain
+                                && e.code == NEHotspotConfigurationError.userDenied.rawValue {
+                        self?.rejoinDeclined = true
+                    } catch {}
+                }
+            }
+            guard let w = await waitForHello(l.base, seconds: 30) else {
+                leaveSetupNetwork()
+                guard step == .pairing else { return }
+                // Not back yet is not the same as joined (#112 review,
+                // 2026-12-05): a join whose WiFi chip has to be reset takes two
+                // to five minutes before the setup network comes back, if it
+                // fails. The wait goes on, and Retry stays.
+                detail = rejoinDeclined
+                    ? "This phone didn't join the radar's setup network, so it can't ask the radar how its join went. Still waiting; Retry asks again."
+                    : "The radar's setup network isn't back yet: it may still be trying \(ssid.isEmpty ? "your WiFi" : ssid), which can take up to about five minutes if it has to reset its WiFi. Still waiting; this phone looks again in a minute or two, or Retry if its screen says it couldn't join."
+                return
+            }
+            answer = w
+        }
+        guard let h = answer else { return }
         if let j = h.join, j.state == "failed" {
-            work?.cancel()
-            work = nil
+            // The owner's Retry stops the wait; the wait's own check is the
+            // wait, which ends when it finds the step changed.
+            if automatic == nil {
+                work?.cancel()
+                work = nil
+            }
             stillWaiting = false
             psk = ""
             wifiProblem = j.message ?? "The radar couldn't join that network."
@@ -902,6 +1040,8 @@ final class RadarSetup: ObservableObject {
             await scan()
             return
         }
+        leaveSetupNetwork()
+        guard step == .pairing else { return }
         detail = h.join?.state == "joining" ? "The radar is still joining. Waiting…" : "Still waiting for the radar to come online…"
     }
 
@@ -942,6 +1082,9 @@ final class RadarSetup: ObservableObject {
             for host in candidates {
                 if let h = try? await hello("\(scheme)://\(host)", timeout: 3), h.unit == unit, !Task.isCancelled {
                     pairing?.setHost(host, unit: unit ?? "")
+                    // for the Done step's "Choose a password" (#142): only
+                    // over the session pinned to the radar's certificate
+                    if link?.fingerprint != nil { radarAddress = "\(scheme)://\(host)" }
                     if APIConfig.baseURL == APIConfig.defaultBaseURL { APIConfig.baseURL = "http://\(host)" }
                     Endpoint.shared.invalidate()
                     detail = ""
@@ -955,6 +1098,53 @@ final class RadarSetup: ObservableObject {
         // Paired anyway: alerts work. The radar view can be pointed at it later.
         step = .done
         detail = "Paired, but your phone couldn't find the radar on this WiFi yet. Alerts will still come; the radar view finds it next time it's on the same network."
+    }
+
+    /// The setup page's password (#142, 2026-12-13). The claim made one
+    /// that only this phone's Keychain holds, and the radar's setup web page
+    /// is locked behind it: the owner could never sign in there. "Choose a
+    /// password" signs in with the kept one and changes it to the owner's,
+    /// which is then kept in its place.
+    ///
+    /// Only to the very radar it was kept for, as resumeClaimed: the kept
+    /// password is read only for the certificate this setup's session is
+    /// pinned to, and sent only to the address where that radar answered by
+    /// its own id (radarAddress), over that session. A radar with no
+    /// certificate keeps none to read, and is not offered this.
+    nonisolated static let passwordLength = 8...128
+    nonisolated static let keptPasswordRefused = "The radar didn't accept the password this phone kept for it, so this phone has forgotten it. Set one on the radar's own screen: Device setup › Admin password."
+
+    func choosePassword(_ new: String) async {
+        guard let l = link, let f = l.fingerprint, let u = unit, let at = radarAddress, !passwordBusy else { return }
+        passwordProblem = nil
+        passwordChanged = false
+        // Counted as the radar counts it, in code points (#142 review,
+        // 2026-12-13): Swift's count is graphemes, so an emoji sequence
+        // could pass here and be refused there as "weak".
+        guard Self.passwordLength.contains(new.unicodeScalars.count) else {
+            passwordProblem = "Use 8 to 128 characters."
+            return
+        }
+        guard let kept = AdminPassword.load(unit: u, certificate: f) else {
+            passwordProblem = "This phone doesn't have the radar's password any more. Set one on the radar's own screen: Device setup › Admin password."
+            return
+        }
+        passwordBusy = true
+        defer { passwordBusy = false }
+        do {
+            struct Signed: Decodable { let token: String }
+            let r: Signed = try await api("POST", "login", ["password": kept], at: at)
+            token = r.token
+            _ = try await apiRaw("POST", "password", ["currentPassword": kept, "newPassword": new], at: at)
+            AdminPassword.save(new, unit: u, certificate: l.fingerprint)
+            passwordChanged = true
+        } catch let e as Failure where e.code == "bad_password" {
+            // changed on the radar since: the kept one is no use to anyone
+            AdminPassword.forget(unit: u)
+            passwordProblem = Self.keptPasswordRefused
+        } catch {
+            passwordProblem = "The radar didn't take it: \(error.localizedDescription)"
+        }
     }
 
     private func fail(_ why: String) {
@@ -1041,9 +1231,11 @@ final class RadarSetup: ObservableObject {
         var errorDescription: String? { message }
     }
 
+    /// `at` is where the radar answers when not at the link's own address:
+    /// the home network, once it has left its setup network (#142).
     @discardableResult
-    private func apiRaw(_ method: String, _ path: String, _ body: [String: Any]) async throws -> Data {
-        guard let l = link, let url = URL(string: l.base + "/setup/api/" + path) else { throw URLError(.badURL) }
+    private func apiRaw(_ method: String, _ path: String, _ body: [String: Any], at: String? = nil) async throws -> Data {
+        guard let l = link, let url = URL(string: (at ?? l.base) + "/setup/api/" + path) else { throw URLError(.badURL) }
         // A WiFi scan takes the radar up to about 50 s. Everything else takes
         // a few seconds; 30 at most, or a setup network that has gone (iOS
         // drops it when the app is put away) held each step a minute (#86).
@@ -1063,8 +1255,8 @@ final class RadarSetup: ObservableObject {
         return data
     }
 
-    private func api<T: Decodable>(_ method: String, _ path: String, _ body: [String: Any]) async throws -> T {
-        try JSONDecoder().decode(T.self, from: try await apiRaw(method, path, body))
+    private func api<T: Decodable>(_ method: String, _ path: String, _ body: [String: Any], at: String? = nil) async throws -> T {
+        try JSONDecoder().decode(T.self, from: try await apiRaw(method, path, body, at: at))
     }
 
     // MARK: - Helpers
@@ -1184,6 +1376,14 @@ enum AdminPassword {
         item[kSecValueData as String] = Data(password.utf8)
         item[kSecAttrGeneric as String] = Data((certificate ?? "").lowercased().utf8)
         SecItemAdd(item as CFDictionary, nil)
+    }
+
+    /// Drops the password kept for `unit` (#142, 2026-12-13), when the
+    /// radar no longer accepts it.
+    static func forget(unit: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                       kSecAttrService as String: service,
+                       kSecAttrAccount as String: unit] as CFDictionary)
     }
 
     /// The password kept for `unit`, only when it was kept for the radar

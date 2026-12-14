@@ -47,3 +47,21 @@ systemctl enable stratoscan-firstboot.service >/dev/null
 echo "== tidy"
 apt-get clean
 rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache
+
+echo "== the clock floor: this build's time, not the base image's"
+# #143, 2026-12-13: a new radar with no network and an RTC never set showed
+# "Monday 5 October" in December. systemd and timesyncd start the clock no
+# earlier than the mtime of /usr/lib/clock-epoch and of timesyncd's saved
+# time, and both still carried the base image's date (image/base.env). Both
+# are stamped last, so nothing in the build moves them after; build.sh
+# checks they are no older than the build's day. timesyncd's file is its
+# own user's, as timesyncd makes it, so it can keep it current itself.
+# Raspberry Pi OS's fake-hwclock, where the base has it, keeps a saved time
+# too, read forward-only at boot: brought to now as well.
+touch /usr/lib/clock-epoch
+install -d -m 0755 /var/lib/systemd/timesync
+touch /var/lib/systemd/timesync/clock
+if id systemd-timesync >/dev/null 2>&1; then
+  chown systemd-timesync:systemd-timesync /var/lib/systemd/timesync /var/lib/systemd/timesync/clock
+fi
+if [ -f /etc/fake-hwclock.data ]; then date -u '+%Y-%m-%d %H:%M:%S' > /etc/fake-hwclock.data; fi

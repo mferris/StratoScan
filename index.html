@@ -859,6 +859,13 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.2s ease;
+    /* Above the 'Not on your WiFi yet' row (#obWifi, 55), so the row can
+       never sit over the settings and take a tap meant for them (#141,
+       2026-12-13): it lay right over Device setup, a tap there opened the
+       small WiFi card instead, and the next tap landed on this backdrop and
+       closed Settings. Below the setup overlay (60) and the keyboard (70),
+       which open over Settings; #nightDim moved up to 59 to stay on top. */
+    z-index: 56;
   }
   #settingsBackdrop.show { opacity: 1; pointer-events: auto; }
 
@@ -901,8 +908,18 @@
     pointer-events: none;
     transition: opacity 0.2s ease, transform 0.2s ease;
     box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+    z-index: 57;   /* over its backdrop and #obWifi (#141, 2026-12-13) */
   }
   #settingsPanel.show { opacity: 1; transform: translate(-50%, -50%) scale(1); pointer-events: auto; }
+  /* The corner controls stay above Settings and its backdrop while it shows
+     (#141 review, 2026-12-13). Before the panel had a z-index their 5 put
+     them over it; at 5 under the new 56-57 the backdrop took their taps, so
+     the rewind button closed Settings instead of opening 'What was that?'.
+     Only while Settings shows, so they never rise over the start-up logo
+     (#splash, 50) or the WiFi row. #nightDim (59) still dims them. */
+  .stage:has(> #settingsPanel.show) > :is(#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #netPill) {
+    z-index: 58;
+  }
   /* The screen's heading. It used to be barely bigger than the setting names
      under it and ran straight into the first one, so it read as one more row
      (2026-10-04). Now clearly a heading, with a rule beneath it. */
@@ -1393,7 +1410,11 @@
      eats a touch. NOTE: the panel has no hardware backlight control
      (/sys/class/backlight is empty on this Pi), so this darkens pixels
      only -- the backlight stays lit. Good enough to stop the radar
-     glaring in a dark room; the real "off" is the screensaver service. */
+     glaring in a dark room; the real "off" is the screensaver service.
+     59 since the settings panel and its backdrop went to 56-57 and the
+     corner controls to 58 while it shows (#141, 2026-12-13), so it still
+     dims them all; the setup overlay (60) and the keyboard (70) stay
+     undimmed, as before. */
   #nightDim {
     position: absolute;
     inset: 0;
@@ -1401,7 +1422,7 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity 2.5s ease;
-    z-index: 50;
+    z-index: 59;
   }
   #nightDim.on { opacity: var(--night-dim, 0.55); }
 
@@ -4201,16 +4222,30 @@ function showWifiNudge(d) {
     d.addresses.some(a => a !== d.hotspot.address));
   const joining = !!(d && d.join && d.join.state === 'joining');
   const stuck = !!(d && d.claimed && d.hotspot && d.hotspot.active && !wifiJoin && !joining && !elsewhere);
-  if (!stuck || settingsPanelEl.classList.contains('show')) { el.classList.remove('show'); return; }
+  // Nor over Settings or a plane's details (#141, 2026-12-13): it lay over
+  // their lower rows and took taps meant for them.
+  if (!stuck || settingsPanelEl.classList.contains('show') ||
+      detailPanelEl.classList.contains('show')) { el.classList.remove('show'); return; }
   const j = d.join;
   el.innerHTML = 'Not on your WiFi yet: tap to choose a network' +
     (j && j.state === 'failed' ? `<div class="why">${esc(joinOutcome(j, ''))}</div>` : '');
   el.classList.add('show');
 }
 
+// Hidden whenever a panel opens over the map (#141, 2026-12-13): it was only
+// hidden on the next 5 s /onboard poll, and in the meantime it lay over the
+// Device setup row and took the tap.
+function hideWifiNudge() {
+  const el = document.getElementById('obWifi');
+  if (el) el.classList.remove('show');
+}
+
 document.getElementById('obWifi').addEventListener('pointerup', (e) => {
   e.stopPropagation();
   document.getElementById('obWifi').classList.remove('show');
+  // A tap that reaches the row while Settings is open was meant for
+  // Settings (#141, 2026-12-13): it must not swap the view under the finger.
+  if (settingsPanelEl.classList.contains('show')) return;
   settingsSection = 'device';
   deviceMsg = '';
   showSettingsPanel();
@@ -5643,6 +5678,7 @@ function findGhostAtStagePoint(x, y) {
 // an explicit statement of where it came from.
 function showGhostPanel(g) {
   hideSettingsPanel();
+  hideWifiNudge();     // not over the panel (#141, 2026-12-13)
   detailPanelHex = g.hex;
   const alt = g.alt === 'ground' ? 'On the ground' : formatAltitude(g.alt);
   const spd = typeof g.gs === 'number' ? Math.round(g.gs) + ' kt' : '—';
@@ -7189,6 +7225,12 @@ const detailBackdropEl = document.getElementById('detailBackdrop');
 const gearBtnEl = document.getElementById('gearBtn');
 const settingsPanelEl = document.getElementById('settingsPanel');
 const settingsBackdropEl = document.getElementById('settingsBackdrop');
+// When Settings last opened or changed view under a tap (#141, 2026-12-13).
+// A view change can leave backdrop where the finger just was (a shorter view,
+// a smaller card), and a quick second tap there closed Settings outright; a
+// backdrop tap within SETTINGS_VIEW_TAP_GRACE_MS of a change is ignored.
+let settingsViewChangedAt = 0;
+const SETTINGS_VIEW_TAP_GRACE_MS = 400;
 let toastTimer = null;
 let detailDismissTimer = null;
 
@@ -7209,6 +7251,7 @@ let detailPanelHex = null; // guards against a photo fetch resolving after the p
 
 function showDetailPanel(p, isAlert = false, alertLabel = 'WITHIN 2 MILES', alertGlyph = '\u26a0') {
   hideSettingsPanel(); // mutually exclusive -- see showSettingsPanel
+  hideWifiNudge();     // not over the panel either (#141, 2026-12-13)
   detailPanelHex = p.hex;
   const speedTxt = p.speed === null ? '—' : Math.round(p.speed) + ' kt';
   const altTxt = formatAltitude(p.alt);
@@ -8121,6 +8164,8 @@ function renderRewind() {
 
 function showRewindPanel() {
   hideDetailPanel();
+  hideWifiNudge();     // not over the panel (#141, 2026-12-13)
+  settingsViewChangedAt = Date.now();
   settingsSection = 'rewind';
   rewindRows = null;
   rewindSelected = null;
@@ -8703,6 +8748,11 @@ window.addEventListener('pagehide', carryLocationOffer);
 reloadHold = locationQuestionShown;
 // ---- end of the airport question
 
+// Said wherever the screen sends the owner to the setup page (#142,
+// 2026-12-13): that page asks for the admin password, which an owner who set
+// up with the phone app has never seen; the Admin password row sets one.
+const SETUP_PAGE_SIGN_IN = ' (sign in with the admin password set below)';
+
 function renderDeviceSetup() {
   const msg = deviceMsg
     ? `<div class="sp-sub" style="padding:8px 0;color:var(--text)">${esc(deviceMsg)}</div>` : '';
@@ -8894,7 +8944,12 @@ function renderDeviceSetup() {
   const airNow = d.airport
     ? d.airport.code
     : 'Not set';
-  const pwNow = d.claimed ? 'Set' : 'Not set — anyone nearby can set it';
+  // Where the password came from (#142, 2026-12-13): the phone app makes
+  // up one nobody sees, so the setup page stays shut to its owner until
+  // one is chosen here, which needs no old one.
+  const pwNow = !d.claimed ? 'Not set — anyone nearby can set it'
+    : d.passwordSource === 'app' ? 'Made by the phone app. Tap to choose your own, for the setup page'
+    : 'Set. Tap to change';
   const hs2 = d.hotspot || {};
   const hsNow = hs2.active
     ? `On — join ${hs2.ssid}, then open http://${hs2.address || '10.42.0.1'}/setup`
@@ -8941,8 +8996,8 @@ function renderDeviceSetup() {
     ${fleetState && fleetState.available !== false ? `
     <div class="sp-stat"><div><div class="sp-label">Fleet</div>
       <div class="sp-sub">${fleetState.fleet
-        ? `In "${esc(fleetState.fleet.name || '')}": its administrator sees this radar's health and visit counts, never its location. Leave on the setup page.`
-        : 'Not in a fleet. Join one with an invite code on the setup page.'}</div></div></div>` : ''}
+        ? `In "${esc(fleetState.fleet.name || '')}": its administrator sees this radar's health and visit counts, never its location. Leave on the setup page${SETUP_PAGE_SIGN_IN}.`
+        : `Not in a fleet. Join one with an invite code on the setup page${SETUP_PAGE_SIGN_IN}.`}</div></div></div>` : ''}
     <div class="sp-menu-row" data-act="set-password"><div><div class="sp-label">Admin password</div>
       <div class="sp-sub">${esc(pwNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
     ${screenChangesRow(d)}
@@ -9199,12 +9254,20 @@ async function handleDeviceTap(row) {
     // One prompt, for the new password only (#112, 2026-12-05).
     const pw = await openKeyboard('NEW ADMIN PASSWORD  (8+ characters)', '', { secret: true });
     if (pw === null) return;
+    const wasApp = !firstSetup && deviceStatus && deviceStatus.passwordSource === 'app';
     deviceBusy = true; renderSettingsPanel();
     try {
       const done = await deviceApi('/onboard/password', { method: 'POST',
         body: JSON.stringify(asked ? { password: pw, healthReports: firstHealth } : { password: pw }) });
       const hs = done && done.result && done.result.health;
-      deviceMsg = 'Password set. Setup is complete.' + (asked && hs && hs.saved === false
+      // On a radar already set up, say what it is for (#142): the setup
+      // page's sign-in, which is the only place it is asked.
+      // 2026-12-13 (#142): replacing the app's own password signs every
+      // session out and the phone's kept copy stops working, so say the
+      // app will ask for the new one rather than let it fail unexplained.
+      deviceMsg = (firstSetup ? 'Password set. Setup is complete.'
+        : 'Password set. Use it to sign in to the setup page.'
+          + (wasApp ? ' The phone app will ask for it too.' : '')) + (asked && hs && hs.saved === false
         ? ' Health reports couldn\u2019t be saved; check them in Device setup.' : '');
       deviceView = null;
       await loadDeviceStatus();
@@ -9545,6 +9608,10 @@ function showSettingsPanel() {
   // like the gear "kept bringing up the same plane details". The gear's own
   // stopPropagation meant the stage handler never got to close it either.
   hideDetailPanel();
+  // The WiFi row is not drawn over Settings (#141, 2026-12-13); showWifiNudge
+  // leaves it hidden while the panel shows.
+  hideWifiNudge();
+  settingsViewChangedAt = Date.now();
   settingsSection = null; // always open at the top level
   deviceView = null; deviceMsg = ''; deviceBusy = false;
   statsView = null;
@@ -9710,6 +9777,7 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
 
   // moved too far -> that was a scroll, not a choice
   if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > PANEL_DRAG_SLOP_PX) return;
+  settingsViewChangedAt = Date.now();   // a real tap: the view may change (#141)
 
   if (e.target.closest('.sp-back')) {
     if (settingsSection === 'device' && deviceView) {
@@ -10155,6 +10223,9 @@ stage.addEventListener('pointerup', (e) => {
     return;
   }
   if (settingsPanelEl.classList.contains('show')) {
+    // Not a backdrop tap straight after the view changed (#141, 2026-12-13).
+    if (e.target === settingsBackdropEl &&
+        Date.now() - settingsViewChangedAt < SETTINGS_VIEW_TAP_GRACE_MS) return;
     hideSettingsPanel(); // any tap outside a row (see settingsPanelEl's own listener above) just dismisses it
     return;
   }

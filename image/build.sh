@@ -11,6 +11,10 @@
 . "$(dirname "$0")/lib.sh"
 REPO=$(cd "$HERE/.." && pwd)
 VERSION=${VERSION:-$(date -u +%Y.%m.%d)}
+# The day this build began (UTC), for the clock-floor check below (#143):
+# taken before anything is stamped, so a build that runs past midnight
+# still passes.
+BUILD_DAY=$(date -u +%Y%m%d)
 OUT=${OUT:-$REPO/image-out}
 # The control arc (Retro or Kitten with Dials, roadmap 5.1): every unit built
 # from this image has one (2026-11-21), so the image turns it on, by writing
@@ -110,7 +114,10 @@ for f in /usr/bin/readsb /usr/local/share/tar1090/git/.stratoscan-commit /var/ww
          /etc/cloud/cloud-init.disabled /etc/polkit-1/rules.d/05-stratoscan.rules \
          /etc/stratoscan/filter.nft /etc/systemd/system/stratoscan-filter.service \
          /etc/systemd/system/multi-user.target.wants/stratoscan-filter.service \
-         /usr/local/share/tar1090/git/.stratoscan-db-commit; do must "$f"; done
+         /usr/local/share/tar1090/git/.stratoscan-db-commit \
+         /opt/stratoscan/clock-floor.py /etc/systemd/system/stratoscan-clock-floor.service \
+         /etc/systemd/system/timers.target.wants/stratoscan-clock-floor.timer \
+         /etc/systemd/system/multi-user.target.wants/stratoscan-clock-floor-stop.service; do must "$f"; done
 for f in /var/lib/stratoscan-relay/unit.key /var/lib/stratoscan-setup/setup.json \
          /var/lib/stratoscan-setup/hotspot-psk /var/lib/tailscale/tailscaled.state \
          /var/lib/stratoscan-setupd/hotspot-psk /var/lib/stratoscan-setupd/readsb.default.orig \
@@ -226,6 +233,19 @@ SIGNERS_IN_IMAGE=$(cat "$WORK/signers.fingerprints")
 if [ -n "$BUILD_SERIAL" ]; then
   grep -q "\"serial\": $BUILD_SERIAL[,}]" "$MNT/var/lib/stratoscan-ota/installed.json" 2>/dev/null \
     || { echo "  the release floor (serial $BUILD_SERIAL) is not recorded"; fail=1; }
+fi
+# The clock floor (#143, 2026-12-13): a new radar with no network starts its
+# clock no earlier than these files' mtimes, which came from the base image
+# (a December radar said "Monday 5 October"). customize.sh stamps them with
+# the build time; neither may be older than the day this build began, and
+# timesyncd's is its own user's wherever the image has that user.
+for f in /usr/lib/clock-epoch /var/lib/systemd/timesync/clock; do
+  day=$(date -u -r "$MNT$f" +%Y%m%d 2>/dev/null || echo 0)
+  [ "$day" -ge "$BUILD_DAY" ] || { echo "  clock floor: $f is from $day, older than this build ($BUILD_DAY)"; fail=1; }
+done
+if chroot "$MNT" id systemd-timesync >/dev/null 2>&1; then
+  [ "$(chroot "$MNT" stat -c %U /var/lib/systemd/timesync/clock 2>/dev/null)" = systemd-timesync ] \
+    || { echo "  clock floor: timesyncd's saved time is not systemd-timesync's"; fail=1; }
 fi
 [ "$fail" = 0 ] || { echo "IMAGE CHECKS FAILED"; exit 1; }
 echo "  all checks passed"

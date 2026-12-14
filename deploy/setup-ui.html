@@ -94,6 +94,11 @@
   <label id="pwLabel">Password</label>
   <input id="password" type="password" autocomplete="current-password">
   <button id="authBtn">Continue</button>
+  <!-- Signing in only (#142, 2026-12-13): the StratoScan app sets up with a
+       password it makes up and keeps, so its owner has none to type here.
+       The radar's screen sets a new one without the old one. -->
+  <p class="note hide" id="pwHint">Set up with the StratoScan app, or forgot the password? Choose a new
+     one on the radar's screen: Settings &rsaquo; Device setup &rsaquo; Admin password.</p>
   <div class="msg" id="authMsg"></div>
 </div>
 
@@ -439,6 +444,7 @@ async function boot() {
     if (h.claimed) {
       $('authTitle').textContent = 'Sign in';
       $('pwLabel').textContent = 'Password';
+      $('pwHint').classList.remove('hide');     // #142
     } else {
       $('authTitle').textContent = 'Set up this device';
       $('claimBits').classList.remove('hide');
@@ -680,7 +686,7 @@ $('joinBtn').onclick = async () => {
   }
   try {
     // A join usually takes the radar under a minute (it waits up to 30 s
-    // for the router). No answer by 90 s means it is most likely on the new
+    // for an address and 30 s more for the router, #139, 2026-12-13). No answer by 90 s means it is most likely on the new
     // network, where this page cannot hear it, and it keeps that network
     // only if someone confirms from there within three minutes of the join
     // working (#112, 2026-12-05: of it starting, before) -- so say how.

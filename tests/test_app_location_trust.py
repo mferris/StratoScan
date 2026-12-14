@@ -210,9 +210,25 @@ rs = SWIFT["ios/StratoScan/Setup/RadarSetup.swift"]
 # was claimed (#112 review, 2026-12-05): the link's certificate is whatever
 # the link's maker chose, and the unit id anyone on the LAN can read.
 resume = body(rs, "private func resumeClaimed(")
-check(readers == ["ios/StratoScan/Setup/RadarSetup.swift"] and rs.count("AdminPassword.load(") == 1
-      and "AdminPassword.load(" in resume,
-      "the radar's admin password is read in one place only, resuming a setup: %s" % readers)
+# And a second since #142 (2026-12-13): the Done step's "Choose a password"
+# signs in with it to change it. Under the same rules: only for the
+# certificate this setup's session is pinned to, and only to the address
+# where that radar answered by its own id on the home network, which find()
+# keeps only when there is a certificate.
+choose = body(rs, "func choosePassword(")
+check(readers == ["ios/StratoScan/Setup/RadarSetup.swift"] and rs.count("AdminPassword.load(") == 2
+      and "AdminPassword.load(" in resume and "AdminPassword.load(" in choose,
+      "the radar's admin password is read in two places only, resuming a setup and choosing a new one: %s" % readers)
+check(re.search(r"guard let l = link, let f = l\.fingerprint, let u = unit, let at = radarAddress", choose) is not None
+      and "AdminPassword.load(unit: u, certificate: f)" in choose
+      and choose.count("kept") == 4
+      and 'api("POST", "login", ["password": kept], at: at)' in choose
+      and 'apiRaw("POST", "password", ["currentPassword": kept, "newPassword": new], at: at)' in choose,
+      "   choosing one reads it only for the pinned certificate, and sends it only to that radar's sign-in and password change")
+fnd = body(rs, "private func find()")
+check('if link?.fingerprint != nil { radarAddress = "\\(scheme)://\\(host)" }' in fnd
+      and fnd.index("h.unit == unit") < fnd.index("radarAddress =") and rs.count("radarAddress = \"") == 1,
+      "   and that address is one where the radar answered by its id, over the pinned session")
 check(re.search(r"guard let f = l\.fingerprint, let u = first\.unit,\s+let saved = AdminPassword\.load\(unit: u, certificate: f\)", resume) is not None
       and resume.count("saved") == 2 and 'api("POST", "login", ["password": saved])' in resume,
       "and is sent only to the radar's own sign-in, over a pinned session, never in the clear, "

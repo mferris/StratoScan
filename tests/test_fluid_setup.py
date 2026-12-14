@@ -121,8 +121,45 @@ start = clock.t
 check(d.gateway_answers() == (False, "wifi_gateway_unreachable"), "30 s of silence: the router did not answer")
 check(d.GATEWAY_WAIT_S <= clock.t - start <= d.GATEWAY_WAIT_S + 15 and d.GATEWAY_WAIT_S == 30,
       "after waiting about 30 s, not one ping (%.0f s)" % (clock.t - start))
-gw_world([True], addr=b"")
-check(d.gateway_answers() == (False, "wifi_no_ip"), "no address within 10 s: wifi_no_ip")
+_, clock = gw_world([True], addr=b"")
+start = clock.t
+check(d.gateway_answers() == (False, "wifi_no_ip"), "no address within 30 s: wifi_no_ip")
+check(d.GATEWAY_ADDR_WAIT_S == 30 and 30 <= clock.t - start <= 45,
+      "   after waiting about 30 s for DHCP, not 10 (#139) (%.0f s)" % (clock.t - start))
+
+
+def slow_fields(addr_after, gw_after, pings=()):
+    """A router whose DHCP gives the address `addr_after` s into the wait,
+    and the gateway `gw_after` s after that (#139)."""
+    seen, clock = gw_world(pings)
+    inner, t0 = d.run, clock.t
+    marks = {}
+
+    def run(argv, timeout=30, check=False, input_bytes=None):
+        if argv[0] == N and "IP4.ADDRESS" in argv:
+            clock.t += 0.1
+            if clock.t - t0 < addr_after:
+                return done(argv, out=b"IP4.ADDRESS[1]:\n")
+            marks.setdefault("addr", clock.t)
+            return done(argv, out=b"IP4.ADDRESS[1]:192.168.1.23/24\n")
+        if argv[0] == N and "IP4.GATEWAY" in argv:
+            clock.t += 0.1
+            if "addr" not in marks or clock.t - marks["addr"] < gw_after:
+                return done(argv, out=b"IP4.GATEWAY:\n")
+            marks.setdefault("gw", clock.t)
+            return done(argv, out=b"IP4.GATEWAY:192.168.1.23\n")
+        return inner(argv, timeout=timeout, check=check, input_bytes=input_bytes)
+    d.run = run
+    return seen, clock, marks
+
+
+slow_fields(25, 25, pings=[True])
+check(d.gateway_answers() == (True, None),
+      "address at 25 s and gateway 25 s after it: each field has its own 30 s, so the join stands (#139)")
+_, clock, marks = slow_fields(25, 0)
+check(d.gateway_answers() == (False, "wifi_gateway_unreachable") and clock.t - marks["gw"] >= d.GATEWAY_WAIT_S,
+      "a slow address does not shorten the router's wait: its 30 s start once the gateway is known (#139) (%.0f s)"
+      % (clock.t - marks["gw"]))
 gw_world([True], gw=b"IP4.GATEWAY:\n")
 check(d.gateway_answers() == (False, "wifi_no_gateway"), "no gateway: wifi_no_gateway")
 seen, _ = gw_world([True])
@@ -212,7 +249,9 @@ r, code = join("Home", "hunter22")
 rec = json.loads(pathlib.Path(d.PENDING).read_text())
 check(code is None and r["state"] == "awaiting_confirm" and rec["deadline"] >= before + d.CONFIRM_WINDOW_S - 1,
       "without confirm, the browser's three minutes start when the join has worked")
-check(not [a for a in w.argvs if "connection.autoconnect" in a and "yes" in a], "and nothing is promoted yet")
+# Side by side: the candidate's add has a "yes" of its own (ipv6.may-fail, #139).
+check(not [a for a in w.argvs if any(a[i:i + 2] == ["connection.autoconnect", "yes"] for i in range(len(a)))],
+      "and nothing is promoted yet")
 os.unlink(d.PENDING)
 
 w = World(up=["timeout"])
@@ -228,6 +267,41 @@ check(code == "wifi_psk_required", "no password on a network that needs one says
 w = World(up=[4], up_err=b"Error: Connection activation failed: Secrets were required, but not provided.")
 r, code = join("Home", "hunter22", confirm=True)
 check(code == "wifi_auth_failed", "a password that was refused is still wifi_auth_failed")
+
+# NetworkManager's own "no address" (#139, 2026-12-13): with ipv4.may-fail no,
+# a DHCP that never answers fails `connection up` with this text.
+w = World(up=[4], up_err=b"Error: Connection activation failed: IP configuration could not be reserved "
+                         b"(no available address, timeout, etc.).")
+r, code = join("Home", "hunter22", confirm=True)
+check(code == "wifi_no_ip" and w.hotspots == 1, "NetworkManager's IP configuration failure is wifi_no_ip, and rolls back")
+check(d._up_failure("error: connection activation failed: dhcp timeout", "hunter22") == "wifi_no_ip",
+      "   so is a DHCP failure, whatever the case of the words")
+check(d._up_failure("error: connection activation failed: secrets were required, but not provided", "x") == "wifi_auth_failed"
+      and d._up_failure("error: connection activation failed: secrets were required, but not provided", "") == "wifi_psk_required",
+      "   and a refused password is still a password problem, not wifi_no_ip")
+check(d._up_failure("error: connection activation failed: something else", "x") == "wifi_failed",
+      "   anything else is still wifi_failed")
+
+w = World()
+join("Home", "hunter22", confirm=True)
+adds = [a for a in w.argvs if a[1:3] == ["connection", "add"]]
+
+
+def has(argv, key, value):
+    return any(argv[i] == key and argv[i + 1] == value for i in range(len(argv) - 1))
+
+
+check(adds and all(has(a, "ipv4.may-fail", "no") and has(a, "ipv4.method", "auto")
+                   and has(a, "ipv4.dhcp-timeout", str(d.WIFI_DHCP_TIMEOUT_S))
+                   and has(a, "ipv6.method", "auto") and has(a, "ipv6.may-fail", "yes") for a in adds),
+      "the candidate needs IPv4, so `up` cannot report it up on IPv6 alone; IPv6 may fail (#139)")
+check(d.WIFI_DHCP_TIMEOUT_S < d.WIFI_UP_WAIT_S, "   DHCP gives up inside nmcli's wait, so NetworkManager says why")
+promote = [a for a in w.argvs if a[1:3] == ["connection", "modify"] and "connection.autoconnect" in a]
+# The strict settings are for the join only (#139, 2026-12-13): a saved
+# network reconnects on NetworkManager's defaults, as it always has.
+check(promote and has(promote[-1], "ipv4.may-fail", "yes") and has(promote[-1], "ipv4.dhcp-timeout", "0")
+      and not any(k.startswith("ipv6.") for k in promote[-1]),
+      "   promoting the profile puts NetworkManager's IPv4 defaults back, so reconnects are unchanged")
 
 w = World(gateway=[(False, "wifi_gateway_unreachable")])
 r, code = join("Home", "hunter22", confirm=True)

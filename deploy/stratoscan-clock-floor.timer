@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep the radar's saved time current, hourly (#143)
+
+[Timer]
+# Soon after boot as well as hourly: a radar that is only ever on for an
+# evening still moves its floor that evening. A touch is a metadata write.
+OnBootSec=10min
+OnUnitActiveSec=1h
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

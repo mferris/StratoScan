@@ -1,0 +1,21 @@
+[Unit]
+Description=StratoScan clock floor at shutdown (#143)
+Documentation=https://github.com/mferris/StratoScan
+# #143, 2026-12-13: the hourly timer can be up to an hour behind when the
+# radar is switched off properly, so the floor is moved once more on the way
+# down. Nothing runs at start; ExecStop runs when this stops at shutdown.
+# After local-fs.target, so it stops before /var is unmounted.
+DefaultDependencies=no
+After=local-fs.target time-set.target
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+LogLevelMax=notice
+ExecStart=/bin/true
+ExecStop=/usr/bin/python3 /opt/stratoscan/clock-floor.py
+
+[Install]
+WantedBy=multi-user.target
