@@ -1839,20 +1839,94 @@ def v_query(v):
     return q
 
 
-def geocode(query):
+# An apartment, unit or suite number (#146, 2026-12-17). Nominatim maps
+# buildings, not the flats inside them, and a query that names one often
+# finds nothing at all: an owner who typed their full address got no match.
+# So a search that finds nothing is asked once more without it.
+#
+# Only a unit that ends its part of the address (before a comma, or at the
+# end) is taken off, and only when it is a part of its own ("Apt 12, 1 Example
+# Street") or follows a house number and street ("1 Example Street Apt 12").
+# So "100 Building A Rd", "123 Unit 4 Rd" and "Rue de la Ste 5" keep their
+# words. The number must look like one (a digit, a letter and digits, "B-2",
+# or a single letter), so "Unity Rd", "Ste-Foy" and the "FL" of Florida are
+# left alone.
+UNIT_RE = re.compile(r"""
+    (?:^|(?<=\s))
+    (?:
+        \b(?:apt|apartment|unit|suite|ste|rm|room|floor|bldg|building|flat)\b\.?\s*\#?\s*
+      | \#\s*
+    )
+    (?:\d[\w-]*|[a-z]-?\d[\w-]*|[a-z])
+    \s*$
+""", re.I | re.X)
+# A house number, then at least one word of street.
+HOUSE_STREET_RE = re.compile(r"^\d+[a-z]?(?:-\d+)?\s+\S")
+# "#" and digits after these is a road's number, not a unit: "1 Hwy #54".
+ROAD_NUMBER_WORDS = {"hwy", "highway", "route", "rte", "sr"}
+
+
+def _unit_off(part):
+    """One comma-separated part without its trailing unit number: "" when the
+    part was only that, the part itself when it has none to take off."""
+    while True:
+        m = UNIT_RE.search(part)
+        if not m:
+            return part
+        before = part[:m.start()].strip()
+        if not before:
+            return ""
+        if not HOUSE_STREET_RE.match(before):
+            return part
+        if m.group(0).lstrip().startswith("#") and before.split()[-1].lower() in ROAD_NUMBER_WORDS:
+            return part
+        part = before
+
+
+def strip_unit(q):
+    """The query without its apartment, unit or suite number, or None if it
+    has none (or nothing worth asking is left)."""
+    parts = [" ".join(p.split()) for p in q.split(",")]
+    kept = [_unit_off(p) for p in parts]
+    if kept == parts:
+        return None
+    s = ", ".join(p for p in kept if p)
+    return s if len(s) >= 3 else None
+
+
+# The whole lookup, a retry included, is kept to about 25 s, inside
+# setup-server's 30 s wait for setupd (#86), so a slow first answer leaves no
+# time for a second. Only about: urlopen's timeout limits each connect and
+# each read, not the whole request, and not the DNS lookup. A lookup that
+# runs past 30 s still comes back to the screen as "timed out".
+GEOCODE_BUDGET_S = 25
+GEOCODE_TIMEOUT_S = 20
+
+
+def _nominatim(q, timeout):
+    """Nominatim's rows for one query. A failure says which kind it was, so
+    the screen can say "timed out" or "no internet" rather than one line for
+    all (#146)."""
     import json as _json
+    import urllib.error
     import urllib.parse
     import urllib.request
-    q = v_query(query)
     url = NOMINATIM + "?" + urllib.parse.urlencode({
         "q": q, "format": "jsonv2", "limit": "6", "addressdetails": "1",
     })
     req = urllib.request.Request(url, headers={"User-Agent": GEOCODE_UA})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             # Cap the read: this is untrusted remote input parsed as root.
             raw = r.read(400_000)
+    except urllib.error.HTTPError as e:
+        # It answered, and said no (most often 429, too many lookups).
+        raise Err("geocode_refused", "HTTP %d" % e.code)
     except Exception as e:
+        # socket.timeout is TimeoutError only from Python 3.10, so both.
+        slow = (TimeoutError, socket.timeout)
+        if isinstance(e, slow) or isinstance(getattr(e, "reason", None), slow):
+            raise Err("geocode_timeout", type(e).__name__)
         raise Err("geocode_unreachable", type(e).__name__)
     try:
         rows = _json.loads(raw.decode("utf-8", "replace"))
@@ -1875,7 +1949,32 @@ def geocode(query):
             "lat": round(lat, 6), "lon": round(lon, 6),
             "country": cc,
         })
-    return {"results": out, "query": q}
+    return out
+
+
+def geocode(query):
+    q = v_query(query)
+    started = time.monotonic()
+    out = _nominatim(q, GEOCODE_TIMEOUT_S)
+    reply = {"results": out, "query": q}
+    shorter = None if out else strip_unit(q)
+    if shorter:
+        left = GEOCODE_BUDGET_S - (time.monotonic() - started)
+        if left >= 3:
+            # Nominatim asks for no more than one lookup a second.
+            time.sleep(max(0.0, 1.0 - (time.monotonic() - started)))
+            try:
+                out = _nominatim(shorter, min(GEOCODE_TIMEOUT_S, left - 1))
+            except Err:
+                # It answered the first time, so "nothing found" is still the
+                # truer thing to say than a failure of the second ask. The
+                # first reply goes back as it was: no withoutUnit, since the
+                # search without the unit never got an answer.
+                return reply
+            # Said, so the screen can tell the owner the match is for the
+            # building, not the flat.
+            reply = {"results": out, "query": q, "withoutUnit": shorter}
+    return reply
 
 
 
@@ -3252,7 +3351,7 @@ MUTATING = {"wifi_connect", "wifi_confirm", "wifi_rollback", "hotspot_start",
             "hotspot_stop", "wifi_retry_saved", "wifi_reset", "set_location", "set_airport",
             "tailscale_up",
             # Only the two that change state. get_locale, list_timezones and
-            # geocode are reads, and geocode in particular does up to 20s of
+            # geocode are reads, and geocode in particular does up to 25s of
             # network I/O -- holding the state lock across that would block
             # WiFi operations behind an address lookup.
             "set_timezone", "set_wifi_country", "ota_apply",

@@ -336,7 +336,11 @@ def unreachable(query):
 d.geocode = unreachable
 code, _ = page("GET", "/setup/api/geocode?q=1+Example+Street")
 check(code == 502, "(a failed address lookup, so the request is logged)")
-code, _ = panel("GET", "/onboard/geocode?q=1+Example+Street")
+code, body = panel("GET", "/onboard/geocode?q=1+Example+Street")
+# The screen is told which way it failed, to say so (#146, 2026-12-17).
+check(code == 502 and body.get("error", {}).get("code") == "geocode_unreachable"
+      and body["error"].get("message") == ss.FRIENDLY["geocode_unreachable"],
+      "the screen's failed lookup carries its code and its words")
 d.geocode = real_geocode
 page("POST", "/setup/api/location", {"lat": LAT, "lon": LON, "address": ADDRESS + "\x07"})
 text = "\n".join(logs) + stderr.getvalue()

@@ -1304,6 +1304,11 @@ FRIENDLY = {
     "unknown_airport": "That airport is not in the built-in list.",
     "geocode_unreachable": "Could not reach the address lookup service. Check the WiFi step, or enter coordinates instead.",
     "geocode_bad_reply": "The address lookup service returned something unusable.",
+    # Said apart from "unreachable" (#146, 2026-12-17): a lookup over weak
+    # WiFi that ran out of time, and one the service turned away, each have
+    # their own way forward.
+    "geocode_timeout": "The address lookup timed out. The radar's WiFi may be weak: try again, or enter coordinates instead.",
+    "geocode_refused": "The address lookup service is busy and turned the search away. Wait a minute and try again, or enter coordinates instead.",
     "bad_query": "Type at least three characters of an address.",
     "ota_busy": "An update is already running.",
     "readsb_did_not_recover": "The receiver did not restart, so the previous location was restored.",
@@ -2278,7 +2283,9 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             q = (parse_qs(urlparse(self.path).query).get("q") or [""])[0]
             r = call_setupd("geocode", {"query": q}, timeout=30)     # as the setup page's (#86)
             if not r.get("ok"):
-                return self._json(502, {"error": {"message": FRIENDLY.get(
+                # The code goes too, so the screen can tell a timeout from no
+                # internet (#146, 2026-12-17).
+                return self._json(502, {"error": {"code": r.get("code", "failed"), "message": FRIENDLY.get(
                     r.get("code"), "Address lookup failed.")}})
             return self._json(200, r["result"])
         if p == "/onboard/locale":

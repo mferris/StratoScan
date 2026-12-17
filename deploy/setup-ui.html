@@ -1211,7 +1211,8 @@ $('addrBtn').onclick = async () => {
   try {
     const r = await api('geocode?q=' + encodeURIComponent(q));
     const sel = $('addrSel'); sel.textContent = '';
-    if (!r.results.length) { show($('locMsg'), 'err', 'No match. Try adding the town and country.'); }
+    // setupd has already tried again without an apartment number (#146).
+    if (!r.results.length) { show($('locMsg'), 'err', 'No match. Try just the street and town, with no apartment or unit number, or enter coordinates instead.'); }
     r.results.forEach((m, i) => {
       const o = document.createElement('option');
       o.value = String(i); o.textContent = m.label;
@@ -1227,7 +1228,9 @@ $('addrBtn').onclick = async () => {
       $('latHemi').value = addrPicked.lat < 0 ? 'S' : 'N';
       $('lon').value = Math.abs(addrPicked.lon).toFixed(5);
       $('lonHemi').value = addrPicked.lon < 0 ? 'W' : 'E';
-      show($('locMsg'), 'ok', `Will use ${addrPicked.lat.toFixed(5)}, ${addrPicked.lon.toFixed(5)}`);
+      // A match found only without the unit number is the building (#146).
+      show($('locMsg'), 'ok', `Will use ${addrPicked.lat.toFixed(5)}, ${addrPicked.lon.toFixed(5)}` +
+        (r.withoutUnit ? ' (found without the apartment or unit number, so this is the building)' : ''));
     };
     if (r.results.length) { sel.value = '0'; sel.onchange(); }
   } catch (e) { show($('locMsg'), 'err', e.message); }

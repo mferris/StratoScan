@@ -8873,8 +8873,18 @@ function renderDeviceSetup() {
              <div class="sp-sub">${m.lat.toFixed(4)}, ${m.lon.toFixed(4)} · ${esc(m.country || '')}</div></div>
         <div class="sp-chevron">&#8250;</div>
       </div>`).join('')
-      || '<div class="sp-sub" style="padding:10px 0">Nothing found.</div>';
-    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Pick your address</div>${busy}${msg}${list}`;
+      || (deviceMsg || deviceBusy ? '' : '<div class="sp-sub" style="padding:10px 0">Nothing found.</div>');
+    // A search that found nothing or failed stays here, said in the amber of
+    // a failed WiFi join, with both ways forward (#146, 2026-12-17). It used
+    // to drop back to the menu with one line that was easy to miss.
+    const addrMsg = deviceMsg
+      ? `<div class="sp-sub" data-addrmsg style="padding:8px 0;color:${addrRows.length ? 'var(--text)' : '#e3b341'}">${esc(deviceMsg)}</div>` : '';
+    const ways = deviceBusy ? '' : `
+      <div class="sp-menu-row" data-act="addr-again"><div><div class="sp-label">Search again</div>
+        <div class="sp-sub">Opens with what you typed</div></div><div class="sp-chevron">&#8250;</div></div>
+      <div class="sp-menu-row" data-act="set-location"><div><div class="sp-label">…or enter coordinates</div>
+        <div class="sp-sub">Latitude and longitude, typed in</div></div><div class="sp-chevron">&#8250;</div></div>`;
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Pick your address</div>${busy}${addrMsg}${list}${ways}`;
   }
   // While a question about the home airport is unanswered, Device setup
   // opens on it; once answered, dropped or out of date, on the menu (#107).
@@ -9262,7 +9272,29 @@ async function afterLocationChange(r) {
   }
   setLocationOffer(airportOfferFrom(r));
   deviceView = locationOffer ? 'locationOffer' : null;
+  addrQuery = '';   // the location is set, by address or by coordinates (#146)
   await loadDeviceStatus();
+}
+
+// The address last typed for a search, so "Search again" can open with it
+// (#146, 2026-12-17). Held on this page only, never stored, and dropped once
+// the location is set, or the address view or Settings is left.
+let addrQuery = '';
+
+// What a failed address search says: which way it failed, and what to do
+// next (#146). A timeout and no internet look the same to the owner otherwise.
+function addressLookupFailed(e) {
+  const code = e && e.code;
+  if (code === 'timeout' || code === 'geocode_timeout') {
+    return "The address lookup timed out. The radar's WiFi may be weak: try again, or enter coordinates instead.";
+  }
+  if (code === 'geocode_unreachable') {
+    return 'No internet: the radar could not reach the address lookup service. Check its WiFi, or enter coordinates instead.';
+  }
+  // The radar's own words for the rest (turned away, a bad reply) already
+  // say what to do next; wrapping them in a second "try again" said it twice.
+  if (typeof code === 'string' && code.startsWith('geocode_') && e.message) return e.message;
+  return `The address lookup did not work (${(e && e.message) || 'no answer'}). Try again, or enter coordinates instead.`;
 }
 
 async function handleDeviceTap(row) {
@@ -9460,18 +9492,37 @@ async function handleDeviceTap(row) {
     }
   }
 
-  if (act === 'set-address') {
+  if (act === 'set-address' || act === 'addr-again') {
     // Address first here too. The lookup runs on the device, so it works from
     // the touchscreen with no phone involved at all.
-    const q = await openKeyboard('ADDRESS  (street, town, country)', '');
-    if (q === null || q.trim().length < 3) return;
+    //
+    // Whatever comes of it, the answer is said on the address view (#146,
+    // 2026-12-17): a failure used to leave the screen on the menu, which
+    // read as nothing having happened. "Search again" opens with what was
+    // typed, so a long address is shortened, not typed twice.
+    const q = await openKeyboard('ADDRESS  (street, town, country)', act === 'addr-again' ? addrQuery : '');
+    if (q === null) return;
+    addrQuery = q.trim();
+    deviceView = 'address'; addrRows = [];
+    settingsPanelEl.scrollTop = 0;   // so the message at the top is seen
+    if (addrQuery.length < 3) {
+      deviceMsg = 'Type at least three characters of an address, or enter coordinates instead.';
+      return renderSettingsPanel();
+    }
     deviceBusy = true; renderSettingsPanel();
     try {
-      const r = await deviceApi('/onboard/geocode?q=' + encodeURIComponent(q.trim()));
-      addrRows = (r && r.results) || [];
-      deviceMsg = addrRows.length ? '' : 'No match. Try adding the town and country.';
-      deviceView = 'address';
-    } catch (e) { deviceMsg = e.message; addrRows = []; }
+      const r = await deviceApi('/onboard/geocode?q=' + encodeURIComponent(addrQuery));
+      addrRows = (r && Array.isArray(r.results)) ? r.results : [];
+      // setupd has already asked once more without an apartment or unit
+      // number when the full address found nothing (withoutUnit).
+      if (!addrRows.length) {
+        deviceMsg = r && r.withoutUnit
+          ? 'Nothing found for that address, even without the apartment or unit number. Try just the street and town, or enter coordinates instead.'
+          : 'Nothing found for that address. Try just the street and town, with no apartment or unit number, or enter coordinates instead.';
+      } else if (r.withoutUnit) {
+        deviceMsg = 'Found without the apartment or unit number, so these are the building.';
+      }
+    } catch (e) { addrRows = []; deviceMsg = addressLookupFailed(e); }
     deviceBusy = false; return renderSettingsPanel();
   }
 
@@ -9700,6 +9751,7 @@ function showSettingsPanel() {
   settingsViewChangedAt = Date.now();
   settingsSection = null; // always open at the top level
   deviceView = null; deviceMsg = ''; deviceBusy = false;
+  addrQuery = '';         // a typed address lasts one visit (#146)
   statsView = null;
   renderSettingsPanel();
   settingsPanelEl.classList.add('show');
@@ -9869,6 +9921,7 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
     if (settingsSection === 'device' && deviceView) {
       if (deviceView === 'locationOffer') dropLocationOffer();   // backing out keeps the airport (#107)
       deviceView = null; deviceMsg = '';   // step back within device setup
+      addrQuery = '';                      // and the typed address with it (#146)
     } else if (settingsSection === 'stats' && statsView) {
       statsView = null;                    // step back within statistics
     } else {
