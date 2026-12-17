@@ -69,9 +69,13 @@ struct AircraftDetailView: View {
 
     @ViewBuilder private func actions(_ p: PlaneState?) -> some View {
         HStack(spacing: 8) {
-            if viewModel.planes[hex] != nil {   // not one only seen around the phone
+            // Not one only seen around the phone (Sky view's own list).
+            // While it is being looked for it may be in neither, and can
+            // still be let go (#147).
+            if viewModel.planes[hex] != nil || viewModel.viewNetwork[hex] != nil || viewModel.followHex == hex {
                 // Keep this aircraft in the middle of the radar and map,
-                // zoomed in, to see exactly where it is (roadmap 2.9).
+                // zoomed in, to see exactly where it is (roadmap 2.9), beyond
+                // the radar's range too, from the network's picture (#147).
                 Button(viewModel.followHex == hex ? "Stop following" : "Follow") {
                     if viewModel.followHex == hex {
                         viewModel.followHex = nil

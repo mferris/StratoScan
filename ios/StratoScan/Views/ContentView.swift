@@ -282,6 +282,8 @@ struct ContentView: View {
         // back from the background: say "connecting" until the radar answers
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { syncHasRadar(); viewModel.resume(); if inWallMode { wallHintTick += 1 } }
+            // a follow outlives iOS ending the app in the background (#147)
+            if phase == .background { viewModel.keepFollow() }
         }
         .onReceive(location.$coordinate) { viewModel.me = $0 }
         // An alert was tapped (#61): its aircraft's details, and the view on it.
@@ -654,6 +656,11 @@ struct ContentView: View {
 
     /// Where the view is, and what it is looking at.
     private var locationText: String {
+        // Missing, it is looked for where it should be by now, and the line
+        // says the place is an estimate (#147, 2026-12-17).
+        if viewModel.followHex != nil, viewModel.followSearching {
+            return "LOOKING FOR \(viewModel.followName) · ESTIMATED · \(rangeText)"
+        }
         if let h = viewModel.followHex, let p = viewModel.plane(h) {
             return "FOLLOWING \(p.cs) · \(rangeText)"
         }

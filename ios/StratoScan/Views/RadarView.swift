@@ -243,7 +243,12 @@ struct RadarView: View {
         for p in viewModel.allPlanes {
             p.bearing += Geo.bearingDelta(from: p.bearing, to: p.targetBearing) * alpha
             p.range += (p.targetRange - p.range) * alpha
-            if var la = p.lat, var lo = p.lon {
+            if isEstimate(p), let e = viewModel.followEstimate(at: now) {
+                // The followed aircraft, missing: drawn where it should be by
+                // now, which is the middle of the view (#147, 2026-12-17).
+                p.dispLat = e.lat
+                p.dispLon = e.lon
+            } else if var la = p.lat, var lo = p.lon {
                 // Carried forward from the last reported position at its
                 // reported speed and track, then eased toward that.
                 if let at = p.fixAt, let kt = p.speed, kt >= 40, !p.alt.isGround, p.realHdg != nil {
@@ -274,6 +279,14 @@ struct RadarView: View {
         // trails under everything else, then the blips
         for p in inView where !(dense && p.isNetwork) { drawTrail(&context, p: p, cx: cx, cy: cy, k: k, now: now) }
         for p in inView { drawBlip(&context, p: p, dense: dense) }
+        // The followed aircraft is missing and the middle is where it should
+        // be by now (#147, 2026-12-17): a dashed ring says it is an estimate,
+        // with or without its blip (none after a relaunch until it is found).
+        if viewModel.followSearching {
+            let r = 18 * uiScale
+            context.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)),
+                           with: .color(pal.text.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+        }
 
         // This phone, when the owner has asked to be shown.
         if let m = viewModel.meOffset {
@@ -485,7 +498,21 @@ struct RadarView: View {
         var live = Path()
         live.move(to: point(Coordinate(lat: last.lat, lon: last.lon), cx: cx, cy: cy, k: k))
         live.addLine(to: CGPoint(x: p.anchorX, y: p.anchorY))
-        context.stroke(live, with: .color(p.color.opacity(base)), style: style)
+        if isEstimate(p) {
+            // Missing (#147, 2026-12-17): from its last report to the
+            // estimate is only the way it is thought to have gone, faint and
+            // dotted, not a flown track.
+            context.stroke(live, with: .color(p.color.opacity(0.3)),
+                           style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [1.5, 5]))
+        } else {
+            context.stroke(live, with: .color(p.color.opacity(base)), style: style)
+        }
+    }
+
+    /// The followed aircraft while it is missing and looked for (#147,
+    /// 2026-12-17): its blip is an estimate, drawn as one.
+    private func isEstimate(_ p: PlaneState) -> Bool {
+        viewModel.followSearching && p.hex == viewModel.followHex
     }
 
     /// Past this many aircraft on the screen, the network's are dots.
@@ -517,7 +544,12 @@ struct RadarView: View {
             ctx.translateBy(x: p.anchorX, y: p.anchorY)
             ctx.rotate(by: .radians(p.hdg * .pi / 180))
             ctx.scaleBy(x: uiScale * zoomScale, y: uiScale * zoomScale)
-            if p.isNetwork {
+            if isEstimate(p) {
+                // Where it should be, not where anyone saw it (#147,
+                // 2026-12-17): an outline only, faint, no glow, inside the
+                // dashed ring.
+                ctx.stroke(tri, with: .color(p.color.opacity(0.5)), style: StrokeStyle(lineWidth: 1.4, dash: [2, 2]))
+            } else if p.isNetwork {
                 // Reported by a public network, not heard by this radar: the
                 // same shape, half filled, with a solid outline and a glow, so
                 // it reads on a phone in daylight (#57) and still tells "the
@@ -551,9 +583,12 @@ struct RadarView: View {
 
     private func labelContent(for p: PlaneState) -> LabelContent {
         let speedTxt = p.speed.map { "\(Int($0.rounded()))" } ?? "--"
+        // Missing, its height and speed are its last report's, and say so
+        // (#147, 2026-12-17).
+        let last = isEstimate(p) ? "LAST " : ""
         if viewModel.labelMode != .full && p.hex != viewModel.selectedHex {
             return LabelContent(callsign: p.cs, callsignColor: p.color, badgeText: "", badgeColor: p.badgeColor,
-                                lines: [LabelLine(text: PlaneState.altLabel(p.alt), font: fontLine, color: colorTextDim)])
+                                lines: [LabelLine(text: last + PlaneState.altLabel(p.alt), font: fontLine, color: colorTextDim)])
         }
         var lines: [LabelLine] = []
         // Only once it means something, as on the kiosk: "×1" on every first
@@ -562,7 +597,7 @@ struct RadarView: View {
             lines.append(LabelLine(text: "SEEN ×\(s.total)", font: fontSeen, color: pal.mid))
         }
         if let t = p.typeLabel { lines.append(LabelLine(text: t, font: fontLine, color: colorTextDim)) }
-        lines.append(LabelLine(text: "\(PlaneState.altLabel(p.alt)) · \(speedTxt)kt", font: fontLine, color: colorTextDim))
+        lines.append(LabelLine(text: last + "\(PlaneState.altLabel(p.alt)) · \(speedTxt)kt", font: fontLine, color: colorTextDim))
         if let r = viewModel.routeClient.route(for: p) {
             lines.append(LabelLine(text: r.compact, font: fontLine, color: r.plausible ? colorTextDim : pal.bad))
         }

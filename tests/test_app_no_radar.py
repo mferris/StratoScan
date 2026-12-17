@@ -69,7 +69,9 @@ check('if viewModel.me != nil { return "AROUND YOU · " + rangeText }' in no_rad
 check('location.denied ? "LOCATION IS OFF FOR STRATOSCAN IN SETTINGS" : "FINDING YOU…"' in no_radar,
       "and FINDING YOU only while it is being found")
 
-check("var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil }" in model
+# A followed aircraft kept across a relaunch is somewhere to be too (#147,
+# 2026-12-17): its estimate, before the phone's location is in.
+check("var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil || followFix != nil }" in model
       and "private var radarPlace: Coordinate? { (hasRadar || isDemo) ? home : nil }" in model
       and "return panCentre ?? radarPlace ?? me ?? Coordinate(lat: 0, lon: 0)" in model,
       "a radar unpaired a moment ago doesn't leave the view on its place, called 'around you'")

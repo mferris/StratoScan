@@ -21,7 +21,34 @@ final class RadarViewModel: ObservableObject {
     static let minRangeNm = 1.0
     static let maxRangeNm = 2000.0
     /// An aircraft to keep in the middle of the view, chosen from its details.
-    @Published var followHex: String? { didSet { touched(); if followHex != nil { centreOnMe = false } } }
+    @Published var followHex: String? { didSet { touched(); if followHex != nil { centreOnMe = false }; followChanged(from: oldValue) } }
+    /// The followed aircraft as last reported, kept apart from the aircraft
+    /// themselves (#147, 2026-12-17). A phone put to sleep came back with the
+    /// network's aircraft all dropped as too old, and the follow with them:
+    /// from this the app works out where it should be by now and looks for
+    /// it there. Kept on the phone across launches too (followKey).
+    struct FollowedFix: Codable, Equatable {
+        let hex: String
+        var cs: String
+        var lat: Double
+        var lon: Double
+        /// Its reported track and ground speed. Without a track it is looked
+        /// for where it was, in a disc that grows with its speed.
+        var track: Double?
+        var speed: Double?
+        /// When it was there, and when it was last in an answer.
+        var at: Date
+        var seenAt: Date
+        /// When it went missing; nil while the answers have it.
+        var searchingSince: Date?
+        /// The view's range while following, to come back to after a relaunch.
+        var rangeNm: Double
+    }
+    /// Published: hasViewCentre and the view's middle read it.
+    @Published private(set) var followFix: FollowedFix?
+    /// The followed aircraft is missing and is being looked for around where
+    /// it should be by now: the screen says the place is an estimate.
+    @Published private(set) var followSearching = false
     /// Center the view on this phone instead of the radar (roadmap 2.7).
     @Published var centreOnMe = false { didSet { touched(); if centreOnMe { followHex = nil } } }
     /// Where this phone is, when the owner has asked to be shown. Stays on the phone.
@@ -95,7 +122,14 @@ final class RadarViewModel: ObservableObject {
     /// The view's center on the ground: the followed aircraft, the phone, the
     /// spot the owner moved to, or the radar.
     var viewCentre: Coordinate {
-        if let h = followHex, let p = planes[h] ?? viewNetwork[h], let c = p.displayCoordinate { return c }
+        if let h = followHex {
+            // Missing: where it should be by now, not where it was last (#147).
+            if followSearching, let e = followEstimate() { return e }
+            if let p = planes[h] ?? viewNetwork[h], let c = p.displayCoordinate { return c }
+            // In neither for a moment (seen only in Sky view's list, say):
+            // still where it should be, never 0°N 0°E (#147 review, 2026-12-17).
+            if let e = followEstimate() { return e }
+        }
         if centreOnMe, let m = me { return m }
         return panCentre ?? radarPlace ?? me ?? Coordinate(lat: 0, lon: 0)
     }
@@ -108,7 +142,7 @@ final class RadarViewModel: ObservableObject {
     /// phone's location arrives or the owner moves the map: until then its
     /// center was 0°N 0°E, in the sea off Africa, and the public network was
     /// asked for the aircraft there (2026-11-15).
-    var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil }
+    var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil || followFix != nil }
 
     /// Where a plane is relative to the middle of the view, in nm east and
     /// north on the view's own flat map (Geo.localOffset).
@@ -286,7 +320,7 @@ final class RadarViewModel: ObservableObject {
     /// Aircraft around the phone when it is away from the radar, from the
     /// public network, for Sky view (roadmap 2.5). Kept apart from `planes` so the
     /// radar, its counts and its alerts never mix them in.
-    @Published var nearMe: [String: PlaneState] = [:]
+    @Published var nearMe: [String: PlaneState] = [:] { didSet { followSeenNearMe() } }
     /// An aircraft by hex, wherever it came from.
     /// While Sky view asks for the aircraft around the phone itself, its copy
     /// is the fresh one.
@@ -327,6 +361,14 @@ final class RadarViewModel: ObservableObject {
     /// answers, the screen says it is connecting.
     func resume() {
         touched()
+        // Time asleep is not time spent looking (#147 review, 2026-12-17): a
+        // follow that was being looked for when the phone was locked had used
+        // up its 30 minutes before the first question after waking. Only the
+        // 2 hour limit from its last report counts the time away.
+        if followSearching, followFix != nil {
+            followFix?.searchingSince = Date()
+            keepFollow()
+        }
         if Date().timeIntervalSince(lastGoodFetch) > staleInterval {
             connecting = true
             connectingSince = Date()
@@ -374,6 +416,7 @@ final class RadarViewModel: ObservableObject {
     func start() {
         resume()
         guard pollTask == nil else { return }
+        restoreFollow()
         Task { await typeClient.warmUp() }
         if home == nil, let cached = AircraftFeedClient.cachedHome?.home {
             home = cached
@@ -404,6 +447,10 @@ final class RadarViewModel: ObservableObject {
         planes.removeAll()
         countRing()
         receiverLag = nil
+        // The follow ends with the radar it was taken up on (#147 review,
+        // 2026-12-17): an unpaired app showed "LOOKING FOR" instead of the
+        // view around the phone. This also forgets the follow kept on the phone.
+        followHex = nil
     }
 
     /// Switch between the owner's radar and the demo recording.
@@ -508,6 +555,7 @@ final class RadarViewModel: ObservableObject {
         }
         autoCentre()
         checkStale()
+        checkFollow()
     }
 
     /// The network's aircraft are put away on purpose. What was asked is
@@ -517,7 +565,11 @@ final class RadarViewModel: ObservableObject {
         viewNetworkPlan = nil
         if networkCount != 0 { networkCount = 0 }
         guard !viewNetwork.isEmpty else { return }
+        // The followed aircraft stays, while the network may still find it
+        // (#147): the view near the radar asks the radar instead.
+        let kept = networkOn && !DemoFeed.isOn ? followHex.flatMap { viewNetwork[$0] } : nil
         viewNetwork.removeAll()
+        if let kept { viewNetwork[kept.hex] = kept }
         countRing()
     }
 
@@ -532,7 +584,9 @@ final class RadarViewModel: ObservableObject {
     @Published private(set) var networkBusy = false
     /// For Sky view, which asks for itself.
     func noteNetwork(busy: Bool) { if networkBusy != busy { networkBusy = busy } }
-    private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && hasViewCentre && (!hasRadar || beyondRadar || !connected || viaAway) }
+    /// While the followed aircraft is being looked for, the network is asked
+    /// round its estimate wherever that is, near the radar too (#147).
+    private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && hasViewCentre && (!hasRadar || beyondRadar || !connected || viaAway || followSearching) }
     /// The radar, for a view of the network near it (#88, 2026-10-26): its
     /// place while its polling answers, so that view comes from the copy
     /// the radar keeps for its own screen. Not for a view that would say
@@ -599,12 +653,17 @@ final class RadarViewModel: ObservableObject {
         let radar = radarForView(centre: centre)
         // Through the radar's public address its ring is asked for whole,
         // however close the view: the header counts it.
-        let half = viaAway && !beyondRadar ? max(rangeNm, ringNm + (viewFromRadar?.range ?? 0)) : rangeNm
+        let viewHalf = viaAway && !beyondRadar ? max(rangeNm, ringNm + (viewFromRadar?.range ?? 0)) : rangeNm
+        // A followed aircraft that is missing is asked for in a disc wide
+        // enough for how far it may have gone; the view keeps its own zoom,
+        // and the rest of what the wider disc holds is left out (#147).
+        let half = max(viewHalf, followSearchHalfNm ?? 0)
+        let shown = half > viewHalf ? NetworkFeed.discs(around: centre, halfNm: viewHalf) : nil
         let plan = NetworkFeed.discs(around: centre, halfNm: half)
         let since = Date().timeIntervalSince(viewNetworkAskedAt)
         if let asked = viewNetworkPlan, plan.isWithin(asked, halfNm: half) {
             // what this view may wait: zoomed in, or touched again, it is due sooner
-            let most = plan.isTiled ? Self.networkTiledInterval : isIdle ? Self.networkIdleInterval : Self.networkInterval
+            let most = plan.isTiled ? Self.networkTiledInterval : isIdle || followSearchSlow ? Self.networkIdleInterval : Self.networkInterval
             guard since >= min(viewNetworkInterval, most) else { return }
         } else {
             // on the move: not a question for every step of the way
@@ -613,6 +672,9 @@ final class RadarViewModel: ObservableObject {
         }
         viewNetworkAskedAt = Date()
         viewNetworkPlan = plan
+        // The follow this question was asked for (#147 review, 2026-12-17):
+        // one taken up while it was on its way was not looked for in it.
+        let askedFollow = followHex
         let look = await NetworkFeed.fetchView(around: centre, halfNm: half, radar: radar)
         noteNetwork(busy: look.busy)
         guard let list = look.aircraft else {
@@ -625,7 +687,7 @@ final class RadarViewModel: ObservableObject {
             return
         }
         viewNetworkInterval = look.fromRadar ? Self.networkSoonInterval
-            : plan.isTiled && !look.partial ? Self.networkTiledInterval : isIdle ? Self.networkIdleInterval : Self.networkInterval
+            : plan.isTiled && !look.partial ? Self.networkTiledInterval : isIdle || followSearchSlow ? Self.networkIdleInterval : Self.networkInterval
         viewNetworkAnsweredAt = Date()
         networkFailures = 0
         if networkFailing { networkFailing = false }
@@ -638,10 +700,14 @@ final class RadarViewModel: ObservableObject {
         // each is carried on until the next answer: a minute off for a wide view
         let every = max(Self.networkInterval, viewNetworkInterval)
         var next: [String: PlaneState] = [:]
+        var followedHere = false
         for item in list {
             let raw = item.raw
+            // the rest of a wider answer is left out before any work on it
+            if let shown, raw.hex != followHex, let la = raw.lat, let lo = raw.lon, !shown.holds(la, lo) { continue }
             guard planes[raw.hex] == nil,
                   let n = NormalizedAircraft.normalize(raw, home: origin, trustPrecomputed: false) else { continue }
+            if raw.hex == followHex { followedHere = true }
             let p = viewNetwork[raw.hex] ?? { let q = PlaneState(hex: raw.hex, from: n, reportedAt: item.reportedAt, every: every); applyRadarTrail(to: q); return q }()
             p.apply(n, reportedAt: item.reportedAt, every: every)
             p.fromView = true
@@ -653,13 +719,33 @@ final class RadarViewModel: ObservableObject {
             // part of a wide view didn't answer: its aircraft stay until too old
             for (hex, p) in viewNetwork where next[hex] == nil && planes[hex] == nil
                 && Date().timeIntervalSince(p.lastSeen) < Self.networkDropInterval {
-                if let c = p.coordinate, plan.holds(c.lat, c.lon) { next[hex] = p }
+                if let c = p.coordinate, (shown ?? plan).holds(c.lat, c.lon) { next[hex] = p }
             }
+        }
+        // The followed aircraft is kept through an answer that missed it,
+        // however old, and looked for (#147): one gap in the network's
+        // picture, or a phone asleep for a few minutes, ended the follow.
+        // checkFollow gives up on it in the end.
+        if let h = followHex, next[h] == nil, planes[h] == nil, let p = viewNetwork[h] {
+            next[h] = p
         }
         viewNetwork = next
         networkCount = next.count
         countRing()
-        if let h = followHex, plane(h) == nil { followHex = nil }
+        if let h = followHex, planes[h] == nil {
+            if followedHere, let p = next[h] { followSeen(p) }
+            // Missing from a whole answer (a disc that didn't answer may hold
+            // it) that was asked for this follow, round where it should be,
+            // and not heard of for a while: one gap in the network's picture
+            // no longer flips the screen to "LOOKING FOR" and back. A phone
+            // back from sleep is still looked for at once, by checkFollow
+            // (#147 review, 2026-12-17).
+            else if !look.partial, h == askedFollow,
+                    followEstimate().map({ plan.holds($0.lat, $0.lon) }) ?? true,
+                    Date().timeIntervalSince(followLastHeard(h)) > Self.followGraceS {
+                followMissed()
+            }
+        }
     }
 
     private func applyUpdate(_ list: [RawAircraft]) {
@@ -701,10 +787,21 @@ final class RadarViewModel: ObservableObject {
             }
         }
 
+        // A followed aircraft the radar no longer hears goes on in the
+        // network's picture, which is asked for around it, instead of the
+        // follow ending at the edge of the ring (#147).
+        if networkOn, !DemoFeed.isOn, let h = followHex, !seen.contains(h), let p = planes[h] {
+            p.fromView = true
+            viewNetwork[h] = p
+        }
         planes = planes.filter { seen.contains($0.key) }
         countRing()
-        // A followed aircraft that has left the picture: back to the radar.
-        if let h = followHex, plane(h) == nil { followHex = nil }
+        if let h = followHex {
+            if let p = planes[h] { followSeen(p) }
+            // Gone from the picture: looked for, or with the network off (or
+            // in the demo) nothing could find it, so back to the radar.
+            else if plane(h) == nil { followMissed() }
+        }
     }
 
     /// The header's counts: what the radar hears within its ring, and what
@@ -713,8 +810,11 @@ final class RadarViewModel: ObservableObject {
     /// radar out of reach nobody knows what it hears, so those don't count.
     private func countRing() {
         let heard = planes.values.filter { $0.range <= ringNm && !$0.isNetwork }.count
+        // A followed aircraft being looked for is kept on with its old range,
+        // but nobody reports it: not "not heard by this radar" (#147 review).
+        let lost = followSearching ? followHex : nil
         let notHeard = planes.values.filter { $0.range <= ringNm && $0.isNetwork }.count
-            + (radarPlace == nil || !radarAnswers ? 0 : viewNetwork.values.filter { $0.range <= ringNm }.count)
+            + (radarPlace == nil || !radarAnswers ? 0 : viewNetwork.values.filter { $0.range <= ringNm && $0.hex != lost }.count)
         if heard != aircraftCount { aircraftCount = heard }
         if notHeard != notHeardCount { notHeardCount = notHeard }
     }
@@ -746,14 +846,199 @@ final class RadarViewModel: ObservableObject {
     private func checkStale() {
         let now = Date()
         if now.timeIntervalSince(lastGoodFetch) > dropInterval, !planes.isEmpty {
+            // The radar gone quiet: the followed aircraft goes on in the
+            // network's picture, to be looked for there (#147).
+            if networkOn, !DemoFeed.isOn, let h = followHex, let p = planes[h] { p.fromView = true; viewNetwork[h] = p }
             planes.removeAll()
             countRing()
         }
-        if !networkPaused, now.timeIntervalSince(viewNetworkAnsweredAt) > Self.networkDropInterval, !viewNetwork.isEmpty {
+        // Too old to show, except the followed aircraft, which is looked for
+        // instead (#147): a phone asleep for two minutes dropped it here.
+        let kept = followHex.flatMap { viewNetwork[$0] }
+        if !networkPaused, now.timeIntervalSince(viewNetworkAnsweredAt) > Self.networkDropInterval, viewNetwork.count > (kept == nil ? 0 : 1) {
             viewNetwork.removeAll()
-            networkCount = 0
+            if let kept { viewNetwork[kept.hex] = kept }
+            networkCount = viewNetwork.count
             countRing()
         }
+    }
+
+    // ---- following beyond what is in hand (#147, 2026-12-17) -----------------
+
+    /// No word of the followed aircraft for this long, and it is looked for:
+    /// the slowest view is asked every 60 s, and a phone back from sleep has
+    /// nothing newer than when it went to sleep.
+    static let followQuietS: TimeInterval = 90
+    /// Looked for this long with no sighting, it is given up. Counted from
+    /// the app's last return to the screen, not across a sleep.
+    static let followSearchMaxS: TimeInterval = 30 * 60
+    /// Missing from an answer, it is looked for only once no answer has had
+    /// it for this long: one gap in the network's picture is not enough.
+    static let followGraceS: TimeInterval = 30
+    /// Looked for this long, the network is asked half as often.
+    static let followSlowAfterS: TimeInterval = 3 * 60
+    /// The widest search that still fits one of the relay's shared discs:
+    /// asked for half x 1.3 and the slack, and past the relay's 160 nm grid
+    /// (GRID_NM in relay/src/aircraft.js) it fetches a disc for this phone
+    /// alone, counted against the radar's day, every 15 s (#147 review,
+    /// 2026-12-17). 106 nm.
+    static let followSearchMaxHalfNm = ((160 - NetworkFeed.areaSlackNm) / 1.3).rounded(.down)
+    /// Carried on from its last report this long at most; past it, it is
+    /// given up, and a follow kept across a relaunch is not taken up again.
+    static let followMaxS: TimeInterval = 2 * 3600
+    private static let followKey = "stratoscan.follow"
+    private var followSavedAt = Date.distantPast
+
+    /// Where the followed aircraft should be by now: its last report carried
+    /// along its track at its ground speed, as RadarView carries a blip.
+    func followEstimate(at now: Date = Date()) -> Coordinate? {
+        guard let f = followFix else { return nil }
+        var la = f.lat, lo = f.lon
+        if let kt = f.speed, kt >= 40, let track = f.track {
+            let nm = kt * min(Self.followMaxS, max(0, now.timeIntervalSince(f.at))) / 3600
+            let rad = track * .pi / 180
+            la += nm / 60 * cos(rad)
+            lo += nm / 60 * sin(rad) / max(0.2, cos(la * .pi / 180))
+        }
+        la = max(-85, min(85, la))
+        if lo > 180 { lo -= 360 } else if lo < -180 { lo += 360 }
+        return Coordinate(lat: la, lon: lo)
+    }
+
+    /// How far round the estimate to ask while it is missing: as far as it
+    /// may have gone, and a margin, in one shared disc at most
+    /// (followSearchMaxHalfNm). Further than that the estimate itself, at
+    /// the middle, is the best guess there is.
+    private var followSearchHalfNm: Double? {
+        guard followSearching, let f = followFix else { return nil }
+        let gone = (f.speed ?? 0) * min(Self.followMaxS, max(0, Date().timeIntervalSince(f.at))) / 3600
+        return max(rangeNm, min(Self.followSearchMaxHalfNm, gone * 1.25 + 20))
+    }
+
+    /// Looked for a few minutes already: asked every 30 s, not every 15 s.
+    private var followSearchSlow: Bool {
+        guard followSearching, let since = followFix?.searchingSince else { return false }
+        return Date().timeIntervalSince(since) > Self.followSlowAfterS
+    }
+
+    /// When the followed aircraft was last in any answer: its blip's, or
+    /// the kept report's, which Sky view's own list keeps fresh too.
+    private func followLastHeard(_ h: String) -> Date {
+        max((planes[h] ?? viewNetwork[h])?.lastSeen ?? .distantPast,
+            followFix?.hex == h ? followFix?.seenAt ?? .distantPast : .distantPast)
+    }
+
+    /// Sky view asks the network round the phone itself, and the main
+    /// view's polling waits meanwhile: a followed aircraft in its list is
+    /// seen there (#147 review, 2026-12-17), so closing Sky view does not
+    /// start looking for one it was showing a moment ago.
+    private func followSeenNearMe() {
+        guard let h = followHex, planes[h] == nil, let p = nearMe[h] else { return }
+        followSeen(p)
+    }
+
+    /// The followed aircraft's name for the screen.
+    var followName: String {
+        guard let h = followHex else { return "" }
+        let cs = (planes[h] ?? viewNetwork[h])?.cs ?? followFix?.cs ?? ""
+        return cs.trimmingCharacters(in: .whitespaces).isEmpty ? h.uppercased() : cs
+    }
+
+    private func fix(of p: PlaneState) -> FollowedFix? {
+        guard let lat = p.lat, let lon = p.lon else { return nil }
+        return FollowedFix(hex: p.hex, cs: p.cs, lat: lat, lon: lon,
+                           track: p.realHdg != nil && p.fixAt != nil ? p.hdg : nil,
+                           speed: p.alt.isGround ? nil : p.speed,
+                           at: p.fixAt ?? p.lastSeen, seenAt: p.lastSeen, searchingSince: nil, rangeNm: rangeNm)
+    }
+
+    private func followChanged(from old: String?) {
+        guard followHex != old else { return }
+        if let h = followHex {
+            // taken up again from a relaunch: what was kept is the one to use
+            guard followFix?.hex != h else { return }
+            followFix = (planes[h] ?? viewNetwork[h] ?? nearMe[h]).flatMap { fix(of: $0) }
+            if followSearching { followSearching = false }
+            keepFollow()
+        } else {
+            followFix = nil
+            if followSearching { followSearching = false }
+            UserDefaults.standard.removeObject(forKey: Self.followKey)
+        }
+    }
+
+    /// In a fresh answer: what it is doing now, and no longer missing.
+    private func followSeen(_ p: PlaneState) {
+        guard p.hex == followHex, let f = fix(of: p) else { return }
+        let was = followSearching
+        followFix = f
+        if was { followSearching = false }
+        keepFollow(now: was)
+    }
+
+    /// Not in an answer: looked for round where it should be by now. With
+    /// nothing that could find it (the network off, the demo), the follow
+    /// ends there, as it always has.
+    private func followMissed() {
+        guard let h = followHex, !followSearching else { return }
+        guard networkOn, !DemoFeed.isOn, var f = followFix ?? (planes[h] ?? viewNetwork[h]).flatMap({ fix(of: $0) }) else {
+            followHex = nil
+            return
+        }
+        f.searchingSince = Date()
+        followFix = f
+        followSearching = true
+        // Its blip is left as it was: RadarView draws it faint at the
+        // estimate, with no line from its last report (#147 review,
+        // 2026-12-17), so it never reads as a live position.
+        keepFollow(now: true)
+    }
+
+    /// Every poll: missing for long enough is looked for, and looked for for
+    /// too long is given up. Not while Sky view asks the network instead.
+    private func checkFollow() {
+        guard let h = followHex, !networkPaused else { return }
+        let now = Date()
+        // Not heard of for a while by any answer, the radar's, the
+        // network's or Sky view's: looked for.
+        if !followSearching, planes[h] == nil, now.timeIntervalSince(followLastHeard(h)) > Self.followQuietS {
+            followMissed()
+        }
+        guard followSearching, let f = followFix else { return }
+        // the network turned off meanwhile: nothing is looking any more
+        if !networkOn || DemoFeed.isOn || now.timeIntervalSince(f.searchingSince ?? now) > Self.followSearchMaxS
+            || now.timeIntervalSince(f.seenAt) > Self.followMaxS {
+            followHex = nil
+        }
+    }
+
+    /// Kept on the phone, so a follow outlives iOS ending the app in the
+    /// background. Not more than every 15 s unless something changed.
+    func keepFollow(now: Bool = true) {
+        guard !isDemo, var f = followFix, f.hex == followHex else { return }
+        guard now || Date().timeIntervalSince(followSavedAt) > 15 else { return }
+        followSavedAt = Date()
+        f.rangeNm = rangeNm
+        if let data = try? JSONEncoder().encode(f) { UserDefaults.standard.set(data, forKey: Self.followKey) }
+    }
+
+    /// A follow kept from before iOS ended the app, taken up again if it is
+    /// recent enough: looked for round where it should be by now, at the
+    /// range it was followed at.
+    private func restoreFollow() {
+        guard followHex == nil, !isDemo, let data = UserDefaults.standard.data(forKey: Self.followKey) else { return }
+        guard var f = try? JSONDecoder().decode(FollowedFix.self, from: data),
+              Date().timeIntervalSince(f.seenAt) < Self.followMaxS, networkOn else {
+            UserDefaults.standard.removeObject(forKey: Self.followKey)
+            return
+        }
+        // looked for from now: the time the app was gone is not time spent
+        // looking (#147 review, 2026-12-17); seenAt still caps it at 2 h
+        f.searchingSince = Date()
+        followFix = f
+        followSearching = true
+        followHex = f.hex
+        setRange(f.rangeNm)
     }
 
     /// The radar has not answered for a while (the network's aircraft, when

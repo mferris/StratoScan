@@ -160,7 +160,9 @@ for what in ("rangeNm: Double = 20 { didSet { touched()", "followHex: String? { 
     check("@Published var " + what in vm, "touching it counts: " + what.split(":")[0].split(" ")[0])
 wants = body(vm, "private var wantsViewNetwork: Bool")
 check("viaAway" in wants, "through the radar's public address the app asks the relay itself, round the radar too")
-check("viewNetwork.values.filter { $0.range <= ringNm }.count" in body(vm, "private func countRing()"), "and those count as not heard")
+# A followed aircraft being looked for is left out: nobody reports it (#147,
+# 2026-12-17).
+check("viewNetwork.values.filter { $0.range <= ringNm && $0.hex != lost }.count" in body(vm, "private func countRing()"), "and those count as not heard")
 stale = body(vm, "private func checkStale()")
 check("timeIntervalSince(viewNetworkAnsweredAt) > Self.networkDropInterval" in stale and secs("networkDropInterval") == 120,
       "with no answer the aircraft stay until they are two minutes old")
