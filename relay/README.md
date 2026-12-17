@@ -18,7 +18,7 @@ For each unit:
 - its software version;
 - its last ~30 days of health reports (only 3 while the unit is under a
   week old): uptime, receiver health, storage wear, temperature, clock
-  battery, update state. Only those fields are kept, about 1 KB a report
+  battery, update state, the weather layer's source and fallbacks. Only those fields are kept, about 1 KB a report
   (`cleanHeartbeat` in `src/limits.js`); anything else a report carries is
   dropped.
 

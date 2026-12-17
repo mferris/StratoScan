@@ -3160,6 +3160,8 @@ function createMap(style, offline) {
     // Off, and drawn by the page instead (renderMapCredits): MapLibre's
     // control turns each provider's attribution text into HTML.
     attributionControl: false,
+    // Counts NOAA's tile requests as they start, changing none (#145).
+    transformRequest: stormCountRequest,
   });
   map.on('styledata', renderMapCredits);
   map.on('sourcedata', e => { if (e.sourceDataType === 'metadata') renderMapCredits(); });
@@ -3751,6 +3753,25 @@ async function loadRunways() {
 // none arriving, or none at all after a while -- for STORM_FALLBACK_MS, and
 // then NOAA is asked again. It shows the speckle, but some radar beats none.
 //
+// A radar was found on IEM while NOAA was answering, and only a restart
+// brought NOAA back (2026-12-16, #145). Nothing said why it had fallen back,
+// or whether NOAA had been asked again since. Why it stayed is NOT known;
+// these two changes close one possible latch and record the next case:
+// - the half hour is counted on the page's own clock (performance.now()), not
+//   the wall clock. In Date.now(), a clock stepped back after a fallback (one
+//   that ran ahead at boot, corrected by the network) stretched the half hour
+//   by the whole step, and only a reload ended it. That needs the clock to
+//   run ahead before its first sync, which the RTC and the clock floor (#143)
+//   make unlikely, so it may well not be what happened. A reload also starts
+//   the half hour again: if the page was reloaded while IEM stayed up, the
+//   latch was not in the page at all but in Chromium or the network;
+// - each fallback, its reason and time, NOAA's last refusal, how many NOAA
+//   tiles had been asked for, and each return go out with the paint heartbeat
+//   (stormReport), so the next case can be read from the radar's journal and
+//   its health report, not a console. A count of fallbacks rising every half
+//   hour with no returns says the retries run and fail; one fallback and no
+//   rise says they do not run.
+//
 // The radars are the US's: the lower 48, Alaska, Hawaii, Puerto Rico and Guam
 // (NOAA's service covers them all). Anywhere else nothing is asked for, and
 // the setting says why.
@@ -3788,7 +3809,37 @@ const STORM_NWS_MAXZOOM = 8;
 const STORM_IEM_MAXZOOM = 10;
 
 let stormBuilt = null;          // { source, period } of the layer on the map, or null
-let stormFallbackUntil = 0;     // Date.now() until which IEM stands in for NOAA
+let stormFallbackUntil = 0;     // performance.now() until which IEM stands in for NOAA (#145)
+// What the fallbacks have been since the page loaded (#145): how many, how
+// many times NOAA came back, and the last one's reason ('silent': no tile in
+// a full wait of drawing; 'refused': its tiles refused, none arriving),
+// wall-clock time and NOAA's last refusal before it ('http503' and the like
+// for an answer that was not a picture, 'fetch' for one that never came, as
+// MapLibre reports them). A 404 is never counted: MapLibre 6.14's
+// SourceCache._loadTile drops a raster 404 without an error event, so a NOAA
+// answering 404 shows as 'silent' with no refusal, never 'http404'. 'at' is
+// the wall clock, for reading; 'atMono' is the page's own, so the age sent
+// stays right when the wall clock steps after a fallback. 'asked': NOAA tile
+// requests started in the build that fell back (stormAsked). stormAway:
+// fallen back, no NOAA tile seen since.
+const stormLog = { fallbacks: 0, returns: 0, why: '', at: 0, atMono: 0, err: '', asked: 0 };
+let stormAway = false, stormLastErr = '';
+// NOAA tile requests MapLibre has started since the layer was built (#145,
+// 2026-12-17), counted in the map's transformRequest (createMap): MapLibre
+// 6.14 fires no event when a tile starts loading. 'silent' with none asked
+// says MapLibre never asked NOAA; with some asked, the requests hung (a dead
+// pooled connection, say). The two want different fixes.
+const STORM_NWS_PREFIX = STORM_NWS_URL.slice(0, STORM_NWS_URL.indexOf('?'));
+let stormAsked = 0;
+function stormCountRequest(url, type) {
+  if (type === 'Tile' && typeof url === 'string' && url.startsWith(STORM_NWS_PREFIX)) stormAsked++;
+  return undefined;   // the request goes as it was
+}
+function stormErrWord(err) {
+  if (err && Number.isInteger(err.status) && err.status > 0) return 'http' + err.status;
+  if (err && (err.name === 'TypeError' || /fetch/i.test(String(err.message)))) return 'fetch';
+  return 'other';
+}
 let stormTiles = 0, stormErrors = 0, stormWaitTimer = null;
 let stormWaitDrawn = false;     // the map has drawn since the wait began (see armStormWait)
 
@@ -3829,7 +3880,7 @@ function refreshStorms() {
   // decoded, no textures uploaded. Outside the US's radars every tile would
   // be empty, so nothing is asked for there either.
   if (!map || !alertSettings.storms || PERF.noWeather || !stormsCover(home)) return;
-  const source = Date.now() >= stormFallbackUntil ? 'storms' : 'storms-iem';
+  const source = performance.now() >= stormFallbackUntil ? 'storms' : 'storms-iem';
   const period = Math.floor(Date.now() / STORM_PERIOD_MS);
   // Same picture already on the map: nothing to do. This is looked at every
   // minute, and only a new period or a change of source costs anything.
@@ -3851,6 +3902,8 @@ function refreshStorms() {
   stormBuilt = { source, period };
   stormTiles = 0;
   stormErrors = 0;
+  stormLastErr = '';
+  stormAsked = 0;
   if (noaa) armStormWait(map);   // only NOAA has somewhere to fall back to
   applyStormsVisibility(); // new layer defaults to visible -- match the current setting immediately
 }
@@ -3870,14 +3923,39 @@ function armStormWait(forMap, drawn = false) {
   stormWaitTimer = setTimeout(() => {
     if (map !== forMap || !stormBuilt || stormBuilt.source !== 'storms' || stormTiles > 0) return;
     if (document.visibilityState !== 'visible' || !stormWaitDrawn) { armStormWait(forMap); return; }
-    stormFallBack();
+    stormFallBack('silent');
   }, STORM_TILE_WAIT_MS);
 }
 
-function stormFallBack() {
-  stormFallbackUntil = Date.now() + STORM_FALLBACK_MS;
+function stormFallBack(why) {
+  stormFallbackUntil = performance.now() + STORM_FALLBACK_MS;
+  stormLog.fallbacks++;
+  stormLog.why = why;
+  stormLog.at = Date.now();
+  stormLog.atMono = performance.now();
+  stormLog.err = stormLastErr;
+  stormLog.asked = stormAsked;
+  stormAway = true;
   removeStorms();
   refreshStorms();
+}
+
+// The storm layer's state for the paint heartbeat (reportPainted), as a query
+// string: which source draws, the fallbacks and returns since the page
+// loaded, and the last fallback's reason, time (unix seconds), its age on
+// the page's own clock (seconds, right however the wall clock has stepped),
+// NOAA's last refusal before it and the NOAA tiles asked for before it.
+// wake-listener.py keeps it, writes a journal line for each fallback and
+// return, and heartbeat.py puts it in the health report (#145, 2026-12-17).
+function stormReport() {
+  const source = !stormBuilt ? 'off' : stormBuilt.source === 'storms' ? 'noaa' : 'iem';
+  let q = `?storm=${source}&falls=${stormLog.fallbacks}&backs=${stormLog.returns}`;
+  if (stormLog.fallbacks) {
+    q += `&why=${stormLog.why}&at=${Math.floor(stormLog.at / 1000)}`
+      + `&ago=${Math.max(0, Math.round((performance.now() - stormLog.atMono) / 1000))}`
+      + `&err=${stormLog.err}&asked=${stormLog.asked}`;
+  }
+  return q;
 }
 
 // Counts NOAA's tiles as they come or fail, and starts the wait for them at
@@ -3886,10 +3964,16 @@ function watchStormTiles(m) {
   m.on('render', () => {
     if (m === map && !stormWaitDrawn && stormBuilt && stormBuilt.source === 'storms' && stormTiles === 0) armStormWait(m, true);
   });
-  m.on('sourcedata', e => { if (e.tile && e.sourceId === 'storms') stormTiles++; });
+  m.on('sourcedata', e => {
+    if (!e.tile || e.sourceId !== 'storms') return;
+    stormTiles++;
+    // NOAA's first tile since a fallback: it is back (#145).
+    if (stormAway && m === map) { stormAway = false; stormLog.returns++; }
+  });
   m.on('error', e => {
     if (e.sourceId !== 'storms' || m !== map || !stormBuilt || stormBuilt.source !== 'storms') return;
-    if (++stormErrors >= STORM_TILE_ERRORS && stormTiles === 0) stormFallBack();
+    stormLastErr = stormErrWord(e.error);
+    if (++stormErrors >= STORM_TILE_ERRORS && stormTiles === 0) stormFallBack('refused');
   });
 }
 
@@ -7167,7 +7251,9 @@ function reportPainted(now) {
   // reloading -- sightings, statistics and the approach heatmap all live in
   // the server-side stores -- beyond trails and ghost tracks, which rebuild
   // within a sweep.
-  fetch('/wake/alive', { method: 'POST', signal: timeLimit(LOCAL_TIMEOUT_MS) })
+  // It carries the storm layer's state too (stormReport, #145): no new
+  // request, and a beat lost on the way is put right by the next.
+  fetch('/wake/alive' + stormReport(), { method: 'POST', signal: timeLimit(LOCAL_TIMEOUT_MS) })
     .then(r => (r.status === 200 ? r.json() : (drain(r), null)))
     .then(d => { if (d && d.reload && !reloadWantedAt) reloadWhenQuiet(); })
     .catch(() => {});  // absent off-device; harmless

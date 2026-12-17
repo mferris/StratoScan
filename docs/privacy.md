@@ -66,7 +66,7 @@ turn on:
   turn them off. Once off they stay off until the radar is erased, which
   makes it a new radar: its next setup asks again): software version,
   receiver health, storage wear, temperature, how many times the power
-  dipped. No location, no network details, nothing about what flew over.
+  dipped, the weather layer's source and fallbacks. No location, no network details, nothing about what flew over.
   With them on, the radar also asks the StratoScan relay for three things:
   the aircraft other people's receivers hear (next item), a private
   aircraft's registered owner (the relay asks adsbdb once for every radar),

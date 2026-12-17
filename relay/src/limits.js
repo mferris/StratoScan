@@ -40,7 +40,9 @@ const HEARTBEAT_SHAPE = {
   last_watchdog_reboot_age_s: numv,
   ota: { state: str(24), held: str(120) },
   receiver: { age_s: numv, aircraft: numv, messages_per_min: numv, signal_db: numv, noise_db: numv, restarts: numv },
-  display: { painted_age_s: numv },
+  // The weather radar's source and its fallbacks to the Iowa Mesonet (#145).
+  display: { painted_age_s: numv,
+             storm: { source: str(8), fallbacks: intv, returns: intv, last_why: str(16), last_error: str(16), last_asked: intv, last_fallback_age_s: numv } },
   storage: { device: str(24), gb_per_day: numv, rate_window_h: numv, lifetime_gb: numv, free_pct: numv },
   rtc: { fitted: boolv, battery_mv: numv, charging: boolv },
   thermal: { temp_c: numv, throttled: str(16) },

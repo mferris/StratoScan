@@ -224,8 +224,7 @@ def collect():
         if k in ("MemTotal", "MemAvailable", "Shmem"):
             mem[k] = int(v.split()[0]) // 1024
 
-    painted = [p for p in (f"/run/user/{u}/stratoscan-painted" for u in os.listdir("/run/user"))
-               if os.path.exists(p)] if os.path.isdir("/run/user") else []
+    painted = _runtime_files("stratoscan-painted")
 
     return {
         "v": 1,
@@ -244,7 +243,8 @@ def collect():
             "noise_db": local.get("noise"),
             "restarts": int(_read("/run/stratoscan-net/receiver-restarts", "0") or 0),
         },
-        "display": {"painted_age_s": _age(painted[0]) if painted else None},
+        "display": {"painted_age_s": _age(painted[0]) if painted else None,
+                    "storm": storm_state()},
         "storage": storage,
         "rtc": rtc_health(),
         "thermal": {"temp_c": round(int(temp) / 1000, 1) if temp and temp.isdigit() else None,
@@ -260,6 +260,45 @@ def collect():
         "os": os_patch_state(),
         **fleet_extras(),
     }
+
+
+def _runtime_files(name):
+    """The desktop user's runtime-directory files of this name (the kiosk's
+    services run as that user, this as root)."""
+    run = os.environ.get("STRATOSCAN_USER_RUNTIME", "/run/user")
+    if not os.path.isdir(run):
+        return []
+    return [p for p in (os.path.join(run, u, name) for u in os.listdir(run)) if os.path.exists(p)]
+
+
+def storm_state():
+    """The weather radar's source and its fallbacks since the page loaded
+    (#145, 2026-12-17), as the page reported them to wake-listener.py: which
+    source draws, how many times it fell back to the Iowa Mesonet and came
+    back to NOAA, and the last fallback's reason, NOAA's last refusal before
+    it, the NOAA tiles asked for before it and how long ago it was. None when
+    the page has said nothing.
+
+    The age is read on the monotonic clock the listener kept the fallback's
+    time on (system-wide, so the same in both processes): the wall-clock time
+    is wrong by the whole step if the clock is stepped after a fallback, the
+    very case this is for. The wall clock is used only if that is missing."""
+    files = _runtime_files("stratoscan-storm.json")
+    d = _json(files[0]) if files else {}
+    if not isinstance(d, dict) or d.get("source") not in ("noaa", "iem", "off"):
+        return None
+    out = {"source": d["source"],
+           "fallbacks": d.get("fallbacks") if isinstance(d.get("fallbacks"), int) else None,
+           "returns": d.get("returns") if isinstance(d.get("returns"), int) else None}
+    if out["fallbacks"]:
+        at = d.get("last_fallback_at")
+        out["last_why"] = d.get("last_why") if isinstance(d.get("last_why"), str) else None
+        out["last_error"] = d.get("last_error") if isinstance(d.get("last_error"), str) else None
+        out["last_asked"] = d.get("last_asked") if isinstance(d.get("last_asked"), int) else None
+        mono = d.get("last_fallback_mono")
+        out["last_fallback_age_s"] = (max(0, int(time.monotonic() - mono)) if isinstance(mono, (int, float))
+                                      else max(0, int(time.time() - at)) if isinstance(at, int) else None)
+    return out
 
 
 def os_patch_state():

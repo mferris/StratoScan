@@ -389,6 +389,94 @@ def screen_button():
     return "on"
 
 
+# ---- The storm layer's fallbacks (#145, 2026-12-17) -------------------------
+# A radar stayed on the Iowa Mesonet's stand-in while NOAA's weather service
+# was answering, and nothing outside the browser console could say why it
+# had fallen back or whether NOAA had been asked again. The page now sends
+# its storm layer's state with each paint heartbeat (index.html,
+# stormReport): which source draws, how many fallbacks and returns since it
+# loaded, and the last fallback's reason, time, NOAA's last refusal and the
+# NOAA tiles asked for before it. Kept here in the runtime directory (memory,
+# never the card) for heartbeat.py's health report, and each new fallback or
+# return is one journal line -- at most a couple an hour, against the ~60 KB a
+# chatty line costs a day.
+#
+# The fallback's age comes from the page's own clock ('ago'), kept here as
+# the system's monotonic time of the fallback, which heartbeat.py (another
+# process, same clock) reads back: the wall-clock 'at' is wrong by the whole
+# step if the clock is stepped after a fallback, the very case to diagnose.
+STORM_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "stratoscan-storm.json")
+STORM_SOURCES = ("noaa", "iem", "off")
+STORM_WHYS = ("silent", "refused")
+_storm = {}
+
+
+def _storm_int(v, hi):
+    # ASCII digits only: str.isdigit() also takes digits like "²", which int() refuses.
+    return int(v) if re.fullmatch(r"[0-9]{1,12}", v) and int(v) <= hi else None
+
+
+def _note_storm(query, path=None):
+    """Keep what the page said about its storm layer; log what changed.
+
+    Anything that does not parse is left out rather than trusted: the
+    listener is local-only, but a heartbeat is no reason to write junk."""
+    global _storm
+    q = urllib.parse.parse_qs(query or "")
+    one = lambda k: q.get(k, [""])[0]
+    source = one("storm")
+    if source not in STORM_SOURCES:
+        return
+    falls, backs = _storm_int(one("falls"), 10 ** 6), _storm_int(one("backs"), 10 ** 6)
+    if falls is None or backs is None:
+        return
+    state = {"source": source, "fallbacks": falls, "returns": backs}
+    if falls:
+        at = _storm_int(one("at"), 10 ** 11)
+        err = one("err")
+        state["last_why"] = one("why") if one("why") in STORM_WHYS else "?"
+        state["last_fallback_at"] = at
+        # [0-9], not \d: \d also takes digits like "²" (see _storm_int).
+        state["last_error"] = err if re.fullmatch(r"(http[0-9]{3}|fetch|other)?", err) else "?"
+        state["last_asked"] = _storm_int(one("asked"), 10 ** 6)
+    # 'ago' moves on every beat; the rest is what changes the record.
+    before = _storm
+    if state == {k: v for k, v in before.items() if k != "last_fallback_mono"}:
+        return
+    if falls:
+        # The same fallback as before keeps its time; a new one, or the first
+        # beat after the listener starts, takes it from the page's 'ago'.
+        same_fall = (before.get("fallbacks") == falls
+                     and before.get("last_fallback_at") == state["last_fallback_at"])
+        ago = _storm_int(one("ago"), 10 ** 9)
+        state["last_fallback_mono"] = (before.get("last_fallback_mono") if same_fall else
+                                       round(time.monotonic() - ago) if ago is not None else None)
+    _storm = state
+    # Nothing is logged on the first beat after the listener starts: the page
+    # may be reporting a fallback already logged by the listener before it.
+    # A fallback is new when its count or its time changes, so a reloaded page
+    # whose first beat seen already has as many fallbacks as the old one's is
+    # still logged; a reload's counts back at nought are neither a fallback
+    # nor a return.
+    if before and falls and (falls != before.get("fallbacks")
+                             or state["last_fallback_at"] != before.get("last_fallback_at")):
+        why = state["last_why"] if state["last_why"] != "?" else "failed (?)"
+        err = f" ({state['last_error']})" if state["last_error"] else ""
+        asked = f", {state['last_asked']} NOAA tiles asked" if state["last_asked"] is not None else ""
+        print(f"storm: NOAA {why}{err}{asked}, the Iowa Mesonet stands in"
+              f" (fallback {falls} since the page loaded)", flush=True)
+    same_page = before and falls >= before.get("fallbacks", 0) and backs >= before.get("returns", 0)
+    if same_page and backs > before.get("returns", 0):
+        print(f"storm: NOAA is back (return {backs} since the page loaded)", flush=True)
+    try:
+        tmp = (path or STORM_FILE) + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(state, f)
+        os.replace(tmp, path or STORM_FILE)
+    except OSError:
+        pass   # a missing record costs a diagnosis, never the heartbeat
+
+
 # The shm guard asks for a page reload by creating this file. A reload frees
 # roughly half the shared memory Chromium accumulates per document (measured:
 # 151MB -> 72MB) without restarting the browser, so it is the cheap first move
@@ -475,6 +563,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                       flush=True)
             _last_beat = time.monotonic()
             _mark_painted()
+            if "?" in self.path:
+                # The storm layer's state (#145). Guarded: a fault here must
+                # never keep the shm guard's reload from this beat's answer.
+                try:
+                    _note_storm(self.path.split("?", 1)[1])
+                except Exception:
+                    pass
             if _unrecovered_restarts:
                 _unrecovered_restarts = 0
                 _record_stuck(0)
