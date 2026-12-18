@@ -58,31 +58,40 @@ config = code("Shared/APIConfig.swift")
 away = sky.split("private var isAway: Bool {")[1].split("\n    }")[0]
 check("if viewModel.isDemo { return false }" in away and "!viewModel.hasRadar ||" in away,
       "Sky view asks for the aircraft around the phone when there is no radar (and not in the demo)")
-check('if viewModel.hasRadar { return "Aimed from the radar." }' in sky and '"Location is off for StratoScan."' in sky,
+check('if viewModel.hasRadar { return "Aimed from the radar." }' in sky and "location.notComing" in sky and '"Location is off for StratoScan."' in sky,
       "and doesn't say it is aimed from a radar that isn't there")
 
 where = content.split("private var locationText: String {")[1].split("\n    }\n")[0]
-no_radar = where.split("if !viewModel.hasRadar && !viewModel.isDemo {")[1].split("\n        }\n")[0]
+no_radar = where.split("if !viewModel.isDemo && (!viewModel.hasRadar ||")[1].split("\n        }\n")[0]
 check('if viewModel.me != nil { return "AROUND YOU · " + rangeText }' in no_radar
-      and "if let moved = viewModel.panCentre { return place(moved) }" in no_radar,
+      and "if let moved = viewModel.panCentre { return" in no_radar and "?? place(moved) }" in no_radar,
       "without a radar the header says AROUND YOU once the phone is found, or where the map was moved to")
-check('location.denied ? "LOCATION IS OFF FOR STRATOSCAN IN SETTINGS" : "FINDING YOU…"' in no_radar,
-      "and FINDING YOU only while it is being found")
+check('return "FINDING YOU…"' in no_radar
+      and where.index('"NOT USING YOUR LOCATION\\n"') < where.index('return "FINDING YOU…"'),
+      "and FINDING YOU only while it is being found: on a map without it, that it isn't used (#211)")
 
 # A followed aircraft kept across a relaunch is somewhere to be too (#147,
 # 2026-12-17): its estimate, before the phone's location is in.
-check("var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil || followFix != nil }" in model
+# So is the start place, once a fix is long in coming or never will (#211).
+check("var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil || startPlace != nil || followFix != nil }" in model
       and "private var radarPlace: Coordinate? { (hasRadar || isDemo) ? home : nil }" in model
-      and "return panCentre ?? radarPlace ?? me ?? Coordinate(lat: 0, lon: 0)" in model,
+      and "return panCentre ?? radarPlace ?? me ?? startPlace?.coordinate ?? Coordinate(lat: 0, lon: 0)" in model,
       "a radar unpaired a moment ago doesn't leave the view on its place, called 'around you'")
 check("&& hasViewCentre &&" in model
       and re.search(r"private var wantsViewNetwork: Bool \{[^\n]*&& hasViewCentre &&", model) is not None,
       "the network isn't asked about 0 N 0 E while the view has nowhere to be")
 foot = content.split("private func footer(_ geo: GeometryProxy) -> some View {")[1]
 first = foot.split("} else if viewModel.connecting {")[0]
-check("viewModel.networkOn && !viewModel.hasViewCentre && (!viewModel.hasRadar ||" in first and "location.denied" in first
-      and "LOCATION IS OFF FOR STRATOSCAN" in first and "openSettingsURLString" in first and "viewModel.setDemo(true)" in first,
-      "location refused, with no radar: the screen says so, with the way to Settings and the demo")
+# Until 2026-12-17 a refused location left a card here with the way to iOS's
+# Settings and the demo. Now the map opens without it (#211), the header says
+# so, and the location arrow has the way to Settings.
+check("viewModel.networkOn && !viewModel.hasViewCentre && (!viewModel.hasRadar ||" in first
+      and "viewModel.lookAround()" in first and "viewModel.setDemo(true)" in first,
+      "with no radar and the phone not found yet: the way on without it, and the demo")
+check('.alert("StratoScan isn\'t using your location", isPresented: $showLocationOff)' in content
+      and "location.turnOn()" in content and "if location.off && !(viewModel.hasRadar && viewModel.centreOnMe) { showLocationOff = true; return }" in content
+      and "openSettingsURLString" in code("StratoScan/Location/PhoneLocation.swift"),
+      "location refused: the arrow says so, with the way to Settings")
 
 check("LogbookView(noRadar: !viewModel.hasRadar && !viewModel.isDemo" in content
       and ".task(id: noRadar) { if !noRadar { await load() } }" in logbook,

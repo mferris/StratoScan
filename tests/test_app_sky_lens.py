@@ -103,7 +103,7 @@ check("guard i.top < bare else { return EdgeInsets() }" in corner and "static le
       and "ignoresSafeArea" not in corner,
       "the corner margin is only added where the top is bare, and only what the safe area doesn't give")
 check(content.count(".clearOfScreenCorners()") == 3
-      and "hud(geo.size.width - corners.leading - corners.trailing)" in content,
+      and "hud(geo.size.width - corners.leading - corners.trailing, wall: showsWallButton(geo.size.width))" in content,
       "the radar's top bar, the wall mode's way out and the logo's column all keep off the corners")
 check("3 * 44 + 2 * Self.barSpacing" in content and "HStack(spacing: ContentView.barSpacing)" in content,
       "the logo is fitted to the room the buttons and the gaps between them leave")

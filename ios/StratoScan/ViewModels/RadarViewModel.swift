@@ -20,8 +20,30 @@ final class RadarViewModel: ObservableObject {
     @Published var rangeNm: Double = 20 { didSet { touched() } }
     static let minRangeNm = 1.0
     static let maxRangeNm = 2000.0
-    /// An aircraft to keep in the middle of the view, chosen from its details.
-    @Published var followHex: String? { didSet { touched(); if followHex != nil { centreOnMe = false }; followChanged(from: oldValue) } }
+    /// The aircraft being followed, chosen from its details: marked on the
+    /// radar and kept track of, beyond the radar's range too (#147). Whether
+    /// the view stays on it is followCentred: a drag, RESET VIEW or the
+    /// location arrow moves the view and the follow goes on (#147 follow-up,
+    /// 2026-12-17: the owner wanted to look round the map without losing it).
+    @Published var followHex: String? { didSet { touched(); followChanged(from: oldValue) } }
+    /// The view is kept on the followed aircraft. Set by a new follow and by
+    /// the follow chip's recenter button; cleared by a drag, RESET VIEW and
+    /// centring on the phone, never by closing the details or a pinch, which
+    /// zooms round the aircraft (#147 follow-up, 2026-12-17).
+    @Published private(set) var followCentred = false {
+        didSet {
+            touched()
+            // the view is the aircraft's: where it was moved to is let go
+            if followCentred { centreOnMe = false; panCentre = nil }
+            // Taken off it with nowhere else to rest (no radar, no location:
+            // in flight), the view holds still where the aircraft is now
+            // rather than drifting with one it is no longer on (#147
+            // follow-up review, 2026-12-17).
+            else if oldValue { holdViewOffFollow() }
+            // saved when it changes, not twice for one Follow (review, 2026-12-17)
+            if followCentred != oldValue { keepFollow() }
+        }
+    }
     /// The followed aircraft as last reported, kept apart from the aircraft
     /// themselves (#147, 2026-12-17). A phone put to sleep came back with the
     /// network's aircraft all dropped as too old, and the follow with them:
@@ -43,6 +65,8 @@ final class RadarViewModel: ObservableObject {
         var searchingSince: Date?
         /// The view's range while following, to come back to after a relaunch.
         var rangeNm: Double
+        /// The view was on it (followCentred); nil in one kept by an older build.
+        var centred: Bool? = nil
     }
     /// Published: hasViewCentre and the view's middle read it.
     @Published private(set) var followFix: FollowedFix?
@@ -50,9 +74,10 @@ final class RadarViewModel: ObservableObject {
     /// it should be by now: the screen says the place is an estimate.
     @Published private(set) var followSearching = false
     /// Center the view on this phone instead of the radar (roadmap 2.7).
-    @Published var centreOnMe = false { didSet { touched(); if centreOnMe { followHex = nil } } }
+    /// The follow goes on, with the view on the phone (#147 follow-up).
+    @Published var centreOnMe = false { didSet { touched(); if centreOnMe { followCentred = false } } }
     /// Where this phone is, when the owner has asked to be shown. Stays on the phone.
-    @Published var me: Coordinate?
+    @Published var me: Coordinate? { didSet { phoneFound(was: oldValue) } }
     /// Where the owner has dragged or pinched the view to; nil means the
     /// radar (or the phone, when there is no radar). Anywhere in the world
     /// (roadmap 2.23): the view is a map, the radar's own aircraft cover its
@@ -64,22 +89,264 @@ final class RadarViewModel: ObservableObject {
     /// Off the view's resting place. Without a radar that place is the
     /// phone, so being centered on it is not "zoomed" (#121): RESET VIEW came
     /// up for the welcome's "live aircraft around you" alone.
-    var isZoomed: Bool { abs(rangeNm - ringNm) > 0.01 || panCentre != nil || followHex != nil || (centreOnMe && !restsOnPhone) }
+    var isZoomed: Bool { abs(rangeNm - restRangeNm) > 0.01 || panCentre != nil || followCentred || (centreOnMe && me != nil && !restsOnPhone) }
     /// With no radar and no demo the view's resting place is the phone; the
     /// demo rests on its recording's place, as a radar does on its own.
     var restsOnPhone: Bool { !hasRadar && !isDemo }
-    /// Following an aircraft or the phone: the center is theirs, not the owner's.
-    var centreIsLocked: Bool { followHex != nil || (centreOnMe && me != nil) }
+    /// Kept on an aircraft or the phone: the center is theirs, not the owner's.
+    var centreIsLocked: Bool { followCentred || (centreOnMe && me != nil) }
 
     func setRange(_ nm: Double) { rangeNm = min(Self.maxRangeNm, max(Self.minRangeNm, nm)) }
-    func resetView() { rangeNm = ringNm; panCentre = nil; followHex = nil; centreOnMe = false }
+    /// Back to the radar at its ring. A follow goes on, marked, with the
+    /// chip's recenter button to go back to it (#147 follow-up, 2026-12-17).
+    /// With neither a radar nor a location that is the start place (#211).
+    func resetView() {
+        let somewhere = hasViewCentre
+        followCentred = false
+        centreOnMe = false
+        panCentre = nil
+        // off a followed aircraft or a place gone to, before the wait for a
+        // location is over: there is nothing else to go back to (#211)
+        if somewhere, needsPlace { openStartPlace() }
+        rangeNm = restRangeNm
+        // back at rest: a location found now may have the view, unless an
+        // aircraft is still followed or its details are open (#211)
+        personMoved = followHex != nil || selectedHex != nil
+    }
+
+    // ---- with no radar and no location (#211, 2026-12-17) --------------------
+    //
+    // In an airliner's seat there is no GPS fix: the app said "FINDING YOU…"
+    // for good, with drags and pinches dead and the network never asked. Now
+    // the map opens at a start place (StartPlaces) when no fix has come within
+    // fixWaitS of the view needing one, and at once when none is coming. It is
+    // a resting place like the radar's. A fix that comes later moves the view
+    // to the phone only if the person has not moved it or opened anything.
+
+    /// Where the map rests with neither a radar nor a location; nil until it
+    /// is needed, and again once either is there.
+    @Published private(set) var startPlace: Place?
+    /// How long a fix is waited for.
+    static let fixWaitS: TimeInterval = 10
+    /// Wider than the radar's ring: nothing says the place kept on the phone
+    /// is near an airport, and this shows traffic anyway.
+    static let startRangeNm = 40.0
+    /// The range the view rests at.
+    var restRangeNm: Double { atStartPlace ? Self.startRangeNm : ringNm }
+    /// The view's resting place is the start place.
+    var atStartPlace: Bool { startPlace != nil && me == nil && radarPlace == nil && !isDemo }
+    /// The map is up and is not about where the person is, nor their radar:
+    /// the header says so, and distances from here mean nothing.
+    var withoutLocation: Bool { me == nil && radarPlace == nil && !isDemo && hasViewCentre }
+    /// The view rests on the phone, for the words "around you".
+    var aroundMe: Bool { me != nil && !followCentred && (centreOnMe || panCentre == nil && radarPlace == nil) }
+
+    /// No location is coming: refused in iOS, "Use my location" is off, or
+    /// iOS's yes has lapsed (PhoneLocation.notComing).
+    var locationOff = false {
+        didSet {
+            guard locationOff != oldValue else { return }
+            if locationOff {
+                // at once, not when the location next says so
+                if centreOnMe { centreOnMe = false }
+                if awayCentred { awayCentred = false }
+                if me != nil { me = nil }
+            } else {
+                endPlaceWait()      // it has its time to be found
+            }
+            checkPlace()
+        }
+    }
+    /// The first launch's welcome is up: nothing has been asked for yet, so
+    /// there is no wait to count.
+    var placeWaitHeld = false { didSet { if placeWaitHeld != oldValue { endPlaceWait(); checkPlace() } } }
+    /// In the background iOS gives no fixes, so that time is not the wait's.
+    private var placeWaitAsleep = false
+    private var placeNeededSince: Date?
+    private var fixWaitTask: Task<Void, Never>?
+    /// The person has moved the map, zoomed it, followed an aircraft, gone to
+    /// a place or opened an aircraft's details since it last came to rest.
+    private(set) var personMoved = false
+
+    /// Nothing to rest the view on: no radar's place, no location. A radar is
+    /// given its time to answer first, as the footer gives it.
+    private var needsPlace: Bool {
+        !isDemo && radarPlace == nil && me == nil && startPlace == nil && (!hasRadar || !connecting)
+    }
+
+    /// Looks at what the view rests on: run whenever that may have changed,
+    /// and at every poll. Opens the start place when its time has come.
+    func checkPlace(now: Date = Date()) {
+        if me != nil || radarPlace != nil { leaveStartPlace(); keptBefore = nil }
+        guard needsPlace, !placeWaitHeld, !placeWaitAsleep else { endPlaceWait(); return }
+        // none is coming: at once (not over a radar that does answer, whose
+        // place is a moment away)
+        if locationOff || !wantsLocation, !(hasRadar && connected) { openStartPlace(); return }
+        if let since = placeNeededSince {
+            if now.timeIntervalSince(since) >= Self.fixWaitS { openStartPlace() }
+            return
+        }
+        placeNeededSince = now
+        fixWaitTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.fixWaitS))
+            guard !Task.isCancelled else { return }
+            self?.checkPlace()
+        }
+    }
+    private func endPlaceWait() {
+        placeNeededSince = nil
+        fixWaitTask?.cancel()
+        fixWaitTask = nil
+    }
+
+    /// "Look around now", during the wait, and the welcome's way on without a
+    /// location. A fix is still welcome when it comes.
+    func lookAround() { if needsPlace { openStartPlace() } }
+
+    private func openStartPlace() {
+        endPlaceWait()
+        // where the view is now is the person's, if they or a follow put it
+        // there: the start place is then only what RESET VIEW goes back to
+        let resting = panCentre == nil && !followCentred
+        personMoved = !resting || followHex != nil || selectedHex != nil
+        startPlace = keptBefore.map { StartPlaces.now(kept: $0) } ?? StartPlaces.now()
+        keptBefore = nil
+        if resting, abs(rangeNm - ringNm) < 0.01 { rangeNm = Self.startRangeNm }
+    }
+
+    /// The phone or the radar has been found: the view goes there, or stays
+    /// where it is if the person has been looking round.
+    private func leaveStartPlace() {
+        guard let s = startPlace else { return }
+        if panCentre == nil, !followCentred, !(centreOnMe && me != nil) {
+            if personMoved { panCentre = s.coordinate } else { rangeNm = ringNm }
+        }
+        startPlace = nil
+    }
+
+    /// The phone's location arrived, moved or went.
+    private func phoneFound(was: Coordinate?) {
+        guard (me == nil) != (was == nil) else { return }
+        if me != nil, centreOnMe {
+            // the arrow was tapped before there was a fix: there now
+            panCentre = nil
+            if radarPlace == nil { rangeNm = ringNm }
+        }
+        checkPlace()
+    }
+
+    /// The app has left the screen: where the map is is kept, and a wait for
+    /// a fix starts again when it is back.
+    func leaveScreen() {
+        keepPlace()
+        placeWaitAsleep = true
+        endPlaceWait()
+    }
+
+    /// Where the map is, for the next start (StartPlaces: on the phone only,
+    /// to a tenth of a degree). Not while it is kept on an aircraft, whose
+    /// place that is, nor at a start place nobody has moved from.
+    private func keepPlace() {
+        guard !isDemo, !followCentred, panCentre != nil || radarPlace != nil || me != nil else { return }
+        // Moved before there is a start place (Go to, a follow stopped, in
+        // the wait): what was kept until then is still the one to open, or
+        // RESET VIEW would go to where the view is (#211 review, 2026-12-17).
+        if startPlace == nil, me == nil, radarPlace == nil, keptBefore == nil { keptBefore = .some(StartPlaces.kept) }
+        StartPlaces.keep(viewCentre)
+    }
+    /// The place kept on the phone (or that there was none) before the view
+    /// was moved with no start place yet.
+    private var keptBefore: Coordinate??
+
+    /// The place last gone to, for the header while the view is still on it.
+    private var wentTo: Place?
+    /// "Go to a place": the view there, at the ring's range. A follow goes
+    /// on, with the view off it, as after a drag.
+    func goTo(_ p: Place) {
+        personMoved = true
+        followCentred = false
+        centreOnMe = false
+        panCentre = p.coordinate
+        rangeNm = ringNm
+        wentTo = p
+    }
+    /// What the view is on, when that has a name. A place gone to keeps its
+    /// name while the middle is within half the range of it, or 40 nm of it
+    /// zoomed far out.
+    var placeName: String? {
+        guard let at = panCentre else { return atStartPlace && !followCentred ? startPlace?.name : nil }
+        guard let w = wentTo, w.name != nil else { return nil }
+        let o = Geo.localOffset(of: w.coordinate, from: at)
+        return hypot(o.east, o.north) <= min(rangeNm * 0.5, 40) ? w.name : nil
+    }
+    /// "near Paris", for a view moved to somewhere without a name of its own:
+    /// with no radar and no location the header's one line of where the map is
+    /// turned to bare coordinates at the first pinch (#211 review, 2026-12-17).
+    /// Worked out again only when the middle has moved a mile or two.
+    var nearName: String? {
+        let at = viewCentre
+        if let n = lastNear {
+            let o = Geo.localOffset(of: n.at, from: at)
+            if hypot(o.east, o.north) < 2 { return n.name }
+        }
+        let name = AirportTable.nearest(at, within: 40).map { "near " + $0.shortCity }
+        lastNear = (at, name)
+        return name
+    }
+    private var lastNear: (at: Coordinate, name: String?)?
+
+    // ---- following, and the view on it (#147 follow-up, 2026-12-17) ----------
+
+    /// Follow this aircraft, with the view on it. The only way a follow is
+    /// taken up with the view on it: a relaunch sets the view as it was, and
+    /// a moment with the view locked cleared the view on the phone (#147
+    /// follow-up review, 2026-12-17).
+    func follow(_ hex: String) {
+        personMoved = true
+        followHex = hex
+        followCentred = true
+    }
+    /// The follow chip's recenter: the view back on the followed aircraft,
+    /// at the zoom it has now.
+    func recentreOnFollow() {
+        guard followHex != nil else { return }
+        followCentred = true
+    }
+    /// The owner ends the follow (the chip's stop, Stop following in the
+    /// details). The view stays where the aircraft was rather than jumping
+    /// back to the radar at the follow's zoom; RESET VIEW is there for that.
+    func stopFollowing() { endFollow() }
+    /// A follow ended by the owner or given up: the view kept on it stays
+    /// where the aircraft was (or should be by now), the same either way
+    /// (#147 follow-up review, 2026-12-17). Another radar and the demo end
+    /// a follow with followHex = nil, and their own view.
+    private func endFollow() {
+        if followCentred, hasViewCentre { panCentre = viewCentre }
+        followHex = nil
+    }
+    /// The view off the followed aircraft with nowhere else to be: no
+    /// radar, no location yet, nowhere it was moved to (#147 follow-up
+    /// review, 2026-12-17).
+    private func holdViewOffFollow() {
+        guard !followCentred, panCentre == nil, radarPlace == nil, me == nil, followHex != nil,
+              let e = followEstimate() else { return }
+        panCentre = e
+    }
     /// The location arrow (#121). Without a radar: back to the phone at the
     /// usual range, every time (it only moved the middle, which hardly
     /// showed zoomed out, and a second tap did nothing at all). With one:
     /// the toggle between the phone and the radar, and on the phone, a view
     /// wider than the ring comes back to it, as Maps does.
     func tapLocationArrow() {
-        followHex = nil
+        // the view leaves the followed aircraft; the follow goes on (#147 follow-up)
+        followCentred = false
+        // Not found yet, and nothing else to rest on: the view stays, and
+        // goes to the phone when it is (phoneFound, #211).
+        if me == nil, radarPlace == nil {
+            centreOnMe = true
+            checkPlace()
+            return
+        }
         if restsOnPhone {
             panCentre = nil
             rangeNm = ringNm
@@ -93,28 +360,70 @@ final class RadarViewModel: ObservableObject {
             panCentre = nil
         }
     }
-    /// The arrow is filled while the view is on the phone.
-    var onPhone: Bool { restsOnPhone ? (!isZoomed || centreOnMe && panCentre == nil && followHex == nil) : centreOnMe }
+    /// The arrow is filled while the view is on the phone, which has to have
+    /// been found (#211: it was filled at a start place).
+    var onPhone: Bool { me != nil && (restsOnPhone ? (!isZoomed || centreOnMe && panCentre == nil && !followCentred) : centreOnMe) }
 
     /// Zoom to `nm`, keeping the spot at `anchor` where it is on screen, the
     /// way Maps does. `anchor` is measured from the middle of the view in
     /// radii (x right, y down); `from` is the range and center when the pinch
-    /// began. Around the middle when the view is following something.
+    /// began. Around the middle when the view is kept on something: a pinch
+    /// while following zooms round the aircraft and stays on it (#147 follow-up).
     func zoom(to nm: Double, anchor: CGPoint, from: (range: Double, centre: Coordinate)) {
+        // no map yet: nothing to zoom, as there is nothing to drag (#211)
+        guard hasViewCentre else { return }
         let newRange = min(Self.maxRangeNm, max(Self.minRangeNm, nm))
-        guard !centreIsLocked, hasViewCentre else { rangeNm = newRange; return }
+        personMoved = true
+        dropWaitingArrow()
+        guard !centreIsLocked else { rangeNm = newRange; return }
         let spot = Geo.moved(from.centre, east: Double(anchor.x) * from.range, north: -Double(anchor.y) * from.range)
         rangeNm = newRange
         panCentre = Geo.moved(spot, east: -Double(anchor.x) * newRange, north: Double(anchor.y) * newRange)
     }
 
-    /// Move the view's center: a drag lets go of anything it was following.
+    /// The location arrow was tapped with no location yet, and the person has
+    /// since gone on to something else: a fix, hours later perhaps, no longer
+    /// takes the view (#211 review, 2026-12-17).
+    private func dropWaitingArrow() { if centreOnMe, me == nil { centreOnMe = false } }
+
+    // ---- the fingers (RadarView) ---------------------------------------------
+    //
+    // What a pinch or a drag measures from is read at its first change with a
+    // map to move, not when the fingers went down: in the wait for a location
+    // there is none, and fingers held while it opened threw it to 0°N 0°E,
+    // and that place was then kept (#211 review, 2026-12-17).
+
+    /// Where a pinch began, and how far it was open by then.
+    struct PinchStart { let range: Double; let centre: Coordinate; let anchor: CGPoint; let magnification: Double }
+    /// `centred`: the view was kept on the followed aircraft when the drag began.
+    struct DragStart { let translation: CGSize; let centre: Coordinate; let centred: Bool }
+
+    func pinch(_ start: inout PinchStart?, to magnification: Double, anchor: CGPoint) {
+        guard hasViewCentre, magnification > 0 else { return }
+        let s = start ?? PinchStart(range: rangeNm, centre: viewCentre, anchor: anchor, magnification: magnification)
+        if start == nil { start = s }
+        zoom(to: s.range * s.magnification / magnification, anchor: s.anchor, from: (s.range, s.centre))
+    }
+    /// `radius`: the view's, in points, which the range reaches.
+    func drag(_ start: inout DragStart?, to translation: CGSize, radius: Double) {
+        guard hasViewCentre, radius > 0 else { return }
+        let s = start ?? DragStart(translation: translation, centre: viewCentre, centred: followCentred)
+        if start == nil { start = s }
+        let perPoint = rangeNm / radius
+        pan(to: Geo.moved(s.centre, east: -Double(translation.width - s.translation.width) * perPoint,
+                          north: Double(translation.height - s.translation.height) * perPoint))
+    }
+
+    /// Move the view's center: a drag takes the view off what it was kept
+    /// on. A followed aircraft stays followed, marked and kept track of,
+    /// while the owner looks round (#147 follow-up, 2026-12-17).
     func pan(to c: Coordinate) {
         // Nowhere to move from yet (no radar, no location): a drag started
         // at 0°N 0°E and left the view in the sea off Africa, the
         // "location is off" card and its demo button gone (#119).
         guard hasViewCentre else { return }
-        followHex = nil
+        personMoved = true
+        followCentred = false
         centreOnMe = false
         panCentre = c
     }
@@ -122,7 +431,7 @@ final class RadarViewModel: ObservableObject {
     /// The view's center on the ground: the followed aircraft, the phone, the
     /// spot the owner moved to, or the radar.
     var viewCentre: Coordinate {
-        if let h = followHex {
+        if followCentred, let h = followHex {
             // Missing: where it should be by now, not where it was last (#147).
             if followSearching, let e = followEstimate() { return e }
             if let p = planes[h] ?? viewNetwork[h], let c = p.displayCoordinate { return c }
@@ -131,7 +440,10 @@ final class RadarViewModel: ObservableObject {
             if let e = followEstimate() { return e }
         }
         if centreOnMe, let m = me { return m }
-        return panCentre ?? radarPlace ?? me ?? Coordinate(lat: 0, lon: 0)
+        // A follow taken up again with the view off it, and nowhere else to
+        // be (no radar, no location yet): still its estimate, never 0°N 0°E.
+        if panCentre == nil, radarPlace == nil, me == nil, startPlace == nil, followHex != nil, let e = followEstimate() { return e }
+        return panCentre ?? radarPlace ?? me ?? startPlace?.coordinate ?? Coordinate(lat: 0, lon: 0)
     }
     /// The radar's place, while there is a radar (or the demo's recording).
     /// A radar unpaired a moment ago leaves its place behind: without this
@@ -141,8 +453,9 @@ final class RadarViewModel: ObservableObject {
     /// The view has somewhere to be. Without a radar it has none until the
     /// phone's location arrives or the owner moves the map: until then its
     /// center was 0°N 0°E, in the sea off Africa, and the public network was
-    /// asked for the aircraft there (2026-11-15).
-    var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil || followFix != nil }
+    /// asked for the aircraft there (2026-11-15). Nor is it for long: the
+    /// start place is somewhere to be (#211, 2026-12-17).
+    var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil || startPlace != nil || followFix != nil }
 
     /// Where a plane is relative to the middle of the view, in nm east and
     /// north on the view's own flat map (Geo.localOffset).
@@ -238,7 +551,7 @@ final class RadarViewModel: ObservableObject {
     /// old as the relay ever serves them.
     static let networkDropInterval: TimeInterval = 120
 
-    @Published private(set) var home: Coordinate?
+    @Published private(set) var home: Coordinate? { didSet { if home != oldValue { checkPlace() } } }
     @Published private(set) var connected: Bool = false
     /// Opening, or back from the background, and the radar hasn't answered
     /// yet. Said as "connecting", not "no signal": the app opened with NO
@@ -261,7 +574,7 @@ final class RadarViewModel: ObservableObject {
     /// The aircraft whose details are open, by hex.
     @Published var selectedHex: String? {
         // a Compass belongs to the details it was opened from
-        didSet { touched(); if let c = compass, c.onRadar, c.hex != selectedHex { compass = nil } }
+        didSet { touched(); if selectedHex != nil { personMoved = true; dropWaitingArrow() }; if let c = compass, c.onRadar, c.hex != selectedHex { compass = nil } }
     }
     /// The Compass open over an aircraft's details: which aircraft, and
     /// whether those are the radar screen's details (sheet or side panel) or
@@ -351,6 +664,11 @@ final class RadarViewModel: ObservableObject {
     // lastFrameTs living outside SwiftUI's diffing in the web version too.
     var sweepAngle: Double = 0
     var lastFrameTime: Date?
+    /// The pointer at the screen's edge toward the followed aircraft, as last
+    /// drawn, while it is off the screen: a tap on it puts the view back on
+    /// it, and the follow chip tells VoiceOver it is off the screen (#147
+    /// follow-up review, 2026-12-17).
+    var followPointerRect: CGRect?
 
     let routeClient = RouteLookupClient()
     let typeClient = AircraftTypeClient()
@@ -361,6 +679,13 @@ final class RadarViewModel: ObservableObject {
     /// answers, the screen says it is connecting.
     func resume() {
         touched()
+        // Only an absence counts as one: Control Center, or iOS's own question
+        // about the location, also ends in a "back", and with a radar out of
+        // reach that began its grace and the wait for a fix over again
+        // (#211 review, 2026-12-17).
+        let back = placeWaitAsleep || !everResumed || !hasRadar
+        everResumed = true
+        placeWaitAsleep = false
         // Time asleep is not time spent looking (#147 review, 2026-12-17): a
         // follow that was being looked for when the phone was locked had used
         // up its 30 minutes before the first question after waking. Only the
@@ -369,7 +694,7 @@ final class RadarViewModel: ObservableObject {
             followFix?.searchingSince = Date()
             keepFollow()
         }
-        if Date().timeIntervalSince(lastGoodFetch) > staleInterval {
+        if back, Date().timeIntervalSince(lastGoodFetch) > staleInterval {
             connecting = true
             connectingSince = Date()
             needTrails = true       // back after a while: the radar's trails again
@@ -382,10 +707,13 @@ final class RadarViewModel: ObservableObject {
                 try? await Task.sleep(for: .seconds(grace))
                 guard let self, !Task.isCancelled, !self.connected else { return }
                 self.connecting = false
+                self.checkPlace()
             }
         }
+        checkPlace()
     }
     private var graceTask: Task<Void, Never>?
+    private var everResumed = false
 
     /// The radar's trails (#84), asked for once when the app opens or comes
     /// back after a while, so each aircraft's trail starts where the radar's
@@ -442,15 +770,27 @@ final class RadarViewModel: ObservableObject {
     /// are not the new one's. Its place is read again when it answers.
     func radarChanged() {
         guard !isDemo else { return }
+        // The follow ends with the radar it was taken up on (#147 review,
+        // 2026-12-17): an unpaired app showed "LOOKING FOR" instead of the
+        // view around the phone. This also forgets the follow kept on the
+        // phone. Before the place goes, and the follow's zoom with it: the
+        // start place opened as if the person had moved the map (#211 review).
+        if followCentred { rangeNm = restRangeNm }
+        followHex = nil
         home = nil
         runwayGeoJSON = nil
         planes.removeAll()
         countRing()
         receiverLag = nil
-        // The follow ends with the radar it was taken up on (#147 review,
-        // 2026-12-17): an unpaired app showed "LOOKING FOR" instead of the
-        // view around the phone. This also forgets the follow kept on the phone.
-        followHex = nil
+        // A radar paired while the map was without one: its own sky, wherever
+        // the map had been moved to meanwhile. Until it answers the map stays
+        // at the start place (#211, 2026-12-17).
+        if hasRadar, startPlace != nil {
+            panCentre = nil
+            rangeNm = restRangeNm
+            personMoved = false
+        }
+        checkPlace()
     }
 
     /// Switch between the owner's radar and the demo recording.
@@ -464,7 +804,15 @@ final class RadarViewModel: ObservableObject {
         selectedHex = nil
         home = nil
         runwayGeoJSON = nil
+        // RESET VIEW no longer ends a follow (#147 follow-up): the demo does,
+        // as it always has
+        followHex = nil
+        // nor is the start place the demo's, or the demo's place the start
+        // (#211): after it, the phone is looked for again
+        startPlace = nil
+        panCentre = nil
         resetView()
+        checkPlace()
         Task { await loadHome() }
     }
 
@@ -473,7 +821,8 @@ final class RadarViewModel: ObservableObject {
     func showAroundMe() {
         if DemoFeed.isOn { setDemo(false) }
         networkOn = true
-        centreOnMe = true
+        // with no location to be had, the start place, not a wait (#211)
+        if !locationOff { centreOnMe = true }
         resume()
     }
 
@@ -542,10 +891,14 @@ final class RadarViewModel: ObservableObject {
         // questions, and the radar's own aircraft stood still meanwhile.
         if networkPaused {
             // Sky view is asking; keep what the screen had
-        } else if wantsViewNetwork {
+        } else if wantsViewNetwork || wantsFollowNetwork {
+            // The radar's own picture covers the view, and only the followed
+            // aircraft, out of it, is asked about (#147 follow-up).
+            if !wantsViewNetwork { clearViewNetwork() }
             if networkTask == nil {
                 networkTask = Task { [weak self] in
                     await self?.pollNetworkAroundView()
+                    await self?.pollNetworkAroundFollow()
                     self?.networkTask = nil
                 }
             }
@@ -556,6 +909,8 @@ final class RadarViewModel: ObservableObject {
         autoCentre()
         checkStale()
         checkFollow()
+        checkPlace()
+        keepPlace()
     }
 
     /// The network's aircraft are put away on purpose. What was asked is
@@ -584,9 +939,18 @@ final class RadarViewModel: ObservableObject {
     @Published private(set) var networkBusy = false
     /// For Sky view, which asks for itself.
     func noteNetwork(busy: Bool) { if networkBusy != busy { networkBusy = busy } }
-    /// While the followed aircraft is being looked for, the network is asked
-    /// round its estimate wherever that is, near the radar too (#147).
-    private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && hasViewCentre && (!hasRadar || beyondRadar || !connected || viaAway || followSearching) }
+    /// While the followed aircraft is being looked for with the view on it,
+    /// the network is asked round its estimate wherever that is, near the
+    /// radar too (#147).
+    private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && hasViewCentre && (!hasRadar || beyondRadar || !connected || viaAway || followSearching && followCentred) }
+    /// The followed aircraft, with the view off it, that the radar does not
+    /// hear: only the network can say where it is (#147 follow-up,
+    /// 2026-12-17). Asked about in a small question of its own when the
+    /// view's does not cover it (pollNetworkAroundFollow).
+    private var wantsFollowNetwork: Bool {
+        guard networkOn, !DemoFeed.isOn, !followCentred, let h = followHex else { return false }
+        return planes[h] == nil
+    }
     /// The radar, for a view of the network near it (#88, 2026-10-26): its
     /// place while its polling answers, so that view comes from the copy
     /// the radar keeps for its own screen. Not for a view that would say
@@ -639,7 +1003,8 @@ final class RadarViewModel: ObservableObject {
         let far = Geo.haversineBearingRange(lat1: h.lat, lon1: h.lon, lat2: m.lat, lon2: m.lon).range > ringNm
         if far && !awayCentred {
             awayCentred = true
-            if panCentre == nil && followHex == nil { centreOnMe = true }
+            // never a view the owner keeps on a followed aircraft
+            if panCentre == nil && !followCentred { centreOnMe = true }
         } else if !far && awayCentred {
             awayCentred = false
             if centreOnMe { centreOnMe = false }
@@ -649,6 +1014,8 @@ final class RadarViewModel: ObservableObject {
     /// The network's aircraft around the middle of the view: again when the
     /// time is up, or soon after the view has left what was asked for.
     private func pollNetworkAroundView() async {
+        // only the followed aircraft wants the network (pollNetworkAroundFollow)
+        guard wantsViewNetwork else { return }
         let centre = viewCentre
         let radar = radarForView(centre: centre)
         // Through the radar's public address its ring is asked for whole,
@@ -746,6 +1113,67 @@ final class RadarViewModel: ObservableObject {
                 followMissed()
             }
         }
+    }
+
+    /// When the followed aircraft was last asked about on its own.
+    private var followAskedAt = Date.distantPast
+    /// Where to ask about the followed aircraft with the view off it: its
+    /// blip, or, missing, where it should be by now.
+    private var followAskAt: Coordinate? {
+        guard let h = followHex else { return nil }
+        if !followSearching, let c = viewNetwork[h]?.coordinate { return c }
+        return followEstimate()
+    }
+
+    /// The followed aircraft with the view off it (#147 follow-up,
+    /// 2026-12-17): the owner drags the map away to look round, and it is
+    /// still kept fresh, and still looked for when it goes missing. When
+    /// the view's own question covers where it is, that answer does both.
+    /// Otherwise one small question round it, on the view's own cadence and
+    /// the shared allowance's terms: the smallest disc while it is found
+    /// (as Sky view's), as wide as the search while it is missing. Only it
+    /// is taken from the answer; the rest is not on the screen.
+    private func pollNetworkAroundFollow() async {
+        guard wantsFollowNetwork, let h = followHex, let at = followAskAt else { return }
+        let reach = followSearchReachNm
+        // The view's question already does it: round its blip, or, missing,
+        // all the way round its estimate. Holding the estimate is not enough:
+        // a view moved near it at 5 nm searched those 5 nm, not the 106 nm
+        // it may have gone (#147 follow-up review, 2026-12-17).
+        if wantsViewNetwork, let asked = viewNetworkPlan,
+           reach.map({ Self.planCovers(asked, at: at, reach: $0) }) ?? asked.holds(at.lat, at.lon) { return }
+        let every = isIdle || followSearchSlow ? Self.networkIdleInterval : Self.networkInterval
+        guard Date().timeIntervalSince(followAskedAt) >= every else { return }
+        followAskedAt = Date()
+        let look = await NetworkFeed.fetchView(around: at, halfNm: reach ?? 1, radar: radarForView(centre: at))
+        // Only ever says busy: the view's own question, a moment before, says
+        // when it is not, and the flag flickered (review, 2026-12-17).
+        if look.busy { noteNetwork(busy: true) }
+        // the follow, and where the view is, as they are now the answer is in
+        guard let list = look.aircraft, followHex == h, wantsFollowNetwork else { return }
+        if let item = list.first(where: { $0.raw.hex == h }),
+           let n = NormalizedAircraft.normalize(item.raw, home: radarPlace ?? me ?? at, trustPrecomputed: false) {
+            let p = viewNetwork[h] ?? { let q = PlaneState(hex: h, from: n, reportedAt: item.reportedAt, every: every); applyRadarTrail(to: q); return q }()
+            p.apply(n, reportedAt: item.reportedAt, every: every)
+            p.fromView = true
+            if let r = item.extra.r { p.reg = r }
+            if p.typeLabel == nil, let t = item.extra.t { p.typeLabel = t }
+            viewNetwork[h] = p
+            countRing()
+            followSeen(p)
+        } else if !look.partial, Date().timeIntervalSince(followLastHeard(h)) > Self.followGraceS {
+            // missing from a whole answer round where it should be, for a
+            // while: looked for, as with the view on it
+            followMissed()
+        }
+    }
+
+    /// `plan` reaches `reach` nm all round `at`: a disc holds the whole
+    /// circle, a grid the whole square round it.
+    static func planCovers(_ plan: NetworkFeed.Plan, at: Coordinate, reach: Double) -> Bool {
+        if !plan.isTiled { return NetLattice.nm(plan.centre.lat, plan.centre.lon, at.lat, at.lon) + reach <= plan.coveredNm }
+        let o = Geo.localOffset(of: at, from: plan.centre)
+        return abs(o.east) + reach <= plan.coveredNm && abs(o.north) + reach <= plan.coveredNm
     }
 
     private func applyUpdate(_ list: [RawAircraft]) {
@@ -907,12 +1335,19 @@ final class RadarViewModel: ObservableObject {
 
     /// How far round the estimate to ask while it is missing: as far as it
     /// may have gone, and a margin, in one shared disc at most
-    /// (followSearchMaxHalfNm). Further than that the estimate itself, at
-    /// the middle, is the best guess there is.
-    private var followSearchHalfNm: Double? {
+    /// (followSearchMaxHalfNm). Further than that the estimate itself is the
+    /// best guess there is.
+    private var followSearchReachNm: Double? {
         guard followSearching, let f = followFix else { return nil }
         let gone = (f.speed ?? 0) * min(Self.followMaxS, max(0, Date().timeIntervalSince(f.at))) / 3600
-        return max(rangeNm, min(Self.followSearchMaxHalfNm, gone * 1.25 + 20))
+        return min(Self.followSearchMaxHalfNm, gone * 1.25 + 20)
+    }
+    /// The view's own question widened to that, while the view is on the
+    /// estimate: never narrower than the view. With the view elsewhere the
+    /// search is a question of its own (#147 follow-up).
+    private var followSearchHalfNm: Double? {
+        guard followCentred, let reach = followSearchReachNm else { return nil }
+        return max(rangeNm, reach)
     }
 
     /// Looked for a few minutes already: asked every 30 s, not every 15 s.
@@ -954,15 +1389,22 @@ final class RadarViewModel: ObservableObject {
 
     private func followChanged(from old: String?) {
         guard followHex != old else { return }
+        // another aircraft is asked about at once (pollNetworkAroundFollow)
+        followAskedAt = .distantPast
         if let h = followHex {
-            // taken up again from a relaunch: what was kept is the one to use
+            // Taken up again from a relaunch: what was kept is the one to use.
+            // The view is not put on it here: follow(_:) does that, and a
+            // relaunch sets it as it was (#147 follow-up review, 2026-12-17).
             guard followFix?.hex != h else { return }
             followFix = (planes[h] ?? viewNetwork[h] ?? nearMe[h]).flatMap { fix(of: $0) }
             if followSearching { followSearching = false }
-            keepFollow()
+            // follow(_:) puts the view on it next, and that change keeps it:
+            // one save for one Follow (review, 2026-12-17)
+            if followCentred { keepFollow() }
         } else {
             followFix = nil
             if followSearching { followSearching = false }
+            if followCentred { followCentred = false }
             UserDefaults.standard.removeObject(forKey: Self.followKey)
         }
     }
@@ -982,7 +1424,7 @@ final class RadarViewModel: ObservableObject {
     private func followMissed() {
         guard let h = followHex, !followSearching else { return }
         guard networkOn, !DemoFeed.isOn, var f = followFix ?? (planes[h] ?? viewNetwork[h]).flatMap({ fix(of: $0) }) else {
-            followHex = nil
+            endFollow()
             return
         }
         f.searchingSince = Date()
@@ -1008,7 +1450,7 @@ final class RadarViewModel: ObservableObject {
         // the network turned off meanwhile: nothing is looking any more
         if !networkOn || DemoFeed.isOn || now.timeIntervalSince(f.searchingSince ?? now) > Self.followSearchMaxS
             || now.timeIntervalSince(f.seenAt) > Self.followMaxS {
-            followHex = nil
+            endFollow()
         }
     }
 
@@ -1019,6 +1461,7 @@ final class RadarViewModel: ObservableObject {
         guard now || Date().timeIntervalSince(followSavedAt) > 15 else { return }
         followSavedAt = Date()
         f.rangeNm = rangeNm
+        f.centred = followCentred
         if let data = try? JSONEncoder().encode(f) { UserDefaults.standard.set(data, forKey: Self.followKey) }
     }
 
@@ -1038,7 +1481,19 @@ final class RadarViewModel: ObservableObject {
         followFix = f
         followSearching = true
         followHex = f.hex
-        setRange(f.rangeNm)
+        // the view as it was: on the aircraft, at its range, or off it, on
+        // the radar, with the chip's recenter to go back (#147 follow-up)
+        followCentred = f.centred ?? true
+        if followCentred {
+            setRange(f.rangeNm)
+        } else {
+            // Off it with no radar and no location: where the map was, which
+            // is the start place, at once (#211; it was held at the aircraft,
+            // there being nowhere else). Nothing has been moved since the
+            // launch: a fix that comes still has the view.
+            lookAround()
+            personMoved = false
+        }
     }
 
     /// The radar has not answered for a while (the network's aircraft, when

@@ -1,6 +1,6 @@
 # StratoScan privacy policy
 
-*Last updated 2026-12-11.*
+*Last updated 2026-12-17.*
 
 StratoScan is an open-source radar for the aircraft flying over your home,
 built around a receiver you own. This page covers the StratoScan radar, the
@@ -23,7 +23,9 @@ The code for all three is public at
   radar, beyond its 20 nm, or with no radar, the app asks the StratoScan
   relay for the aircraft in an area: your location rounded to half a
   degree, so the place named is within about 30 miles of you. The relay
-  doesn't keep it. The app doesn't track you and shows no ads.
+  doesn't keep it. The app works without your location too: say no, or turn
+  off "Use my location" in its Settings, and you can still look around the
+  map. The app doesn't track you and shows no ads.
 - The relay keeps the minimum it needs to deliver alerts, and deletes it
   when it's no longer needed.
 
@@ -177,7 +179,31 @@ radar, iOS asks whether the app may use your location while it's open. It
 is used on your phone, to place a "YOU" marker, center the view and aim the
 compass and Sky view. Showing it sends it nowhere; the sections below say
 what the alerts about where you are and the public network send. You can
-turn it off at any time in the iPhone's Settings.
+turn it off at any time in the iPhone's Settings, or with "Use my location"
+in the app's own Settings (since 2026-12-17, on unless you turn it off). With
+that switch off the app doesn't ask iOS for your location or use it for any of
+this, and forgets at once the one it had. The rounded place the map last
+rested on stays (next paragraph), so the map opens near there, and the public
+network is asked about that area, until you move the map. The alerts about
+where you are, and setting up a radar, ask for themselves and have switches of
+their own; this one doesn't change them.
+
+**The map without your location** (since 2026-12-17). With no radar and no
+location (refused, turned off, or not found within about 10 seconds), the map
+opens where it last was. For that the app keeps one place on your phone: the
+middle of the map, or of your radar's or phone's surroundings when the map was
+on them, rounded to a tenth of a degree (about 6 nautical miles), never an
+exact spot. Each new place replaces the one before, and none is kept while the
+map follows an aircraft. The app sends it nowhere; like any app's settings it
+is in the iPhone's own backups, and deleting the app deletes it. The first time
+there is no such place, and the app picks a large airport from the phone's time
+zone and region, on the phone. The screen then says it isn't using your
+location, or hasn't found it yet. The public network is asked about the area
+round that place exactly as for anywhere else you move the map to (below).
+
+**Go to a place.** The search for an airport or a city runs on your phone, in a
+list that is part of the app. What you type is not kept or sent anywhere. Once
+the map is there, the app asks for the aircraft in that area, as below.
 
 **Alerts for aircraft approaching you** (off unless you turn on
 "Approaching me" in the app's alert settings, or set the nearby alerts to

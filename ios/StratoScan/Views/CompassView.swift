@@ -46,7 +46,14 @@ struct CompassView: View {
                     if location.coordinate == nil {
                         Text("Measured from the radar, not from you. Allow location to aim from where you stand.")
                             .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
+                        if location.notComing { turnOn }
                     }
+                } else if p != nil, from == nil {
+                    // No radar, and no location: nothing to aim from (#211,
+                    // 2026-12-17; it said the aircraft had no position).
+                    Text(location.notComing ? "The Compass aims from where you are, and StratoScan isn't using your location." : "Finding where you are…")
+                        .foregroundColor(.secondary).multilineTextAlignment(.center)
+                    if location.notComing { turnOn }
                 } else {
                     Text(p == nil ? "Out of range now." : "No position yet.").foregroundColor(.secondary)
                 }
@@ -59,6 +66,11 @@ struct CompassView: View {
         .background(BodyAnchor { location.measureHeading(from: $0) }.allowsHitTesting(false))
         .onAppear { location.startHeading() }
         .onDisappear { location.stopHeading() }
+    }
+
+    private var turnOn: some View {
+        Button(location.denied ? "Open Settings" : "Use my location") { location.turnOn() }
+            .buttonStyle(.bordered)
     }
 
     /// The dial: north mark (turns with the phone), the needle to the

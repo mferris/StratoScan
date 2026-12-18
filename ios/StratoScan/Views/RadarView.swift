@@ -19,10 +19,18 @@ struct RadarView: View {
     /// The screen's own controls and words, in this view's coordinates:
     /// tags keep out of them (#121), as they do the screen's edges.
     var keepOut: [CGRect] = []
+    /// The screen's safe area: the followed aircraft's pointer keeps inside
+    /// it, off the Dynamic Island and the home indicator (#147 follow-up).
+    var safeArea = EdgeInsets()
+    /// The followed aircraft's mark pulses gently, unless Reduce Motion is on.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let rangeRings = 4
-    @State private var pinchStart: (range: Double, centre: Coordinate, anchor: CGPoint)?
-    @State private var dragStart: (translation: CGSize, centre: Coordinate)?
+    /// What the fingers measure from, nil until there is a map to move (#211).
+    @State private var pinchStart: RadarViewModel.PinchStart?
+    @State private var dragStart: RadarViewModel.DragStart?
+    /// The pinch and the drag of one touch, kept apart (PinchDragGate).
+    @State private var gate = PinchDragGate()
     private let sweepSpeed: Double = 0.008 * 60 // radians/sec (web version: 0.008/frame @ ~60fps)
     private let smoothTau = 0.35
     /// How far ahead of its last reported position a blip may be carried
@@ -72,33 +80,46 @@ struct RadarView: View {
             // mile, keeping the spot under the fingers where it is; a drag
             // moves the view anywhere (roadmap 2.9, 2.23).
             .gesture(SpatialTapGesture(count: 2).onEnded { tap in
+                gate.touchEnded()
                 viewModel.zoom(to: viewModel.rangeNm / 2, anchor: anchor(tap.location, geo.size),
                                from: (viewModel.rangeNm, viewModel.viewCentre))
             }.exclusively(before: SpatialTapGesture().onEnded { tap in
+                gate.touchEnded()
+                // the pointer toward the followed aircraft, off the screen:
+                // the view back on it (#147 follow-up review, 2026-12-17)
+                if let r = viewModel.followPointerRect, r.insetBy(dx: -8, dy: -8).contains(tap.location) {
+                    viewModel.recentreOnFollow()
+                    return
+                }
                 viewModel.selectedHex = viewModel.plane(at: tap.location)?.hex
             }))
             .simultaneousGesture(MagnifyGesture()
                 .onChanged { value in
                     if pinchStart == nil {
-                        pinchStart = (viewModel.rangeNm, viewModel.viewCentre, anchor(value.startLocation, geo.size))
+                        // A drag that got going just before the pinch was
+                        // the pinch's own fingers: a view kept on the
+                        // followed aircraft goes back on it, and the pinch
+                        // zooms round it (#147 follow-up review, 2026-12-17).
+                        if gate.pinchBegan(dragFromCentred: dragStart?.centred), !viewModel.followCentred {
+                            viewModel.recentreOnFollow()
+                        }
                     }
-                    guard let s = pinchStart else { return }
-                    viewModel.zoom(to: s.range / Double(value.magnification), anchor: s.anchor, from: (s.range, s.centre))
+                    viewModel.pinch(&pinchStart, to: Double(value.magnification), anchor: anchor(value.startLocation, geo.size))
                 }
-                .onEnded { _ in pinchStart = nil })
+                .onEnded { _ in pinchStart = nil; gate.pinchEnded(at: Date()) })
             .simultaneousGesture(DragGesture(minimumDistance: 10)
                 .onChanged { value in
-                    // A pinch moves both fingers; the pinch decides, and the
-                    // drag starts again from wherever the pinch left the view.
-                    guard pinchStart == nil else { dragStart = nil; return }
-                    if dragStart == nil { dragStart = (value.translation, viewModel.viewCentre) }
-                    guard let s = dragStart else { return }
-                    let perPoint = viewModel.rangeNm / Double(Self.radius(geo.size))
-                    viewModel.pan(to: Geo.moved(s.centre,
-                                                east: -Double(value.translation.width - s.translation.width) * perPoint,
-                                                north: Double(value.translation.height - s.translation.height) * perPoint))
+                    // A pinch moves both fingers; the pinch decides. A touch
+                    // that has pinched moves the view no more until every
+                    // finger is up: the finger left down after the other
+                    // lifted moved it a little, and took the view off a
+                    // followed aircraft (#147 follow-up review, 2026-12-17).
+                    guard gate.dragMayPan(pinching: pinchStart != nil,
+                                          travel: hypot(value.translation.width, value.translation.height),
+                                          at: Date()) else { dragStart = nil; return }
+                    viewModel.drag(&dragStart, to: value.translation, radius: Double(Self.radius(geo.size)))
                 }
-                .onEnded { _ in dragStart = nil })
+                .onEnded { _ in dragStart = nil; gate.touchEnded() })
         }
     }
 
@@ -278,15 +299,16 @@ struct RadarView: View {
         let dense = inView.count > Self.denseFrom
         // trails under everything else, then the blips
         for p in inView where !(dense && p.isNetwork) { drawTrail(&context, p: p, cx: cx, cy: cy, k: k, now: now) }
-        for p in inView { drawBlip(&context, p: p, dense: dense) }
-        // The followed aircraft is missing and the middle is where it should
-        // be by now (#147, 2026-12-17): a dashed ring says it is an estimate,
-        // with or without its blip (none after a relaunch until it is found).
-        if viewModel.followSearching {
-            let r = 18 * uiScale
-            context.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)),
-                           with: .color(pal.text.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-        }
+        // the followed aircraft over all the others (#147 follow-up)
+        let followed = inView.first { $0.hex == viewModel.followHex }
+        for p in inView where p !== followed { drawBlip(&context, p: p, dense: dense) }
+        // The followed aircraft's own mark, whatever is tapped (#147
+        // follow-up, 2026-12-17): it was only the tapped ring, which went
+        // with the details. Missing, a dashed one at where it should be by
+        // now, with or without its blip (none after a relaunch until it is
+        // found); off the screen, a pointer at the edge.
+        drawFollowMark(&context, cx: cx, cy: cy, k: k, canvasSize: canvasSize, now: now, walls: walls)
+        if let followed { drawBlip(&context, p: followed, dense: dense) }
 
         // This phone, when the owner has asked to be shown.
         if let m = viewModel.meOffset {
@@ -366,7 +388,8 @@ struct RadarView: View {
         func sizeOf(_ p: PlaneState) -> CGSize { size[ObjectIdentifier(p)] ?? CGSize(width: p.labelW, height: p.labelH) }
         func slot(_ p: PlaneState, _ left: Bool, _ dy: CGFloat) -> CGRect {
             let sz = sizeOf(p)
-            let x = left ? p.anchorX - labelGap - sz.width : p.anchorX + labelGap
+            let gap = gapOf(p)
+            let x = left ? p.anchorX - gap - sz.width : p.anchorX + gap
             return CGRect(x: x, y: p.anchorY - sz.height / 2 + dy, width: sz.width, height: sz.height)
         }
         // the side beside the blip, with room either way before it changes
@@ -441,7 +464,7 @@ struct RadarView: View {
             p.labelSlot = c.dy
             // drawn from the blip, easing toward the slot: a new tag starts
             // there, a moved one glides
-            let toX = c.left ? -labelGap - p.labelW : labelGap
+            let toX = c.left ? -gapOf(p) - p.labelW : gapOf(p)
             let toY = c.dy - p.labelH / 2
             if let ox = p.labelOffX, let oy = p.labelOffY {
                 p.labelOffX = ox + (toX - ox) * springAlpha
@@ -467,7 +490,7 @@ struct RadarView: View {
             var leader = Path()
             leader.move(to: CGPoint(x: p.anchorX, y: p.anchorY))
             leader.addLine(to: CGPoint(x: attachX, y: attachY))
-            context.stroke(leader, with: .color(p.color.opacity(0.55)), lineWidth: 1)
+            context.stroke(leader, with: .color(isFollowed(p) ? pal.follow.opacity(0.8) : p.color.opacity(0.55)), lineWidth: 1)
 
             drawLabel(&context, p: p, at: CGPoint(x: lx, y: ly))
         }
@@ -509,6 +532,117 @@ struct RadarView: View {
         }
     }
 
+    /// The followed aircraft (#147 follow-up, 2026-12-17).
+    private func isFollowed(_ p: PlaneState) -> Bool { p.hex == viewModel.followHex }
+
+    /// How far from its blip a tag sits: the followed one's clear of its rings.
+    private func gapOf(_ p: PlaneState) -> CGFloat { isFollowed(p) ? followRingPt(pulse: 1) + 3 : labelGap }
+
+    /// The followed aircraft's outer ring, in points, at the top of a pulse
+    /// (pulse 1) or the bottom (0).
+    private func followRingPt(pulse: Double) -> CGFloat { (25 + 3 * CGFloat(pulse)) * uiScale }
+
+    /// The followed aircraft's mark (#147 follow-up, 2026-12-17): a double
+    /// ring in the theme's follow color, the outer one pulsing gently (and
+    /// still, with no pulse, when Reduce Motion is on), with ticks, so it
+    /// reads as followed among any number of others. Missing, the rings are
+    /// dashed and still, faint: an estimate, not a sighting. Off the screen
+    /// (the owner has moved the map away), a pointer at the edge toward it,
+    /// with its name; a tap on it puts the view back on it.
+    private func drawFollowMark(_ context: inout GraphicsContext, cx: CGFloat, cy: CGFloat, k: CGFloat, canvasSize: CGSize, now: Date, walls: [CGRect]) {
+        viewModel.followPointerRect = nil
+        guard viewModel.followHex != nil else { return }
+        let blip = viewModel.followHex.flatMap { h in viewModel.allPlanes.first { $0.hex == h && $0.displayCoordinate != nil } }
+        let at: CGPoint
+        if let blip { at = CGPoint(x: blip.anchorX, y: blip.anchorY) }
+        else if let e = viewModel.followEstimate(at: now) { at = point(e, cx: cx, cy: cy, k: k) }
+        else { return }
+        let color = pal.follow
+        let searching = viewModel.followSearching
+        let s = uiScale
+        if CGRect(origin: .zero, size: canvasSize).contains(at) {
+            let pulse = reduceMotion || searching ? 0 : (sin(now.timeIntervalSinceReferenceDate * 2 * .pi / 1.6) + 1) / 2
+            let inner = 20 * s, outer = followRingPt(pulse: pulse)
+            func ring(_ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: at.x - r, y: at.y - r, width: r * 2, height: r * 2)) }
+            if searching {
+                context.stroke(ring(inner), with: .color(color.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                context.stroke(ring(outer), with: .color(color.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
+            } else {
+                // a halo of the background under the rings, for any map
+                context.stroke(ring(inner), with: .color(pal.bg.opacity(0.55)), lineWidth: 4.5)
+                context.stroke(ring(inner), with: .color(color), lineWidth: 2)
+                context.stroke(ring(outer), with: .color(color.opacity(0.85 - 0.5 * pulse)), lineWidth: 1.3)
+                var ticks = Path()
+                for a in stride(from: 0.0, to: 2 * .pi, by: .pi / 2) {
+                    let dx = CGFloat(cos(a)), dy = CGFloat(sin(a))
+                    ticks.move(to: CGPoint(x: at.x + dx * (inner + 1), y: at.y + dy * (inner + 1)))
+                    ticks.addLine(to: CGPoint(x: at.x + dx * (inner + 7 * s), y: at.y + dy * (inner + 7 * s)))
+                }
+                context.stroke(ticks, with: .color(color), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            }
+            // no blip to carry a tag (a relaunch, until it is found): its name
+            if blip == nil {
+                context.draw(Text(viewModel.followName).font(fontCallsign).foregroundColor(color.opacity(0.8)),
+                             at: CGPoint(x: at.x, y: at.y + outer + 4), anchor: .top)
+            }
+            return
+        }
+        // Off the screen: where the line from the middle to it leaves the
+        // screen, in from the edge, inside the safe area and clear of the
+        // screen's own controls and words (#147 follow-up review,
+        // 2026-12-17): due north it sat under the Dynamic Island and the top
+        // bar's buttons, and its name under the logo.
+        let m = 30 * s
+        let room = CGRect(x: safeArea.leading + m, y: safeArea.top + m,
+                          width: canvasSize.width - safeArea.leading - safeArea.trailing - 2 * m,
+                          height: canvasSize.height - safeArea.top - safeArea.bottom - 2 * m)
+        guard room.width > 0, room.height > 0 else { return }
+        let angle = atan2(at.y - cy, at.x - cx)
+        let ux = CGFloat(cos(angle)), uy = CGFloat(sin(angle))
+        let tx = ux > 0.001 ? (room.maxX - cx) / ux : ux < -0.001 ? (room.minX - cx) / ux : .greatestFiniteMagnitude
+        let ty = uy > 0.001 ? (room.maxY - cy) / uy : uy < -0.001 ? (room.minY - cy) / uy : .greatestFiniteMagnitude
+        let name = context.resolve(Text(viewModel.followName).font(fontCallsign).foregroundColor(color))
+        let size = name.measure(in: CGSize(width: 300, height: 40))
+        let words = CGRect(x: safeArea.leading + 4, y: safeArea.top + 4,
+                           width: canvasSize.width - safeArea.leading - safeArea.trailing - 8,
+                           height: canvasSize.height - safeArea.top - safeArea.bottom - 8)
+        // the pointer `t` points out along the line, and its name inward of it
+        func place(_ t: CGFloat) -> (edge: CGPoint, arrow: CGRect, label: CGRect) {
+            let edge = CGPoint(x: cx + ux * t, y: cy + uy * t)
+            let arrow = CGRect(x: edge.x - 12 * s, y: edge.y - 12 * s, width: 24 * s, height: 24 * s)
+            let back = CGPoint(x: edge.x - ux * (16 * s + size.width / 2), y: edge.y - uy * (14 * s + size.height / 2))
+            let x = max(words.minX + size.width / 2, min(words.maxX - size.width / 2, back.x))
+            let y = max(words.minY + size.height / 2, min(words.maxY - size.height / 2, back.y))
+            return (edge, arrow, CGRect(x: x - size.width / 2 - 4, y: y - size.height / 2 - 2, width: size.width + 8, height: size.height + 4))
+        }
+        // In along the line, a few points at a time, until neither the
+        // pointer nor its name is under a control; no further in than
+        // halfway, so it still reads as at the edge.
+        let out = max(0, min(tx, ty))
+        var t = out
+        var spot = place(t)
+        while t - 4 >= out / 2, walls.contains(where: { $0.intersects(spot.arrow) || $0.intersects(spot.label) }) {
+            t -= 4
+            spot = place(t)
+        }
+        var arrow = Path()
+        arrow.move(to: CGPoint(x: 11, y: 0))
+        arrow.addLine(to: CGPoint(x: -7, y: -8))
+        arrow.addLine(to: CGPoint(x: -3, y: 0))
+        arrow.addLine(to: CGPoint(x: -7, y: 8))
+        arrow.closeSubpath()
+        context.drawLayer { ctx in
+            ctx.translateBy(x: spot.edge.x, y: spot.edge.y)
+            ctx.rotate(by: .radians(angle))
+            ctx.scaleBy(x: s, y: s)
+            ctx.stroke(arrow, with: .color(pal.bg.opacity(0.7)), lineWidth: 3)
+            ctx.fill(arrow, with: .color(color.opacity(searching ? 0.55 : 1)))
+        }
+        context.fill(Path(roundedRect: spot.label, cornerRadius: 3), with: .color(pal.panel))
+        context.draw(name, at: CGPoint(x: spot.label.midX, y: spot.label.midY), anchor: .center)
+        viewModel.followPointerRect = spot.arrow.union(spot.label)
+    }
+
     /// The followed aircraft while it is missing and looked for (#147,
     /// 2026-12-17): its blip is an estimate, drawn as one.
     private func isEstimate(_ p: PlaneState) -> Bool {
@@ -538,8 +672,9 @@ struct RadarView: View {
         tri.closeSubpath()
 
         // Zoomed out past the ring, blips shrink (to half) so a region's
-        // traffic reads as dots rather than a pile of arrowheads.
-        let zoomScale = min(1, max(0.5, viewModel.ringNm * 3 / viewModel.rangeNm))
+        // traffic reads as dots rather than a pile of arrowheads. The
+        // followed one is a size up, and never shrinks (#147 follow-up).
+        let zoomScale = isFollowed(p) ? 1.25 : min(1, max(0.5, viewModel.ringNm * 3 / viewModel.rangeNm))
         context.drawLayer { ctx in
             ctx.translateBy(x: p.anchorX, y: p.anchorY)
             ctx.rotate(by: .radians(p.hdg * .pi / 180))
@@ -650,7 +785,12 @@ struct RadarView: View {
 
         let bg = Path(roundedRect: rect, cornerRadius: 3)
         context.fill(bg, with: .color(pal.panel))
-        context.stroke(bg, with: .color(pal.text.opacity(0.08)), lineWidth: 1)
+        // the followed one's tag outlined in its mark's color (#147 follow-up)
+        if isFollowed(p) {
+            context.stroke(bg, with: .color(pal.follow.opacity(viewModel.followSearching ? 0.5 : 0.9)), lineWidth: 1.5)
+        } else {
+            context.stroke(bg, with: .color(pal.text.opacity(0.08)), lineWidth: 1)
+        }
 
         var edge = Path()
         edge.move(to: CGPoint(x: rect.minX, y: rect.minY))
@@ -695,4 +835,61 @@ struct RadarView: View {
     /// The airline mark's side in a label: a touch taller than the badge text.
     private func markSize(_ context: GraphicsContext) -> CGFloat { 13 * uiScale }
 
+}
+
+/// One touch's pinch and drag, kept apart (#147 follow-up review,
+/// 2026-12-17). The drag runs alongside the pinch, so a pinch's fingers drag
+/// too: the finger left down after the other lifted moved the view a little,
+/// and a drag that got past its 10 pt before the pinch was recognised did the
+/// same. Either took the view off a followed aircraft and left it just beside
+/// it, which read as the follow lost. Now a touch that has pinched does not
+/// drag until every finger is up, and a short drag just before a pinch, from
+/// a view kept on the aircraft, says to put the view back on it.
+struct PinchDragGate {
+    /// A drag no longer than this, just before a pinch, was the pinch's own fingers.
+    static let slipPt: CGFloat = 60
+    /// A drag first seen this long after a pinch ended is a new touch: the
+    /// pinch's own drag never got going, so it never ended either.
+    static let restS: TimeInterval = 1
+    /// A pinch was in this touch.
+    private(set) var pinched = false
+    /// The drag was going in this touch, and its end will come.
+    private var dragSeen = false
+    private var travel: CGFloat = 0
+    private var pinchEndedAt: Date?
+
+    /// A pinch begins; `dragFromCentred` is the drag going meanwhile, if any,
+    /// and whether the view was kept on the followed aircraft when it began.
+    /// True when the view should go back on the followed aircraft.
+    mutating func pinchBegan(dragFromCentred: Bool?) -> Bool {
+        pinched = true
+        pinchEndedAt = nil
+        guard let centred = dragFromCentred else { return false }
+        dragSeen = true
+        return centred && travel <= Self.slipPt
+    }
+
+    mutating func pinchEnded(at now: Date) { pinchEndedAt = now }
+
+    /// The drag moved, `travel` points from where the touch began: whether
+    /// it may move the view.
+    mutating func dragMayPan(pinching: Bool, travel t: CGFloat, at now: Date) -> Bool {
+        travel = t
+        defer { dragSeen = true }
+        if pinching { return false }
+        guard pinched else { return true }
+        if !dragSeen, let e = pinchEndedAt, now.timeIntervalSince(e) > Self.restS {
+            pinched = false
+            return true
+        }
+        return false
+    }
+
+    /// Every finger up: the drag's end, or a tap.
+    mutating func touchEnded() {
+        pinched = false
+        dragSeen = false
+        travel = 0
+        pinchEndedAt = nil
+    }
 }

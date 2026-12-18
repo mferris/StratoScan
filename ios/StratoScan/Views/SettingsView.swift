@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var viewModel: RadarViewModel
+    @ObservedObject var location: PhoneLocation
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var setup: RadarSetup
@@ -59,6 +60,23 @@ struct SettingsView: View {
                     Text("Radar view")
                 } footer: {
                     Text("Home: on your WiFi. Away: the radar's public page (setup › Remote access).")
+                }
+
+                // One switch for the app's own use of the location (#211,
+                // 2026-12-17). The alerts' and the setup's are theirs.
+                Section {
+                    Toggle("Use my location", isOn: $location.allowed)
+                    if location.allowed && location.denied {
+                        Button("Turn it on in this device's Settings") { location.turnOn() }
+                    }
+                    // "Allow Once" is over: the switch is on, but nothing is asked (#211)
+                    if location.lapsed {
+                        Button("Ask for my location again") { location.turnOn() }
+                    }
+                } header: {
+                    Text("Your location")
+                } footer: {
+                    Text("Shows the aircraft around you, and aims the Compass and Sky view. Off, the app doesn't ask for it, and with no radar the map opens where it last was. Alerts about where you are, and setting up a radar, have choices of their own, which this doesn't change.")
                 }
 
                 Section {
@@ -175,7 +193,7 @@ extension SettingsView {
 }
 
 #Preview {
-    SettingsView(viewModel: RadarViewModel()).environmentObject(PairingStore()).environmentObject(PushManager.shared)
+    SettingsView(viewModel: RadarViewModel(), location: PhoneLocation()).environmentObject(PairingStore()).environmentObject(PushManager.shared)
         .environmentObject(RadarSetup())
 }
 

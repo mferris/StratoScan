@@ -39,7 +39,7 @@ DuckDuckGo for icons.
 | Heading | `112°`, or `—` when none is reported |
 | Vert. rate | `↑ 1200 ft/min`, `↓ 800 ft/min`, `Level` |
 | Squawk | `1200` |
-| Distance | `12.3 nm · 245°` |
+| Distance | `12.3 nm · 245°`; `—` in the app with neither a radar nor a location to measure from |
 | Heard on | `1090 MHz`, `978 MHz (UAT)`, `978 MHz, re-sent on 1090` (heard by this radar only) |
 | Notable | `US military`, `Boeing 747`, `Never seen here before`, or the plane-alert-db category and who flies it (when notable) |
 | Sightings | `14` |

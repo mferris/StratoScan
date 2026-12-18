@@ -84,6 +84,19 @@ struct Palette: Identifiable, Equatable {
         case .feet(let ft): return ft < 10000 ? low : ft < 25000 ? mid : high
         }
     }
+
+    /// The followed aircraft's mark and the follow chip (#147 follow-up,
+    /// 2026-12-17): a color none of the theme's altitudes, its phone dot
+    /// (blue) or its tapped ring (the text color) uses, so the followed one
+    /// stands out from every other aircraft on any map.
+    var follow: Color {
+        switch id {
+        case "classic": return Color(hex: "#ff4fd8")
+        case "highcontrast": return Color(hex: "#f0e442")     // Okabe-Ito yellow, color-blind safe
+        case "radar": return Color(hex: "#ffffff")            // the one thing not green
+        default: return Color(hex: "#d4127a")
+        }
+    }
 }
 
 extension View {

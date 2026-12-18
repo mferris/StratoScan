@@ -76,11 +76,15 @@ struct AircraftDetailView: View {
                 // Keep this aircraft in the middle of the radar and map,
                 // zoomed in, to see exactly where it is (roadmap 2.9), beyond
                 // the radar's range too, from the network's picture (#147).
+                // Closing the details leaves the follow as it is: the
+                // aircraft stays marked and followed while the map is zoomed
+                // and moved, and the chip at the top ends it (#147 follow-up,
+                // 2026-12-17).
                 Button(viewModel.followHex == hex ? "Stop following" : "Follow") {
                     if viewModel.followHex == hex {
-                        viewModel.followHex = nil
+                        viewModel.stopFollowing()
                     } else {
-                        viewModel.followHex = hex
+                        viewModel.follow(hex)
                         if viewModel.rangeNm > 5 { viewModel.setRange(5) }
                         dismiss()
                     }
@@ -181,7 +185,9 @@ struct AircraftDetailView: View {
             ("Heading", p.realHdg.map { "\(Int($0.rounded()) % 360)°" } ?? "—"),
             ("Vert. rate", Self.vrateLabel(p.vrate)),
             ("Squawk", p.squawk ?? "—"),
-            ("Distance", String(format: "%.1f nm · %d°", p.targetRange, Int(p.targetBearing.rounded()) % 360)),
+            // from the radar, or the phone; with neither, from nowhere worth
+            // saying (#211): it was measured from the middle of the map
+            ("Distance", viewModel.withoutLocation ? "—" : String(format: "%.1f nm · %d°", p.targetRange, Int(p.targetBearing.rounded()) % 360)),
         ]
         if let b = p.band {
             rows.append(("Heard on", b == "1090" ? "1090 MHz" : b == "978" ? "978 MHz (UAT)" : "978 MHz, re-sent on 1090"))

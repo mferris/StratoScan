@@ -23,6 +23,11 @@ struct ContentView: View {
     /// Where the screen's controls and words are, for the tags to keep
     /// clear of (#121): they slid under the header and hid RESET VIEW.
     @State private var keepOut: [CGRect] = []
+    /// "Go to a place" (#211).
+    @State private var showGoTo = false
+    /// The location arrow was tapped with no location to be had: says why,
+    /// and offers to turn it on (#211).
+    @State private var showLocationOff = false
     /// A word under the header after the location arrow (#121).
     @State private var arrowNote: String?
     // Wall mode's "LEAVE WALL MODE" label: shown for a while after each tick.
@@ -52,6 +57,10 @@ struct ContentView: View {
     /// (seen 2026-10-12: only a faint way out, top right, easy to miss).
     private var canWallMode: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private var inWallMode: Bool { wallMode && canWallMode }
+    /// Its button, where the top bar has room: with Go to a place there are
+    /// seven buttons, and a narrow Split View window (320 pt) cut the outer
+    /// two in half (#211 review, 2026-12-17). Such a window is no wall screen.
+    private func showsWallButton(_ width: CGFloat) -> Bool { canWallMode && width >= 420 }
     /// Text and controls, scaled up on the bigger screen.
     private var ui: CGFloat { isPad ? 1.4 : 1 }
 
@@ -82,14 +91,26 @@ struct ContentView: View {
                 .mapFilter(pal.mapFilter)
                 .ignoresSafeArea()
 
-                RadarView(viewModel: viewModel, uiScale: ui, keepOut: keepOut)
+                RadarView(viewModel: viewModel, uiScale: ui, keepOut: keepOut, safeArea: geo.safeAreaInsets)
                     .ignoresSafeArea()
 
                 // The logo and the lines under it move with the buttons, and
                 // fit the room the buttons leave (ClearOfScreenCorners).
                 let corners = ClearOfScreenCorners.extra(geo.safeAreaInsets)
                 VStack {
-                    hud(geo.size.width - corners.leading - corners.trailing).keepsTagsOut()
+                    hud(geo.size.width - corners.leading - corners.trailing, wall: showsWallButton(geo.size.width)).keepsTagsOut()
+                    if viewModel.followHex != nil {
+                        // Clear of the iPad's details panel, which comes
+                        // down over the middle of the top (#147 follow-up).
+                        // Tags keep out of where it is drawn: measured
+                        // before the offset, they kept out of where it was
+                        // not (review, 2026-12-17).
+                        followChip
+                            .keepsTagsOut()
+                            .offset(x: isPad && viewModel.selectedHex != nil ? -(panelW + 16) / 2 : 0)
+                            .padding(.top, 4)
+                            .transition(.opacity)
+                    }
                     Spacer()
                     if wantsInvite { invitePill.keepsTagsOut() }
                     footer(geo).keepsTagsOut()
@@ -153,12 +174,16 @@ struct ContentView: View {
                         // or "Approaching me" can turn it on); this button
                         // centers the view on it, and back on the radar. Away
                         // from the radar it is the switch between the sky
-                        // around you and your radar's (roadmap 2.21).
+                        // around you and your radar's (roadmap 2.21). With
+                        // no location to be had it says why and offers to turn
+                        // it on, and leaves the map alone (#211).
                         Button {
+                            if location.off && !(viewModel.hasRadar && viewModel.centreOnMe) { showLocationOff = true; return }
                             location.start()
+                            viewModel.locationOff = location.notComing      // asked again, if iOS's yes had lapsed
                             viewModel.tapLocationArrow()
                             let note = viewModel.restsOnPhone || viewModel.centreOnMe
-                                ? (location.denied ? "LOCATION IS OFF FOR STRATOSCAN" : "AROUND YOU · \(rangeText)")
+                                ? (viewModel.me == nil ? "FINDING YOU…" : "AROUND YOU · \(rangeText)")
                                 : (viewModel.isDemo ? "BACK TO THE DEMO" : "BACK TO YOUR RADAR")
                             withAnimation { arrowNote = note }
                         } label: {
@@ -174,13 +199,24 @@ struct ContentView: View {
                         }
                         .accessibilityLabel("Sky view")
                         Spacer()
+                        // Anywhere in the world, by airport or city (#211).
+                        // Not in the demo, which has aircraft only where it
+                        // was recorded.
+                        if !viewModel.isDemo {
+                            Button { showGoTo = true } label: {
+                                Image(systemName: "magnifyingglass")
+                                    .topBarIcon(pal)
+                            }
+                            .accessibilityLabel("Go to a place")
+                            .help("Find an airport or a city and go there")
+                        }
                         // The logbook: what this radar has seen (roadmap 2.5).
                         Button { showLogbook = true } label: {
                             Image(systemName: "book.closed")
                                 .topBarIcon(pal)
                         }
                         .accessibilityLabel("Logbook")
-                        if canWallMode {
+                        if showsWallButton(geo.size.width) {
                             // Wall mode: an iPad as a second radar screen.
                             Button { wallMode = true } label: {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -255,6 +291,12 @@ struct ContentView: View {
             if showWelcome {
                 WelcomeView(pal: pal, ui: ui,
                             live: { finishWelcome(); location.start() },
+                            without: {
+                                // a no, kept as one: iOS is never asked (#211)
+                                location.allowed = false
+                                finishWelcome()
+                                viewModel.lookAround()
+                            },
                             demo: { finishWelcome(); viewModel.setDemo(true) },
                             haveRadar: { finishWelcome(); showSettings = true })
                 .transition(.opacity)
@@ -266,8 +308,10 @@ struct ContentView: View {
             // asked: anyone who has answered the location prompt has met the
             // app already.
             if !welcomed {
-                if !viewModel.hasRadar && !viewModel.isDemo && location.undecided { showWelcome = true }
-                else { welcomed = true }
+                if !viewModel.hasRadar && !viewModel.isDemo && location.undecided && location.allowed {
+                    showWelcome = true
+                    viewModel.placeWaitHeld = true
+                } else { welcomed = true }
             }
             viewModel.start()
             if viewModel.wantsLocation && !showWelcome { location.start() }
@@ -284,21 +328,29 @@ struct ContentView: View {
             if phase == .active { syncHasRadar(); viewModel.resume(); if inWallMode { wallHintTick += 1 } }
             // a follow outlives iOS ending the app in the background (#147)
             if phase == .background { viewModel.keepFollow() }
+            // and so does where the map is (#211)
+            if phase == .background { viewModel.leaveScreen() }
         }
         .onReceive(location.$coordinate) { viewModel.me = $0 }
+        // No location to wait for (refused, turned off in Settings here, or
+        // "Allow Once" over): the map does without it at once (#211, 2026-12-17).
+        .onChange(of: location.notComing, initial: true) { _, none in viewModel.locationOff = none }
+        // turned on again in Settings: started now if the view wants it
+        .onChange(of: location.allowed) { _, on in if on && viewModel.wantsLocation && !showWelcome { location.start() } }
         // An alert was tapped (#61): its aircraft's details, and the view on it.
         .onReceive(PushManager.shared.$openHex) { hex in
             guard let hex else { return }
             PushManager.shared.openHex = nil
             showSky = false; showLogbook = false; showSettings = false
             if viewModel.plane(hex) != nil {
-                viewModel.followHex = hex
+                viewModel.follow(hex)
                 if viewModel.rangeNm > 5 { viewModel.setRange(5) }
             }
             viewModel.selectedHex = hex
         }
         .onDisappear { viewModel.stop() }
         .animation(.easeOut(duration: 0.2), value: viewModel.selectedHex)
+        .animation(.easeOut(duration: 0.2), value: viewModel.followHex)
         .onAppear {
             if wallMode && !canWallMode { wallMode = false }   // a phone left in wall mode by an older build
             UIApplication.shared.isIdleTimerDisabled = inWallMode
@@ -361,8 +413,27 @@ struct ContentView: View {
         }
         // an address typed or cleared in Settings is a radar gained or lost
         .sheet(isPresented: $showSettings, onDismiss: syncHasRadar) {
-            SettingsView(viewModel: viewModel).environmentObject(pairing).environmentObject(PushManager.shared)
+            SettingsView(viewModel: viewModel, location: location).environmentObject(pairing).environmentObject(PushManager.shared)
                 .environmentObject(setup)
+        }
+        .sheet(isPresented: $showGoTo) {
+            GoToView { airport in
+                showGoTo = false
+                viewModel.goTo(airport.place)
+            }
+            .preferredColorScheme(pal.dark ? .dark : .light)
+        }
+        .alert("StratoScan isn't using your location", isPresented: $showLocationOff) {
+            Button(location.denied ? "Open Settings" : "Use My Location") {
+                location.turnOn()
+                // asked for with the arrow: the view goes there when found
+                if !location.off { viewModel.locationOff = false; viewModel.tapLocationArrow() }
+            }
+            Button("Not Now", role: .cancel) {}
+        } message: {
+            Text(location.denied
+                 ? "Location is off for StratoScan in this device's Settings. With it on, this button shows the aircraft around you."
+                 : "“Use my location” is off in the app's Settings. With it on, this button shows the aircraft around you.")
         }
         .confirmationDialog("Pair with this radar?", isPresented: Binding(
             get: { pairing.pendingLink != nil },
@@ -502,6 +573,7 @@ struct ContentView: View {
 
     private func finishWelcome() {
         welcomed = true
+        viewModel.placeWaitHeld = false
         withAnimation(.easeOut(duration: 0.2)) { showWelcome = false }
     }
 
@@ -561,12 +633,13 @@ struct ContentView: View {
     /// The gap between the top bar's buttons.
     static let barSpacing: CGFloat = 8
 
-    private func logoLayout(_ width: CGFloat) -> (height: CGFloat, below: Bool) {
+    private func logoLayout(_ width: CGFloat, wall: Bool) -> (height: CGFloat, below: Bool) {
         let full = 32 * ui
         if inWallMode { return (full, false) }        // no buttons up there
         // the wider group: three discs and the two gaps between them (the
         // gaps were left out, and the binoculars covered the logo's edge)
-        let group: CGFloat = 3 * 44 + 2 * Self.barSpacing
+        // (an iPad's right-hand group has a fourth, wall mode, #211)
+        let group: CGFloat = 3 * 44 + 2 * Self.barSpacing + (wall ? 44 + Self.barSpacing : 0)
         let gap = width - 2 * (group + 8)              // centered: clear of it on both sides
         let fit = gap / StratoScanLogo.widthPerHeight
         if fit >= full { return (full, false) }
@@ -574,8 +647,8 @@ struct ContentView: View {
         return (full, true)
     }
 
-    private func hud(_ width: CGFloat) -> some View {
-        let logo = logoLayout(width)
+    private func hud(_ width: CGFloat, wall: Bool) -> some View {
+        let logo = logoLayout(width, wall: wall)
         return VStack(spacing: 2) {
             StratoScanLogo(height: logo.height, onLight: !pal.dark)
                 .opacity(0.9)
@@ -637,6 +710,64 @@ struct ContentView: View {
         .padding(.horizontal, 12)
     }
 
+    /// The follow, under the header (#147 follow-up, 2026-12-17): the owner
+    /// zooms and moves the map with the details closed and the aircraft
+    /// still followed. Its name opens its details; the recenter button,
+    /// shown while the view is off it, puts the view back on it at the zoom
+    /// it has; the cross ends the follow, and forgets the one kept on the
+    /// phone. In the follow mark's color, styled as RESET VIEW. On a wall
+    /// screen, with no one there to use them, only its name (review,
+    /// 2026-12-17).
+    private var followChip: some View {
+        let name = viewModel.followName
+        let searching = viewModel.followSearching
+        // VoiceOver can't see the radar's pointer at the edge: the chip says it
+        let offScreen = !viewModel.followCentred && viewModel.followPointerRect != nil ? ", off the screen" : ""
+        let color = pal.follow
+        let font = Font.system(size: 12 * ui, weight: .semibold, design: .monospaced)
+        return HStack(spacing: 0) {
+            Button {
+                if let h = viewModel.followHex { viewModel.selectedHex = h }
+            } label: {
+                Label(searching ? "LOOKING FOR \(name)" : "FOLLOWING \(name)", systemImage: "scope")
+                    .font(font).tracking(1)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .padding(.leading, 14 * ui).padding(.trailing, (inWallMode ? 14 : 8) * ui)
+                    .frame(minHeight: 40 * ui)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel((searching ? "Looking for \(name), followed" : "Following \(name)") + offScreen)
+            .accessibilityHint("Shows its details")
+            if !viewModel.followCentred && !inWallMode {
+                Button { viewModel.recentreOnFollow() } label: {
+                    Image(systemName: "location.viewfinder")
+                        .font(.system(size: 15 * ui, weight: .semibold))
+                        .frame(minWidth: 40 * ui, minHeight: 40 * ui)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Center on \(name)")
+                .transition(.opacity)
+            }
+            if !inWallMode {
+                Button { viewModel.stopFollowing() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12 * ui, weight: .bold))
+                        .frame(minWidth: 40 * ui, minHeight: 40 * ui)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Stop following \(name)")
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(color.opacity(searching ? 0.75 : 1))
+        .background(color.opacity(0.14), in: Capsule())
+        .background(pal.bg.opacity(0.88), in: Capsule())
+        .overlay(Capsule().stroke(color.opacity(searching ? 0.45 : 0.75), style: StrokeStyle(lineWidth: 1.2, dash: searching ? [4, 3] : [])))
+        .padding(.horizontal, 16)
+        .animation(.easeOut(duration: 0.2), value: viewModel.followCentred)
+        .accessibilityElement(children: .contain)
+    }
+
     private var countText: String {
         // With the radar out of reach long enough for its own to be gone,
         // what is there is the network's, heard by the radar or not.
@@ -658,13 +789,14 @@ struct ContentView: View {
     private var locationText: String {
         // Missing, it is looked for where it should be by now, and the line
         // says the place is an estimate (#147, 2026-12-17).
-        if viewModel.followHex != nil, viewModel.followSearching {
+        // With the view moved off it, the line says where the view is, and
+        // the follow chip that it is followed (#147 follow-up).
+        if viewModel.followHex != nil, viewModel.followCentred, viewModel.followSearching {
             return "LOOKING FOR \(viewModel.followName) · ESTIMATED · \(rangeText)"
         }
-        if let h = viewModel.followHex, let p = viewModel.plane(h) {
+        if let h = viewModel.followHex, viewModel.followCentred, let p = viewModel.plane(h) {
             return "FOLLOWING \(p.cs) · \(rangeText)"
         }
-        if location.denied && viewModel.centreOnMe { return "LOCATION IS OFF FOR STRATOSCAN IN SETTINGS" }
         let points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
         func fromRadar(_ br: Geo.BearingRange, _ who: String) -> String {
             let dir = points[Int((br.bearing / 45).rounded()) % 8]
@@ -676,18 +808,26 @@ struct ContentView: View {
             return "AROUND YOU · " + rangeText
         }
         if viewModel.panCentre != nil, let br = viewModel.viewFromRadar, viewModel.hasRadar, br.range > 1 {
-            return fromRadar(br, "LOOKING") + " · " + rangeText
+            return fromRadar(br, viewModel.placeName ?? "LOOKING") + " · " + rangeText
         }
         func place(_ c: Coordinate) -> String {
             String(format: "%.4f°%@ %.4f°%@ · ", abs(c.lat), c.lat >= 0 ? "N" : "S", abs(c.lon), c.lon >= 0 ? "E" : "W") + rangeText
         }
-        if !viewModel.hasRadar && !viewModel.isDemo {
+        // Neither the person's place nor their radar's: said plainly, with
+        // what the map is on instead (#211, 2026-12-17). Allowed but with no
+        // fix yet, as in an airliner, is not the same as not used.
+        if viewModel.withoutLocation {
+            return (location.notComing || !viewModel.wantsLocation ? "NOT USING YOUR LOCATION\n" : "YOUR LOCATION NOT FOUND YET\n")
+                + ((viewModel.placeName ?? viewModel.nearName).map { $0 + " · " + rangeText } ?? place(viewModel.viewCentre))
+        }
+        // (and a radar out of reach whose place was never read, #211)
+        if !viewModel.isDemo && (!viewModel.hasRadar || viewModel.home == nil && !viewModel.connecting) {
             // Without a radar the view rests on the phone. It said "FINDING
             // YOU…" for as long as the center-on-me button was untouched,
             // with the map already on the phone (2026-11-15).
-            if let moved = viewModel.panCentre { return place(moved) }
+            if let moved = viewModel.panCentre { return (viewModel.placeName ?? viewModel.nearName).map { $0 + " · " + rangeText } ?? place(moved) }
             if viewModel.me != nil { return "AROUND YOU · " + rangeText }
-            return location.denied ? "LOCATION IS OFF FOR STRATOSCAN IN SETTINGS" : "FINDING YOU…"
+            return "FINDING YOU…"
         }
         guard let home = viewModel.home else { return "LOCATING…" }
         return place(home)
@@ -719,51 +859,38 @@ struct ContentView: View {
         } else if viewModel.networkOn && !viewModel.hasViewCentre && (!viewModel.hasRadar || (!viewModel.connecting && !viewModel.connected)) {
             // Without a radar (or with one that can't be reached and whose
             // place was never read) the view is the sky around the phone, and
-            // this is before the phone's location: asked for and not here yet,
-            // or refused. Refused, the screen was an empty sea with no word of
-            // why (2026-11-15).
-            if location.denied {
-                VStack(spacing: 8) {
-                    Text("LOCATION IS OFF FOR STRATOSCAN").font(mono).tracking(2).foregroundColor(pal.bad)
-                    Text("The aircraft around you are found from where you are.")
-                        .font(.system(size: 11 * ui)).foregroundColor(pal.textDim).multilineTextAlignment(.center)
-                    Button("Turn it on in Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
-                    .font(.system(size: 13 * ui, weight: .medium)).foregroundColor(pal.mid)
+            // this is before the phone's location is here. Not for long: after
+            // 10 s, or at once with the button, or with the location refused
+            // or turned off, the map opens at a start place (#211,
+            // 2026-12-17; it waited here for good, on an empty sea).
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).tint(pal.textDim)
+                    Text("FINDING YOU…").font(mono).tracking(2).foregroundColor(pal.textDim)
+                }
+                Button { viewModel.lookAround() } label: {
+                    Label("Look around now", systemImage: "map")
+                        .font(.system(size: 14 * ui, weight: .semibold))
+                        .padding(.horizontal, 16).padding(.vertical, 11)
+                        .foregroundColor(pal.mid)
+                        .background(pal.mid.opacity(0.14), in: Capsule())
+                        .background(pal.bg.opacity(0.88), in: Capsule())
+                        .overlay(Capsule().stroke(pal.mid.opacity(0.5), lineWidth: 1))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the map without waiting for your location")
+                if !viewModel.hasRadar {
                     Button("Or try the demo") { viewModel.setDemo(true) }
                         .font(.system(size: 13 * ui, weight: .medium)).foregroundColor(pal.mid)
                 }
-                .padding(.horizontal, 24).padding(.bottom, pad)
-            } else {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(pal.textDim)
-                        Text("FINDING YOU…").font(mono).tracking(2).foregroundColor(pal.textDim)
-                    }
-                    // a way on if the phone is never found (indoors, a simulator)
-                    if !viewModel.hasRadar {
-                        Button("Or try the demo") { viewModel.setDemo(true) }
-                            .font(.system(size: 13 * ui, weight: .medium)).foregroundColor(pal.mid)
-                    }
-                }
-                .padding(.bottom, pad)
             }
+            .padding(.bottom, pad)
         } else if viewModel.connecting {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small).tint(pal.textDim)
-                Text(viewModel.hasRadar ? "CONNECTING TO YOUR RADAR…" : "FINDING AIRCRAFT AROUND YOU…")
+                Text(viewModel.hasRadar ? "CONNECTING TO YOUR RADAR…" : viewModel.aroundMe ? "FINDING AIRCRAFT AROUND YOU…" : "FINDING AIRCRAFT…")
                     .font(mono).tracking(2).foregroundColor(pal.textDim)
-            }
-            .padding(.bottom, pad)
-        } else if viewModel.networkOn && (viewModel.beyondRadar || !viewModel.hasRadar || !viewModel.connected) && location.denied && viewModel.centreOnMe {
-            // around me needs the phone's location
-            VStack(spacing: 8) {
-                Text("LOCATION IS OFF FOR STRATOSCAN").font(mono).tracking(2).foregroundColor(pal.bad)
-                Button("Turn it on in Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                }
-                .font(.system(size: 13 * ui, weight: .medium)).foregroundColor(pal.mid)
             }
             .padding(.bottom, pad)
         } else if viewModel.source == .network && viewModel.networkFailing && viewModel.networkCount == 0 {
@@ -786,8 +913,10 @@ struct ContentView: View {
             // Said first, and in a word: whose aircraft these are. Without a
             // radar they are the public network's, around the phone or
             // wherever the map was moved to.
-            let why = !viewModel.hasRadar ? (viewModel.panCentre == nil ? "PUBLIC NETWORK · AROUND YOU" : "PUBLIC NETWORK")
-                : (!viewModel.connected && !viewModel.beyondRadar ? "YOUR RADAR IS OUT OF REACH" : "BEYOND YOUR RADAR")
+            // (around the phone only when that is where the view is: not on a
+            // followed aircraft, nor at a start place, #211)
+            let why = !viewModel.hasRadar ? (viewModel.aroundMe ? "PUBLIC NETWORK · AROUND YOU" : "PUBLIC NETWORK")
+                : (!viewModel.connected && (!viewModel.beyondRadar || viewModel.home == nil) ? "YOUR RADAR IS OUT OF REACH" : "BEYOND YOUR RADAR")
             let covered = NetworkFeed.discs(around: viewModel.viewCentre, halfNm: viewModel.rangeNm).coveredNm
             let reach = covered < viewModel.rangeNm ? " · WITHIN \(Int(covered)) NM OF THE MIDDLE" : ""
             // read as easily as the header's lines: in the dim color it
@@ -821,9 +950,10 @@ struct ContentView: View {
                         Text("No StratoScan radar yet?").font(.system(size: 14 * ui, weight: .semibold)).foregroundColor(pal.text)
                         Button {
                             location.start()
+                            viewModel.locationOff = location.notComing
                             viewModel.showAroundMe()
                         } label: {
-                            Label("See aircraft around you", systemImage: "location.viewfinder")
+                            Label(location.off ? "See live aircraft" : "See aircraft around you", systemImage: location.off ? "map" : "location.viewfinder")
                                 .font(.system(size: 14 * ui, weight: .semibold))
                                 .padding(.horizontal, 16).padding(.vertical, 9)
                                 .foregroundColor(pal.mid)
@@ -831,7 +961,7 @@ struct ContentView: View {
                                 .overlay(Capsule().stroke(pal.mid.opacity(0.5), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
-                        Text("Live, from \(NetworkCredit.current.name). To find them, the app asks StratoScan's service about an area within about 30 miles of you.")
+                        Text("Live, from \(NetworkCredit.current.name). To find them, the app asks StratoScan's service about an area within about 30 miles of \(location.off ? "the map's middle" : "you").")
                             .font(.system(size: 11 * ui)).foregroundColor(pal.textDim)
                             .multilineTextAlignment(.center).frame(maxWidth: 300 * ui)
                         Button("Or try the demo") { viewModel.setDemo(true) }
@@ -859,11 +989,13 @@ private struct SelectedAircraft: Identifiable { let id: String }
 /// The first launch without a radar (#119): what the app shows, and what
 /// asking for location means, before iOS asks. Live aircraft first, since
 /// real planes overhead are the point; the demo for anyone who would
-/// rather not share a location, or is somewhere without aircraft.
+/// rather not share a location, or is somewhere without aircraft. And the
+/// live map without a location at all, for which iOS is never asked (#211).
 private struct WelcomeView: View {
     let pal: Palette
     let ui: CGFloat
     let live: () -> Void
+    let without: () -> Void
     let demo: () -> Void
     let haveRadar: () -> Void
 
@@ -898,6 +1030,20 @@ private struct WelcomeView: View {
                             .foregroundColor(pal.textDim)
                             .multilineTextAlignment(.center)
                     }
+                    Button(action: without) {
+                        Text("Look around without my location")
+                            .font(.system(size: 19 * ui, weight: .semibold))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 52 * ui)
+                            .foregroundColor(pal.mid)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.mid, lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain)
+                    Text("Live aircraft too. The map opens on a big airport, and you can go anywhere from there.")
+                        .font(.system(size: 15 * ui))
+                        .foregroundColor(pal.textDim)
+                        .multilineTextAlignment(.center)
                     Button(action: demo) {
                         Text("Try the demo")
                             .font(.system(size: 19 * ui, weight: .semibold))
@@ -922,6 +1068,75 @@ private struct WelcomeView: View {
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+}
+
+/// "Go to a place" (#211, 2026-12-17): an airport or a city, and the map
+/// there. The list is in the app and is searched on the phone: what is typed
+/// goes nowhere, and neither does where the phone is.
+private struct GoToView: View {
+    let go: (Airport) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var found: [Airport] = []
+    /// What `found` was found for, so "nothing" is not said before looking.
+    @State private var searched = ""
+    @State private var searching = true
+
+    private var asked: String { query.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        NavigationStack {
+            List(found) { a in
+                Button { go(a) } label: { row(a) }
+                    .accessibilityLabel("\(a.name), \(Self.where_(a)), \(a.code.map(String.init).joined(separator: " "))")
+                    .accessibilityHint("Moves the map there")
+            }
+            .overlay {
+                if found.isEmpty {
+                    if asked.count < 2 {
+                        ContentUnavailableView("Go to an airport or a city", systemImage: "magnifyingglass",
+                                               description: Text("Type a code, such as RDU, a name or a city. The search stays on this phone."))
+                    } else if searched == asked {
+                        // (it has none in Ukraine, for one)
+                        ContentUnavailableView("Nothing found for “\(asked)”", systemImage: "magnifyingglass",
+                                               description: Text("The list has the airports with airline service. Try a larger city nearby, or the airport's code."))
+                    }
+                }
+            }
+            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Airport code, name or city")
+            .autocorrectionDisabled()
+            .onSubmit(of: .search) { if searched == asked, let first = found.first { go(first) } }
+            .navigationTitle("Go to")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .task(id: asked) {
+            let text = asked
+            let list = await Task.detached(priority: .userInitiated) { AirportTable.search(text) }.value
+            guard !Task.isCancelled else { return }
+            found = list
+            searched = text
+        }
+    }
+
+    private func row(_ a: Airport) -> some View {
+        HStack(spacing: 12) {
+            Text(a.code)
+                .font(.system(.body, design: .monospaced).weight(.semibold))
+                .frame(minWidth: 52, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(a.name).foregroundColor(.primary)
+                Text(Self.where_(a)).font(.caption).foregroundColor(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private static func where_(_ a: Airport) -> String {
+        [a.known.isEmpty ? a.city : a.known, Locale.current.localizedString(forRegionCode: a.country) ?? a.country].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

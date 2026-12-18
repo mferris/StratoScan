@@ -113,7 +113,8 @@ centre = body(vm, "var viewCentre: Coordinate {")
 check(centre.index("if followSearching, let e = followEstimate() { return e }") < centre.index("planes[h] ?? viewNetwork[h]")
       < centre.rindex("if let e = followEstimate() { return e }") < centre.index("panCentre ??"),
       "while it is missing the view's middle is the estimate, not its last blip, and never 0°N 0°E")
-check("var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil || followFix != nil }" in vm,
+# (and, since #211, so is the start place: tests/test_app_no_fix.py)
+check("var hasViewCentre: Bool { panCentre != nil || radarPlace != nil || me != nil || startPlace != nil || followFix != nil }" in vm,
       "and that is somewhere to be, before the phone's location is in")
 check("let half = max(viewHalf, followSearchHalfNm ?? 0)" in pv
       and "let plan = NetworkFeed.discs(around: centre, halfNm: half)" in pv
@@ -124,8 +125,10 @@ check("let shown = half > viewHalf ? NetworkFeed.discs(around: centre, halfNm: v
       and pv.index("!shown.holds(la, lo)") < pv.index("NormalizedAircraft.normalize("),
       "and only the view's own aircraft, and the followed one, are kept from the wider answer, before any work on the rest")
 wsh = body(vm, "private var followSearchHalfNm: Double?")
-check("min(Self.followSearchMaxHalfNm," in wsh and "max(rangeNm," in wsh and "gone * 1.25 + 20" in wsh,
-      "as wide as it may have gone and 20 nm, one shared disc at most, never narrower than the view")
+reach = body(vm, "private var followSearchReachNm: Double?")
+check("min(Self.followSearchMaxHalfNm," in reach and "gone * 1.25 + 20" in reach
+      and "max(rangeNm, reach)" in wsh and "guard followCentred," in wsh,
+      "as wide as it may have gone and 20 nm, one shared disc at most; the view's own question, with the view on it, never narrower than the view")
 check("static let followSearchMaxHalfNm = ((160 - NetworkFeed.areaSlackNm) / 1.3).rounded(.down)" in vm
       and "export const GRID_NM = 160;" in (ROOT / "relay/src/aircraft.js").read_text(),
       "the widest search fits the relay's 160 nm grid discs, so it is never a disc for this phone alone")
@@ -136,7 +139,8 @@ check("setRange(" not in pv and "rangeNm =" not in pv and "rangeNm =" not in bod
 check("followSearching" in body(vm, "private var wantsViewNetwork: Bool"),
       "while it is looked for the network is asked, near the radar too")
 missed = body(vm, "private func followMissed()")
-check("guard networkOn, !DemoFeed.isOn," in missed and "followHex = nil" in missed,
+# endFollow sets followHex = nil, the view left where the aircraft was (#147 follow-up review)
+check("guard networkOn, !DemoFeed.isOn," in missed and "endFollow()" in missed,
       "with the network off, or in the demo, nothing could find it: the follow ends as before")
 check("carryS" not in missed and "isNetwork" not in missed and "dispLat" not in missed,
       "its blip is left as it was: drawing it as an estimate is RadarView's")
@@ -164,7 +168,7 @@ check("followFix?.seenAt" in lh and "lastSeen" in lh, "the kept report counts as
 check("@Published var nearMe: [String: PlaneState] = [:] { didSet { followSeenNearMe() } }" in vm
       and "followSeen(p)" in body(vm, "private func followSeenNearMe()"),
       "Sky view's sightings keep the kept report fresh")
-check("!networkPaused" in cf and "Self.followSearchMaxS" in cf and "Self.followMaxS" in cf and "followHex = nil" in cf,
+check("!networkPaused" in cf and "Self.followSearchMaxS" in cf and "Self.followMaxS" in cf and "endFollow()" in cf,
       "checked every poll, not while Sky view asks the network instead")
 check("checkFollow()" in body(vm, "private func pollOnce()"), "every poll")
 
@@ -172,8 +176,10 @@ check("checkFollow()" in body(vm, "private func pollOnce()"), "every poll")
 check('"LOOKING FOR \\(viewModel.followName) · ESTIMATED · \\(rangeText)"' in content
       and content.index("viewModel.followSearching") < content.index('"FOLLOWING \\(p.cs)'),
       "the header says it is being looked for, and that the place is an estimate")
-check("if viewModel.followSearching {" in body(radar, "private func drawPlanes(") and "dash: [4, 4]" in radar,
-      "a dashed ring marks the estimate on the radar")
+fm = body(radar, "private func drawFollowMark(")
+check("drawFollowMark(" in body(radar, "private func drawPlanes(") and "if searching {" in fm and "dash: [4, 4]" in fm
+      and "viewModel.followEstimate(at: now)" in fm,
+      "a dashed ring marks the estimate on the radar, where it is, in the middle or not")
 check("|| viewModel.followHex == hex {" in body(detail, "private func actions("),
       "a follow being looked for can still be stopped from the details")
 
@@ -203,14 +209,16 @@ check("let lost = followSearching ? followHex : nil" in cr and "$0.hex != lost" 
 check("@Published private(set) var followFix: FollowedFix?" in vm, "the kept report is published")
 
 # ---- what it must not break ---------------------------------------------------------------
-check("func resetView() { rangeNm = ringNm; panCentre = nil; followHex = nil; centreOnMe = false }" in vm,
-      "RESET VIEW lets go")
-check("followHex = nil\n        centreOnMe = false\n        panCentre = c" in body(vm, "func pan(to c: Coordinate)"),
-      "a drag lets go")
-check("@Published var centreOnMe = false { didSet { touched(); if centreOnMe { followHex = nil } } }" in vm
-      and "if panCentre == nil && followHex == nil { centreOnMe = true }" in body(vm, "private func autoCentre()"),
-      "centring on the phone lets go, and the app never does that by itself while following")
-check("followHex = nil" in body(vm, "func tapLocationArrow()"), "the location arrow lets go")
+# Since the follow-up of 2026-12-17 a drag, RESET VIEW and the location arrow
+# move the view off the followed aircraft and the follow goes on:
+# tests/test_app_follow_view.py checks that.
+check("followHex = nil" not in body(vm, "func resetView()") and "followCentred = false" in body(vm, "func resetView()"),
+      "RESET VIEW takes the view off it, and the follow goes on")
+check("followHex = nil" not in body(vm, "func pan(to c: Coordinate)"), "a drag does not end the follow")
+check("@Published var centreOnMe = false { didSet { touched(); if centreOnMe { followCentred = false } } }" in vm
+      and "if panCentre == nil && !followCentred { centreOnMe = true }" in body(vm, "private func autoCentre()"),
+      "centring on the phone takes the view off it, and the app never does that by itself to a view kept on it")
+check("followHex = nil" not in body(vm, "func tapLocationArrow()"), "the location arrow does not end the follow")
 
 # ---- compiled: the estimate and how wide the search is ----------------------------------
 swiftc = shutil.which("swiftc") or (subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True, text=True).stdout.strip()
@@ -220,7 +228,8 @@ if not swiftc or platform.system() != "Darwin":
 else:
     fix_struct = body(raw_vm, "struct FollowedFix: Codable, Equatable {")
     estimate = body(raw_vm, "func followEstimate(at now: Date = Date()) -> Coordinate? {")
-    width = body(raw_vm, "private var followSearchHalfNm: Double? {").replace("Date()", "clock")
+    width = (body(raw_vm, "private var followSearchReachNm: Double? {") + "\n    "
+             + body(raw_vm, "private var followSearchHalfNm: Double? {")).replace("Date()", "clock")
     slack = re.search(r"static let areaSlackNm = ([\d.]+)", feed).group(1)
     cap = re.search(r"static let followSearchMaxHalfNm = .*", raw_vm).group(0)
     check(bool(fix_struct and estimate and width), "the estimate's code is there to compile")
@@ -232,6 +241,7 @@ final class M {
     %(fix)s
     var followFix: FollowedFix?
     var followSearching = true
+    var followCentred = true
     var rangeNm = 5.0
     var clock = Date()
     static let followMaxS: TimeInterval = %(maxs)r

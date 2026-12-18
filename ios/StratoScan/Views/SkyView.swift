@@ -104,7 +104,12 @@ struct SkyView: View {
                             .padding(8).background(.black.opacity(0.55)).clipShape(Capsule()).foregroundStyle(.white)
                     }
                     if cameraDenied { settingsPrompt("Allow the camera to see the sky behind the labels.") }
-                    if location.denied { settingsPrompt("Allow location to aim from where you stand.") }
+                    // refused in iOS, "Use my location" is off, or "Allow Once" is over (#211)
+                    if location.notComing {
+                        settingsPrompt(viewModel.hasRadar || viewModel.isDemo ? "Allow location to aim from where you stand."
+                                       : "Sky view aims from where you are, and StratoScan isn't using your location.",
+                                       button: location.denied ? "Open Settings" : "Use my location") { location.turnOn() }
+                    }
                     if isAway && !nearMeOn { nearMePrompt }
                 }
                 .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 48)    // above the logo (14 + 26 high)
@@ -192,7 +197,7 @@ struct SkyView: View {
         if !motion.available { return "This phone can't tell which way it's pointing." }
         if location.coordinate == nil {
             if viewModel.hasRadar { return "Aimed from the radar." }
-            return location.denied ? "Location is off for StratoScan." : "Finding where you are…"
+            return location.notComing ? "Location is off for StratoScan." : "Finding where you are…"
         }
         if isAway && nearMeOn {
             if viewModel.networkBusy { return "The public network is busy." }
@@ -252,12 +257,13 @@ struct SkyView: View {
             .lineLimit(1).minimumScaleFactor(0.7)
     }
 
-    private func settingsPrompt(_ text: String) -> some View {
+    private func settingsPrompt(_ text: String, button: String = "Open Settings", action: (() -> Void)? = nil) -> some View {
         HStack {
             Text(text).font(.caption)
             Spacer()
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            Button(button) {
+                if let action { action() }
+                else if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
             .font(.caption.bold())
         }
