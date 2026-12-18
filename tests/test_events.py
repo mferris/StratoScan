@@ -4,6 +4,8 @@ Checks for deploy/events.py (unit events for paired phones).
 
 What matters:
 - the rules match the kiosk's own alerts exactly;
+- an aircraft whose operator asked not to be tracked (LADD, PIA) raises no
+  event of any kind, and private and government aircraft no notable one;
 - an event never carries a position;
 - each pass is reported once, not once per poll;
 - a flood is capped, but an emergency never is;
@@ -12,8 +14,10 @@ What matters:
 
 Run: python3 tests/test_events.py
 """
+import contextlib
 import gzip
 import importlib.util
+import io
 import json
 import os
 import re
@@ -45,18 +49,31 @@ def gz(name, obj):
 gz("icao_aircraft_types2", {"B407": ["BELL 407", "H1T", "L"],
                             "B744": ["BOEING 747-400", "L4J", "H"],
                             "C172": ["CESSNA 172 Skyhawk", "L1P", "L"]})
-gz("A", {"BC123": ["N407XX", "B407", "00", None], "children": ["A9"]})
+# Element 2 of a row is its flags, read by position: "10" military, "0010" a
+# privacy address (PIA), "0001" the FAA's limited-data list (LADD).
+gz("A", {"BC123": ["N407XX", "B407", "00", None], "children": ["A9"],
+         "E0001": ["00-0001", "C17", "0001", None],          # a military block, LADD
+         "E0002": [None, None, "0010", None],                # a military block, PIA, nothing else known
+         "E0012": ["00-0012", "VC25", "10", None]})          # a VC-25 in the US military block
 gz("A9", {"0001": ["N744CK", "B744", "00", "BOEING 747-400"],
-          "0002": ["N172AB", "C172", "00", None]})
+          "0002": ["N172AB", "C172", "00", None],
+          "00A1": ["N12345", "B744", "0001", "BOEING 747-400"],   # a rare type, LADD
+          "00A2": [None, "B407", "0010", None],               # a helicopter, PIA
+          "00A3": ["N12345", "C172", "0001", None]})              # an ordinary aircraft, LADD
 notable_path = os.path.join(tmp, "notable.json")
 with open(notable_path, "w") as f:
     json.dump({"v": 1, "ac": {"c0ffee": ["Dictator Alert", "Civ", "", "Gulfstream G650"],
+                              "b0b0b0": ["Da Comrade", "Civ", "", "Antonov An-2"],
+                              "a22222": ["Governments", "Gov", "Example Government", "Gulfstream G550"],
+                              "a33333": ["Don't you know who I am?", "Civ", "", "Bell 407"],
+                              "a900a1": ["Distinctive", "Civ", "", "Boeing 747-400"],
                               "a11111": ["Police Forces", "Gov", "State Police", "Bell 407"]}}, f)
 
 os.environ["STRATOSCAN_RELAY_STATE"] = os.path.join(tmp, "relay")
 os.environ["STRATOSCAN_RELAY_URL"] = "https://relay.example"
 os.environ["STRATOSCAN_TAR1090_DB"] = os.path.join(tmp, "db-*")
 os.environ["STRATOSCAN_NOTABLE_JSON"] = notable_path
+os.environ["STRATOSCAN_FLAGS_JSON"] = os.path.join(tmp, "no-hidden.json")
 os.environ["STRATOSCAN_EVENTS_RUN"] = os.path.join(tmp, "run")
 spec = importlib.util.spec_from_file_location("events", os.path.join(HERE, "..", "deploy", "events.py"))
 ev = importlib.util.module_from_spec(spec)
@@ -145,11 +162,11 @@ check("a helicopter far away is not", scan(d, ac("aaaac2", dist=10, alt=1500, ca
 
 # ---- notable ----------------------------------------------------------------------
 d = ev.Detector()
-out = scan(d, ac("c0ffee", dist=20, alt=40000))
+out = scan(d, ac("b0b0b0", dist=20, alt=40000))
 check("a listed aircraft is notable", kinds(out) == ["notable"])
 check("with the neutral label, never plane-alert-db's own",
-      out[0]["label"] == "VIP aircraft" and "Dictator" not in json.dumps(out))
-check("no operator unless notable-db kept one", "operator" not in out[0])
+      out and out[0]["label"] == "Russian- or Soviet-built aircraft" and "Comrade" not in json.dumps(out))
+check("no operator unless notable-db kept one", out and "operator" not in out[0])
 out = scan(d, ac("a11111", dist=20, alt=2000))
 check("a kept operator is included", out and out[0].get("operator") == "State Police")
 out = scan(d, ac("ae1234", dist=25, alt=20000))
@@ -158,7 +175,173 @@ out = scan(d, ac("a90001", dist=12, alt=35000))
 check("a notable type is notable", out and out[0]["label"] == "Boeing 747")
 check("nothing notable beyond the radius", scan(d, ac("ae2222", dist=40, alt=20000)) == [])
 check("an ordinary aircraft is nothing", scan(d, ac("a90002", dist=12, alt=8000)) == [])
-check("a notable aircraft is reported once per pass", scan(d, ac("c0ffee", dist=10, alt=40000), now=1_000_100) == [])
+check("a notable aircraft is reported once per pass", scan(d, ac("b0b0b0", dist=10, alt=40000), now=1_000_100) == [])
+
+# ---- private people and government: no notable alert (#155) ------------------------
+# A category about private people is never a group and never alerts; the
+# government group is off. Neither is hidden: a helicopter or a low pass is
+# still reported, as for any aircraft.
+d = ev.Detector()
+check("an aircraft in a private category raises no notable event", scan(d, ac("c0ffee", dist=20, alt=40000)) == [])
+check("nor one in a government category", scan(d, ac("a22222", dist=20, alt=40000)) == [])
+check("nor a VC-25 in a military block, which is government whatever its address",
+      scan(d, ac("ae0012", dist=20, alt=40000)) == [] and ev.TypeDb().lookup("ae0012")["type_code"] == "VC25")
+check("while another aircraft in that block still does",
+      kinds(scan(d, ac("ae1234", dist=20, alt=40000))) == ["notable"])
+check("a private aircraft low and close is still a low pass", kinds(scan(d, ac("c0ffee", dist=1.0, alt=2000))) == ["low_overhead"])
+check("a government aircraft low and close is still a low pass", kinds(scan(d, ac("a22222", dist=1.0, alt=2000))) == ["low_overhead"])
+check("so is the VC-25", kinds(scan(d, ac("ae0012", dist=1.0, alt=2000))) == ["low_overhead"])
+out = scan(d, ac("a33333", dist=2.0, alt=1500, category="A7"))
+check("a well-known person's helicopter is a helicopter event, and names nobody",
+      kinds(out) == ["helicopter"] and "label" not in out[0] and "operator" not in out[0])
+d = ev.Detector()
+appr = [e for e in scan(d, ac("a22222", dist=8.0, alt=3000, r_dir=0, track=180, gs=180)) if e["kind"] == "approach"]
+check("a government aircraft heading our way low is an approach for being low, not for whose it is",
+      len(appr) == 1 and appr[0]["label"] == "Low overhead")
+check("and one passing high is no approach at all",
+      [e for e in scan(d, ac("c0ffee", dist=8.0, alt=30000, r_dir=0, track=180, gs=180))] == [])
+
+# An approach is worked out farther off than the notable radius, and for a
+# phone farther off than any other rule: the reason there is decided with the
+# type too. A VC-25 in a military block, 15 nm from a phone (at RDU airport)
+# and heading for it, is not "US military" for being too far to have been
+# looked up; nor is one coming at the radar fast from beyond 30 nm.
+RDU = (35.8776, -78.7875)
+
+
+def toward_phone(hex_):
+    d = ev.Detector()
+    d.set_points({"phone-1": (RDU[0], RDU[1], 1_000_000)}, 1_000_000)
+    return scan(d, ac(hex_, dist=60, alt=20000, lat=RDU[0] - 15 / 60, lon=RDU[1], track=0, gs=400))
+
+
+out = toward_phone("ae1234")
+check("a military aircraft 15 nm from a phone and heading for it is that phone's approach, and notable near it",
+      [(e["kind"], e["label"], e.get("phone")) for e in out]
+      == [("approach", "US military", "phone-1"), ("notable", "US military", "phone-1")])
+check("a VC-25 in the same block on the same path is nothing to that phone", toward_phone("ae0012") == [])
+check("a military aircraft coming at the radar fast from beyond the notable radius is an approach",
+      [(e["kind"], e["label"]) for e in scan(ev.Detector(), ac("ae1234", dist=31, alt=30000, r_dir=0, track=180, gs=650))]
+      == [("approach", "US military")])
+check("the VC-25 doing the same is not", scan(ev.Detector(), ac("ae0012", dist=31, alt=30000, r_dir=0, track=180, gs=650)) == [])
+
+
+class OneList:
+    def __init__(self, ac): self.ac = ac
+    def get(self, h): return self.ac.get(h)
+
+
+class Names:
+    def get(self, h): return {"a33333": "A Famous Person"}.get(h)
+
+
+listed = OneList({"a33333": ["Don't you know who I am?", "Civ", "", ""], "a22222": ["Governments", "Gov", "Example Government", ""],
+                  "a11111": ["Police Forces", "Gov", "State Police", ""], "a44444": ["Watch Me Fly", "Civ", "", ""],
+                  "a55555": ["Brand New Category", "Civ", "", ""]})
+check("notable_reason: nothing for a private category, with or without the names",
+      ev.notable_reason({"hex": "a33333"}, {}, listed) is None and ev.notable_reason({"hex": "a33333"}, {}, listed, Names()) is None)
+check("nothing for government", ev.notable_reason({"hex": "a22222"}, {}, listed) is None)
+check("nothing for a VC-25 or a C-32, in a military block or out of it",
+      all(ev.notable_reason({"hex": h}, {"type_code": t}, listed) is None
+          for h in ("ae0012", "a00014") for t in ("VC25", "C32")))
+check("an emergency-services aircraft, with its operator",
+      ev.notable_reason({"hex": "a11111"}, {}, listed) == ("Police aircraft", "State Police"))
+check("an ungrouped category and one new upstream still alert, in no group",
+      ev.notable_reason({"hex": "a44444"}, {}, listed) == ("Flight school aircraft", None)
+      and ev.notable_reason({"hex": "a55555"}, {}, listed) == ("Notable aircraft", None))
+check("nothing for a hidden aircraft, whatever it is",
+      ev.notable_reason({"hex": "a11111"}, {}, listed, db_flags=8) is None
+      and ev.notable_reason({"hex": "ae1234"}, {}, listed, db_flags=4) is None
+      and ev.notable_reason({"hex": "ae1234"}, {}, listed, db_flags=3) == ("US military", None))
+check("and nothing at all when the radar has no flag source",
+      ev.notable_reason({"hex": "a11111"}, {}, listed, source="none") is None
+      and ev.notable_reason({"hex": "a11111"}, {}, listed, source="installed") is not None)
+check("the detector no longer reads the names: no alert can carry one",
+      not hasattr(ev.Detector(), "people") and "NotablePeople" not in open(ev.__file__).read().split('"""', 2)[2])
+
+# ---- hidden aircraft: no event of any kind (#152) ----------------------------------
+# LADD ("0001") and PIA ("0010") in the installed database. The gate is one
+# line at the top of the scan, so every rule is behind it.
+PHONE = "phone-1"
+
+
+def hidden_everything(d, hex_, what):
+    d.set_points({PHONE: (35.1, -78.9, 1_000_000)}, 1_000_000)      # a phone right under the test aircraft
+    check(f"{what}: no notable event", scan(d, ac(hex_, dist=20, alt=40000)) == [])
+    check(f"{what}: no emergency, by squawk or by state",
+          scan(d, ac(hex_, dist=200, alt=30000, squawk="7700")) == [] and scan(d, ac(hex_, emergency="lifeguard")) == [])
+    check(f"{what}: no low pass", scan(d, ac(hex_, dist=1.0, alt=2000)) == [])
+    check(f"{what}: no helicopter event", scan(d, ac(hex_, dist=1.0, alt=1000, category="A7")) == [])
+    check(f"{what}: no approach", scan(d, ac(hex_, dist=8.0, alt=3000, r_dir=0, track=180, gs=180)) == [])
+    check(f"{what}: nothing for a phone either, near it or heading for it",
+          scan(d, ac(hex_, dist=18.0, alt=900, category="A7", lat=35.1 - 2 / 60, lon=-78.9, track=0, gs=90)) == []
+          and scan(d, ac(hex_, dist=18.0, alt=900, category="A7", lat=35.1 - 1 / 60, lon=-78.9, gs=0)) == [])
+    check(f"{what}: nothing was recorded as reported", d.fired == {} and d.approaching == {} and d.approaching_me == {})
+
+
+for hex_, what in (("ae0001", "LADD in a military block"), ("ae0002", "PIA in a military block"),
+                   ("a900a1", "LADD on a rare type that is also listed"), ("a900a2", "a PIA helicopter"),
+                   ("a900a3", "LADD on an ordinary aircraft")):
+    hidden_everything(ev.Detector(), hex_, what)
+
+d = ev.Detector()
+d.set_points({PHONE: (35.1, -78.9, 1_000_000)}, 1_000_000)
+out = scan(d, ac("abc123", dist=18.0, alt=900, lat=35.1 - 1 / 60, lon=-78.9, gs=0))
+check("the same pass by an aircraft that is not hidden does reach the phone",
+      [e["kind"] for e in out if e.get("phone") == PHONE] == ["helicopter"])
+d = ev.Detector()
+check("a flag on the aircraft's own record hides it too (LADD 8, PIA 4)",
+      scan(d, ac("ae1234", dist=20, alt=20000, dbFlags=8), ac("a90002", dist=1.0, alt=2000, dbFlags=4),
+           ac("aaaaa1", dist=50, squawk="7700", dbFlags=12)) == [])
+check("flags 1 (military) and 2 (interesting) hide nothing",
+      kinds(scan(d, ac("ae1234", dist=20, alt=20000, dbFlags=3), ac("a90002", dist=1.0, alt=2000, dbFlags=2)))
+      == ["low_overhead", "notable"])
+
+# An approach already announced ends as usual if the aircraft turns up hidden.
+d = ev.Detector()
+scan(d, ac("a90002", dist=8.0, alt=3000, r_dir=0, track=180, gs=180))
+out = scan(d, ac("a90002", dist=1.0, alt=2000, dbFlags=8), now=1_000_000 + 160 + ev.APPROACH_END_AFTER_S + 1)
+check("an approach already announced still ends, and nothing else is said",
+      [e["kind"] for e in out] == ["approach_end"])
+
+# The radar's own list of hidden addresses, with nothing else saying so.
+sample = os.path.join(HERE, "fixtures", "hidden-sample.json")
+d = ev.Detector(hidden=ev.HiddenDb(sample))
+check("the radar's own list alone hides an aircraft: LADD, PIA and both",
+      scan(d, ac("a0f001", dist=1.0, alt=2000), ac("a0f0a1", dist=1.0, alt=1000, category="A7"),
+           ac("a0f010", dist=50, squawk="7700")) == [])
+check("and an address that is not on it is reported as ever",
+      kinds(scan(d, ac("a0f000", dist=1.0, alt=2000))) == ["low_overhead"])
+hidden_everything(ev.Detector(hidden=ev.HiddenDb(sample)), "a0f002", "on the radar's own list only")
+
+# No flag source at all: no database folder and no list. The radar cannot tell
+# who is hidden, so it singles nobody out: notable events are held, the rest
+# go on, and the journal gets one line, not one a scan.
+said = io.StringIO()
+with contextlib.redirect_stdout(said):
+    d = ev.Detector(types=ev.TypeDb(os.path.join(tmp, "nothing-*")), hidden=ev.HiddenDb(os.path.join(tmp, "no-hidden.json")))
+    held = scan(d, ac("ae1234", dist=25, alt=20000), ac("a11111", dist=20, alt=9000))
+    still = scan(d, ac("aaaac1", dist=2.5, alt=1500, category="A7"), ac("ae1234", dist=1.0, alt=2000),
+                 ac("aaaaa1", dist=200, alt=30000, squawk="7700"), now=1_000_005)
+    appr = scan(d, ac("ae2222", dist=8.0, alt=3000, r_dir=0, track=180, gs=180), now=1_000_010)
+check("with no flag source, no notable event is raised", held == [] and d.flag_source == "none")
+check("the helicopter, low and emergency rules go on", kinds(still) == ["emergency", "helicopter", "low_overhead"])
+check("and an approach gives the plain reason, not the notable one",
+      [e["label"] for e in appr if e["kind"] == "approach"] == ["Low overhead"])
+lines = [l for l in said.getvalue().splitlines() if l.strip()]
+check("one line is logged, however many scans", len(lines) == 1 and lines[0].startswith("events: ")
+      and "hidden" in lines[0] and "held" in lines[0])
+with contextlib.redirect_stdout(said):
+    d.hidden = ev.HiddenDb(sample)
+    back = scan(d, ac("ae1234", dist=25, alt=20000), now=1_000_020)
+    scan(d, now=1_000_025)
+lines = [l for l in said.getvalue().splitlines() if l.strip()]
+check("when a source appears the held alerts resume, with one more line",
+      kinds(back) == ["notable"] and len(lines) == 2 and "weekly" in lines[1])
+said = io.StringIO()
+with contextlib.redirect_stdout(said):
+    scan(ev.Detector(), ac("ae1234", dist=25, alt=20000))
+check("a radar that has its database logs nothing about it", said.getvalue() == "")
 
 # ---- what leaves the unit ---------------------------------------------------------
 d = ev.Detector()

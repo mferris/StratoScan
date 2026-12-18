@@ -22,6 +22,10 @@ The first part reads the app's Swift. Where swiftc is installed the second
 compiles the view model's follow and view code, with stand-ins for the rest,
 and runs a session through it: nothing here asks a real service.
 
+A hidden aircraft (the FAA's LADD list or a privacy address, #152) is never
+followed: Follow ignores it, the details do not offer it, and one already
+followed is let go at the next answer that says it is hidden.
+
 Run: python3 tests/test_app_follow_view.py
 """
 import pathlib
@@ -256,6 +260,25 @@ for theme, hexes in re.findall(r'static let (\w+) = Palette\((.*?)\n\n', palette
     used = {h.lower() for h in re.findall(r'#([0-9a-fA-F]{6})', hexes)}
     check(not (used & {c.lower() for c in colors}), "the follow color is none of %s's own colors" % theme)
 
+# ---- never an aircraft that asked not to be tracked (#152) ----------------------------------
+fo = body(vm, "    func follow(_ hex: String)")
+check("guard !isHidden(hex) else { return }" in fo and fo.index("guard !isHidden(hex)") < fo.index("followHex = hex"),
+      "Follow does nothing for a hidden aircraft, before anything is changed")
+hid = body(vm, "func isHidden(_ hex: String) -> Bool")
+check(all(w in hid for w in ("planes[hex]", "viewNetwork[hex]", "nearMe[hex]")),
+      "hidden by the radar's word, the network's, or Sky view's own list")
+acts = body(detail, "private func actions(")
+check("if !viewModel.isHidden(hex) || viewModel.followHex == hex," in acts
+      and acts.index("!viewModel.isHidden(hex)") < acts.index('"Stop following" : "Follow"'),
+      "the details offer no Follow for a hidden aircraft; one already followed can be let go")
+grid_fn, foot = body(detail, "private func grid(_ p: PlaneState)"), body(detail, "private func footer(_ p: PlaneState?)")
+check("if let r = p.rare, !viewModel.isHidden(p.hex) {" in grid_fn and grid_fn.count("p.rare") == 1
+      and grid_fn.index("!viewModel.isHidden(p.hex)") < grid_fn.index("NotablePeople.shared.name")
+      and grid_fn.index("!viewModel.isHidden(p.hex)") < grid_fn.index('rows.append(("Notable"'),
+      "nor a Notable row, a group or a name for one, though an older radar's feed still sends a reason")
+check('if p?.rare?.kind == "notable", !viewModel.isHidden(hex) {' in foot and foot.count("rare") == 1,
+      "nor the notable list's credit under it")
+
 # ---- the Watch and the widgets are not touched -----------------------------------------------
 others = [f for d in ("StratoScanWatch", "StratoScanWatchWidget", "StratoScanWidget", "Shared") for f in (IOS / d).rglob("*.swift")]
 check(len(others) > 5, "the Watch's, the widgets' and the shared code are there to read")
@@ -273,6 +296,11 @@ else:
         b = body(raw_vm, start)
         check(bool(b), "the code to compile is there: " + start.strip())
         return b
+    # the one hidden rule, the real one, out of WatchRules.swift
+    raw_rules = (IOS / "StratoScan/Models/WatchRules.swift").read_text()
+    hidden_mask = (re.search(r"static let hiddenMask = \d+", raw_rules) or [""])[0]
+    hidden_rule = body(raw_rules, "static func isHidden(dbFlags: Int?) -> Bool {")
+    check(bool(hidden_mask and hidden_rule), "the code to compile is there: WatchRules.isHidden")
     gate_src = body(raw_radar, "struct PinchDragGate {")
     check(bool(gate_src), "the code to compile is there: struct PinchDragGate")
     parts = [decl(s) for s in (
@@ -283,7 +311,8 @@ else:
         "func recentreOnFollow() {", "func stopFollowing() {", "private func endFollow() {", "private func holdViewOffFollow() {",
         "func tapLocationArrow() {", "var onPhone: Bool {",
         "func zoom(to nm: Double, anchor: CGPoint", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {",
-        "var hasViewCentre: Bool {", "private func followChanged(from old: String?) {")]
+        "var hasViewCentre: Bool {", "private func followChanged(from old: String?) {",
+        "func isHidden(_ hex: String) -> Bool {", "private func followSeen(_ p: PlaneState) {")]
     work = pathlib.Path(tempfile.mkdtemp())
     (work / "main.swift").write_text('''import Foundation
 import Combine
@@ -294,7 +323,13 @@ enum Geo {
     }
 }
 final class P { let hex: String; var displayCoordinate: Coordinate?
+    var dbFlags: Int?
     init(_ hex: String, _ c: Coordinate) { self.hex = hex; displayCoordinate = c } }
+typealias PlaneState = P
+enum WatchRules {
+    %s
+    %s
+}
 struct FollowedFix { let hex: String }
 final class M: ObservableObject {
     let ringNm: Double = 20
@@ -329,6 +364,7 @@ final class M: ObservableObject {
     func touched() {}
     %s
 }
+extension M { func seen(_ p: P) { followSeen(p) } }
 %s
 let rdu = Coordinate(lat: 35.8776, lon: -78.7875)
 let a = Coordinate(lat: 36.2, lon: -78.4)
@@ -377,6 +413,34 @@ m.centreOnMe = false
 say("NEVERLOCKEDALONE", !lockedWithoutFollow)
 withExtendedLifetime(watch) {}
 
+// Hidden aircraft (#152): never followed, and one followed is let go when it turns out hidden.
+let h = M()
+h.planes["a1"] = P("a1", a)
+h.planes["a2"] = P("a2", a); h.planes["a2"]!.dbFlags = 8
+h.viewNetwork["a3"] = P("a3", a); h.viewNetwork["a3"]!.dbFlags = 4
+h.nearMe["a4"] = P("a4", a); h.nearMe["a4"]!.dbFlags = 12
+h.planes["a5"] = P("a5", a); h.planes["a5"]!.dbFlags = 3
+h.follow("a2"); let noLadd = h.followHex == nil && !h.followCentred && !h.personMoved
+h.follow("a3"); let noPia = h.followHex == nil
+h.follow("a4"); let noBoth = h.followHex == nil
+say("HIDDEN_REFUSED", noLadd && noPia && noBoth)
+h.follow("a5")
+say("MILITARY_FOLLOWED", h.followHex == "a5" && h.followCentred)
+h.follow("a1")
+h.seen(h.planes["a1"]!)
+say("CLEAR_KEPT", h.followHex == "a1" && h.followCentred && h.followFix?.hex == "a1")
+h.planes["a1"]!.dbFlags = 0
+h.seen(h.planes["a1"]!)
+say("ZERO_KEPT", h.followHex == "a1")
+h.planes["a1"]!.dbFlags = 8
+h.seen(h.planes["a2"]!)
+say("OTHER_IGNORED", h.followHex == "a1")
+h.seen(h.planes["a1"]!)
+say("TURNED_HIDDEN", h.followHex == nil && !h.followCentred && h.followFix == nil
+    && h.panCentre.map { near($0, a) } == true)
+h.follow("a1")
+say("STAYS_REFUSED", h.followHex == nil)
+
 // No radar, no location (in flight): off it, the view holds still where it was.
 let f = M()
 f.hasRadar = false
@@ -422,7 +486,7 @@ m.recentreOnFollow()
 drag(20, 6.0); drag(200, 6.5); pinch(5)       // a real drag, then a pinch: the drag stands
 say("G_LONGDRAG", !m.followCentred && m.followHex == "a1")
 pinchUp(7); lift()
-''' % ("\n    ".join(parts), gate_src))
+''' % (hidden_mask, hidden_rule, "\n    ".join(parts), gate_src))
     built = subprocess.run([swiftc, str(work / "main.swift"), "-o", str(work / "run")], capture_output=True, text=True)
     check(built.returncode == 0, "the follow and the view compile" + ("" if built.returncode == 0 else ": " + built.stderr[-1500:]))
     if built.returncode == 0:
@@ -443,6 +507,13 @@ pinchUp(7); lift()
                 ("NEWFOLLOW", "following alone does not put the view on it: Follow does"),
                 ("RESTOREOFF", "a follow taken up as a relaunch does leaves a view on the phone there"),
                 ("HOLD", "with no radar and no location, the view off it holds still and does not drift with it"),
+                ("HIDDEN_REFUSED", "Follow ignores a hidden aircraft (LADD, PIA or both), wherever it is listed, and moves nothing"),
+                ("MILITARY_FOLLOWED", "flags 1 and 2 hide nothing: that aircraft is followed"),
+                ("CLEAR_KEPT", "a fresh answer with no flags keeps the follow"),
+                ("ZERO_KEPT", "and so does one whose flags are 0"),
+                ("OTHER_IGNORED", "another aircraft's answer does not end it"),
+                ("TURNED_HIDDEN", "a followed aircraft that turns up hidden is let go, the view left where it was"),
+                ("STAYS_REFUSED", "and cannot be followed again"),
                 ("G_LIFTONE", "pinch, lift one finger, move the other a little: still on it, at the pinch's zoom"),
                 ("G_SLIPFIRST", "a drag that got going just before the pinch: back on it, zoomed round it"),
                 ("G_RESTSOON", "the finger left after a pinch, slow to move: still on it"),

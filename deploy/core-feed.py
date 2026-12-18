@@ -28,6 +28,20 @@ alerts use -- and the lookups are made once and cached.
     GET /api/runways              the runway outlines round the radar, as
                                   offline-map.py keeps them (#87): from disk,
                                   never fetched while a screen waits
+    GET /api/flags?hex=a00001,... whether each address is hidden (#151), for
+                                  aircraft no longer in the list: a screen's
+                                  rewind rows. At most FLAGS_MAX_HEXES
+
+Hidden aircraft (#151, #152). An operator can ask the FAA to limit its
+aircraft's tracking data (LADD) or fly under a privacy address (PIA). Every
+aircraft here carries "dbFlags": 0, 4 (PIA), 8 (LADD) or 12, joined from its
+own record, the installed aircraft database and the radar's own list of
+hidden addresses (labels.hidden_flags). A hidden aircraft is still listed,
+with its position, but has no "rare" and no "notable": the screens draw it
+and count it and do nothing else with it. This feed is what the page and the
+app go by. When the radar has nowhere to learn the flags from, "dbFlags" is
+null for an aircraft whose own record has none (unknown, not clear), and the
+answer's "flags" says "none".
 
 Safe to publish: no antenna-relative field (r_dst, r_dir) and no receiver
 position leaves this service, and the ring counts are worked out round the
@@ -174,6 +188,12 @@ ROUTE_NEAR_NM, ROUTE_NEAR_SHARE = 100.0, 0.2
 ROUTE_QUEUE_MAX = 1000
 OWNER_RETRY_S = 300
 CACHE_MAX = 20000       # routes/owners kept; the oldest go first
+# /api/flags answers for at most this many addresses a request; a longer list
+# is refused whole, so a screen can tell and ask in parts. A screen's rewind
+# list is 25 rows. Kept small because the public address answers it too, and
+# each address can cost a walk through the database's shards.
+FLAGS_MAX_HEXES = 50
+FLAGS_HEX = re.compile(r"^[0-9a-f]{6}$")
 
 # Fields copied from readsb's record, under the feed's names. Antenna-relative
 # ones (r_dst, r_dir) are deliberately absent.
@@ -773,6 +793,7 @@ class Feed:
     def __init__(self, lookups=None, uat=None, sightings=None, trails=True):
         self.types = labels.TypeDb()
         self.notable = labels.NotableDb()
+        self.hidden = labels.HiddenDb()
         self.lookups = lookups or Lookups()
         self.uat = uat if uat is not None else UatHeard()
         self.sightings = sightings if sightings is not None else SightingCounts()
@@ -893,9 +914,34 @@ class Feed:
         if current:
             self._note_trails(ac, self.network_trails)
 
-    def label(self, a, source, counts=None):
+    def flag_source(self):
+        """Where this radar learns who is hidden (labels.flag_source)."""
+        return labels.flag_source(self.types, self.hidden)
+
+    def _flags(self, hex_, own, info, known):
+        """An aircraft's hidden flags, or None when nothing can say: the
+        radar has no flag source and the aircraft's record carries none."""
+        if not known and not isinstance(own, (int, float)):
+            return None
+        return labels.hidden_flags(hex_, own, info, self.hidden)
+
+    def flags_for(self, hexes):
+        """{"flags": {hex: 0, 4, 8 or 12, or None when unknown}, "source"}
+        for addresses that may no longer be in the list, from every layer."""
+        source = self.flag_source()
+        own = {a["hex"].lower().lstrip("~"): a.get("dbFlags") for a in self._antenna_raw()}
+        # In address order, so neighbours are read from one shard, and without
+        # keeping the answers: these addresses are mostly not in the sky, and
+        # the cache is the live feed's.
+        flags = {h: self._flags(h, own.get(h), self.types.lookup(h, remember=False), source != "none")
+                 for h in sorted(hexes)}
+        return {"flags": {h: flags[h] for h in hexes}, "source": source}
+
+    def label(self, a, source, counts=None, flags_known=None):
         hex_ = a["hex"].lower().lstrip("~")
         info = self.types.lookup(hex_)
+        if flags_known is None:
+            flags_known = self.flag_source() != "none"
         flight = (a.get("flight") or "").strip() or None
         out = {"hex": hex_, "source": source}
         if source == "antenna":
@@ -915,21 +961,25 @@ class Feed:
         # there (the network's "t"), so only theirs is read.
         code = info.get("type_code") or a.get("t") or (a.get("type") if source == "network" else None)
         out["type"] = {"code": code, "name": info.get("type"), "desc": info.get("desc")}
-        nb = self.notable.get(hex_)
+        # Hidden (LADD or PIA): listed and drawn, and nothing else. No
+        # notable reason and no listing leaves here for it, on any address.
+        flags = self._flags(hex_, a.get("dbFlags"), info, flags_known)
+        out["dbFlags"] = flags
+        hidden = labels.is_hidden(flags)
+        nb = None if hidden else self.notable.get(hex_)
         out["notable"] = ({"category": nb[0], "label": labels.NOTABLE_LABELS.get(nb[0], nb[0])}
                           if isinstance(nb, list) and nb else None)
         # What the kiosk shows for an aircraft and the app now does too (#77):
         # its sighting counts, and the strongest reason it is notable, worked
-        # out once here (labels.rare_reason, as the phone alerts are).
+        # out once here (labels.rare_reason, as the phone alerts are), with
+        # its group and whether it is a private category (#155). Whether that
+        # reason alerts is for whoever reads it to work out (reason_alerts).
         total = nearby = None
         if source == "antenna" and counts is not None:
             total, nearby = counts.get(hex_, (0, 0))
             out["sightings"] = {"total": total, "nearby": nearby}
-        rare = labels.rare_reason(hex_, out["type"]["code"], self.notable)
-        if (rare is None and total is not None and total <= 1
-                and len(counts) >= RARE_FIRST_MIN_CATALOGUE):
-            rare = {"kind": "first", "label": "Never seen here before", "operator": None}
-        out["rare"] = rare
+        first = total is not None and total <= 1 and len(counts) >= RARE_FIRST_MIN_CATALOGUE
+        out["rare"] = labels.rare_reason(hex_, out["type"]["code"], self.notable, db_flags=flags, first=first)
         cs = labels.real_callsign(flight)
         route_for = getattr(self.lookups, "route_for", None)
         if cs and route_for:
@@ -950,12 +1000,14 @@ class Feed:
         antenna, heard_at = self._antenna_heard()
         heard = {a["hex"].lower().lstrip("~") for a in antenna}
         counts = self.sightings.get()
-        aircraft = [self.label(a, "antenna", counts) for a in antenna]
+        flag_source = self.flag_source()
+        known = flag_source != "none"
+        aircraft = [self.label(a, "antenna", counts, known) for a in antenna]
         network = []
         if with_network:
             for a in self._network_raw():
                 if isinstance(a, dict) and a.get("hex") and a["hex"].lower() not in heard:
-                    network.append(self.label(a, "network"))
+                    network.append(self.label(a, "network", None, known))
             aircraft += network
 
         def in_ring(x):
@@ -967,8 +1019,12 @@ class Feed:
         # the same machine's). "now" is this answer's time, and goes on
         # ticking with the receiver stopped; a screen that says "live" needs
         # the other (2026-11-15). It stands still when the list can't be read.
+        # flags: where this radar learns who is hidden: "installed",
+        # "weekly", "both" or "none". With "none" it cannot tell, and a screen
+        # holds its notable alerts.
         return {"now": round(_now(), 1),
                 "heardAt": heard_at,
+                "flags": flag_source,
                 "counts": {"heard": sum(1 for x in aircraft if x["source"] == "antenna" and in_ring(x)),
                            "notHeard": sum(1 for x in network if in_ring(x)) if with_network else None,
                            "on978": sum(1 for x in aircraft if x.get("band", "").startswith("978") and in_ring(x))},
@@ -1023,6 +1079,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, FEED.trails.payload(_now(), None if public else FEED.network_trails))
         if url.path == "/api/runways":
             return self._runways()
+        if url.path == "/api/flags":
+            return self._hidden_flags(url.query)
         if url.path != "/api/aircraft":
             return self._send(404, {"error": "not found"})
         q = urllib.parse.parse_qs(url.query)
@@ -1030,6 +1088,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(200, FEED.build(with_network=not public and q.get("network", ["0"])[0] == "1"))
         except Exception as e:  # never a traceback to a client
             print(f"core: build failed: {e}", flush=True)
+            self._send(500, {"error": "unavailable"})
+
+    def _hidden_flags(self, query):
+        asked = [h.strip().lower() for v in urllib.parse.parse_qs(query).get("hex", []) for h in v.split(",")]
+        asked = [h for h in asked if h]
+        if len(asked) > FLAGS_MAX_HEXES:
+            return self._send(400, {"error": "too many", "max": FLAGS_MAX_HEXES})
+        try:
+            # Anything that is not an address is left out of the answer.
+            self._send(200, FEED.flags_for([h for h in dict.fromkeys(asked) if FLAGS_HEX.match(h)]))
+        except Exception as e:  # never a traceback to a client
+            print(f"core: flags failed: {e}", flush=True)
             self._send(500, {"error": "unavailable"})
 
     do_HEAD = do_GET
@@ -1047,7 +1117,12 @@ def main():
     global FEED
     FEED = Feed()
     srv = http.server.ThreadingHTTPServer(LISTEN, Handler)
-    print(f"core: serving /api/aircraft, /api/trails and /api/runways on {LISTEN[0]}:{LISTEN[1]}", flush=True)
+    # One line for both, since every journal line costs card writes.
+    source = FEED.flag_source()
+    print(f"core: serving /api/aircraft, /api/trails, /api/runways and /api/flags on {LISTEN[0]}:{LISTEN[1]}; "
+          f"hidden-aircraft flags: {source}"
+          + ("; no aircraft database and no list of hidden addresses, so nothing here can say who is hidden"
+             if source == "none" else ""), flush=True)
     srv.serve_forever()
 
 

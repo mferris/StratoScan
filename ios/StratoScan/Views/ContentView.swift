@@ -344,7 +344,8 @@ struct ContentView: View {
             showSky = false; showLogbook = false; showSettings = false
             if viewModel.plane(hex) != nil {
                 viewModel.follow(hex)
-                if viewModel.rangeNm > 5 { viewModel.setRange(5) }
+                // a hidden aircraft is not followed, so the view stays as it was
+                if viewModel.followHex == hex, viewModel.rangeNm > 5 { viewModel.setRange(5) }
             }
             viewModel.selectedHex = hex
         }

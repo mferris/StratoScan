@@ -72,7 +72,10 @@ struct AircraftDetailView: View {
             // Not one only seen around the phone (Sky view's own list).
             // While it is being looked for it may be in neither, and can
             // still be let go (#147).
-            if viewModel.planes[hex] != nil || viewModel.viewNetwork[hex] != nil || viewModel.followHex == hex {
+            // Never offered for an aircraft whose operator asked not to be
+            // tracked (#152); one already followed can still be let go.
+            if !viewModel.isHidden(hex) || viewModel.followHex == hex,
+               viewModel.planes[hex] != nil || viewModel.viewNetwork[hex] != nil || viewModel.followHex == hex {
                 // Keep this aircraft in the middle of the radar and map,
                 // zoomed in, to see exactly where it is (roadmap 2.9), beyond
                 // the radar's range too, from the network's picture (#147).
@@ -192,11 +195,20 @@ struct AircraftDetailView: View {
         if let b = p.band {
             rows.append(("Heard on", b == "1090" ? "1090 MHz" : b == "978" ? "978 MHz (UAT)" : "978 MHz, re-sent on 1090"))
         }
-        if let r = p.rare {
+        // Nothing notable is said of a hidden aircraft (#152), whatever the
+        // radar's feed says: a radar older than the flags still sends a
+        // reason for one the network has marked.
+        if let r = p.rare, !viewModel.isHidden(p.hex) {
             // A well-known person's name only at home, from the radar's own
             // list (never on its public address), as on the kiosk.
             let who = r.operatorName ?? (r.kind == "notable" ? NotablePeople.shared.name(for: p.hex) : nil)
-            rows.append(("Notable", who.map { "\(r.label) · \($0)" } ?? r.label))
+            var why = who.map { "\(r.label) · \($0)" } ?? r.label
+            // Its group (#155), on a line of its own, unless that only says
+            // the same again. A private category has none.
+            if let g = NotableGroups.shared.group(rare: r, notable: p.notable)?.label, g != r.label {
+                why += "\n" + g
+            }
+            rows.append(("Notable", why))
         }
         if let s = p.sightings {
             rows.append(("Sightings", "\(s.total)"))
@@ -217,7 +229,7 @@ struct AircraftDetailView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("ICAO \(hex.uppercased())")
                 .font(.system(.caption, design: .monospaced)).foregroundColor(.secondary)
-            if p?.rare?.kind == "notable" {
+            if p?.rare?.kind == "notable", !viewModel.isHidden(hex) {
                 Text("Notable list: plane-alert-db (ODbL)").font(.caption2).foregroundColor(.secondary)
             }
         }

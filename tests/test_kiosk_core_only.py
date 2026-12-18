@@ -44,6 +44,11 @@ check("https://api.planespotters.net/pub/photos/hex/" in code, "a browser asks p
 check("dp-photo-qr" in code and "SCAN FOR THE PHOTO" in code, "the kiosk shows a QR code of the photo's page")
 check("if (!ON_DEVICE) return null;" in code, "the unit's Commons lookup is the kiosk's own")
 check("Mictronics aircraft database via tar1090-db, ODC-By 1.0" in page, "the aircraft database is credited with its license")
+# The LADD and PIA flags (#151) come from somewhere else, and say so where the
+# database is credited: on the statistics screen.
+check("Aircraft types and registrations: Mictronics aircraft database via tar1090-db, ODC-By 1.0. "
+      "Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db; no licence stated.</div>" in page,
+      "the privacy flags are credited beside it, with no licence claimed")
 
 print("kiosk core-only checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

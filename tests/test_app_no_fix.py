@@ -223,7 +223,9 @@ enum AircraftFeedClient { static var showNetwork = true }
 final class WatchSync { static let shared = WatchSync(); func push() {} }
 enum RunwayClient {}
 enum Alt { case air; var isGround: Bool { false } }
+enum WatchRules { static func isHidden(dbFlags: Int?) -> Bool { ((dbFlags ?? 0) & 12) != 0 } }     // #152: stands in for the real one
 final class PlaneState { let hex: String; var cs = "TEST1", lat: Double?, lon: Double?, realHdg: Double? = 90, hdg = 90.0, speed: Double? = 400
+    var dbFlags: Int?
     var alt = Alt.air, fixAt: Date? = Date(), lastSeen = Date()
     var displayCoordinate: Coordinate? { lat.flatMap { la in lon.map { Coordinate(lat: la, lon: $0) } } }
     init(_ hex: String, _ c: Coordinate) { self.hex = hex; lat = c.lat; lon = c.lon } }
@@ -829,7 +831,7 @@ else:
         "var locationOff = false {", "var placeWaitHeld = false {", "private var needsPlace: Bool {", "func checkPlace(now: Date = Date()) {",
         "private func endPlaceWait() {", "func lookAround() {", "private func openStartPlace() {", "private func leaveStartPlace() {",
         "private func phoneFound(was: Coordinate?) {", "func leaveScreen() {", "private func keepPlace() {", "func goTo(_ p: Place) {",
-        "var placeName: String? {", "    func follow(_ hex: String) {", "func recentreOnFollow() {", "func stopFollowing() {",
+        "var placeName: String? {", "    func follow(_ hex: String) {", "func isHidden(_ hex: String) -> Bool {", "func recentreOnFollow() {", "func stopFollowing() {",
         "private func endFollow() {", "private func holdViewOffFollow() {", "func tapLocationArrow() {", "var onPhone: Bool {",
         "func zoom(to nm: Double, anchor: CGPoint", "private func dropWaitingArrow() {", "struct PinchStart {", "struct DragStart {", "func pinch(_ start: inout PinchStart?",
         "func drag(_ start: inout DragStart?", "private func autoCentre() {", "var nearName: String? {", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {",

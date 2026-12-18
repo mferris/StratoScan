@@ -69,6 +69,15 @@ final class PlaneState: Identifiable {
     var band: String?
     var rare: FeedRare?
     var sightings: FeedSightings?
+    /// Its listing's category, for the group on the details' Notable row
+    /// from a radar older than the groups (#155).
+    var notable: FeedNotable?
+    /// The aircraft database's flags, from the radar or, for the network's
+    /// aircraft, the relay. Nil until an answer carries them (a radar older
+    /// than the flags never does). WatchRules.isHidden reads them: an
+    /// aircraft whose operator asked not to be tracked is drawn and counted
+    /// like any other, and never followed or watched (#152).
+    var dbFlags: Int?
     /// True when the core feed labeled this aircraft, so the app needn't.
     var fromFeed = false
 
@@ -177,6 +186,9 @@ final class PlaneState: Identifiable {
             ? min(Self.carryMaxS, max(0, now.timeIntervalSince(fixAt ?? now)) + (every ?? (inRing ? Self.ringEveryS : Self.networkEveryS)) + Self.networkLateS)
             : nil
         if !older || n.raw.feedOperator != nil { applyLabels(n) }
+        // Whatever the report's age: once an answer says it is hidden it
+        // stays so until an answer says otherwise.
+        if let flags = n.raw.dbFlags { dbFlags = flags }
         lastSeen = now
         jump = nil
         if let was, let c = carried(to: now), abs(was.lat - c.lat) < 1, abs(was.lon - c.lon) < 1 {
@@ -221,6 +233,7 @@ final class PlaneState: Identifiable {
         owner = n.raw.owner
         band = n.raw.band
         rare = n.raw.rare
+        notable = n.raw.notable
         if let s = n.raw.sightings { sightings = s }
         if let name = n.raw.feedType?.name ?? n.raw.feedType?.code { typeLabel = name }
         if let op = n.raw.feedOperator {

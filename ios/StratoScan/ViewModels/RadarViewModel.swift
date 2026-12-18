@@ -301,10 +301,21 @@ final class RadarViewModel: ObservableObject {
     /// taken up with the view on it: a relaunch sets the view as it was, and
     /// a moment with the view locked cleared the view on the phone (#147
     /// follow-up review, 2026-12-17).
+    ///
+    /// Never an aircraft whose operator asked not to be tracked (#152): it
+    /// is not followed in any build. The details do not offer it either.
     func follow(_ hex: String) {
+        guard !isHidden(hex) else { return }
         personMoved = true
         followHex = hex
         followCentred = true
+    }
+    /// The aircraft database flags this aircraft as one not to track (the
+    /// FAA's LADD list or a privacy address), by the radar's word or, for
+    /// the network's aircraft, the relay's. False where nobody has said: a
+    /// radar older than the flags sends none.
+    func isHidden(_ hex: String) -> Bool {
+        [planes[hex], viewNetwork[hex], nearMe[hex]].contains { WatchRules.isHidden(dbFlags: $0?.dbFlags) }
     }
     /// The follow chip's recenter: the view back on the followed aircraft,
     /// at the zoom it has now.
@@ -1368,7 +1379,9 @@ final class RadarViewModel: ObservableObject {
     /// seen there (#147 review, 2026-12-17), so closing Sky view does not
     /// start looking for one it was showing a moment ago.
     private func followSeenNearMe() {
-        guard let h = followHex, planes[h] == nil, let p = nearMe[h] else { return }
+        guard let h = followHex, let p = nearMe[h] else { return }
+        // the radar's own copy leads, but any copy that says hidden ends the follow
+        if planes[h] != nil { if isHidden(h) { endFollow() }; return }
         followSeen(p)
     }
 
@@ -1410,8 +1423,13 @@ final class RadarViewModel: ObservableObject {
     }
 
     /// In a fresh answer: what it is doing now, and no longer missing.
+    /// One that turns out to be hidden is let go there and then, as if the
+    /// owner had stopped following it (#152): a follow kept from before the
+    /// radar knew, or taken up before its flags arrived.
     private func followSeen(_ p: PlaneState) {
-        guard p.hex == followHex, let f = fix(of: p) else { return }
+        guard p.hex == followHex else { return }
+        if WatchRules.isHidden(dbFlags: p.dbFlags) { endFollow(); return }
+        guard let f = fix(of: p) else { return }
         let was = followSearching
         followFix = f
         if was { followSearching = false }

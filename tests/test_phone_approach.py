@@ -11,6 +11,7 @@ phone-location.json holds a blob made by the real Swift code
 Run: python3 tests/test_phone_approach.py
 """
 import base64
+import gzip
 import importlib.util
 import json
 import math
@@ -41,6 +42,16 @@ os.environ["STRATOSCAN_RELAY_STATE"] = os.path.join(tmp, "relay")
 os.environ["STRATOSCAN_RELAY_URL"] = "https://relay.example"
 os.environ["STRATOSCAN_TAR1090_DB"] = os.path.join(tmp, "db-*")
 os.environ["STRATOSCAN_NOTABLE_JSON"] = os.path.join(tmp, "notable.json")
+os.environ["STRATOSCAN_FLAGS_JSON"] = os.path.join(tmp, "no-hidden.json")
+# The installed aircraft database: two helicopters whose operators asked not
+# to be tracked, "0001" (the FAA's limited-data list) and "0010" (a privacy
+# address), and one that did not (#152).
+os.makedirs(os.path.join(tmp, "db-test"))
+for name, obj in (("icao_aircraft_types2", {"B407": ["BELL 407", "H1T", "L"]}),
+                  ("A", {"000A1": ["N12345", "B407", "0001", None], "000A2": [None, "B407", "0010", None],
+                         "000A3": ["N54321", "B407", "00", None]})):
+    with open(os.path.join(tmp, "db-test", name + ".js"), "wb") as f:
+        f.write(gzip.compress(json.dumps(obj).encode()))
 os.environ["STRATOSCAN_EVENTS_RUN"] = os.path.join(tmp, "run")
 spec = importlib.util.spec_from_file_location("events", os.path.join(HERE, "..", "deploy", "events.py"))
 ev = importlib.util.module_from_spec(spec)
@@ -165,6 +176,30 @@ check("anything low within 2 mi of the phone is low overhead",
 high = heli(hex="a90003", category="A3", alt_baro=30000, lat=plat - 0.5 / 60, gs=0)
 d5 = ev.Detector(); d5.set_points({PHONE: (plat, plon, NOW)}, NOW)
 check("an airliner high overhead is nothing", not [e for e in d5.scan({"aircraft": [high]}, now=NOW) if e.get("phone")])
+
+# ---- a hidden aircraft raises nothing for a phone (#152) ---------------------------------
+# The same two passes as above, an approach to the phone and a hover beside
+# it, by aircraft whose operators asked not to be tracked: by the installed
+# database (LADD, PIA), by the radar's own list of hidden addresses, and by a
+# flag on the aircraft's own record.
+def phone_passes(d, **kw):
+    d.set_points({PHONE: (plat, plon, NOW)}, NOW)
+    return (d.scan({"aircraft": [heli(**kw)]}, now=NOW)
+            + d.scan({"aircraft": [heli(lat=plat - 1 / 60, gs=0, **kw)]}, now=NOW + 5)
+            + d.scan({"aircraft": [heli(lat=plat - 0.5 / 60, gs=0, alt_baro=1200, category="A1", **kw)]}, now=NOW + 10))
+
+
+seen = phone_passes(ev.Detector(), hex="a000a3")
+check("an aircraft that is not hidden: an approach to the phone, then a helicopter beside it",
+      sorted(e["kind"] for e in seen if e.get("phone") == PHONE) == ["approach", "helicopter"])
+for what, kw, det in (("the FAA's limited-data list (LADD)", {"hex": "a000a1"}, ev.Detector()),
+                      ("a privacy address (PIA)", {"hex": "a000a2"}, ev.Detector()),
+                      ("the radar's own list of hidden addresses", {"hex": "a0f001"},
+                       ev.Detector(hidden=ev.HiddenDb(os.path.join(HERE, "fixtures", "hidden-sample.json")))),
+                      ("a flag on its own record", {"hex": "a000a3", "dbFlags": 8}, ev.Detector())):
+    out = phone_passes(det, **kw)
+    check(f"an aircraft hidden by {what} raises nothing for a phone, or for the radar", out == [])
+    check(f"  and nothing is remembered about it ({what})", det.fired == {} and det.approaching_me == {})
 
 # ---- talking to the relay ----------------------------------------------------------------
 os.makedirs(ev.hb.STATE_DIR, exist_ok=True)

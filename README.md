@@ -495,7 +495,7 @@ several of these choices, but no code is shared):
 - **[Protomaps](https://protomaps.com)** OpenStreetMap builds (© OpenStreetMap contributors, ODbL) — the per-unit offline fallback map built by [`deploy/offline-map.py`](deploy/offline-map.py)
 - **[OurAirports](https://ourairports.com/data/)** (public domain) — the bundled airport table in [`deploy/airports.json`](deploy/airports.json), and the app's copy of it, cut by [`scripts/app-airports.py`](scripts/app-airports.py), which the app searches on the phone
 - **[plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db)** (ODbL) — the notable-aircraft list
-- **[tar1090-db](https://github.com/wiedehopf/tar1090-db)** — aircraft type and registration from the ICAO address, read from the unit's own tar1090 install
+- **[tar1090-db](https://github.com/wiedehopf/tar1090-db)** — aircraft type and registration from the ICAO address, read from the unit's own tar1090 install. Aircraft types and registrations: Mictronics aircraft database via tar1090-db, ODC-By 1.0. Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db; no licence stated. The flags say an operator asked not to be tracked; StratoScan reads them from the same install and uses them only to leave that aircraft alone (no notable mark, no alert, no watch, no follow) whenever the unit knows the flag
 - **[Open-Meteo](https://open-meteo.com/)** — current weather on the empty-sky screen (free for non-commercial use)
 - **[FlyItalyADSB](https://flyitalyadsb.com)** — the aircraft other people's receivers hear, for the network comparison, views beyond the ring, and the app away from home. Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0. Asked by the StratoScan relay only, never by radars or phones
 

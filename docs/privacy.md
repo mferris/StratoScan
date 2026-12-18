@@ -41,9 +41,11 @@ turn on:
   mile with a compass direction, and the direction the aircraft is
   traveling (which it broadcasts itself). It never includes a position.
   The text of an alert passes through the relay (kept up to 48 hours) and
-  Apple's push service in the clear, as push notifications do. When the
-  alert is about a well-known person's aircraft, that text names the person
-  (from the list kept on the radar), so the name passes through too.
+  Apple's push service in the clear, as push notifications do. No alert
+  names a person: aircraft in the categories about private people, and
+  aircraft whose operators asked not to be tracked (FAA LADD and PIA),
+  raise no alert at all. A well-known person's name shows only in the
+  aircraft's details on your own screens.
 - **The radar's name** (from its home airport's city unless you choose one)
   stays on your home network. It's in the pairing code on the radar's
   screen, so a phone you pair shows it, and a paired phone reads it again

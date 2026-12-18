@@ -67,12 +67,43 @@ struct FeedOwner: Decodable { let name: String; let country: String? }
 /// Why an aircraft is notable, worked out on the radar (labels.rare_reason):
 /// kind "notable" (plane-alert-db), "military", "type" or "first". Never a
 /// person's name: the feed is public (#77).
+///
+/// `group` is the id of its group in the shared table
+/// (shared/notable-groups.json; nil for an ungrouped category), and
+/// `isPrivate` marks the categories that are shown in the details and never
+/// alerted on or watched (#155). Both are nil from a radar older than the
+/// groups.
 struct FeedRare: Decodable {
     let kind: String
     let label: String
     let operatorName: String?
-    enum CodingKeys: String, CodingKey { case kind, label; case operatorName = "operator" }
+    let group: String?
+    let isPrivate: Bool?
+
+    init(kind: String, label: String, operatorName: String? = nil, group: String? = nil, isPrivate: Bool? = nil) {
+        self.kind = kind; self.label = label; self.operatorName = operatorName
+        self.group = group; self.isPrivate = isPrivate
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, label, group
+        case operatorName = "operator"
+        case isPrivate = "private"
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        label = try c.decode(String.self, forKey: .label)
+        operatorName = try c.decodeIfPresent(String.self, forKey: .operatorName)
+        // The newer fields are extras: one that doesn't parse costs only
+        // itself, never the reason.
+        group = (try? c.decodeIfPresent(String.self, forKey: .group)) ?? nil
+        isPrivate = (try? c.decodeIfPresent(Bool.self, forKey: .isPrivate)) ?? nil
+    }
 }
+/// Its listing in plane-alert-db, as the core feed sends it: the upstream
+/// category and the radar's label for it. Never a person's name.
+struct FeedNotable: Decodable { let category: String?; let label: String? }
 /// How many times this radar has picked it up, and how many came within
 /// the nearby-alert radius (the sighting store's counts, #77).
 /// `nearby` is nil on the radar's public address, which leaves out what is
@@ -111,12 +142,19 @@ struct RawAircraft: Decodable {
     let band: String?             // "1090", "978" or "978 via 1090"
     let rare: FeedRare?
     let sightings: FeedSightings?
+    /// The aircraft database's flags as the radar (or the relay, for the
+    /// network's aircraft) gives them: 4 is a privacy address (PIA), 8 the
+    /// FAA's limited-data list (LADD). Either hides the aircraft from
+    /// notable reasons, alerts, watches and Follow (#152). Nil from a radar
+    /// older than the flags, which hides nothing.
+    let dbFlags: Int?
+    let notable: FeedNotable?
 
     var isNetwork: Bool { source == "network" }
 
     enum CodingKeys: String, CodingKey {
         case hex, flight, lat, lon, gs, track, source, reg, owner, alt
-        case squawk, vrate, band, rare, sightings
+        case squawk, vrate, band, rare, sightings, dbFlags, notable
         case baroRate = "baro_rate"
         case geomRate = "geom_rate"
         case feedOperator = "operator"
@@ -162,6 +200,8 @@ struct RawAircraft: Decodable {
         band = try? c.decodeIfPresent(String.self, forKey: .band)
         rare = try? c.decodeIfPresent(FeedRare.self, forKey: .rare)
         sightings = try? c.decodeIfPresent(FeedSightings.self, forKey: .sightings)
+        dbFlags = (try? c.decodeIfPresent(Int.self, forKey: .dbFlags)) ?? nil
+        notable = try? c.decodeIfPresent(FeedNotable.self, forKey: .notable)
     }
 
     private static func decodeAltitude(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Altitude? {

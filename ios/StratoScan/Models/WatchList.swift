@@ -1,0 +1,135 @@
+import Foundation
+import Combine
+
+/// The owner's watches, loaded from the phone and saved back on every
+/// change (#153). Nothing here is sent anywhere: this build only keeps the
+/// list. Flights that are over are dropped when the list is loaded and each
+/// time the app comes to the front.
+@MainActor
+final class WatchList: ObservableObject {
+    @Published private(set) var watches: [Watch] = []
+    /// The file is a newer build's, or could not be read: nothing is saved.
+    @Published private(set) var readOnly = false
+
+    private let file: WatchFile
+    private var retry = false
+
+    init(file: WatchFile = WatchFile(directory: WatchFile.defaultDirectory()), now: Int = WatchList.now()) {
+        self.file = file
+        load(now: now)
+    }
+
+    enum AddResult: Equatable {
+        case added(Watch)
+        case refused(WatchRules.Refusal)
+        /// Read-only, no secret could be made, or the save failed.
+        case failed
+    }
+
+    /// Read the file again, then drop what is over.
+    func load(now: Int = WatchList.now()) {
+        let loaded = file.load()
+        watches = loaded.watches
+        readOnly = loaded.readOnly
+        retry = loaded.retry
+        prune(now: now)
+    }
+
+    /// The app came to the front: a file that could not be opened earlier
+    /// (the phone had not been unlocked yet) is read now, and flights that
+    /// are over are dropped.
+    func becameActive(now: Int = WatchList.now()) {
+        if retry { load(now: now) } else { prune(now: now) }
+    }
+
+    /// Add a watch. `aircraft` is the aircraft it is about, when one is
+    /// known: a hidden aircraft or one in a private category is refused.
+    @discardableResult
+    func add(target: Watch.Target, role: Watch.Role? = nil, place: Watch.Place, moments: [Watch.Moment],
+             note: String? = nil, aircraft: RawAircraft? = nil, groups: NotableGroups,
+             now: Int = WatchList.now()) -> AddResult {
+        if let no = WatchRules.refusal(target: target, aircraft: aircraft, groups: groups) { return .refused(no) }
+        guard !readOnly,
+              let watch = WatchRules.make(target: target, role: role, place: place, moments: moments,
+                                          note: note, now: now, secret: Self.randomBytes) else { return .failed }
+        guard save(watches + [watch]) else { return .failed }
+        return .added(watch)
+    }
+
+    /// Remove a watch, and its secret with it.
+    func remove(_ id: UUID) {
+        guard watches.contains(where: { $0.id == id }) else { return }
+        save(watches.filter { $0.id != id })
+    }
+
+    /// Drop the flights that are over.
+    func prune(now: Int = WatchList.now()) {
+        let kept = watches.filter { !WatchRules.isExpired($0, now: now) }
+        guard kept.count != watches.count else { return }
+        #if DEBUG
+        let over = watches.filter { WatchRules.isExpired($0, now: now) }
+        print("watches: \(over.count) over and dropped [\(Self.kinds(over))], \(kept.count) kept")
+        #endif
+        // Dropped from the list shown even where the file cannot be written.
+        if !save(kept) { watches = kept }
+    }
+
+    /// The list as it is shown is only ever what was saved.
+    @discardableResult
+    private func save(_ next: [Watch]) -> Bool {
+        guard !readOnly else { return false }
+        do {
+            try file.save(next)
+            watches = next
+            return true
+        } catch {
+            if (error as? WatchFile.SaveError) == .newerFile { readOnly = true }
+            return false
+        }
+    }
+
+    nonisolated static func now() -> Int { Int(Date().timeIntervalSince1970) }
+
+    /// The system's random bytes, for a watch's secret.
+    private nonisolated static func randomBytes(_ count: Int) -> Data? {
+        var bytes = [UInt8](repeating: 0, count: count)
+        guard SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess else { return nil }
+        return Data(bytes)
+    }
+
+    private nonisolated static func kinds(_ list: [Watch]) -> String {
+        list.map { $0.target.kind.rawValue }.joined(separator: ", ")
+    }
+
+    #if DEBUG
+    /// For checking by hand that the list survives a restart and that a
+    /// flight that is over is dropped: launch with -seedWatches. Adds four
+    /// placeholder watches and one flight dated five days back, once (not
+    /// while the list holds anything). Says only how many, and of which
+    /// kinds.
+    func seedIfAsked(arguments: [String] = ProcessInfo.processInfo.arguments, now: Int = WatchList.now()) {
+        guard arguments.contains("-seedWatches"), watches.isEmpty, !readOnly else { return }
+        func day(_ t: Int) -> String {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "UTC")
+            f.dateFormat = "yyyy-MM-dd"
+            return f.string(from: Date(timeIntervalSince1970: TimeInterval(t)))
+        }
+        let here = Watch.Place(kind: .me)
+        let seeds: [(Watch.Target, Watch.Role?, [Watch.Moment])] = [
+            (.init(kind: .flight, number: "DAL123", date: day(now), callsign: "DAL123"), .meeting, [.approach, .landed]),
+            (.init(kind: .aircraft, hex: "a00001", reg: "N12345"), nil, [.heard, .near]),
+            (.init(kind: .type, typeCode: "A388"), nil, [.near]),
+            (.init(kind: .group, group: "display_teams"), nil, [.near]),
+            (.init(kind: .flight, number: "DAL123", date: day(now - 5 * 86_400), callsign: "DAL123"), .following, [.landed]),
+        ]
+        let made = seeds.compactMap { target, role, moments in
+            WatchRules.make(target: target, role: role, place: here, moments: moments,
+                            now: now, secret: Self.randomBytes)
+        }
+        guard save(watches + made) else { print("watches: seed not saved"); return }
+        print("watches: seeded \(made.count) [\(Self.kinds(made))]")
+    }
+    #endif
+}

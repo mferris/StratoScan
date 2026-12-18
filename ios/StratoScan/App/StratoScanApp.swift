@@ -7,6 +7,8 @@ struct StratoScanApp: App {
     @StateObject private var pairing = PairingStore()
     @StateObject private var push = PushManager.shared
     @StateObject private var setup = RadarSetup()
+    /// The owner's watches (#153): kept on this phone only.
+    @StateObject private var watches = WatchList()
 
     init() {
         WatchSync.shared.start()   // tells the Watch app which radar to read
@@ -28,6 +30,12 @@ struct StratoScanApp: App {
                 .preferredColorScheme(.dark)
                 .environmentObject(pairing)
                 .environmentObject(push)
+                .environmentObject(watches)
+                #if DEBUG
+                // -seedWatches: placeholder watches, to check by hand that
+                // they survive a restart and that a finished flight goes.
+                .task { watches.seedIfAsked() }
+                #endif
                 // stratoscan://pair links (radome:// from older units): from the Camera app, the setup page,
                 // or anything else that opens one.
                 // stratoscan://setup links: a new radar's first-run code (2.18).
@@ -49,6 +57,8 @@ struct StratoScanApp: App {
                     WidgetCenter.shared.reloadAllTimelines()
                     PushManager.shared.endFinishedActivities()
                     WatchSync.shared.push()
+                    // Flights that are over are dropped from the watches.
+                    watches.becameActive()
                     // At home: pick up a rename made on the radar (2.17).
                     Task { await pairing.refreshNames() }
                     // Notifications may have been switched in iOS Settings

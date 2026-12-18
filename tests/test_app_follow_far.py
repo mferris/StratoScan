@@ -208,6 +208,28 @@ check("let lost = followSearching ? followHex : nil" in cr and "$0.hex != lost" 
       "one being looked for is not counted as not heard by the radar")
 check("@Published private(set) var followFix: FollowedFix?" in vm, "the kept report is published")
 
+# ---- a hidden aircraft is let go, not looked for (#152) ------------------------------------
+plane_state = code((IOS / "StratoScan/Models/PlaneState.swift").read_text())
+seen_fn = body(vm, "private func followSeen(_ p: PlaneState)")
+check("if WatchRules.isHidden(dbFlags: p.dbFlags) { endFollow(); return }" in seen_fn
+      and seen_fn.index("guard p.hex == followHex else { return }") < seen_fn.index("if WatchRules.isHidden")
+      < seen_fn.index("followFix = f"),
+      "a followed aircraft a fresh answer says is hidden is let go by the usual stop, before anything is kept")
+check("followHex = nil" not in seen_fn, "by the stop path, which leaves the view where it was")
+check(vm.count("followSeen(p)") >= 4 and "followSeen(p)" in body(vm, "private func followSeenNearMe()")
+      and "followSeen(p)" in body(vm, "private func pollNetworkAroundFollow()"),
+      "every answer goes through it: the radar's, the view's, the follow's own and Sky view's")
+check("var dbFlags: Int?" in plane_state and "& 12" not in plane_state and "& 12" not in vm
+      and "WatchRules.isHidden(dbFlags: $0?.dbFlags)" in body(vm, "func isHidden(_ hex: String) -> Bool"),
+      "an aircraft carries the database's flags, and the one rule (WatchRules) says whether they hide it")
+ap = body(plane_state, "func apply(_ n: NormalizedAircraft")
+check("if let flags = n.raw.dbFlags { dbFlags = flags }" in ap
+      and "dbFlags" not in body(plane_state, "private func applyLabels("),
+      "the flags are taken from every answer that has them, whatever the report's age; an old radar's nil hides nothing")
+rs2 = body(vm, "private func restoreFollow()")
+check("isHidden" not in rs2 and "followSearching = true" in rs2,
+      "a follow kept from before is taken up and looked for; found hidden, the first answer lets it go")
+
 # ---- what it must not break ---------------------------------------------------------------
 # Since the follow-up of 2026-12-17 a drag, RESET VIEW and the location arrow
 # move the view off the followed aircraft and the follow goes on:

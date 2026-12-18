@@ -96,6 +96,20 @@ check("(unconfirmed)" in html and "(unconfirmed)" in route_swift and 'joined(sep
 check("No photo available" in html and "No photo available" in detail_swift, "the same stand-in when there is no photo")
 
 # ---- the core feed carries what the app shows ------------------------------------------
+import gzip      # noqa: E402
+import json      # noqa: E402
+import tempfile  # noqa: E402
+
+# A database folder as a radar has one, so the feed knows its flags: one
+# aircraft flagged LADD ("0001"), which is hidden (#151, #152).
+tmp = tempfile.mkdtemp()
+os.makedirs(os.path.join(tmp, "db-test"))
+for name, obj in (("icao_aircraft_types2", {}), ("A", {"000A1": ["N12345", "A388", "0001", None]})):
+    with open(os.path.join(tmp, "db-test", name + ".js"), "wb") as f:
+        f.write(gzip.compress(json.dumps(obj).encode()))
+os.environ["STRATOSCAN_TAR1090_DB"] = os.path.join(tmp, "db-*")
+os.environ["STRATOSCAN_NOTABLE_JSON"] = os.path.join(tmp, "no-notable.json")
+os.environ["STRATOSCAN_FLAGS_JSON"] = os.path.join(tmp, "no-hidden.json")
 os.environ["STRATOSCAN_CORE_LOOKUPS"] = "0"
 sys.path.insert(0, str(ROOT / "deploy"))
 spec = importlib.util.spec_from_file_location("core_feed", ROOT / "deploy" / "core-feed.py")
@@ -115,24 +129,47 @@ class NoUat:
 big = {f"{i:06x}": (3, 0) for i in range(2500)}            # a radar that has seen plenty
 big.update({"a1b2c3": (14, 3), "abc001": (1, 0)})
 feed = cf.Feed(uat=NoUat(), sightings=Counts(big))
-feed.notable = {"a77777": ["Don't you know who I am?", None, "A Company"]}
+feed.notable = {"a77777": ["Don't you know who I am?", None, "A Company"],
+                "a88888": ["Police Forces", "Gov", "State Police"],
+                "a000a1": ["Distinctive", "Civ", ""]}
 lab = lambda a, src="antenna": feed.label(a, src, big if src == "antenna" else None)
 r = lab({"hex": "a1b2c3", "flight": "DAL2164", "type": "adsb_icao", "squawk": "4611", "baro_rate": -704})
 check(r["sightings"] == {"total": 14, "nearby": 3}, "an aircraft's sighting counts are in the feed")
 check(r["type"]["code"] is None, "readsb's message type is never taken for the aircraft's type (adsb_icao was shown)")
 check(r["squawk"] == "4611" and r["vrate"] == -704, "squawk and vertical rate are in the feed")
 check(r["rare"] is None, "an ordinary aircraft seen before is not notable")
-check(lab({"hex": "abc001"})["rare"] == {"kind": "first", "label": "Never seen here before", "operator": None},
-      "first time here, once the radar has seen 2,000 aircraft")
+check(lab({"hex": "abc001"})["rare"] == {"kind": "first", "label": "Never seen here before", "operator": None,
+                                         "group": "first_seen", "private": False},
+      "first time here, once the radar has seen 2,000 aircraft, with its group")
 small = cf.Feed(uat=NoUat(), sightings=Counts({"abc001": (1, 0)}))
 check(small.label({"hex": "abc001"}, "antenna", {"abc001": (1, 0)})["rare"] is None,
       "but not on a radar that has seen few (nearly everything would be)")
 check(lab({"hex": "ae1234"})["rare"]["kind"] == "military", "a military operator")
-check(lab({"hex": "a77777"})["rare"] == {"kind": "notable", "label": "Aircraft of a well-known person", "operator": "A Company"},
-      "a listed aircraft, with plane-alert-db's operator but never a person's name")
+check(lab({"hex": "a77777"})["rare"] == {"kind": "notable", "label": "Aircraft of a well-known person", "operator": "A Company",
+                                         "group": None, "private": True},
+      "a listed aircraft, with plane-alert-db's operator but never a person's name; a category about private people is marked private, in no group")
+check(lab({"hex": "a88888"})["rare"] == {"kind": "notable", "label": "Police aircraft", "operator": "State Police",
+                                         "group": "emergency", "private": False},
+      "rare carries the group (#155)")
+mil = lab({"hex": "ae1234"})
+check(mil["rare"]["group"] == "military_heavy" and mil["rare"]["private"] is False and mil["dbFlags"] == 0,
+      "a military block is in the military group; an aircraft that is not hidden has dbFlags 0")
+vc = lab({"hex": "ae4321", "t": "VC25"})["rare"]
+check(vc["kind"] == "military" and vc["group"] == "government", "a VC-25 in a military block is government, whatever its reason")
+check(all("alerts" not in (x["rare"] or {}) for x in (mil, lab({"hex": "a77777"}), lab({"hex": "a88888"}))),
+      "the feed never says whether a reason alerts: that is worked out by whoever reads it")
+hid = lab({"hex": "a000a1"})
+check(hid["dbFlags"] == 8 and hid["rare"] is None and hid["notable"] is None,
+      "a hidden aircraft (LADD): dbFlags 8, no rare and no notable, though it is a listed A380")
+check(hid["type"]["code"] == "A388" and hid["reg"] == "N12345" and hid["sightings"] == {"total": 0, "nearby": 0},
+      "it is still listed and counted like any other")
+rec = lab({"hex": "abc001", "dbFlags": 4})
+check(rec["dbFlags"] == 4 and rec["rare"] is None, "a flag on the aircraft's own record (PIA) hides it too, a first sighting included")
 net = lab({"hex": "a55555", "type": "B738", "r": "N1"}, "network")
 check("sightings" not in net and net["type"]["code"] == "B738",
       "a network aircraft: no counts (this radar didn't hear it), and its type is the network's")
+check(net["dbFlags"] == 0 and lab({"hex": "ae1234", "type": "C17", "dbFlags": 8}, "network")["rare"] is None,
+      "a network aircraft carries dbFlags too, and one the network says is hidden has no reason")
 check("people" not in cf.Feed.label.__code__.co_varnames, "the feed never reads the names (it is public)")
 
 print("aircraft field checks passed" if not fails else "%d FAILED" % fails)

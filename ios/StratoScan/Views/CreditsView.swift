@@ -46,6 +46,9 @@ struct CreditsView: View {
                        nil, "https://github.com/vradarserver/standing-data")
                 credit("Aircraft types and registrations: Mictronics aircraft database via tar1090-db (ODC-By 1.0), read from your radar",
                        nil, "https://github.com/wiedehopf/tar1090-db")
+                credit("Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db",
+                       "No licence stated. When your radar knows an aircraft is flagged this way, it is not alerted on, followed or watched.",
+                       "https://github.com/wiedehopf/tar1090-db")
                 credit("Aircraft your radar didn't hear, and around you: \(network.name)",
                        network.credit + ".", network.url)
                 credit("The \(network.license) license", nil, network.licenseURL)

@@ -13,6 +13,14 @@ The same rules as the kiosk's own alerts (index.html): the neutral notable
 labels, military ranges and notable types are copied from it, and
 tests/test_events.py fails if the two ever drift apart.
 
+Hidden aircraft (#152). An aircraft whose operator asked the FAA to limit its
+tracking data (LADD), or that flies under a privacy address (PIA), raises no
+event of any kind: one gate, at the top of the scan. Aircraft in a category
+about private people, and government and state transport, raise no notable
+event (labels.reason_alerts); a helicopter or a low pass is still reported
+for them as for any aircraft. A radar with nowhere to learn who is hidden
+holds its notable events and says so once.
+
 Privacy. An event carries the aircraft only: identity, type, altitude, and
 its distance from the unit rounded to half a nautical mile with an 8-point
 compass direction. Never the unit's location or the aircraft's position; the
@@ -45,7 +53,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from labels import (MILITARY_HEX_RANGES, NOTABLE_TYPES, NOTABLE_LABELS,  # noqa: E402
-                    military_operator, humanize_type, rare_reason, TypeDb, NotableDb, NotablePeople)
+                    military_operator, humanize_type, rare_reason, reason_alerts,
+                    hidden_flags, flag_source, TypeDb, NotableDb, HiddenDb)
 AIRCRAFT_JSON = os.environ.get("STRATOSCAN_AIRCRAFT_JSON", "/run/readsb/aircraft.json")
 # The core feed (core-feed.py) knows each flight's route, looked up once there
 # (through the StratoScan relay, from Virtual Radar Server's standing data);
@@ -141,13 +150,22 @@ def is_rotorcraft(a, info):
     return a.get("category") == "A7"
 
 
-def notable_reason(a, info, notable, people=None):
-    """(label, operator) for the strongest reason this aircraft is notable, or None.
-    A well-known person's aircraft carries the person's name (NotablePeople),
-    so the phone says who it is. The reasoning is labels.rare_reason, which
-    the core feed shares (#77)."""
-    r = rare_reason(a["hex"], info.get("type_code"), notable, people)
-    return (r["label"], r["operator"]) if r else None
+def notable_reason(a, info, notable, people=None, db_flags=0, source=None):
+    """(label, operator) for the strongest reason to alert on this aircraft as
+    notable, or None. The reasoning is labels.rare_reason, which the core
+    feed shares (#77); None too when that reason is not one to alert on
+    (labels.reason_alerts: a category about private people, or government and
+    state transport), when the aircraft is hidden (`db_flags`), and when
+    `source` (labels.flag_source) is "none": a radar that cannot tell who is
+    hidden does not single anyone out.
+
+    No alert names a well-known person any more (#155): the names cover only
+    categories that never alert, so `people` changes nothing here and the
+    detector no longer reads the names."""
+    if source == "none":
+        return None
+    r = rare_reason(a["hex"], info.get("type_code"), notable, people, db_flags=db_flags)
+    return (r["label"], r["operator"]) if reason_alerts(r) else None
 
 
 # ---- detection -----------------------------------------------------------------------
@@ -261,7 +279,6 @@ LOCATION_POLL_S = 60
 LOCATION_IDLE_POLL_S = 600
 LOCATION_MAX_AGE_S = 6 * 3600          # older than this, it no longer says where the phone is
 BOX_PUBLISH_EVERY_S = 24 * 3600
-PHONE_LOOKUP_NM = 10                   # type lookups for aircraft this close to a phone
 
 
 def box_private(ed_key):
@@ -321,10 +338,11 @@ def closest_approach_to(a, lat0, lon0):
 
 
 class Detector:
-    def __init__(self, types=None, notable=None, people=None):
+    def __init__(self, types=None, notable=None, hidden=None):
         self.types = types or TypeDb()
         self.notable = notable or NotableDb()
-        self.people = people if people is not None else NotablePeople()
+        self.hidden = hidden if hidden is not None else HiddenDb()
+        self.flag_source = None                # labels.flag_source, as of the last scan
         self.fired = {}                        # (hex, kind[, detail]) -> ts
         self.approaching = {}                  # hex -> expected time of the pass
         self.points = {}                       # phone id -> (lat, lon, ts): where opted-in phones are
@@ -352,6 +370,28 @@ class Detector:
         for k, t in rows if isinstance(rows, list) else []:
             if isinstance(k, list) and isinstance(t, (int, float)) and now - t <= horizon:
                 self.fired[tuple(k)] = t
+
+    def _hidden(self, a, info):
+        """Whether this aircraft is hidden (LADD or PIA), by its own record,
+        the installed database or the radar's list: labels.hidden_flags, as
+        the core feed works it out. Read here from readsb's list, not asked
+        of the core feed, so a feed that is down hides no fewer aircraft."""
+        return hidden_flags(a["hex"], a.get("dbFlags"), info, self.hidden) != 0
+
+    def _notable(self, a, info):
+        return notable_reason(a, info, self.notable, source=self.flag_source)
+
+    def _note_flag_source(self):
+        """Where the flags come from now; one journal line when that becomes
+        "none", and one when it stops being."""
+        source = flag_source(self.types, self.hidden)
+        if source != self.flag_source:
+            if source == "none":
+                print("events: no aircraft database and no list of hidden addresses, so this radar cannot "
+                      "tell which aircraft are hidden; notable alerts are held until it can", flush=True)
+            elif self.flag_source == "none":
+                print(f"events: hidden-aircraft flags available again ({source}); notable alerts resume", flush=True)
+            self.flag_source = source
 
     def _due(self, key, kind, now):
         last = self.fired.get(key)
@@ -381,7 +421,7 @@ class Detector:
         t, miss = cpa
         if not (APPROACH_MIN_S <= t <= APPROACH_WARN_S and miss <= APPROACH_CPA_NM):
             return
-        why = notable_reason(a, info, self.notable, self.people)
+        why = self._notable(a, info)
         if why:
             reason = why[0]
         elif is_rotorcraft(a, info):
@@ -400,7 +440,7 @@ class Detector:
             self.approaching[hex_] = now + t
 
     def _approach_reason(self, a, info, alt):
-        why = notable_reason(a, info, self.notable, self.people)
+        why = self._notable(a, info)
         if why:
             return why[0]
         if is_rotorcraft(a, info):
@@ -409,10 +449,11 @@ class Detector:
             return "Low overhead"
         return None
 
-    def _check_phone_approaches(self, out, a, alt, now):
-        """The same rule as the radar's approach, against each phone's position."""
+    def _check_phone_approaches(self, out, a, info, alt, now):
+        """The same rule as the radar's approach, against each phone's
+        position. `info` is scan's own database lookup, at any distance: the
+        reason must never be decided without the type."""
         hex_ = a["hex"]
-        info = None
         for phone, (lat0, lon0, _) in self.points.items():
             if (hex_, phone) in self.approaching_me:
                 continue
@@ -422,8 +463,6 @@ class Detector:
             dist, _bearing, t, miss = cpa
             if dist <= APPROACH_CPA_NM or not (APPROACH_MIN_S <= t <= APPROACH_WARN_S and miss <= APPROACH_CPA_NM):
                 continue
-            if info is None:
-                info = self.types.lookup(hex_) if dist <= PHONE_LOOKUP_NM else {}
             reason = self._approach_reason(a, info, alt)
             key = (hex_, "approach", phone)
             if not reason or not self._due(key, "approach", now):
@@ -440,7 +479,7 @@ class Detector:
             if self.fired.get(key) == now:
                 self.approaching_me[(hex_, phone)] = now + t
 
-    def _check_phone_nearby(self, out, a, alt, now):
+    def _check_phone_nearby(self, out, a, info, alt, now):
         """The radar's nearby rules -- notable within 30 nm, a helicopter
         within 3 nm, anything low within 2 mi -- measured from each phone's
         position as well as the antenna's (#44). The relay sends each phone
@@ -449,13 +488,10 @@ class Detector:
         if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
             return
         hex_ = a["hex"]
-        info = None
         for phone, (lat0, lon0, _) in self.points.items():
             d = math.hypot((lon - lon0) * 60 * math.cos(math.radians(lat0)), (lat - lat0) * 60)
             if d > NOTABLE_RADIUS_NM:
                 continue
-            if info is None:
-                info = self.types.lookup(hex_)
 
             def event(label=None, operator=None):
                 ev = describe(a, info, now)
@@ -470,7 +506,7 @@ class Detector:
 
             key = (hex_, "notable", phone)
             if self._due(key, "notable", now):
-                why = notable_reason(a, info, self.notable, self.people)
+                why = self._notable(a, info)
                 if why:
                     self._emit(out, key, "notable", event(why[0], why[1]), now)
             if d <= HELI_RADIUS_NM and is_rotorcraft(a, info):
@@ -491,11 +527,21 @@ class Detector:
         """New events for one aircraft.json snapshot."""
         now = now if now is not None else time.time()
         out = []
+        self._note_flag_source()
         for a in doc.get("aircraft") or []:
             hex_ = a.get("hex")
             if not isinstance(hex_, str) or hex_.startswith("~"):    # ~ = TIS-B, no real address
                 continue
             if not isinstance(a.get("seen"), (int, float)) or a["seen"] > STALE_S:
+                continue
+            # The one gate for hidden aircraft (#152): nothing below runs for
+            # one, so no rule added later can alert on it: not an emergency,
+            # not a notable, an approach, a helicopter or a low pass, for the
+            # radar or for a phone. It costs a database lookup for every
+            # aircraft heard, not only the near ones; TypeDb keeps the last
+            # 5,000, as it does for the core feed.
+            known = self.types.lookup(hex_)
+            if self._hidden(a, known):
                 continue
             dist = a.get("r_dst") if isinstance(a.get("r_dst"), (int, float)) else None
             alt = _alt_ft(a)
@@ -505,7 +551,7 @@ class Detector:
             if what:
                 key = (hex_, "emergency", squawk or a.get("emergency"))
                 if self._due(key, "emergency", now):
-                    ev = describe(a, self.types.lookup(hex_), now)
+                    ev = describe(a, known, now)
                     ev["label"] = what
                     if squawk in EMERGENCY_SQUAWKS:
                         ev["squawk"] = squawk
@@ -514,12 +560,13 @@ class Detector:
             if dist is None:
                 continue
             near_low = dist <= LOW_RADIUS_NM and alt is not None and 0 < alt <= LOW_MAX_ALT_FT
-            # Type lookups only for aircraft close enough to matter: every
-            # rule below is inside NOTABLE_RADIUS_NM.
-            info = self.types.lookup(hex_) if dist <= NOTABLE_RADIUS_NM else {}
+            # What the database knows, at any distance: an approach is
+            # worked out beyond NOTABLE_RADIUS_NM, and its reason needs the
+            # type (a government type in a military block is not "military").
+            info = known
 
             if dist <= NOTABLE_RADIUS_NM and self._due((hex_, "notable"), "notable", now):
-                why = notable_reason(a, info, self.notable, self.people)
+                why = self._notable(a, info)
                 if why:
                     ev = describe(a, info, now)
                     ev["label"] = why[0][:60]
@@ -529,8 +576,8 @@ class Detector:
 
             self._check_approach(out, a, info, dist, alt, now)
             if self.points:
-                self._check_phone_approaches(out, a, alt, now)
-                self._check_phone_nearby(out, a, alt, now)
+                self._check_phone_approaches(out, a, known, alt, now)
+                self._check_phone_nearby(out, a, known, alt, now)
 
             # A helicopter nearby is a helicopter event, never also a low one.
             if dist <= HELI_RADIUS_NM and is_rotorcraft(a, info):

@@ -6,7 +6,13 @@ network-compare, with the third-party lookups switched off, and checks what
 it serves: labels by the page's rules, nothing that could locate the
 receiver, correct counts, the network merged only when asked (and cached),
 and no way to write.
+
+Hidden aircraft (#151, #152): every aircraft carries dbFlags, joined from its
+own record, the installed database and the radar's own list of hidden
+addresses; a hidden one has no notable reason; /api/flags answers for
+addresses no longer in the list.
 """
+import gzip
 import http.server
 import json
 import os
@@ -50,11 +56,26 @@ AIRCRAFT = {"now": 0, "aircraft": [
     {"hex": "a3711a", "lat": 35.79, "lon": -78.65, "alt_baro": "ground", "seen": 3},
     {"hex": "a00001", "flight": "00000000", "lat": 35.70, "lon": -78.55, "alt_baro": 2000, "seen": 1},
     {"hex": "a99999", "flight": "UAL1", "lat": 35.78, "lon": -78.64, "alt_baro": 3000, "seen": 90},       # stale
+    # Hidden aircraft, all outside the ring so the counts above stand: LADD in
+    # the installed database (one of them in a military block), PIA on the
+    # radar's own list only, and LADD on readsb's own record.
+    {"hex": "a000a1", "flight": "N12345  ", "lat": 36.40, "lon": -78.00, "alt_baro": 9000, "seen": 1},
+    {"hex": "ae0001", "flight": "RCH001  ", "lat": 36.41, "lon": -78.00, "alt_baro": 9000, "seen": 1},
+    {"hex": "a0f0a1", "lat": 36.42, "lon": -78.00, "alt_baro": 9000, "seen": 1},
+    {"hex": "a000c3", "lat": 36.43, "lon": -78.00, "alt_baro": 9000, "seen": 1, "dbFlags": 8},
+    {"hex": "ae0002", "flight": "RCH002  ", "lat": 36.44, "lon": -78.00, "alt_baro": 9000, "seen": 1, "dbFlags": 1},
 ]}
+# The installed database: element 2 of a row is its flags ("0001" LADD,
+# "0010" PIA, "10" military).
+SHARD_A = {"000A1": ["N12345", "A388", "0001", None], "E0001": ["00-0001", "C17", "0001", None],
+           "E0002": ["00-0002", "C17", "10", None], "000D4": [None, None, "0010", None]}
 NETWORK = {"ac": [
     {"hex": "a1b2c3", "flight": "DAL2164", "lat": 35.85, "lon": -78.75, "alt": 1100},    # heard: must not repeat
     {"hex": "c0ffee", "flight": "JBU2084", "lat": 35.70, "lon": -78.70, "alt": 3775, "gs": 235,
      "track": 60, "seen_pos": 4, "type": "BCS3", "reg": "N3008J"},
+    # outside the ring; the relay says PIA (4) among other bits, this radar knows nothing of it
+    {"hex": "a000b2", "flight": "N54321", "lat": 37.00, "lon": -78.00, "alt": 9000, "seen_pos": 2,
+     "type": "A388", "dbFlags": 4 | 1},
 ]}
 
 
@@ -86,6 +107,14 @@ with tempfile.TemporaryDirectory() as t:
     for name, data in (("aircraft.json", AIRCRAFT), ("receiver.json", {"lat": HOME[0], "lon": HOME[1]})):
         with open(os.path.join(t, name), "w") as f:
             json.dump(data, f)
+    os.makedirs(os.path.join(t, "db-test"))
+    for name, obj in (("icao_aircraft_types2", {}), ("A", SHARD_A)):
+        with open(os.path.join(t, "db-test", name + ".js"), "wb") as f:
+            f.write(gzip.compress(json.dumps(obj).encode()))
+    with open(os.path.join(HERE, "fixtures", "hidden-sample.json")) as f:
+        sample = f.read()
+    with open(os.path.join(t, "hidden.json"), "w") as f:
+        f.write(sample)
     net = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NetworkServer)
     threading.Thread(target=net.serve_forever, daemon=True).start()
     port = free_port()
@@ -94,7 +123,8 @@ with tempfile.TemporaryDirectory() as t:
                STRATOSCAN_AIRCRAFT_JSON=os.path.join(t, "aircraft.json"),
                STRATOSCAN_RECEIVER_JSON=os.path.join(t, "receiver.json"),
                STRATOSCAN_NETWORK_URL=f"http://127.0.0.1:{net.server_address[1]}/network",
-               STRATOSCAN_TAR1090_DB=os.path.join(t, "no-db-*"),
+               STRATOSCAN_TAR1090_DB=os.path.join(t, "db-*"),
+               STRATOSCAN_FLAGS_JSON=os.path.join(t, "hidden.json"),
                STRATOSCAN_NOTABLE_JSON=os.path.join(t, "no-notable.json"))
     proc = subprocess.Popen([sys.executable, CORE], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
@@ -126,6 +156,22 @@ with tempfile.TemporaryDirectory() as t:
         check("heardAt" in feed and feed["heardAt"] == AIRCRAFT["now"] and feed["now"] > 1e9,
               "heardAt is the receiver's own time for its list, beside the answer's now, so a screen can tell a stopped receiver")
 
+        # hidden aircraft (#151, #152)
+        check(all(isinstance(a.get("dbFlags"), int) for a in feed["aircraft"]), "every aircraft carries dbFlags, a number")
+        check(by["a1b2c3"]["dbFlags"] == 0 and by["ae74e8"]["dbFlags"] == 0, "0 for an aircraft that is not hidden")
+        check(by["a000a1"]["dbFlags"] == 8, "an aircraft the installed database flags LADD shows dbFlags 8")
+        check(by["a000a1"]["rare"] is None and by["a000a1"]["notable"] is None and by["a000a1"]["type"]["code"] == "A388",
+              "and no notable reason, though it is an A380; it is still listed, with its type")
+        check(by["ae0001"]["dbFlags"] == 8 and by["ae0001"]["rare"] is None and by["ae0001"]["operator"]["kind"] == "military",
+              "a hidden aircraft in a military block has no reason either; how it is drawn is unchanged")
+        check(by["a0f0a1"]["dbFlags"] == 4 and by["a0f0a1"]["rare"] is None,
+              "an aircraft on the radar's own list of hidden addresses only (PIA) shows dbFlags 4")
+        check(by["a000c3"]["dbFlags"] == 8, "a flag on readsb's own record is kept")
+        check(by["ae0002"]["dbFlags"] == 0 and by["ae0002"]["rare"]["kind"] == "military"
+              and by["ae0002"]["rare"]["group"] == "military_heavy" and by["ae0002"]["rare"]["private"] is False,
+              "the military flag (1) hides nothing; rare carries its group and the private mark")
+        check(feed["flags"] == "both", "the answer says where the flags come from: the database and the radar's list")
+
         # nothing that could locate the receiver
         text = raw.decode()
         check("r_dst" not in text and "r_dir" not in text, "no antenna-relative fields (r_dst, r_dir)")
@@ -140,7 +186,9 @@ with tempfile.TemporaryDirectory() as t:
         code, raw = get(port, "/api/aircraft?network=1")
         feed = json.loads(raw)
         net_ac = [a for a in feed["aircraft"] if a["source"] == "network"]
-        check([a["hex"] for a in net_ac] == ["c0ffee"], "network aircraft merged; one the antenna heard is not repeated")
+        check([a["hex"] for a in net_ac] == ["c0ffee", "a000b2"], "network aircraft merged; one the antenna heard is not repeated")
+        check(net_ac and net_ac[0]["dbFlags"] == 0 and net_ac[-1]["dbFlags"] == 4 and net_ac[-1]["rare"] is None,
+              "a network aircraft the relay says is hidden (PIA) keeps that flag, masked to PIA and LADD, and has no reason")
         check(net_ac and net_ac[0]["operator"]["label"] == "JetBlue Airways", "network aircraft labeled the same way")
         check(net_ac and net_ac[0]["reg"] == "N3008J" and net_ac[0]["type"]["code"] == "BCS3", "network registration and type kept")
         check(feed["counts"]["notHeard"] == 1, "not-heard count")
@@ -150,6 +198,25 @@ with tempfile.TemporaryDirectory() as t:
         # read-only, and nothing else served
         check(get(port, "/api/aircraft", "POST")[0] == 405, "POST refused")
         check(get(port, "/api/other")[0] == 404, "other paths 404")
+
+        # /api/flags: for addresses no longer in the list (a screen's rewind rows)
+        code, raw = get(port, "/api/flags?hex=a000a1,A000D4,a0f001,a0f010,a000c3,a1b2c3,ffffff")
+        ans = json.loads(raw)
+        check(code == 200 and ans == {"flags": {"a000a1": 8, "a000d4": 4, "a0f001": 8, "a0f010": 12, "a000c3": 8,
+                                                "a1b2c3": 0, "ffffff": 0}, "source": "both"},
+              "/api/flags answers a list of addresses from every layer: the database, the radar's list, readsb's record")
+        code, raw = get(port, "/api/flags?hex=a000a1&hex=zzzzzz,12345,,a0f0a1,../etc")
+        check(code == 200 and json.loads(raw)["flags"] == {"a000a1": 8, "a0f0a1": 4},
+              "anything that is not an address is left out of the answer")
+        check(json.loads(get(port, "/api/flags")[1]) == {"flags": {}, "source": "both"}, "no addresses, an empty answer")
+        many = ",".join(f"a{i:05x}" for i in range(50))
+        code, raw = get(port, "/api/flags?hex=" + many)
+        check(code == 200 and len(json.loads(raw)["flags"]) == 50, "50 addresses are answered")
+        code, raw = get(port, "/api/flags?hex=" + many + ",a000a1")
+        check(code == 400 and "flags" not in json.loads(raw), "more than 50 are refused whole")
+        check(get(port, "/api/flags?hex=a000a1", "POST")[0] == 405, "and it is read-only like the rest")
+        text = raw.decode() + get(port, "/api/flags?hex=a000a1")[1].decode()
+        check("N12345" not in text and "A388" not in text, "it says nothing about an aircraft but its flags")
 
         # The receiver stops: readsb's list is gone (its folder goes with it).
         # The answer still comes, with no aircraft, and heardAt stands where
@@ -163,8 +230,10 @@ with tempfile.TemporaryDirectory() as t:
               "with the receiver's list gone, heardAt stands still and falls behind now")
     finally:
         proc.terminate()
-        proc.wait(5)
+        said = proc.communicate(timeout=5)[0].decode()
         net.shutdown()
+    check(said.count("\n") == 1 and "/api/flags" in said and "hidden-aircraft flags: both" in said,
+          "one line at start names what is served and where the flags come from")
 
 print(f"core feed checks {'failed' if fails else 'passed'}" + (f" ({fails} failed)" if fails else ""))
 sys.exit(1 if fails else 0)

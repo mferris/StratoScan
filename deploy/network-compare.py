@@ -551,6 +551,10 @@ def ghost_entry(hexid, a):
                  else a.get("geom_rate"),
         "emergency": a.get("emergency"),
         "category": a.get("category"),
+        # The network's own word on whether the aircraft is hidden (LADD, PIA),
+        # as the relay passes it on: the core feed joins it with what this
+        # radar knows (#151), so a hidden aircraft is hidden here too.
+        "dbFlags": a.get("dbFlags"),
     }
 
 
