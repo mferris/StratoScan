@@ -334,7 +334,7 @@ fi
 
 echo "== programs =="
 install -d -m 0755 /opt/stratoscan
-for f in setupd.py setup-server.py funnel-gateway.py offline-map.py heartbeat.py notable-db.py \
+for f in setupd.py setup-server.py funnel-gateway.py offline-map.py heartbeat.py notable-db.py aircraft-flags.py \
          events.py pairing.py feeding.py ota.py ota-auto.sh net-watchdog.py tls-cert.sh sighting-store.py approach-store.py \
          network-compare.py photo-proxy.py tts-service.py shm-guard.sh screen-resume.sh wake-listener.py \
          core-feed.py labels.py radio-select.py boot-cover.py controls.py clock-floor.py os-update.py; do
@@ -922,6 +922,10 @@ echo "== data (fetched now if online; otherwise net-watchdog retries) =="
 # install, or an image build, with no end; net-watchdog fetches them later.
 timeout 300 python3 /opt/stratoscan/notable-db.py ensure && echo "  notable-aircraft list: ready" \
   || echo "  notable-aircraft list: will be fetched when online"
+# The list of aircraft whose operators asked not to be tracked (FAA LADD and
+# PIA, #151): outside the web root, read by the core feed and the alerts.
+timeout 300 python3 /opt/stratoscan/aircraft-flags.py ensure && echo "  hidden-aircraft list: ready" \
+  || echo "  hidden-aircraft list: will be fetched when online"
 timeout 900 python3 /opt/stratoscan/offline-map.py ensure \
   && { [ -f /var/www/html/offline-map/meta.json ] && echo "  offline map: ready" \
          || echo "  offline map: built once a location is set"; } \

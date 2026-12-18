@@ -140,5 +140,16 @@ for label, cls in (("the public page's gateway", fg.QuietServer), ("the setup se
     check(quiet.getvalue() == "" and "ValueError: a real fault" in loud.getvalue(),
           f"{label} says nothing when a client leaves mid-answer, but still reports a real fault")
 
+# ---- the weekly list of hidden addresses (#151) ---------------------------------------
+# A 9 MB download that unpacks to about 30 MB: none of it may touch the card.
+# What does is the list itself, about half a megabyte, and one journal line.
+flags = (D / "aircraft-flags.py").read_text()
+m = re.search(r"^REFRESH_EVERY_S = (\d+) \* 86400$", flags, re.M)
+check(m and int(m.group(1)) >= 7, "the hidden-aircraft list is refreshed at most weekly")
+check("zlib.decompressobj" in flags and '"wb"' not in flags and "tempfile" not in flags and "gzip.open" not in flags,
+      "its download is unpacked as it arrives (by its source; test_aircraft_flags watches what a run writes)")
+check(flags.count("write_json(") == 2 and flags.count("log(") == 3 and flags.count("print(") == 2,
+      "and a refresh is one write and one journal line, with nothing said when none is due")
+
 print("card write checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

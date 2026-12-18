@@ -336,8 +336,10 @@ each hex: 8 (LADD), 4 (PIA), 12 (both) or 0 (not in it).
 ### `tests/fixtures/hidden-sample.json`
 
 The shape of a radar's own list of hidden addresses. A radar reads the list
-if it is there; nothing writes it yet (the weekly refresher is a later
-build):
+if it is there. `deploy/aircraft-flags.py` writes it, weekly, from
+tar1090-db's `aircraft.csv.gz`, keeping only the addresses flagged LADD or
+PIA; `tests/test_aircraft_flags.py` checks that what it writes reads back
+through `labels.HiddenDb` to the answers in `hiddenSample`:
 
 ```json
 {"v":1,"source":"tar1090-db","built":1766000000,"rows":650006,

@@ -464,6 +464,7 @@ for script in sorted(D.glob("*.sh")):
 check(not unlimited, "every curl, wget and wlopm in deploy/*.sh has a time limit" + "".join("\n       " + u for u in unlimited))
 inst = (D / "install-setup-server.sh").read_text()
 for needle, what in (("notable-db.py ensure", "notable-aircraft list"), ("offline-map.py ensure", "offline map"),
+                     ("aircraft-flags.py ensure", "hidden-aircraft list"),
                      ("git clone -q --depth 1", "dump978 clone"), ("github.com/wiedehopf/tar1090", "tar1090 clone"),
                      ('pip" install', "voice packages"), ("piper.download_voices", "voice download")):
     line = next((l for l in inst.splitlines() if needle in l and not l.lstrip().startswith("#")), "")

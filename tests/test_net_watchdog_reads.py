@@ -287,7 +287,7 @@ verbs, lines = [], []
 w.check_health = lambda: None
 w.have_connectivity = lambda *a, **k: True
 w.write_failcount = lambda n: None
-w.maybe_build_offline_map = w.maybe_refresh_notable_db = lambda: None
+w.maybe_build_offline_map = w.maybe_refresh_notable_db = w.maybe_refresh_aircraft_flags = lambda: None
 w.maybe_send_health_report = w.maybe_check_public_address = lambda: None
 w.hotspot_active = lambda: False
 w.call_setupd = lambda verb, params=None, timeout=120: (verbs.append(verb), {"ok": True, "result": {}})[1]
@@ -324,6 +324,45 @@ pend.write_text(json.dumps({"ssid": "x" * 5000}))
 run_once()
 check(verbs == ["wifi_rollback"] and len(lines[0]) < 200, "a long name in the record can't flood the journal")
 pend.unlink()
+
+# ---- the weekly lists are asked about only when online (#151) -------------------------
+# The hidden-aircraft refresher starts a download; offline it would fail, add
+# a journal line and start again at the next back-off, for nothing.
+asked = []
+w.maybe_refresh_aircraft_flags = lambda: asked.append("flags")
+w.maybe_refresh_notable_db = lambda: asked.append("notable")
+run_once()
+check(asked == ["notable", "flags"], "an online pass asks once whether each weekly list is due")
+
+
+def faulty():
+    asked.append("flags")
+    raise RuntimeError("a fault in the check")
+
+
+asked.clear()
+w.maybe_refresh_aircraft_flags = faulty
+reports = []
+w.maybe_send_health_report = lambda: reports.append(1)
+try:
+    run_once()
+    survived = True
+except Exception:
+    survived = False
+check(survived and asked == ["notable", "flags"] and reports == [1]
+      and any("hidden-aircraft list check failed (RuntimeError: a fault in the check)" in l for l in lines),
+      "a fault in that check is logged and the rest of the pass goes on")
+asked.clear()
+w.have_connectivity = lambda *a, **k: False
+w.read_failcount = lambda: 0
+w.hotspot_active = lambda: True                 # the setup network is up, and young: nothing more to do
+since = state / "hotspot-since"
+since.write_text("")
+w.HOTSPOT_SINCE = str(since)
+run_once()
+check(asked == [] and any("no connectivity" in l for l in lines),
+      "an offline pass asks about neither, so no download is started")
+since.unlink()
 
 # ---- offline-map's look at readsb's directory ---------------------------------------
 om = load("offline_map_reads", "offline-map.py")

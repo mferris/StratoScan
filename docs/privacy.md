@@ -143,6 +143,18 @@ turn on:
   keeps them and hands them to its own screen, its public page and the app,
   so none of those asks Overpass. Overpass sees that area and the radar's
   IP address, like any web request.
+- **Two lists of aircraft, weekly.** Once a week the radar downloads two
+  public files from GitHub: the list of notable aircraft (plane-alert-db),
+  and the aircraft database tar1090 uses (tar1090-db). From the second it
+  keeps one thing: the addresses of aircraft whose operators asked not to be
+  tracked (FAA LADD and PIA), so that it can leave them alone: no notable
+  mark, no alert, no watch, no follow. It keeps no registration, type or
+  owner from that file, and the list of addresses is not on the radar's
+  pages, public or at home. The radar does answer, for an address it is
+  asked about, whether that aircraft is hidden (see
+  `docs/aircraft-fields.md`); the public address answers that too. GitHub
+  sees the radar's IP address, like any web
+  request; nothing about the radar or what flew over is sent.
 - **Aircraft photos.** The radar's screen gets a photo through the radar,
   which asks planespotters.net; a browser looking at the radar's page, and the
   app, ask planespotters.net directly, so planespotters sees that browser's

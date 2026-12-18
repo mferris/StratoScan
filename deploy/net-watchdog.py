@@ -125,6 +125,7 @@ LAST_REBOOT_OLD = os.path.join(STATE_DIR, "last-watchdog-reboot")
 OFFLINE_MAP = "/opt/stratoscan/offline-map.py"
 HEARTBEAT = "/opt/stratoscan/heartbeat.py"
 NOTABLE_DB = "/opt/stratoscan/notable-db.py"
+AIRCRAFT_FLAGS = "/opt/stratoscan/aircraft-flags.py"
 MIN_REBOOT_INTERVAL_S = 6 * 3600
 # The long-running form (security review 2026-10-04, item 4): one process
 # with its own cadence instead of a systemd timer, which logged three lines
@@ -1044,6 +1045,28 @@ def maybe_refresh_notable_db():
          "/usr/bin/python3", NOTABLE_DB, "ensure"], timeout=30)
 
 
+def maybe_refresh_aircraft_flags():
+    """Weekly refresh of this radar's list of hidden addresses (FAA LADD and
+    PIA, #151), in its own transient unit.
+
+    aircraft-flags.py decides whether it is due (and backs off after a
+    failure); the download never holds up this watchdog. A radar updated to
+    this watchdog one release before the program arrives has no file yet,
+    and goes by the database it was installed with until then.
+    """
+    if not os.path.exists(AIRCRAFT_FLAGS):
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("aircraft_flags", AIRCRAFT_FLAGS)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    if not mod.needs_refresh():
+        return
+    run(["systemd-run", "--quiet", "--collect", "--no-block", "--unit", "stratoscan-aircraft-flags",
+         "--property=Type=oneshot", "--property=Nice=10", "--property=TimeoutStartSec=15min",
+         "/usr/bin/python3", AIRCRAFT_FLAGS, "ensure"], timeout=30)
+
+
 def public_name_lookup(name):
     """The IPv4 addresses public DNS gives for `name`: a list, empty when the
     name doesn't exist (the 2026-10-23 failure), None when no DNS-over-HTTPS
@@ -1237,6 +1260,11 @@ def main():
             maybe_refresh_notable_db()
         except Exception as e:
             print(f"health: notable list check failed ({type(e).__name__}: {e})",
+                  flush=True)
+        try:
+            maybe_refresh_aircraft_flags()
+        except Exception as e:
+            print(f"health: hidden-aircraft list check failed ({type(e).__name__}: {e})",
                   flush=True)
         try:
             maybe_send_health_report()

@@ -63,3 +63,37 @@ The core feed (`deploy/core-feed.py`, `/api/aircraft`) carries every field the
 app needs: `operator`, `type`, `reg`, `owner`, `route`, `squawk`, `vrate`,
 `band`, `rare` and `sightings` (the sighting store's counts, refreshed once a
 minute). The radar's page reads the sighting store and its own lists directly.
+
+`rare` is the notable reason: `kind`, `label` and `operator`, with two more
+that the watches go by. `rare.group` is which notable group the aircraft is
+in (`shared/notable-groups.json`), or `null`. `rare.private` is true when it
+is listed in a category about private people: it is shown, and never alerted
+on or watched.
+
+## Hidden aircraft
+
+An operator can ask the FAA to limit its aircraft's tracking data (LADD), or
+fly under a privacy address (PIA). Such an aircraft is hidden: drawn and
+counted, and nothing more. It has no notable mark, raises no alert, and
+can't be watched or followed.
+
+Every aircraft in the feed carries `dbFlags`: 0, 4 (PIA), 8 (LADD) or 12
+(both). A hidden one has `rare` and `notable` both `null`. The radar joins
+the number from three places (`labels.hidden_flags`):
+
+- the aircraft's own record (the relay's, for an aircraft the network
+  reports);
+- the tar1090 database the radar was installed with, which is as old as the
+  install;
+- the radar's own list of hidden addresses, which `deploy/aircraft-flags.py`
+  fetches weekly from tar1090-db. Only the addresses are kept, in a file
+  outside the web root.
+
+The answer's `flags` says which of the last two the radar has: `installed`,
+`weekly`, `both` or `none`. With `none` it can't tell who is hidden:
+`dbFlags` is then `null` for an aircraft whose own record has none, and
+notable alerts are held.
+
+`GET /api/flags?hex=a00001,a00002` answers `{"flags": {"a00001": 8, ...},
+"source": "both"}` for aircraft no longer in the feed (a screen's rewind
+list), at most 50 addresses a request. The public address answers it too.

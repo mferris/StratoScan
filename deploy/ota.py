@@ -194,6 +194,9 @@ DEPLOY_ALLOWED = {
     "heartbeat.py",
     # Weekly notable-aircraft list (plane-alert-db); run by net-watchdog.
     "notable-db.py",
+    # Weekly list of hidden addresses (FAA LADD and PIA, from tar1090-db);
+    # run by net-watchdog. It imports labels.py for the one flag parser.
+    "aircraft-flags.py",
     # Spoken alerts; runs in its own Piper virtualenv (installer-only).
     "tts-service.py",
     # Opt-in FlightAware feeding; run by setupd.
