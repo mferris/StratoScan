@@ -60,8 +60,29 @@ struct FeedRoute: Decodable {
         stops = try? c.decodeIfPresent([FeedRouteStop].self, forKey: .stops)
     }
 }
-/// One stop: its IATA code (else ICAO), its city and the airport's name.
-struct FeedRouteStop: Decodable { let code: String?; let city: String?; let name: String? }
+/// One stop: its IATA code (else ICAO), its city and the airport's name, and
+/// where the airport is when the sender said (#162). Nothing shown reads the
+/// position; a flight being watched is looked for by it.
+struct FeedRouteStop: Decodable {
+    let code: String?; let city: String?; let name: String?
+    var lat: Double? = nil
+    var lon: Double? = nil
+
+    init(code: String?, city: String?, name: String?, lat: Double? = nil, lon: Double? = nil) {
+        self.code = code; self.city = city; self.name = name; self.lat = lat; self.lon = lon
+    }
+
+    private enum CodingKeys: String, CodingKey { case code, city, name, lat, lon }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        code = try c.decodeIfPresent(String.self, forKey: .code)
+        city = try c.decodeIfPresent(String.self, forKey: .city)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        // An extra: a position that doesn't parse costs only itself.
+        lat = (try? c.decodeIfPresent(Double.self, forKey: .lat)) ?? nil
+        lon = (try? c.decodeIfPresent(Double.self, forKey: .lon)) ?? nil
+    }
+}
 struct FeedType: Decodable { let code: String?; let name: String?; let desc: String? }
 struct FeedOwner: Decodable { let name: String; let country: String? }
 /// Why an aircraft is notable, worked out on the radar (labels.rare_reason):

@@ -12,7 +12,9 @@ app asks /v1/net/aircraft about an area (0.5 degrees, about 30 miles at most)
 and cuts the answer to the view itself. A wide view is up to nine questions
 that leave no gap. A refusal (429, 503) is kept to: Retry-After, else 15 s,
 doubling to two minutes, with what is on screen left there until it is too
-old. Answers come every 15 s, so each aircraft is carried on from when it was
+old. A watched flight's question (#164) is the relay's too, never the radar's:
+a copy up to 120 s old, and a refusal of it is its own, which never silences
+the map. Answers come every 15 s, so each aircraft is carried on from when it was
 reported, and eased onto the next report, rather than jumping.
 
 The first part reads the app's Swift. Where swiftc is installed the second
@@ -109,11 +111,56 @@ check("items(ac, plan: discs(around: centre, halfNm: halfNm)" in fr and "($0.reg
 # ---- then the relay, and nothing else ---------------------------------------------------
 rel = body(feed, "private static func fromRelay(")
 check("URLRequest(" not in feed.replace(fr, "") and "https://api" not in feed, "past the radar, only the relay is asked")
-check("await ask(at, nm, plan.isTiled ? tiledMaxAgeS : maxAgeS)" in rel and "static let maxAgeS = 15" in feed
-      and "static let tiledMaxAgeS = 60" in feed, "for aircraft up to 15 s old, or 60 for a wide view")
+check("let age = maxAge ?? (plan.isTiled ? tiledMaxAgeS : maxAgeS)" in rel and "await ask(at, nm, age)" in rel
+      and "static let maxAgeS = 15" in feed and "static let tiledMaxAgeS = 60" in feed,
+      "for aircraft up to 15 s old, or 60 for a wide view, unless the question names an age of its own")
 check("centre" not in rel, "and the view's own middle never reaches the question")
 check("for (i, d) in plan.discs.enumerated()" in fv and "viewBudgetSeconds" in fv, "a wide view is its discs, in its budget")
 check("Date() < quietUntil" in rel and before(rel, "quietUntil", "await ask("), "while it has said to wait, it isn't asked")
+
+# ---- a watched flight's question (#164) -------------------------------------------------
+check("maxAge: Int? = nil, quiet: Quiet = .view" in fv.split("{")[0] and "enum Quiet { case view, watch }" in feed,
+      "a question may name its own age and whose wait a refusal sets; left out, it is the view's, as before")
+check("if quiet == .view, let radar, nearRadar(" in fv, "a watch's question is never asked of the radar")
+check(fv.count("fromRelay(d.at, nm: d.nm, plan: plan, maxAge: maxAge, quiet: quiet)") == 2, "both go with every disc, the second try too")
+watch_refused = rel[rel.index("case 429, 503:"):rel.index("default:")]
+mine = watch_refused[watch_refused.index("if quiet == .watch {"):watch_refused.index("lock.withLock {\n                refusals += 1")]
+check("return .refused(" in mine and "watchQuietUntil = " in mine and "refusals" not in mine
+      and not re.search(r"(?<![A-Za-z])quietUntil\s*=", mine),
+      "a refused watch question sets a wait of its own: the shared count and wait are not touched")
+check("if quiet == .view { lock.withLock { refusals = 0; quietUntil = .distantPast } }" in rel,
+      "nor does an answered one clear them")
+check(before(rel, "max(quietUntil, watchQuietUntil).timeIntervalSinceNow", "await ask("),
+      "and it is not asked while the views, or the watches, have been told to wait")
+check('reason == "quota"' in feed and "'quota'" in (ROOT / "relay" / "src" / "aircraft.js").read_text(),
+      'the month\'s allowance used up is told from "busy" by the relay\'s own word')
+wl = body(vm, "func watchLook(around at: Coordinate)")
+check("guard networkOn, !DemoFeed.isOn, !networkPaused else { return nil }" in wl,
+      "a watched flight is asked about only with the network on, outside the demo, and not while Sky view asks")
+check(re.sub(r"\s+", " ", wl).count("NetworkFeed.fetchView(around: at, halfNm: Self.followSearchMaxHalfNm, radar: nil, "
+                                    "maxAge: Self.watchMaxAgeS, quiet: .watch)") == 1 and wl.count("fetchView(") == 1,
+      "in one shared disc (106 nm each way), of the relay, never the radar, as its own kind of question")
+relay_js = (ROOT / "relay" / "src" / "aircraft.js").read_text()
+keep_s = re.search(r"export const KEEP_S = (\d+);", relay_js)
+age_max = re.search(r"export const MAX_AGE_MAX_S = (\d+);", relay_js)
+mine_age = re.search(r"static let watchMaxAgeS = (\d+)\b", vm)
+check(None not in (keep_s, age_max, mine_age) and mine_age.group(1) == "120" == keep_s.group(1) == age_max.group(1),
+      "for a copy up to 120 s old: the oldest the relay keeps or serves, so one somebody else paid for is used")
+privacy = re.sub(r"\s+", " ", (ROOT / "docs" / "privacy.md").read_text())
+check(mine_age is not None and int(mine_age.group(1)) == 120
+      and "asked the same way as any view (above), except that it accepts a copy up to two minutes old, where the map wants a newer one. "
+          "So the relay can tell these questions apart from the map's." in privacy,
+      "the privacy page says a watch's question differs from the map's by its age, two minutes, as watchMaxAgeS is")
+check("noteNetwork" not in wl and "viewNetwork" not in wl and "planes" not in wl,
+      "nothing of its answer is put on screen, and its refusal is not said on the map")
+check(vm.count("NetworkFeed.fetchView(") == 3, "the view, the followed aircraft and a watched flight are the three questions (%d)" % vm.count("NetworkFeed.fetchView("))
+vc = body(vm, "func viewCovers(_ at: Coordinate, reach: Double)")
+check("wantsViewNetwork" in vc and "!networkPaused" in vc and "viewNetworkShown" in vc
+      and "timeIntervalSince(viewNetworkAnsweredAt) <= Self.networkDropInterval" in vc and "Self.planCovers(shown, at: at, reach: reach)" in vc,
+      "the view's own question covers a place only when it reaches all round it, was answered, and lately")
+check("viewNetworkShown = look.partial ? nil : shown ?? plan" in body(vm, "private func pollNetworkAroundView()")
+      and "viewNetworkShown = nil" in body(vm, "private func clearViewNetwork()"),
+      "by what was put on screen from a whole answer, not the wider disc asked for a follow; forgotten when the network's aircraft are put away")
 
 # ---- only the view, only while the radar answers ---------------------------------------
 callers = [f for f, s in SWIFT.items() if "fromRadar(around:" in s and f != "ios/Shared/NetworkFeed.swift"]
@@ -307,16 +354,17 @@ final class Relay: @unchecked Sendable {
     private let lock = NSLock()
     private var asked: [(Coordinate, Int, Int)] = []
     private var say: (Int, String?) = (200, nil)
+    private var why = "busy"
     private var failFirst = 0
     func take() -> [(Coordinate, Int, Int)] { lock.withLock { let a = asked; asked = []; return a } }
-    func set(_ status: Int, _ retry: String? = nil, failFirst n: Int = 0) { lock.withLock { say = (status, retry); failFirst = n } }
+    func set(_ status: Int, _ retry: String? = nil, failFirst n: Int = 0, why w: String = "busy") { lock.withLock { say = (status, retry); failFirst = n; why = w } }
     func answer(_ at: Coordinate, _ nm: Int, _ age: Int) -> (status: Int, data: Data, retryAfter: String?) {
-        let (status, retry): (Int, String?) = lock.withLock {
+        let (status, retry, reason): (Int, String?, String) = lock.withLock {
             asked.append((at, nm, age))
-            if failFirst > 0 { failFirst -= 1; return (0, nil) }
-            return say
+            if failFirst > 0 { failFirst -= 1; return (0, nil, why) }
+            return (say.0, say.1, why)
         }
-        guard status == 200 else { return (status, Data(#"{"error":"x","reason":"busy"}"#.utf8), retry) }
+        guard status == 200 else { return (status, Data("{\"error\":\"x\",\"reason\":\"\(reason)\"}".utf8), retry) }
         // one at the area's middle; one at its rim, outside any view; one that doesn't parse
         let body = """
         {"now": 1, "total": 3, "age": 4, "stale": false, "ac": [
@@ -439,9 +487,44 @@ print("BUSY", relay.take().count, refused.busy, names(refused))
 relay.set(200)
 let held = await NetworkFeed.fetch(around: me)
 print("HELDOFF", relay.take().count, held.busy)
+// nor is a watched flight's question (#164), which is told how long is left
+let w0 = await NetworkFeed.fetchView(around: far, halfNm: 106, radar: nil, maxAge: 120, quiet: .watch)
+print("VIEWQUIET", relay.take().count, w0.busy, w0.quota, w0.aircraft == nil, (w0.retryAfterS ?? 0) > 0 && (w0.retryAfterS ?? 9) <= 2)
 try? await Task.sleep(for: .seconds(2.2))
 let after = await NetworkFeed.fetch(around: me)
 print("AFTER", relay.take().count, after.busy, names(after))
+
+// a watched flight's question (#164): the relay's, at its own age, and its refusals its own
+func watch(_ c: Coordinate, radar: Coordinate? = nil) async -> NetworkFeed.Look {
+    await NetworkFeed.fetchView(around: c, halfNm: 106, radar: radar, maxAge: 120, quiet: .watch)
+}
+func wait(_ l: NetworkFeed.Look) -> String { l.retryAfterS.map { String(Int($0.rounded(.up))) } ?? "-" }
+_ = try? await URLSession.radar.data(for: URLRequest(url: URL(string: a[1] + "/as/normal")!, timeoutInterval: 2))
+relay.set(200)
+let w1 = await watch(near, radar: rdu)
+print("WATCH", show(relay.take()), names(w1), w1.busy, w1.quota, w1.fromRadar, wait(w1))
+relay.set(503, "2", why: "quota")
+let w2 = await watch(far)
+print("WATCHQUOTA", relay.take().count, names(w2), w2.busy, w2.quota, wait(w2))
+// the map is not silenced by it: asked, refused in its own right, and counted from one
+relay.set(200)
+let v1 = await NetworkFeed.fetch(around: me)
+print("WATCHVIEW", relay.take().count, v1.busy, names(v1))
+// the watches wait, by what the relay said
+let w3 = await watch(far)
+print("WATCHHELD", relay.take().count, w3.busy, w3.quota, w3.aircraft == nil, (w3.retryAfterS ?? 0) > 0 && (w3.retryAfterS ?? 9) <= 2)
+try? await Task.sleep(for: .seconds(2.2))
+relay.set(429, nil)
+let w4 = await watch(far)
+print("WATCHBUSY", relay.take().count, w4.busy, w4.quota, wait(w4))
+// refused with no time given: its own 15 s; the map is still asked
+relay.set(200)
+let v2 = await NetworkFeed.fetch(around: me)
+let w5 = await watch(far)
+print("WATCHWAIT", relay.take().count, v2.busy, w5.busy, (w5.retryAfterS ?? 0) > 12 && (w5.retryAfterS ?? 99) <= 15)
+print("SECONDS", [NetworkFeed.retryAfterSeconds("40"), NetworkFeed.retryAfterSeconds(" 86400 "), NetworkFeed.retryAfterSeconds(nil),
+                  NetworkFeed.retryAfterSeconds("soon"), NetworkFeed.retryAfterSeconds("0"), NetworkFeed.retryAfterSeconds("-5")]
+      .map { $0.map { String(Int($0)) } ?? "-" }.joined(separator: ","), Int(NetworkFeed.watchRetryAfterMaxSeconds))
 NetworkFeed.relay = nil
 let none = await NetworkFeed.fetch(around: me)
 print("NORELAY", none.busy, names(none))
@@ -517,6 +600,15 @@ UserDefaults.standard.removeObject(forKey: "stratoscan.networkSource")
         check(one("BUSY") == "1 true nil", "a refusal ends a wide view's questions, and says busy: " + one("BUSY"))
         check(one("HELDOFF") == "0 true" and one("AFTER") == "1 false b00001:N9RL:C172", "the relay is left alone until its time, then asked: %s, %s" % (one("HELDOFF"), one("AFTER")))
         check(one("NORELAY") == "false nil", "with no relay nothing else is asked")
+        check(one("WATCH") == "36.0,-78.5,160,120 b00001:N9RL:C172 false false false -" and not hits("normal")[1:],
+              "a watched flight's question goes to the relay alone, near the radar too: a rounded area, 160 nm, up to 120 s old: " + one("WATCH"))
+        check(one("WATCHQUOTA") == "1 nil true true 2", "refused, it says so, why, and how long the relay said to wait: " + one("WATCHQUOTA"))
+        check(one("WATCHVIEW") == "1 false b00001:N9RL:C172", "and the map and Sky view are asked all the same: " + one("WATCHVIEW"))
+        check(one("WATCHHELD") == "0 true false true true", "the watches are held back themselves until then, and told how long is left: " + one("WATCHHELD"))
+        check(one("WATCHBUSY") == "1 true false -", 'a refusal that is not the month\'s allowance is "busy", with no time when none was given: ' + one("WATCHBUSY"))
+        check(one("WATCHWAIT") == "1 false true true", "then the watches wait 15 s, and the map does not: " + one("WATCHWAIT"))
+        check(one("VIEWQUIET") == "0 true false true true", "while the views have been told to wait, a watch is not asked either: " + one("VIEWQUIET"))
+        check(one("SECONDS") == "40,86400,-,-,-,- 3600", "a Retry-After is read as it is; the feed's own hold is an hour at most: " + one("SECONDS"))
         if ran.returncode != 0:
             check(False, "the stand-in run ended badly: " + ran.stderr[-400:])
     server.shutdown()

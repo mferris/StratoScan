@@ -24,6 +24,10 @@ the design decisions those issues depend on.
   that can act for the whole fleet (such as Apple's push key) live only in
   the relay.
 - **Every fix is verified on the running device**, not just installed.
+- **Every feature names who it is for.** [PERSONAS.md](PERSONAS.md) names
+  the kinds of user and the moments they care about. Every new issue has a
+  `Serves:` line at the top of its body, with persona and moment names
+  from that page.
 
 ## What to buy
 
@@ -128,6 +132,70 @@ phone ──(pairing, notification rules)──▶ relay
 | 2.30 | The app opens with the radar's trails: the core feed keeps a short trail per aircraft (antenna and network) and serves it once to a screen that has just opened (#84) | On a real iPhone, an aircraft in range for ten minutes shows ten minutes of trail at once |
 | 2.31 | The app's network view through the radar when looking near home: the radar's `/network/around` first, then the relay; Sky view's "around me" stays off the radar (#88) | A view near RDU past the ring fills from the radar at home, and from the relay away; with the radar off, it falls back within seconds |
 | 2.32 | iPhone Duo: the app folded, unfolded and sideways; folding mid-use loses nothing (details, Compass), Sky view's labels land on both displays, and Sky view and the Compass measure from the screen they are on (#101) | On a real iPhone Duo, fold and unfold mid-use; Sky view on real aircraft folded and unfolded; nothing changed on other iPhones or the iPad |
+
+**Watches (#149).** One model for a flight you are taking or meeting, one
+aircraft or type you keep an eye on, and the notable groups you chose.
+Who each row serves is in [PERSONAS.md](PERSONAS.md); the rules are in
+[watch-rules.md](watch-rules.md). The rows are in build order, in stages.
+A stage is built and checked as a whole before the next starts:
+
+| Stage | What it gives | Needs a relay deploy | Needs a radar release |
+|---|---|---|---|
+| A0 | The privacy review, written before anything it covers is built; the personas page | no | no |
+| A | Type in a flight on the phone; it is found, followed anywhere, drawn with its trail and path, and its moments are told while the app is on screen | no | one after it, before C |
+| B | A sealed alert can reach one phone; the relay can hold a sealed list | yes | no |
+| C | The chosen radar gets the watches and alerts a closed app for what its antenna hears | uses B | yes |
+| D | The radar looks beyond its antenna; its screen shows and follows a watched flight | no | yes |
+| E | Live Activity, Sky view and the Compass, Track me on board | no | no |
+| F | Share a flight; open a shared flight | yes | no |
+| G | The privacy audit before release | no | no |
+| H | Apple Watch (Phase 3) | no | no |
+| I | Phase 4, mostly the phone | no | for 4.10 and 4.17 |
+| J | Phase 4, the radar and its screen | no | yes |
+| K | Phase 4, with the relay | yes | for 4.31 and 4.29 |
+| L | The Phase 4 audit, then the epic closes | no | no |
+
+Until the audit in 2.67 is read, every watch release stays on the first
+ring and every app build with watches stays a test build. The same holds
+for the Phase 4 rows until 4.33 is read.
+
+| # | Item | Done when |
+|---|---|---|
+| 2.34 | Watches: one model for flights, aircraft and notable groups (the epic, #149) | Every row below is closed, or moved |
+| 2.35 | docs/PERSONAS.md, and these rows (#148; stage A0) | The page is in the repo and linked, and every watch issue has a row here |
+| 2.36 | Audit: watches privacy design review, before the code it covers (#150; stage A0) | Written up with no personal details; each finding is a change in an issue or a new issue; read by the owner |
+| 2.37 | Radar: know which aircraft the antenna hears are hidden, LADD and PIA (#151) | A placeholder hex flagged in a test database shows the flag on `/api/aircraft`; the file loads on a test radar and its card-write cost is measured |
+| 2.38 | Hidden aircraft never raise a notable alert or a watch, on the radar too (#152) | Hidden fixtures that are also military or rare raise no alert in any engine; nothing chimes for them on a test radar |
+| 2.39 | Watch model on the phone: flights, aircraft and groups in one saved list (#153) | Each kind of watch survives a restart and expires on time; nothing is sent when one is saved |
+| 2.40 | Notable groups: one plain list shared by the radar, the relay and the app (#155) | Python, JS and Swift give the same group for each fixture; the app shows the group on the Notable row |
+| 2.41 | One set of watch rules, checked the same way on the phone and the radar (#154; stages A and C) | Both engines agree on the same fixtures for matches, estimates and moments; a hidden fixture never matches |
+| 2.42 | Keep route airport coordinates in the app (#162; stage A) | A routed aircraft carries its destination's coordinates, and the route text is unchanged |
+| 2.43 | App: one look for anything you keep an eye on, on the map and in a banner (#161; stage A) | Placeholder watches of each kind show the same mark and banner; an estimated one is hollow; VoiceOver reads each one |
+| 2.44 | My flights: add a flight by hand (#163; stage A) | On a real iPhone, a flight entered by hand survives a restart, shows the right callsign, and can be deleted; a code two airlines share asks which airline |
+| 2.45 | Find a watched flight: search the right areas and pick the right aircraft (#164; stage A) | A placeholder flight a few hundred nm away is found within two searches; with two candidates the person is asked; a real flight is matched to the right aircraft on a real iPhone |
+| 2.46 | Projected path from a watched flight to its destination (#165; stage A) | On a real iPhone the path ends at the destination, and in the last half hour the estimated time is within a few minutes of the landing |
+| 2.47 | Watched-flight alerts: took off, heard by your radar, on approach, landed (#166; stages A and C) | A replayed placeholder flight fires each moment once; with the app closed they arrive through the radar; a moment raised by both the phone and the radar shows once |
+| 2.48 | Follow a watched flight through coverage gaps, shown as an estimate (#170; stage A) | A watched aircraft silent for 20 minutes stays on screen as estimated, then snaps back when it is heard again |
+| 2.49 | Keep the whole trail of a watched flight (#171; stages A and D) | On a real iPhone, a flight followed for over an hour, with the app closed and reopened, shows one trail, and its saved file is small |
+| 2.50 | Relay: one watch alert kind, sent to one phone, nothing readable kept (#156; stage B) | On the live relay: a `watch` event is accepted; a second paired phone gets nothing; two events with one key show as one alert; nothing is left in the database; older apps still register |
+| 2.51 | Relay: keep a phone's sealed watch list for the one radar it chose (#157; stage B) | A test phone's sealed list is kept until its expiry and then removed; one over the size cap is refused; another radar can't read it |
+| 2.52 | App: open sealed watch alerts on the phone, with one shared seal format (#158; stage B) | One test vector passes in Swift and Python; on a real iPhone with the app closed a sealed alert shows the right text, and a corrupt one shows the fallback text |
+| 2.53 | Your chosen radar gets your watches, sealed, and checks them on what it hears (#159; stage C) | On a test radar a sealed placeholder list raises one alert for a replayed aircraft; a second paired phone gets nothing; the radar keeps watching after the phone goes offline |
+| 2.54 | Radar: every watch path stays off the public address (#160; stage C) | A public-address request for each path is refused, in tests and on a test radar; the panel still reads them at home; a watch not chosen for the screen is in none of them |
+| 2.55 | Choose notable groups and distances on the phone (#178; stage C) | On a real iPhone with only display teams chosen, other notable alerts stop, a replayed display-team aircraft alerts a closed app, and the radar's screen chimes as before |
+| 2.56 | Keep an eye on one aircraft or type: tell me when it is near (#179; stages A and C) | A placeholder aircraft replayed on a test radar alerts once inside the distance; a type watch alerts once per aircraft; hidden and private-person fixtures can't be watched |
+| 2.57 | Alerts at a saved place: the pickup airport, a spotting spot (#180; stage C) | With the app closed, a placeholder place near RDU raises "near" from the radar for a replayed aircraft; the relay's record can't be read |
+| 2.58 | Radar-side watcher: look beyond the antenna for your watches (#167; stage D) | On a test radar a replayed placeholder flight 500 nm away raises "took off" and "on approach" on a closed app; fetches per hour and the relay's cost per fetch are measured and written up |
+| 2.59 | Radar screen: one banner and mark for watch hits, network aircraft included (#168; stage D) | A replayed watched flight beyond the ring raises the banner; one not chosen for the screen raises nothing; the public page shows nothing new |
+| 2.60 | Radar screen: show and follow a watched aircraft anywhere, beyond the ring (#169; stage D) | On a test radar a placeholder watched flight 500 nm away can be shown, and followed until it comes into the ring |
+| 2.61 | Live Activity for a watched flight, started from the app (#172; stage E) | On a real iPhone a watched flight shows on the Lock Screen and in the Dynamic Island while the app runs, and ends cleanly at landing |
+| 2.62 | Sky view and the Compass point at your watched flight (#173; stage E) | On a real iPhone, with a placeholder watched flight in a test feed, Sky view rings it and the Compass points at it |
+| 2.63 | Track yourself on board with the phone's GPS (#174; stage E) | On a real iPhone in airplane mode with simulated GPS, the dot, the trail and the path all update; a proxy log shows the phone's position in no request |
+| 2.64 | Share links open in the app: universal links, details after the # (#175; stage F) | On a real iPhone a test link opens the app; the relay's logs show no part after the #; no team ID or real domain is in git |
+| 2.65 | Share your flights: one flight or the whole trip, expiring and revocable (#176; stage F) | After revoke or expiry a test follower's next check removes the flight and the link opens to "this share has ended"; a proxy log shows no flight detail and no phone id |
+| 2.66 | Open a shared flight: follow it, get its moments, send it to your radar (#177; stage F) | A second test phone follows the flight while its app is open; the flight reaches the follower's own radar and stays off its screen until chosen; a long follow with no radar is measured against the relay's allowance |
+| 2.67 | Audit: watches privacy before release (#181; stage G) | Written up with no personal details; each finding fixed or filed; the privacy declarations updated wherever the app is distributed |
+
 ## Phase 3: the wrist
 
 | # | Item | Done when |
@@ -136,6 +204,8 @@ phone ──(pairing, notification rules)──▶ relay
 | 3.2 | Distinct wrist taps per alert type; Smart Stack Live Activity | Felt on a real Watch |
 | 3.3 | "Look up" mode: a compass arrow toward the aircraft, and a countdown to overhead | Arrow points correctly outdoors |
 | 3.4 | Approach compass on the phone as well as the Watch: where the aircraft is, where it is coming from and heading, in the notification, a north-up dial on the Live Activity, and a live compass in the app | The needle points at a real aircraft outdoors, on a phone and a Watch |
+| 3.5 | Apple Watch: notable aircraft, and the ones you keep an eye on, marked on the Watch radar (#183; watches stage H) | On a real Watch, both marks show on placeholder aircraft |
+| 3.6 | Apple Watch: wrist taps for flight and aircraft alerts (#182; watches stage H) | On a real Watch, "on approach" and "landed" each tap the wrist once, and the tap opens the flight |
 
 ## Phase 4: delight
 
@@ -149,6 +219,39 @@ phone ──(pairing, notification rules)──▶ relay
 | 4.6 | Opt-in feeding to FlightAware / FR24 (their feeder licenses checked; precise-location sharing is explicit) | A unit feeds; the perk account activates |
 | 4.7 | Quiet hours: silence the unit's alert sounds (chimes and speech) in a set window or sunset to sunrise; alerts still show on screen; emergencies can still sound | No sound inside the window on RDU, and sound returns on time |
 | 4.8 | One nearby alert per half hour per plane on the panel, as on the phone (#79) | A plane flying circuits lights the panel at most once every half hour |
+
+**Watches in Phase 4 (#149).** Stages I to L of the table in Phase 2.
+Three rows are held until the owner takes them up again.
+
+| # | Item | Done when |
+|---|---|---|
+| 4.10 | Watched-flight extras: diverting, holding, go-around, emergency (#184; stage I) | A replayed placeholder flight fires each extra once, and never fires one on a normal arrival |
+| 4.11 | A Home and Lock Screen widget for your next watched flight (#186; stage I) | On a real iPhone a placeholder watched flight shows in the widget and moves through its phases on replay |
+| 4.12 | Add flights from pasted or shared text (#187; stage I) | On a real iPhone a placeholder confirmation text adds the right flights |
+| 4.13 | Add a flight from a boarding-pass barcode (#188; stage I) | On a real iPhone a test barcode adds the right flight, one that crosses the new year included; a test shows the discarded fields are never written to disk |
+| 4.14 | Closed app, no radar coverage: a best-effort "took off" through background refresh (#189; stage I) | A forced background refresh raises "took off" for a placeholder flight |
+| 4.15 | Meeting a flight: a "leave by" time and a nudge (#192; stage I) | A replayed placeholder flight shows the "leave by" time and moves it when the estimate moves; the nudge fires once |
+| 4.16 | Explain this: short cards for what the app's screens mean (#196; stage I) | On a real iPhone every card opens and is read by VoiceOver |
+| 4.17 | Altitude colors that color-blind users can tell apart, on the radar and in the app (#198; stage I) | Each theme passes the check on the radar and in the app, and the legend still matches |
+| 4.18 | Rewind in the app, with replay and export (#205; stage I) | On a real iPhone a pass is replayed, and the exported CSV opens in Files and holds no network positions |
+| 4.19 | Your flight log: flights you took, kept on the phone, with file import (#206; stage I) | On a real iPhone a placeholder import and an export both round-trip |
+| 4.20 | Logbook: mark a sighting as seen or photographed (#209; stage I) | On a real iPhone a mark survives a restart and shows in the Logbook |
+| 4.21 | Radar screen: the watched flight's whole trail and projected path (#194; stage J) | On a test radar a placeholder flight followed for an hour shows one trail and a path ending at its destination |
+| 4.22 | Notable aircraft the network sees, on the radar's screen and in the app (#195; stage J) | A placeholder notable network aircraft beyond the ring shows a hollow mark with an estimated time, on the screen and in the app; a hidden fixture does not |
+| 4.23 | Radar screen: a larger text setting (#197; stage J) | On a test radar each size is readable from across a room and nothing overlaps |
+| 4.24 | Radar screen: choose notable groups and distances (#199; stage J) | On a test radar with only giants chosen, a placeholder warbird is silent and a placeholder giant alerts |
+| 4.25 | Notable: display-team callsigns and missing types (#200; stage J) | Placeholder fixtures for each new rule get the right group, in Python, JS and Swift |
+| 4.26 | Radar says your watched flight is arriving (#203; stage J) | On a test radar a placeholder flight is announced once, and never during quiet hours |
+| 4.27 | Runway in use now, from what the antenna heard (#208; stage J) | On a test radar replayed placeholder movements show the right runway, and an old answer says how old it is |
+| 4.28 | Live Activity for a watched flight: start from the radar, and long flights (#185; stage K) | On a real iPhone with the app closed the radar's in-range event starts the Live Activity; a proxy log shows no callsign or route in the push |
+| 4.29 | Send a flight to a radar you don't own, for a family's screen (#204; stage K) | On a test radar a placeholder flight sent by code shows on the screen, and a second use of the code is refused |
+| 4.30 | Share a watch: an aircraft, type or group by link or QR code (#207; stage K) | A second test phone adds a placeholder aircraft watch from a QR code, and a private placeholder can't be shared |
+| 4.31 | Coming up: a schedule file of display teams and launches, and an empty-sky card (#201; stage K; **license check first**) | A placeholder event near RDU shows on a test radar's card, and no request carries a location |
+| 4.32 | Coming up: alerts and a Watch complication (#202; stage K) | On a real iPhone a placeholder event raises each alert once |
+| 4.33 | Audit: watches privacy before the Phase 4 watch features ship (#210; stage L) | Written up with no personal details; each finding fixed or filed; the privacy declarations updated |
+| 4.34 | Held: watch alerts for phones with no radar (#190) | The owner has decided |
+| 4.35 | Held: watch alerts far from any radar with the app closed, a relay job (#191) | The owner has decided |
+| 4.36 | Held: schedule data for watched flights, times, gates and delays (#193) | The owner has decided |
 
 ## Phase 5: hardware v2
 
@@ -280,3 +383,4 @@ they are security fixes.
 | 1.28 No unbounded waits (#86) | **Released** in 2026.10.27.1 (RDU, 2026-10-27), the relay deployed the same night (built 2026-10-26; 28876c4, 480e6ee, 0a81b23, fee0f54, 79d37f4, 630627a, 7d79842): an audit of every outside call found 99 waits, 14 of them on something a person waits on. Now every request has a limit (the app's capped sessions, `AbortSignal.timeout` in the pages and the relay, timeouts on every urlopen and subprocess on the radar); the app's network view runs beside the radar poll, not inside it; the core feed and network-compare answer from their caches and refresh behind; the kiosk draws before its config and position answer; pushes to different phones no longer wait on each other. Tests scan each area for a call without a limit. Checked in a browser with the radar unreachable: the kiosk draws within seconds. On the first night the radar gave up on a slow Overpass after 30 s, as meant. Waits for a router-off test and the app at home and away |
 | 1.29 Runways from the radar (#87) | **Released** in 2026.10.27.1 (RDU, 2026-10-27) (built 2026-10-26; 5aa80fa, 375cb6e, 3bd99c0): offline-map.py writes `runways.geojson` (Overpass, 0.05° rounded box, a 2-minute limit since 2026-10-28, monthly); core-feed serves `/api/runways` with an ETag; the pages read it and no longer contact Overpass (gone from the CSP); the app asks its radar first and Overpass only without a radar or a copy. docs/privacy.md and THIRD_PARTY_NOTICES updated. That night a busy Overpass took 44 s to start answering, past the first 30 s limit; the 02:20 retry got through, and RDU serves its runways. The limit is 2 minutes from the next release |
 | 2.31 Network view through the radar (#88) | **Released** in 2026.10.27.1 (RDU, 2026-10-27), app only (built 2026-10-26; e574024, 364e95c): with the radar answering and the view's middle within 100 nm of it (and no wider than one disc), the app asks the radar's `/network/around` first, with the middle rounded to 0.05°, and falls back to the relay, then adsb.lol, on no answer, a refusal, an old or empty pending answer; never for a view centered on the phone or, away from home, one the phone is inside. 2026-12-11, built, not released: at home only, with the relay as the one fallback; the radar's public address no longer has the network's aircraft, so away from home the app asks the relay. Tested against a stand-in radar; near home confirmed on the owner's iPhone 2026-10-28; waits for the fall-back with the radar off |
+| 2.34 to 2.67, 3.5, 3.6, 4.10 to 4.36 Watches (#149) | Built: hidden aircraft known and never alerting (2.37, 2.38), the saved watch list (2.39) and notable groups (2.40). Built and not yet tried on a phone: the rules (2.41) as two engines, the phone's and a copy for the radar, which agree on the same fixture cases for matches, estimates and moments (nothing on a radar runs its copy yet); route airport coordinates (2.42); one look on the map and a banner (2.43); adding a flight by hand (2.44); finding it and asking which aircraft when unsure (2.45); the estimated path (2.46); the moments as banners while the app is open (2.47); following through gaps (2.48); the flight's trail on the phone (2.49); and the phone's part of keeping an eye on one aircraft (2.56). All of it works only while the app is on screen. The owner has read the privacy review (2.36) and answered its questions, so three of the build's four switches are on: asking the relay for the route of a flight that is not on screen (scheduled airlines only, once when the number is finished, retried at most hourly and six times a day), the app's own questions to the network within its budget (about 20 an hour and at most 120 a day with a radar, 10 and 40 without), and keeping an eye on one aircraft the radar has identified. The fourth, a timed landing notice, stays off. Everything else is not started | Device checks for the built rows (#161 to #166, #170, #171, #179), counting the questions on a phone; a check that request logging is off for the relay (the review's F6); one radar release carrying the radar's copy of the rules before stage C |

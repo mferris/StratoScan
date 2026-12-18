@@ -90,5 +90,75 @@ if js.exists():
           "the relay answers there, for up to the 269 nm the app asks at most")
     check("license_url:" in js and "credit:" in js, "with the credit and license the app shows")
 
+# ---- a route asked with no position is judged later (#118, #162) -----------------------------
+# A watched flight's route is asked with no position. That answer is shared
+# with the map: an aircraft seen later with that callsign is judged against
+# its own position, never taken as fitting because nothing was judged.
+import platform
+import shutil
+import subprocess
+import tempfile
+
+swiftc = shutil.which("swiftc") or (subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True, text=True).stdout.strip()
+                                    if shutil.which("xcrun") else "")
+if not swiftc or platform.system() != "Darwin":
+    print("skip the compiled route checks: no swiftc here")
+else:
+    aircraft = (IOS / "Shared" / "Aircraft.swift").read_text()
+
+    def cut(text, head):
+        i = text.index(head)
+        j = text.index("\n}\n", i) + 3
+        return text[i:j]
+
+    main = r"""import Foundation
+final class PlaneState {
+    var cs = ""; var lat: Double?; var lon: Double?; var feedRoute: FeedRoute?
+    init(_ cs: String, _ lat: Double, _ lon: Double) { self.cs = cs; self.lat = lat; self.lon = lon }
+}
+/// The relay's answer: QQA (33.5, -84.5) to RDU (35.8776, -78.7875), for any callsign asked.
+struct RelayClient {
+    func routes(_ callsigns: [String]) async -> (status: Int, data: Data, retryAfter: String?) {
+        let one = #"{"stops":[{"iata":"QQA","lat":33.5,"lon":-84.5},{"iata":"RDU","lat":35.8776,"lon":-78.7875}]}"#
+        let body = "{\"routes\":{" + callsigns.map { "\"\($0)\":" + one }.joined(separator: ",") + "}}"
+        return (200, Data(body.utf8), nil)
+    }
+}
+@MainActor func run() async {
+    func asked(_ lat: Double?, _ lon: Double?) async -> RouteLookupClient {
+        let c = RouteLookupClient()
+        c.queueLookup(callsign: "XXX123", lat: lat, lon: lon)
+        for _ in 0..<40 where c.cache["XXX123"] == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+        return c
+    }
+    let far = PlaneState("XXX123", 45.0, -120.0), near = PlaneState("XXX123", 34.6, -81.6)
+    let blind = await asked(nil, nil)
+    print("BLIND_KEPT", (blind.cache["XXX123"] ?? nil)?.plausible == nil)
+    print("BLIND_FAR", blind.route(for: far)?.plausible == false && blind.answer(for: far)?.plausible == false)
+    print("BLIND_NEAR", blind.route(for: near)?.plausible == true)
+    let seen = await asked(far.lat, far.lon)
+    print("SEEN_FAR", (seen.cache["XXX123"] ?? nil)?.plausible == false && seen.route(for: near)?.plausible == false)
+}
+await run()
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        work = pathlib.Path(tmp)
+        (work / "main.swift").write_text(main)
+        (work / "route.swift").write_text("import Foundation\n" + cut(aircraft, "struct FeedRoute: Decodable {")
+                                          + cut(aircraft, "struct FeedRouteStop: Decodable {"))
+        arch = platform.machine() or "arm64"
+        built = subprocess.run([swiftc, "-target", arch + "-apple-macos14", "-o", str(work / "routes"),
+                                str(work / "route.swift"), str(IOS / "StratoScan" / "Networking" / "RouteLookupClient.swift"),
+                                str(work / "main.swift")], capture_output=True, text=True)
+        check(built.returncode == 0, "the route lookup compiles for the Mac" + ("" if built.returncode == 0 else ": " + built.stderr[-2000:]))
+        if built.returncode == 0:
+            ran = subprocess.run([str(work / "routes")], capture_output=True, text=True, timeout=60)
+            out = dict(line.split(" ", 1) for line in ran.stdout.splitlines() if " " in line)
+            check(out.get("BLIND_KEPT") == "true", "an answer asked with no position is kept as not judged yet")
+            check(out.get("BLIND_FAR") == "true",
+                  "an aircraft seen later far off that route shows it as unconfirmed, and 'This is my flight' would take it so")
+            check(out.get("BLIND_NEAR") == "true", "one on the route shows it as fitting")
+            check(out.get("SEEN_FAR") == "true", "an answer asked with a position is judged once, by that position, as before")
+
 print("app relay-question checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

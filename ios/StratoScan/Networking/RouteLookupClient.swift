@@ -76,9 +76,27 @@ final class RouteLookupClient {
 
     private(set) var cache: [String: FeedRoute?] = [:]
 
+    /// An aircraft's route: the radar's, else this lookup's. One asked with
+    /// no position (a watched flight's, #162) has not been judged yet: it
+    /// is judged here, against this aircraft's position.
+    func answer(for p: PlaneState) -> FeedRoute? {
+        if let r = p.feedRoute { return r }
+        guard let r = cache[p.cs] ?? nil else { return nil }
+        return Self.judged(r, lat: p.lat, lon: p.lon)
+    }
+
+    /// A route whose fit is not known yet, judged against a position. One
+    /// already judged, or no position, leaves it as it is.
+    static func judged(_ r: FeedRoute, lat: Double?, lon: Double?) -> FeedRoute {
+        guard r.plausible == nil, let lat, let lon else { return r }
+        let fits = RoutePlausibility.plausible(lat: lat, lon: lon,
+                                               stops: (r.stops ?? []).map { s in s.lat.flatMap { la in s.lon.map { (la, $0) } } })
+        return FeedRoute(text: r.text, plausible: fits, codes: r.codes, stops: r.stops)
+    }
+
     /// The route to show for an aircraft: the radar's, else this lookup's.
     func route(for p: PlaneState) -> RouteText? {
-        guard let r = p.feedRoute ?? (cache[p.cs] ?? nil) else { return nil }
+        guard let r = answer(for: p) else { return nil }
         let plausible = r.plausible != false
         let mark = plausible ? "" : " (unconfirmed)"
         return RouteText(compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
@@ -118,6 +136,15 @@ final class RouteLookupClient {
             queue.removeFirst(queue.count - queueMax)
         }
         scheduleFlush()
+    }
+
+    /// Forget that a callsign had no route, so it can be asked again (#162):
+    /// a flight being watched may be given one later. Only a "no route"
+    /// answer and its wait are dropped; a route that was found is kept, and
+    /// a question already on its way is left alone.
+    func forget(callsign: String) {
+        if case .some(.none) = cache[callsign] { cache[callsign] = nil }
+        retryAt[callsign] = nil
     }
 
     /// One flush at a time: half a second from now (so one feed poll's
@@ -174,10 +201,12 @@ final class RouteLookupClient {
                 let stops = raw.map { a in
                     FeedRouteStop(code: [a.iata, a.icao].compactMap { $0 }.first { !$0.isEmpty },
                                   city: a.city.flatMap { $0.isEmpty ? nil : $0 },
-                                  name: a.name)
+                                  name: a.name, lat: a.lat, lon: a.lon)
                 }
                 if stops.count >= 2 {
-                    let plausible = RoutePlausibility.plausible(
+                    // Asked with no position: not judged yet, so an aircraft
+                    // seen later is judged by its own (answer(for:)).
+                    let plausible: Bool? = e.lat == nil || e.lon == nil ? nil : RoutePlausibility.plausible(
                         lat: e.lat, lon: e.lon,
                         stops: raw.map { s in s.lat.flatMap { la in s.lon.map { (la, $0) } } })
                     cache[e.callsign] = FeedRoute(text: stops.map { $0.city ?? $0.code ?? "?" }.joined(separator: " → "),
@@ -241,7 +270,8 @@ enum RouteCallsign {
 /// leg's length) of the great-circle segment between them (the distance to
 /// the nearer end when it is beyond either end). A route with no such leg,
 /// or an aircraft with no position, counts as plausible. Worked out once,
-/// with the position the callsign was asked with.
+/// with the position the callsign was asked with; an answer asked with none
+/// is worked out when an aircraft with a position shows it.
 enum RoutePlausibility {
     static let earthNm = 3440.065
 

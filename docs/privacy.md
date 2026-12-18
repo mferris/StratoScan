@@ -1,6 +1,6 @@
 # StratoScan privacy policy
 
-*Last updated 2026-12-17.*
+*Last updated 2026-12-18.*
 
 StratoScan is an open-source radar for the aircraft flying over your home,
 built around a receiver you own. This page covers the StratoScan radar, the
@@ -26,6 +26,14 @@ The code for all three is public at
   doesn't keep it. The app works without your location too: say no, or turn
   off "Use my location" in its Settings, and you can still look around the
   map. The app doesn't track you and shows no ads.
+- The flights you watch in the app stay on your phone: the list, your
+  notes and each flight's trail go to no one.
+  Adding a flight asks the StratoScan relay for that flight's route, by
+  its callsign: the relay sees which flight a phone asked about, and its
+  code keeps and logs none of it.
+  Looking for it asks the relay about areas along the flight's route:
+  places rounded to half a degree, from which the relay could work out
+  the route. Its code keeps and logs none of them.
 - The relay keeps the minimum it needs to deliver alerts, and deletes it
   when it's no longer needed.
 
@@ -249,7 +257,9 @@ else (since 2026-12-11), whether or not a radar is paired, and names only an
 about 30 miles of the real one, and how far out to look. Your phone cuts the
 answer to what is on screen. When the view is centered on you, that rounded
 place is the one thing about your location that leaves the phone. Pan the
-map somewhere else and the app asks about that place instead.
+map somewhere else and the app asks about that place instead. With a flight
+in your list the app also asks about areas along that flight's route, which
+no screen is showing (Flights you watch, below).
 
 The relay sees the rounded place and which phone asked (by the phone's
 random key), keeps neither, and refuses a place given more precisely. It
@@ -279,6 +289,135 @@ yours nor the aircraft's. The relay answers from Virtual Radar Server's
 standing data, public files it fetches from GitHub itself; your phone never
 asks GitHub, and nothing goes to adsb.im. Whether a route fits where the
 aircraft is gets worked out on the phone.
+
+One request is different. When you add a flight to your list (below), the
+app asks the relay for that flight's route once, when you have finished
+typing its number, and only for a flight of a scheduled airline the app
+knows. Every other callsign the app sends is of an aircraft already in the
+sky on your screen; this one tells the relay that this phone asked about
+that flight, often hours before it leaves. The request carries the callsign
+alone: no date, no position, no note, nothing else from your list. It is
+signed with the phone's relay key, like the others. The relay's code keeps
+and logs nothing about it. If no route comes back the app asks again when
+it is next opened, at most once an hour and six times a day for one flight.
+With the public network off it asks nothing.
+
+**Flights you watch** ("My flights and aircraft" in the app). You can add a
+flight you are taking or meeting. The app then looks for it, follows it, and
+tells you on its own screen when it takes off, is on approach and lands. All
+of that is worked out on your phone, and only while the app is open on
+screen.
+
+- **Your list never leaves your phone.** The list, your notes and the
+  trails go to no one: not the relay, not your radar, not another phone.
+  What the relay is asked on a flight's behalf is its callsign, for its
+  route, and areas along that route (below); nothing else from the list.
+  The app raises no notification for a watched flight and asks for no
+  permission.
+  It gives nothing about one to the Apple Watch app, widgets, Spotlight or
+  Siri, and names no flight, aircraft or note in the phone's logs.
+- **How a flight is found.** Among the aircraft the app already has: your
+  radar's, and the network's aircraft that the map or Sky view has already
+  asked for (above).
+  That costs no request. For a flight of a scheduled airline the app knows,
+  the app also asks the relay for the aircraft in areas the map isn't
+  showing: round the airport the flight leaves from while it waits; once
+  round the airport it flies to and at up to ten places along the route;
+  and, once it is found, round where it was last heard or should be by
+  now. Each is a place rounded to half a degree, never an exact point,
+  asked the same way as any view (above), except that it accepts a copy up
+  to two minutes old, where the map wants a newer one. So the relay can
+  tell these questions apart from the map's. The app asks only while it is
+  open on screen with the public network on. With a radar paired that is
+  at most about 20 times an hour for all your flights together, and never
+  more than 120 in a day; with none, about 10 an hour and never more than
+  40 in a day. In the first hours after flights are added, or looked for
+  again, a few more go out: never more than 29 in an hour with a radar,
+  or 16 with none. It always asks the relay, never your radar.
+  These places follow the flight, not you. But the relay can see which
+  areas a phone asks about and when, and an airport asked about again and
+  again, then another airport and a line of places between them, is a
+  route: with the day, that narrows to a few flights. The same phone key
+  signs the app's questions about the area round you, so the relay could
+  put the two together. The relay's code keeps and logs none of this; it
+  counts the request (the table below), and Cloudflare, which runs it,
+  sees the request as it delivers it. FlyItalyADSB sees only the relay
+  and a large circle.
+  From each answer the app takes the watched aircraft alone; the rest is
+  not shown or kept. A flight that isn't a scheduled airline's is never
+  searched for: it is found only when it is already on your map.
+  Following it once it is found is described below.
+- **Where it flies from and to.** When you have finished typing a flight's
+  number, the app asks the relay for its route, by its callsign (Routes,
+  above). That is the one thing about a watched flight the app sends by
+  name: the relay sees which flight this phone asked about. Choosing a
+  partner airline for the flight asks for that one callsign as well. The
+  flight number as you typed it, the date and your note are never sent.
+  With the public network off, or for a callsign that isn't a scheduled
+  airline's, nothing is asked and you choose the two airports yourself,
+  from a list that is part of the app.
+  Or you tap an aircraft on the map and choose "This is my flight", which
+  uses the route the app already has for that aircraft and sends nothing.
+- **What is kept on your phone.** One file holds the list: the flight number
+  as you typed it, its callsign, the date, whether you are on it, meeting it
+  or just following it, the airports, your note and, once the flight is
+  found, the aircraft's address and registration, where it was last heard,
+  what has happened so far and when, any aircraft you said was not the
+  one, and a random code made on the phone that tells its on-screen notices
+  apart. A second file for each flight holds its trail: the positions heard
+  while the app was open.
+  A third, small file says which of your flights the map was following, so
+  the follow can pick up again; it holds no position, address or flight
+  number.
+  All of them are in a folder that is left out of the
+  iPhone's backups (iCloud and a computer's) and is unreadable until the
+  phone has been unlocked once after a restart. So a new or restored phone
+  starts with an empty list. Someone holding your unlocked phone can read the
+  list in the app. The app's settings, which are in backups, hold one more
+  thing: how many of these questions it has asked today, as a day, a
+  number and the time of the last one, with nothing about any flight
+  beside them.
+- **When it is removed.** A flight and its trail are deleted when you delete
+  it, and otherwise on their own: a day after it landed, two days after it
+  was last heard if it was never seen to land, or three and a half days after
+  its date if it was never found. The app does that when it is opened, and
+  about once an hour while it stays open.
+  Deleting the app deletes all of it.
+- **Following a watched flight** works as following any aircraft does, with
+  two differences. The app keeps asking for as long as the flight should
+  still be on its way and the app is open, about once a minute, where
+  another follow is given up after half an hour; it stops once the flight
+  has landed or has had time to arrive and has not been heard since. And it
+  picks the follow up again when the app is reopened while the flight
+  should still be on its way. While the aircraft is outside what the app
+  already has, the app asks the relay
+  for the aircraft in the area round where it is, or should be by now: a
+  place rounded to half a degree, as for any view (above). That place is the
+  aircraft's, not yours. The relay sees which areas a phone asks about and
+  keeps none of them; over a long follow the areas line up along the
+  aircraft's path. An aircraft you follow that is not a watched flight has
+  its last position kept in the app's settings, which are in the iPhone's
+  backups, so the follow can pick up again; a watched flight's last position
+  is kept only in the folder above.
+- **An aircraft you keep an eye on.** In the details of an aircraft your
+  radar has identified you can choose "Keep an eye on this". The app then
+  tells you, on its own screen and while it is open, when that aircraft
+  comes within 10 nm of your radar, once each visit, and with a quieter
+  note when your antenna hears it farther out. Nothing is asked of the
+  network for it and nothing about it is sent. The list keeps its address
+  and registration, when it was last near and how many visits there have
+  been; never a position, and no trail. It stays until you delete it. An
+  aircraft whose operator asked not to be tracked, or one in a category
+  about private people, can't be watched; if one you watch becomes either,
+  it is taken off your list, and the app says only that an aircraft was
+  removed. A phone with no radar can't keep an eye on an aircraft.
+- **Aircraft that are left alone.** An aircraft whose operator asked not to
+  be tracked (FAA LADD and PIA), or one your radar marks as being in a
+  category about private people, is never offered as your flight and never
+  matched to one. If the aircraft
+  matched to your flight turns out to be one of these, the app forgets it,
+  its address and its trail, and goes back to looking. "This is my flight" is
+  offered only for the flights of scheduled airlines the app knows.
 
 **Runway outlines** on the map come from your radar, which keeps a copy from
 OpenStreetMap's Overpass service (above). Only when the app can't reach your

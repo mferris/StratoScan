@@ -105,7 +105,7 @@ check("guard i.top < bare else { return EdgeInsets() }" in corner and "static le
 check(content.count(".clearOfScreenCorners()") == 3
       and "hud(geo.size.width - corners.leading - corners.trailing, wall: showsWallButton(geo.size.width))" in content,
       "the radar's top bar, the wall mode's way out and the logo's column all keep off the corners")
-check("3 * 44 + 2 * Self.barSpacing" in content and "HStack(spacing: ContentView.barSpacing)" in content,
+check("4 * 44 + 3 * Self.barSpacing" in content and "HStack(spacing: ContentView.barSpacing)" in content,
       "the logo is fitted to the room the buttons and the gaps between them leave")
 check("if sel == nil && (viewModel.detailsInPanel || showSky) { return }" in content
       and "viewModel.detailsInPanel = isPad" in content,

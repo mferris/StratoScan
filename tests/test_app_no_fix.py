@@ -259,6 +259,9 @@ VIEW = r'''
     var nearMe: [String: PlaneState] = [:]
     var followFix: FollowedFix?
     var followSearching = false
+    /// No watched flight here (#170): an ordinary follow, kept in preferences.
+    var followMark: (estimated: Bool, position: [Double]?)? { nil }
+    var followTakenFromWatch: Bool { false }
     var followAskedAt = Date.distantPast
     var followSavedAt = Date.distantPast
     struct CompassOpen: Equatable { let hex: String; let onRadar: Bool }

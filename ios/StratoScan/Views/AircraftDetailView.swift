@@ -38,6 +38,9 @@ struct AircraftDetailView: View {
                     photoView
                     header(p)
                     actions(p)
+                    // "This is my flight" and "Keep an eye on this" (#163,
+                    // #179): never for a hidden aircraft.
+                    if let p, !viewModel.isHidden(hex) { WatchDetailActions(viewModel: viewModel, plane: p) }
                     if let p {
                         grid(p)
                     } else {

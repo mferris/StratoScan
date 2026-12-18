@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var viewModel: RadarViewModel
     @ObservedObject var location: PhoneLocation
+    /// Opens "My flights and aircraft" once this screen has closed.
+    var openWatches: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var setup: RadarSetup
@@ -31,6 +33,15 @@ struct SettingsView: View {
                         Text("Alerts")
                     } footer: {
                         Text("Alerts come from a StratoScan radar: emergencies, notable aircraft, low passes. Pair one above to turn them on.")
+                    }
+                }
+                if let openWatches {
+                    // The watched flights (#161): their list is a screen of
+                    // its own, over the map.
+                    Section {
+                        Button("My flights and aircraft") { dismiss(); openWatches() }
+                    } footer: {
+                        Text("A flight you are taking or meeting, followed on the map. For now StratoScan can only tell you about it while it is open on screen.")
                     }
                 }
                 ThemeSection()

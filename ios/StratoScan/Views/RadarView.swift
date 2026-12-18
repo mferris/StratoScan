@@ -72,6 +72,14 @@ struct RadarView: View {
                 Canvas { context, canvasSize in
                     render(context: &context, canvasSize: canvasSize, now: timeline.date, origin: geo.frame(in: .global).origin)
                 }
+                // The canvas is one picture to VoiceOver: each watched flight
+                // and aircraft on it is read out, with the word "estimated"
+                // when its place is worked out and not heard (#161).
+                .accessibilityChildren {
+                    ForEach(spokenMarks, id: \.id) { m in
+                        Text(m.words).accessibilityLabel(m.words)
+                    }
+                }
             }
             .drawingGroup()
             .contentShape(Rectangle())
@@ -259,12 +267,26 @@ struct RadarView: View {
         let margin: CGFloat = 80
         let onScreen = CGRect(x: -margin, y: -margin, width: canvasSize.width + 2 * margin, height: canvasSize.height + 2 * margin)
 
+        // What is watched (#161): one mark for each, read once a frame.
+        // A flight that has landed, or probably has, is over: only the trail
+        // kept of it is drawn. Its aircraft flies on under the same address
+        // as another flight, and is no longer the watched one.
+        let all = viewModel.watchMarks
+        let marks = WatchMapShape.live(all)
+        let watched = Set(marks.compactMap(\.hex))
+        var watchedPlanes: [String: PlaneState] = [:]
+
         // pass 1: motion, then where each is on the screen
         var inView: [PlaneState] = []
         for p in viewModel.allPlanes {
             p.bearing += Geo.bearingDelta(from: p.bearing, to: p.targetBearing) * alpha
             p.range += (p.targetRange - p.range) * alpha
-            if isEstimate(p), let e = viewModel.followEstimate(at: now) {
+            if !isLookedFor(p), let e = watchEstimate(p) {
+                // A watched aircraft not heard for a while (#165): drawn
+                // where the watch works out it is, eased there as that moves.
+                p.dispLat = (p.dispLat ?? e.lat) + (e.lat - (p.dispLat ?? e.lat)) * alpha
+                p.dispLon = (p.dispLon ?? e.lon) + (e.lon - (p.dispLon ?? e.lon)) * alpha
+            } else if isEstimate(p), let e = viewModel.followEstimate(at: now) {
                 // The followed aircraft, missing: drawn where it should be by
                 // now, which is the middle of the view (#147, 2026-12-17).
                 p.dispLat = e.lat
@@ -287,6 +309,7 @@ struct RadarView: View {
             let at = point(c, cx: cx, cy: cy, k: k)
             p.anchorX = at.x
             p.anchorY = at.y
+            if watched.contains(p.hex), watchedPlanes[p.hex] == nil { watchedPlanes[p.hex] = p }
             if onScreen.contains(at) { inView.append(p) } else { p.clearLabel() }
         }
 
@@ -298,7 +321,22 @@ struct RadarView: View {
         // either. The radar's own aircraft, a few dozen at most, keep theirs.
         let dense = inView.count > Self.denseFrom
         // trails under everything else, then the blips
-        for p in inView where !(dense && p.isNetwork) { drawTrail(&context, p: p, cx: cx, cy: cy, k: k, now: now) }
+        // Each mark's place on the screen: its blip's when the app has the
+        // aircraft, else the follow's estimate for the followed one (so its
+        // rings and its blip are one place), else the mark's own position.
+        let spots: [WatchSpot] = marks.compactMap { m in
+            if let h = m.hex, let p = watchedPlanes[h], let c = p.displayCoordinate {
+                return WatchSpot(mark: m, plane: p, coordinate: c, at: CGPoint(x: p.anchorX, y: p.anchorY))
+            }
+            let estimate = m.hex != nil && m.hex == viewModel.followHex ? viewModel.followEstimate(at: now) : nil
+            guard let c = estimate ?? m.position.flatMap({ $0.count == 2 ? Coordinate(lat: $0[0], lon: $0[1]) : nil }) else { return nil }
+            return WatchSpot(mark: m, plane: nil, coordinate: c, at: point(c, cx: cx, cy: cy, k: k))
+        }
+        // a watched flight's own trail stands in for its 15-minute one (#171)
+        let ownTrail = Set(spots.filter { $0.mark.kind == .flight && !$0.mark.trail.isEmpty }.compactMap(\.mark.hex))
+        for p in inView where !(dense && p.isNetwork) && !ownTrail.contains(p.hex) { drawTrail(&context, p: p, cx: cx, cy: cy, k: k, now: now) }
+        for m in all where WatchMapShape.ended(m) { drawWatchTrail(&context, m, cx: cx, cy: cy, k: k, canvasSize: canvasSize) }
+        for s in spots { drawWatchLines(&context, s, cx: cx, cy: cy, k: k, canvasSize: canvasSize) }
         // the followed aircraft over all the others (#147 follow-up)
         let followed = inView.first { $0.hex == viewModel.followHex }
         for p in inView where p !== followed { drawBlip(&context, p: p, dense: dense) }
@@ -309,6 +347,13 @@ struct RadarView: View {
         // found); off the screen, a pointer at the edge.
         drawFollowMark(&context, cx: cx, cy: cy, k: k, canvasSize: canvasSize, now: now, walls: walls)
         if let followed { drawBlip(&context, p: followed, dense: dense) }
+        // What is watched (#161): a ring and a badge on each, and a blip and
+        // tag of its own for one the app has no aircraft for. Those tags are
+        // walls to the other tags.
+        var watchTags: [CGRect] = []
+        for s in spots where onScreen.contains(s.at) {
+            if let tag = drawWatchMark(&context, s, canvasSize: canvasSize) { watchTags.append(tag) }
+        }
 
         // This phone, when the owner has asked to be shown.
         if let m = viewModel.meOffset {
@@ -338,7 +383,8 @@ struct RadarView: View {
         // around-me mode) dozens of parked and taxiing aircraft piled their
         // labels into a column over the airfield. Zoomed far out, labels
         // would cover the map: only the tapped one then.
-        let keep: (PlaneState) -> Bool = { $0.hex == viewModel.selectedHex || $0.hex == viewModel.followHex }
+        // A watched one keeps its tag as the followed one does.
+        let keep: (PlaneState) -> Bool = { $0.hex == viewModel.selectedHex || $0.hex == viewModel.followHex || watched.contains($0.hex) }
         let crowded = viewModel.rangeNm > viewModel.ringNm * 4
         let visible = (viewModel.labelMode == .off || crowded)
             ? inView.filter(keep)
@@ -370,7 +416,7 @@ struct RadarView: View {
             size[ObjectIdentifier(p)] = room
         }
         let bounds = CGRect(origin: .zero, size: canvasSize).insetBy(dx: 2, dy: 2)
-        var placed: [CGRect] = walls
+        var placed: [CGRect] = walls + watchTags
         func fits(_ r: CGRect, clear: CGFloat) -> Bool {
             guard bounds.contains(r) else { return false }
             let grown = r.insetBy(dx: -clear, dy: -clear)
@@ -378,6 +424,7 @@ struct RadarView: View {
         }
         func rank(_ p: PlaneState) -> Int {
             if p.hex == viewModel.selectedHex || p.hex == viewModel.followHex { return 0 }
+            if watched.contains(p.hex) { return 0 }
             return p.isNetwork ? 2 : 1
         }
         let ordered = visible.sorted { a, b in
@@ -536,7 +583,10 @@ struct RadarView: View {
     private func isFollowed(_ p: PlaneState) -> Bool { p.hex == viewModel.followHex }
 
     /// How far from its blip a tag sits: the followed one's clear of its rings.
-    private func gapOf(_ p: PlaneState) -> CGFloat { isFollowed(p) ? followRingPt(pulse: 1) + 3 : labelGap }
+    private func gapOf(_ p: PlaneState) -> CGFloat {
+        if !isFollowed(p), isWatched(p) { return watchRingPt + 9 * uiScale }
+        return isFollowed(p) ? followRingPt(pulse: 1) + 3 : labelGap
+    }
 
     /// The followed aircraft's outer ring, in points, at the top of a pulse
     /// (pulse 1) or the bottom (0).
@@ -582,8 +632,11 @@ struct RadarView: View {
             }
             // no blip to carry a tag (a relaunch, until it is found): its name
             if blip == nil {
-                context.draw(Text(viewModel.followName).font(fontCallsign).foregroundColor(color.opacity(0.8)),
-                             at: CGPoint(x: at.x, y: at.y + outer + 4), anchor: .top)
+                // a watched one's mark draws a blip and a tag of its own there
+                if !viewModel.watchMarks.contains(where: { $0.hex == viewModel.followHex && !WatchMapShape.ended($0) }) {
+                    context.draw(Text(viewModel.followName).font(fontCallsign).foregroundColor(color.opacity(0.8)),
+                                 at: CGPoint(x: at.x, y: at.y + outer + 4), anchor: .top)
+                }
             }
             return
         }
@@ -645,15 +698,254 @@ struct RadarView: View {
 
     /// The followed aircraft while it is missing and looked for (#147,
     /// 2026-12-17): its blip is an estimate, drawn as one.
+    /// So is a watched aircraft whose watch says its place is worked out,
+    /// not heard (#165).
     private func isEstimate(_ p: PlaneState) -> Bool {
+        viewModel.followSearching && p.hex == viewModel.followHex || watchEstimate(p) != nil
+    }
+
+    /// The followed aircraft while it is looked for: the follow's own
+    /// estimate places it.
+    private func isLookedFor(_ p: PlaneState) -> Bool {
         viewModel.followSearching && p.hex == viewModel.followHex
+    }
+
+    // MARK: - Watches: one mark, the trail, the estimated path (#161, #165, #171)
+
+    /// A mark and where it is drawn this frame.
+    private struct WatchSpot {
+        let mark: WatchMark
+        /// The app's own aircraft for it, when it has one with a position.
+        let plane: PlaneState?
+        let coordinate: Coordinate
+        let at: CGPoint
+    }
+
+    /// The watch mark's ring, inside the tapped ring and the follow's.
+    private var watchRingPt: CGFloat { 13 * uiScale }
+
+    private func isWatched(_ p: PlaneState) -> Bool {
+        let marks = viewModel.watchMarks
+        return !marks.isEmpty && marks.contains { $0.hex == p.hex && !WatchMapShape.ended($0) }
+    }
+
+    /// Where a watched aircraft's watch works out it is, when that is an
+    /// estimate; nothing for one that is heard, or not watched.
+    private func watchEstimate(_ p: PlaneState) -> Coordinate? {
+        let marks = viewModel.watchMarks
+        guard !marks.isEmpty, let m = marks.first(where: { $0.hex == p.hex }), m.estimated, !WatchMapShape.ended(m),
+              let at = m.position, at.count == 2 else { return nil }
+        return Coordinate(lat: at[0], lon: at[1])
+    }
+
+    /// What VoiceOver reads for each mark that has a place.
+    private var spokenMarks: [(id: UUID, words: String)] {
+        let c = viewModel.viewCentre
+        return viewModel.watchMarks.compactMap { m in
+            WatchMapShape.spoken(m, centre: [c.lat, c.lon]).map { (m.id, $0) }
+        }
+    }
+
+    /// Under the blips, for one mark: a watched flight's trail, and the
+    /// dashed line from where it is to where it is going.
+    ///
+    /// The trail (#171) is solid through its points and dashed across a gap
+    /// in what was heard, colored by height as the blips are, and does not
+    /// fade: it is the whole flight. From its last point to the blip is
+    /// solid while the aircraft is heard, faint and dotted while its place
+    /// is an estimate.
+    ///
+    /// The path (#165) is a great circle, which is only the short way there
+    /// and not the way it will fly: it is dashed, fainter than the mark, and
+    /// says "estimate" at its middle.
+    private func drawWatchLines(_ context: inout GraphicsContext, _ s: WatchSpot, cx: CGFloat, cy: CGFloat, k: CGFloat, canvasSize: CGSize) {
+        let screen = CGRect(origin: .zero, size: canvasSize)
+        let m = s.mark
+        func at(_ p: WatchTrail.Point) -> CGPoint { point(Coordinate(lat: p.lat, lon: p.lon), cx: cx, cy: cy, k: k) }
+        func color(_ p: WatchTrail.Point) -> Color { p.altFt.map { pal.altColor(.feet($0)) } ?? pal.altColor(.ground) }
+
+        drawWatchTrail(&context, m, cx: cx, cy: cy, k: k, canvasSize: canvasSize)
+        if m.kind == .flight, let last = m.trail.last {
+            let solid = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+            let from = at(last)
+            if WatchMapShape.crosses(from, s.at, screen) {
+                var live = Path()
+                live.move(to: from); live.addLine(to: s.at)
+                if m.estimated {
+                    context.stroke(live, with: .color(color(last).opacity(0.3)),
+                                   style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [1.5, 5]))
+                } else {
+                    context.stroke(live, with: .color(color(last).opacity(0.85)), style: solid)
+                }
+            }
+        }
+        drawWatchPath(&context, s, cx: cx, cy: cy, k: k, canvasSize: canvasSize)
+    }
+
+    /// A watched flight's kept trail alone: all that is drawn of a flight
+    /// that is over, with no line on from its last point.
+    private func drawWatchTrail(_ context: inout GraphicsContext, _ m: WatchMark, cx: CGFloat, cy: CGFloat, k: CGFloat, canvasSize: CGSize) {
+        let screen = CGRect(origin: .zero, size: canvasSize)
+        func at(_ p: WatchTrail.Point) -> CGPoint { point(Coordinate(lat: p.lat, lon: p.lon), cx: cx, cy: cy, k: k) }
+        func color(_ p: WatchTrail.Point) -> Color { p.altFt.map { pal.altColor(.feet($0)) } ?? pal.altColor(.ground) }
+
+        if m.kind == .flight, !m.trail.isEmpty {
+            let lines = WatchMapShape.lines(m.trail)
+            let solid = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+            for run in lines.solid where run.count >= 2 {
+                var from = at(run[0])
+                for p in run.dropFirst() {
+                    let to = at(p)
+                    // only what is on the screen: a trail is up to 2,000 points
+                    if WatchMapShape.crosses(from, to, screen) {
+                        var seg = Path()
+                        seg.move(to: from); seg.addLine(to: to)
+                        context.stroke(seg, with: .color(color(p).opacity(0.85)), style: solid)
+                    }
+                    from = to
+                }
+            }
+            for gap in lines.gaps where gap.count == 2 {
+                let from = at(gap[0]), to = at(gap[1])
+                guard WatchMapShape.crosses(from, to, screen) else { continue }
+                var seg = Path()
+                seg.move(to: from); seg.addLine(to: to)
+                context.stroke(seg, with: .color(color(gap[1]).opacity(0.6)),
+                               style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 6]))
+            }
+        }
+    }
+
+    /// The dashed line from where a watched flight is to where it is going.
+    private func drawWatchPath(_ context: inout GraphicsContext, _ s: WatchSpot, cx: CGFloat, cy: CGFloat, k: CGFloat, canvasSize: CGSize) {
+        let screen = CGRect(origin: .zero, size: canvasSize)
+        let m = s.mark
+        guard m.pathShown, let d = m.destination, d.count == 2 else { return }
+        let here = [s.coordinate.lat, s.coordinate.lon]
+        let samples = WatchMapShape.path(from: here, to: d)
+        guard samples.count >= 2 else { return }
+        var path = Path()
+        var from = s.at
+        var drawing = false
+        var points = [s.at]
+        for c in samples.dropFirst() {
+            let to = point(Coordinate(lat: c[0], lon: c[1]), cx: cx, cy: cy, k: k)
+            points.append(to)
+            if WatchMapShape.crosses(from, to, screen) {
+                if !drawing { path.move(to: from) }
+                path.addLine(to: to)
+                drawing = true
+            } else {
+                drawing = false
+            }
+            from = to
+        }
+        context.stroke(path, with: .color(pal.follow.opacity(0.5)),
+                       style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [6, 5]))
+        // The word, at the middle of the part of the line that is on the
+        // screen, when there is line enough to carry it. (At the middle of
+        // the whole way there it was off the screen for any flight far from
+        // its destination, and the line read as a route.)
+        guard let middle = WatchMapShape.wordSpot(points, in: screen.insetBy(dx: 30, dy: 12), least: 90 * uiScale) else { return }
+        let word = context.resolve(Text("estimate").font(fontLine).foregroundColor(pal.follow.opacity(0.9)))
+        let size = word.measure(in: CGSize(width: 200, height: 40))
+        let box = CGRect(x: middle.x - size.width / 2 - 4, y: middle.y - size.height / 2 - 2, width: size.width + 8, height: size.height + 4)
+        context.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(pal.panel))
+        context.draw(word, at: middle, anchor: .center)
+    }
+
+    /// Over the blips, for one mark on the screen (#161): a ring round the
+    /// blip in the follow color, with a small badge at its upper right that
+    /// says what kind of watch it is. The followed one has its rings
+    /// already, and gets only the badge, on the outer one. An estimate's
+    /// ring is dashed.
+    ///
+    /// When the app has no aircraft for it (nothing in the radar's picture
+    /// or the network's), the mark draws a blip of its own there, hollow
+    /// for an estimate, and a tag, which is returned so other tags keep off.
+    private func drawWatchMark(_ context: inout GraphicsContext, _ s: WatchSpot, canvasSize: CGSize) -> CGRect? {
+        let m = s.mark
+        let at = s.at
+        let color = pal.follow
+        let followed = m.hex != nil && m.hex == viewModel.followHex
+        let u = uiScale
+
+        if s.plane == nil {
+            var tri = Path()
+            tri.move(to: CGPoint(x: 0, y: -9))
+            tri.addLine(to: CGPoint(x: 6, y: 7))
+            tri.addLine(to: CGPoint(x: 0, y: 3))
+            tri.addLine(to: CGPoint(x: -6, y: 7))
+            tri.closeSubpath()
+            // pointed along its track, or toward where it is going
+            let here = [s.coordinate.lat, s.coordinate.lon]
+            let heading = m.track ?? m.destination.flatMap { $0.count == 2 ? WatchMapShape.bearingDeg(here, $0) : nil } ?? 0
+            context.drawLayer { ctx in
+                ctx.translateBy(x: at.x, y: at.y)
+                ctx.rotate(by: .radians(heading * .pi / 180))
+                ctx.scaleBy(x: u * (followed ? 1.25 : 1), y: u * (followed ? 1.25 : 1))
+                if m.estimated {
+                    ctx.stroke(tri, with: .color(color.opacity(0.7)), style: StrokeStyle(lineWidth: 1.4, dash: [2, 2]))
+                } else {
+                    ctx.fill(tri, with: .color(color.opacity(0.45)))
+                    ctx.stroke(tri, with: .color(color), lineWidth: 1.8)
+                }
+            }
+        }
+
+        let ringR = followed ? followRingPt(pulse: 1) : watchRingPt
+        if !followed {
+            let ring = Path(ellipseIn: CGRect(x: at.x - ringR, y: at.y - ringR, width: ringR * 2, height: ringR * 2))
+            if m.estimated {
+                context.stroke(ring, with: .color(color.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+            } else {
+                context.stroke(ring, with: .color(pal.bg.opacity(0.55)), lineWidth: 4)
+                context.stroke(ring, with: .color(color), lineWidth: 1.5)
+            }
+        }
+        // the badge, at the ring's upper right
+        let br = 7 * u
+        let bc = CGPoint(x: at.x + ringR * 0.707, y: at.y - ringR * 0.707)
+        let badge = Path(ellipseIn: CGRect(x: bc.x - br, y: bc.y - br, width: br * 2, height: br * 2))
+        context.fill(badge, with: .color(pal.panel))
+        context.stroke(badge, with: .color(color), lineWidth: 1)
+        var symbol = context.resolve(Image(systemName: WatchMapShape.symbol(for: m.kind)))
+        symbol.shading = .color(color)
+        let fit = min((br * 2 - 5) / max(1, symbol.size.width), (br * 2 - 5) / max(1, symbol.size.height))
+        let sw = symbol.size.width * fit, sh = symbol.size.height * fit
+        context.draw(symbol, in: CGRect(x: bc.x - sw / 2, y: bc.y - sh / 2, width: sw, height: sh))
+
+        guard s.plane == nil else { return nil }
+        // its own tag, beside it: the callsign, and the word when it is an estimate
+        let lines = WatchMapShape.tagLines(m)
+        let texts = lines.enumerated().map { i, line in
+            context.resolve(Text(line).font(i == 0 ? fontCallsign : fontLine).foregroundColor(i == 0 ? color : colorTextDim))
+        }
+        let sizes = texts.map { $0.measure(in: CGSize(width: 400, height: 100)) }
+        let pad: CGFloat = 6
+        let w = (sizes.map(\.width).max() ?? 0) + pad * 2
+        let h = sizes.map(\.height).reduce(0, +) + 2 * CGFloat(max(0, sizes.count - 1)) + pad * 2
+        let gap = ringR + 9 * u
+        let left = at.x > canvasSize.width * 0.8
+        let x = max(2, min(canvasSize.width - w - 2, left ? at.x - gap - w : at.x + gap))
+        let y = max(2, min(canvasSize.height - h - 2, at.y - h / 2))
+        let rect = CGRect(x: x, y: y, width: w, height: h)
+        let bg = Path(roundedRect: rect, cornerRadius: 3)
+        context.fill(bg, with: .color(pal.panel))
+        context.stroke(bg, with: .color(color.opacity(m.estimated ? 0.5 : 0.9)), lineWidth: 1.5)
+        var ty = rect.minY + pad
+        for (text, size) in zip(texts, sizes) {
+            context.draw(text, at: CGPoint(x: rect.minX + pad, y: ty), anchor: .topLeading)
+            ty += size.height + 2
+        }
+        return rect
     }
 
     /// Past this many aircraft on the screen, the network's are dots.
     static let denseFrom = 500
 
     private func drawBlip(_ context: inout GraphicsContext, p: PlaneState, dense: Bool = false) {
-        if dense && p.isNetwork && p.hex != viewModel.selectedHex && p.hex != viewModel.followHex {
+        if dense && p.isNetwork && p.hex != viewModel.selectedHex && p.hex != viewModel.followHex && !isWatched(p) {
             let r = 2.5 * uiScale
             context.fill(Path(ellipseIn: CGRect(x: p.anchorX - r, y: p.anchorY - r, width: r * 2, height: r * 2)),
                          with: .color(p.color.opacity(0.85)))
@@ -721,9 +1013,12 @@ struct RadarView: View {
         // Missing, its height and speed are its last report's, and say so
         // (#147, 2026-12-17).
         let last = isEstimate(p) ? "LAST " : ""
+        // A watched one whose place is worked out says so in words, at the
+        // end of its tag: the hollow blip alone is not enough (#161).
+        let estimated = watchEstimate(p) == nil ? [] : [LabelLine(text: "ESTIMATED", font: fontLine, color: pal.follow)]
         if viewModel.labelMode != .full && p.hex != viewModel.selectedHex {
             return LabelContent(callsign: p.cs, callsignColor: p.color, badgeText: "", badgeColor: p.badgeColor,
-                                lines: [LabelLine(text: last + PlaneState.altLabel(p.alt), font: fontLine, color: colorTextDim)])
+                                lines: [LabelLine(text: last + PlaneState.altLabel(p.alt), font: fontLine, color: colorTextDim)] + estimated)
         }
         var lines: [LabelLine] = []
         // Only once it means something, as on the kiosk: "×1" on every first
@@ -739,6 +1034,7 @@ struct RadarView: View {
         if let o = p.owner {
             lines.append(LabelLine(text: o.country.map { "\(o.name) (\($0))" } ?? o.name, font: fontOwner, color: colorTextDim))
         }
+        lines += estimated
         return LabelContent(
             callsign: p.cs, callsignColor: p.color,
             badgeText: p.airlineLabel, badgeColor: p.badgeColor,
@@ -891,5 +1187,184 @@ struct PinchDragGate {
         dragSeen = false
         travel = 0
         pinchEndedAt = nil
+    }
+}
+
+/// The parts of a watch mark that are worked out, not drawn (#161, #165):
+/// plain values in and out, so they are tested on their own
+/// (tests/test_app_watch_map.py compiles this as it stands).
+enum WatchMapShape {
+    /// The dashed path to the destination has a point this often.
+    static let pathStepNm = 20.0
+    private static let earthNm = 3440.065
+
+    /// The badge on a mark, by what kind of watch it is.
+    static func symbol(for kind: Watch.Target.Kind) -> String {
+        switch kind {
+        case .flight: return "airplane"
+        case .aircraft: return "scope"
+        case .type: return "square.stack"
+        case .group: return "sparkle"
+        }
+    }
+
+    /// The tag a mark draws when the app has no aircraft for it: its
+    /// callsign (its name when it has none), ending "ESTIMATED" when its
+    /// place is worked out.
+    static func tagLines(_ m: WatchMark) -> [String] {
+        [m.tag.isEmpty ? m.name : m.tag] + (m.estimated ? ["ESTIMATED"] : [])
+    }
+
+    /// A flight that has landed, or probably has (which is also how one
+    /// that was over before the app was opened ends). Its watch no longer
+    /// follows its aircraft, which may be flying again as another flight:
+    /// the map draws the trail kept of it and nothing else. No ring, badge,
+    /// blip or tag, no line on from the trail's end, and its aircraft keeps
+    /// its ordinary look.
+    static func ended(_ m: WatchMark) -> Bool {
+        m.kind == .flight && (m.state == .landed || m.state == .probablyLanded)
+    }
+
+    /// The marks that stand for an aircraft where it is now: all but the
+    /// flights that are over.
+    static func live(_ marks: [WatchMark]) -> [WatchMark] { marks.filter { !ended($0) } }
+
+    /// What VoiceOver reads for a mark; nothing for one with no place yet,
+    /// or for a flight that is over.
+    /// `centre` is the middle of the view, [lat, lon].
+    static func spoken(_ m: WatchMark, centre: [Double]) -> String? {
+        guard !ended(m), let p = m.position, p.count == 2, centre.count == 2 else { return nil }
+        var words = (m.kind == .flight ? "Watched flight " : "Watched aircraft ") + m.name
+        if m.estimated { words += ", estimated position" }
+        let nm = Int(distanceNm(centre, p).rounded())
+        if nm < 1 { return words + ", at the center" }
+        return words + ", \(nm) nautical \(nm == 1 ? "mile" : "miles") \(compass(bearingDeg(centre, p))) of the center"
+    }
+
+    /// A bearing in words, to the nearest of eight.
+    static func compass(_ bearing: Double) -> String {
+        let names = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+        let b = (bearing.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        return names[Int((b + 22.5) / 45) % 8]
+    }
+
+    /// A trail as the map draws it: solid through each run of points, and a
+    /// dashed line across each gap, from the end of one run to the start of
+    /// the next.
+    static func lines(_ trail: [WatchTrail.Point]) -> (solid: [[WatchTrail.Point]], gaps: [[WatchTrail.Point]]) {
+        let runs = WatchTrail.runs(trail).filter { !$0.isEmpty }
+        var gaps: [[WatchTrail.Point]] = []
+        for (a, b) in zip(runs, runs.dropFirst()) { gaps.append([a[a.count - 1], b[0]]) }
+        return (runs, gaps)
+    }
+
+    /// The great circle from `a` to `b` ([lat, lon]) as points: both ends,
+    /// and one every `stepNm` between.
+    static func path(from a: [Double], to b: [Double], stepNm: Double = pathStepNm) -> [[Double]] {
+        guard a.count == 2, b.count == 2, stepNm > 0 else { return [] }
+        let angle = angleBetween(a, b)
+        let nm = angle * earthNm
+        // one spot, or the far side of the world (any way round is as short)
+        guard nm > 0.01, angle < .pi - 1e-6 else { return [a, b] }
+        var out = [a]
+        var d = stepNm
+        while d < nm - 0.001 {
+            out.append(along(a, b, angle: angle, fraction: d / nm))
+            d += stepNm
+        }
+        out.append(b)
+        return out
+    }
+
+    /// Halfway along that great circle; nothing when the two are one spot.
+    static func middle(from a: [Double], to b: [Double]) -> [Double]? {
+        guard a.count == 2, b.count == 2 else { return nil }
+        let angle = angleBetween(a, b)
+        guard angle * earthNm > 0.01, angle < .pi - 1e-6 else { return nil }
+        return along(a, b, angle: angle, fraction: 0.5)
+    }
+
+    /// Great-circle distance between two [lat, lon] points, in nm.
+    static func distanceNm(_ a: [Double], _ b: [Double]) -> Double { angleBetween(a, b) * earthNm }
+
+    /// The first bearing from `a` to `b`, in degrees from north, 0 to 360.
+    static func bearingDeg(_ a: [Double], _ b: [Double]) -> Double {
+        let p1 = a[0] * .pi / 180, p2 = b[0] * .pi / 180, dl = (b[1] - a[1]) * .pi / 180
+        let y = sin(dl) * cos(p2), x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)
+        return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+    }
+
+    /// The part of the line from `a` to `b` that is inside `rect`; nothing
+    /// when none of it is.
+    static func clipped(_ a: CGPoint, _ b: CGPoint, to rect: CGRect) -> (from: CGPoint, to: CGPoint)? {
+        let dx = b.x - a.x, dy = b.y - a.y
+        var t0: CGFloat = 0, t1: CGFloat = 1
+        for (p, q) in [(-dx, a.x - rect.minX), (dx, rect.maxX - a.x), (-dy, a.y - rect.minY), (dy, rect.maxY - a.y)] {
+            if p == 0 {
+                if q < 0 { return nil }
+                continue
+            }
+            let t = q / p
+            if p < 0 {
+                if t > t1 { return nil }
+                t0 = max(t0, t)
+            } else {
+                if t < t0 { return nil }
+                t1 = min(t1, t)
+            }
+        }
+        return (CGPoint(x: a.x + t0 * dx, y: a.y + t0 * dy), CGPoint(x: a.x + t1 * dx, y: a.y + t1 * dy))
+    }
+
+    /// Where a word goes on a line drawn through `points`: halfway along
+    /// the part of it that is inside `rect`. Nothing when that part is
+    /// shorter than `least`.
+    static func wordSpot(_ points: [CGPoint], in rect: CGRect, least: CGFloat) -> CGPoint? {
+        var parts: [(from: CGPoint, to: CGPoint, length: CGFloat)] = []
+        var whole: CGFloat = 0
+        for (a, b) in zip(points, points.dropFirst()) {
+            guard let part = clipped(a, b, to: rect) else { continue }
+            let length = hypot(part.to.x - part.from.x, part.to.y - part.from.y)
+            guard length > 0 else { continue }
+            parts.append((part.from, part.to, length))
+            whole += length
+        }
+        guard whole > 0, whole >= least else { return nil }
+        var left = whole / 2
+        for part in parts {
+            if left <= part.length {
+                let f = left / part.length
+                return CGPoint(x: part.from.x + (part.to.x - part.from.x) * f, y: part.from.y + (part.to.y - part.from.y) * f)
+            }
+            left -= part.length
+        }
+        return parts.last?.to
+    }
+
+    /// Whether the line from `a` to `b` may cross `rect`: a line wholly to
+    /// one side of it is not drawn.
+    static func crosses(_ a: CGPoint, _ b: CGPoint, _ rect: CGRect) -> Bool {
+        max(a.x, b.x) >= rect.minX && min(a.x, b.x) <= rect.maxX
+            && max(a.y, b.y) >= rect.minY && min(a.y, b.y) <= rect.maxY
+    }
+
+    private static func vector(_ p: [Double]) -> (x: Double, y: Double, z: Double) {
+        let la = p[0] * .pi / 180, lo = p[1] * .pi / 180
+        return (cos(la) * cos(lo), cos(la) * sin(lo), sin(la))
+    }
+
+    /// The angle between two points as seen from the middle of the earth.
+    private static func angleBetween(_ a: [Double], _ b: [Double]) -> Double {
+        let p1 = a[0] * .pi / 180, p2 = b[0] * .pi / 180
+        let dp = p2 - p1, dl = (b[1] - a[1]) * .pi / 180
+        let h = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2)
+        return 2 * atan2(sqrt(h), sqrt(max(0, 1 - h)))
+    }
+
+    private static func along(_ a: [Double], _ b: [Double], angle: Double, fraction f: Double) -> [Double] {
+        let va = vector(a), vb = vector(b)
+        let ka = sin((1 - f) * angle) / sin(angle), kb = sin(f * angle) / sin(angle)
+        let x = ka * va.x + kb * vb.x, y = ka * va.y + kb * vb.y, z = ka * va.z + kb * vb.z
+        return [atan2(z, sqrt(x * x + y * y)) * 180 / .pi, atan2(y, x) * 180 / .pi]
     }
 }

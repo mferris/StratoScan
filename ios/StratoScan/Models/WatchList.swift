@@ -56,6 +56,59 @@ final class WatchList: ObservableObject {
         return .added(watch)
     }
 
+    /// Add a watch by what is known of its aircraft, for one picked on
+    /// screen (the app keeps no raw record of it): its database flags, the
+    /// radar's private mark and its listing's category, any of them nothing
+    /// when unknown. `matched` is what is known already: the route, and the
+    /// aircraft when the person chose it.
+    @discardableResult
+    func add(target: Watch.Target, role: Watch.Role? = nil, place: Watch.Place, moments: [Watch.Moment],
+             note: String? = nil, dbFlags: Int?, rarePrivate: Bool?, category: String?,
+             matched: Watch.Matched? = nil, groups: NotableGroups, now: Int = WatchList.now()) -> AddResult {
+        if let no = WatchRules.refusal(target: target, dbFlags: dbFlags, rarePrivate: rarePrivate,
+                                       category: category, groups: groups) { return .refused(no) }
+        guard !readOnly,
+              var watch = WatchRules.make(target: target, role: role, place: place, moments: moments,
+                                          note: note, now: now, secret: Self.randomBytes) else { return .failed }
+        watch.matched = matched
+        guard save(watches + [watch]) else { return .failed }
+        return .added(watch)
+    }
+
+    /// Put a changed watch in place of the one with its id, and save. False
+    /// when there is no such watch, the list is read-only or the save
+    /// failed: the list shown is then as it was.
+    ///
+    /// When the change gives the watch another aircraft (`matched.hex`) and
+    /// `groups` is passed, that aircraft is put to the rules first, with
+    /// what the caller knows of it: a hidden or private one is not saved.
+    @discardableResult
+    func update(_ watch: Watch, dbFlags: Int? = nil, rarePrivate: Bool? = nil, category: String? = nil,
+                groups: NotableGroups? = nil) -> Bool {
+        guard let i = watches.firstIndex(where: { $0.id == watch.id }) else { return false }
+        if let groups, let hex = watch.matched?.hex, hex != watches[i].matched?.hex,
+           WatchRules.refusal(target: watch.target, dbFlags: dbFlags, rarePrivate: rarePrivate,
+                              category: category, groups: groups) != nil { return false }
+        var next = watches
+        next[i] = WatchRules.normalized(watch)
+        guard next[i] != watches[i] else { return !readOnly }
+        return save(next)
+    }
+
+    /// Several changed watches in one write: what the rules worked out in
+    /// one pass, already put to the rules there. One whose id is not in the
+    /// list (it was removed meanwhile) is left out.
+    @discardableResult
+    func update(all changed: [Watch]) -> Bool {
+        var next = watches
+        for watch in changed {
+            guard let i = next.firstIndex(where: { $0.id == watch.id }) else { continue }
+            next[i] = WatchRules.normalized(watch)
+        }
+        guard next != watches else { return !readOnly }
+        return save(next)
+    }
+
     /// Remove a watch, and its secret with it.
     func remove(_ id: UUID) {
         guard watches.contains(where: { $0.id == id }) else { return }

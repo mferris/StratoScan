@@ -153,6 +153,24 @@ check('arguments.contains("-seedWatches")' in seed and "watches.isEmpty" in seed
 check(all(w in seed for w in ('"DAL123"', '"a00001"', '"N12345"', '"A388"', '"display_teams"', "now - 5 * 86_400")),
       "with placeholders: a flight, a tail, a type, a group, and a flight five days back")
 
+# ---- what stage A added to the record and the list (#154, #162) ------------------------------
+wsrc = src["Watch.swift"]
+for line in ("var dateIs: DateIs? = nil", "var nm: Double? = nil", "var originPos: [Double]? = nil", "var destinationPos: [Double]? = nil",
+             "var routeUnconfirmed: Bool? = nil", "var confirmed: Bool? = nil", "var rejected: [String]? = nil", "var last: Heard? = nil",
+             "var airborneAt: Int? = nil", "var awaySince: Int? = nil", "var elsewhere: Bool? = nil", "var over: Bool? = nil",
+             "var nearAt: Int? = nil", "var visit: Int? = nil", "var fired: [Fired]? = nil"):
+    check(line in wsrc, "Watch.swift: %s (optional, so an older file still reads)" % line)
+check("enum DateIs: String, Codable, CaseIterable { case departure, arrival }" in wsrc
+      and "struct Heard: Codable, Equatable {" in wsrc and "struct Fired: Codable, Equatable {" in wsrc,
+      "and the three new types")
+check("static let version = 1" in wf, "the file is still version 1")
+check("static func defaultMoments(target: Watch.Target, role: Watch.Role?) -> [Watch.Moment]" in rules, "WatchRules.defaultMoments is there")
+check(wl.index("aircraft: RawAircraft? = nil, groups: NotableGroups,") < wl.index("dbFlags: Int?, rarePrivate: Bool?, category: String?,")
+      and "WatchRules.refusal(target: target, dbFlags: dbFlags, rarePrivate: rarePrivate,\n" in wl,
+      "WatchList adds by values too, after asking the rules")
+check("func update(_ watch: Watch, dbFlags: Int? = nil, rarePrivate: Bool? = nil, category: String? = nil,\n" in wl
+      and "func update(all changed: [Watch]) -> Bool" in wl, "and replaces one watch, or several in one write")
+
 # ---- the app makes one ----------------------------------------------------------------------
 app = code((IOS / "StratoScan/App/StratoScanApp.swift").read_text())
 check("@StateObject private var watches = WatchList()" in app and ".environmentObject(watches)" in app,
@@ -164,7 +182,11 @@ check(i > 0 and app.rfind("#if DEBUG", 0, i) > app.rfind("#endif", 0, i), "the s
 
 # ---- the project builds them ----------------------------------------------------------------
 pbx = (IOS / "StratoScan.xcodeproj/project.pbxproj").read_text()
-for name in FIVE:
+# the engine, the tracker and the screens of stage A (#154, #161) with them
+STAGE_A = ["WatchMatch.swift", "WatchTracker.swift", "WatchesView.swift"]
+check((MODELS / "WatchMatch.swift").exists() and (MODELS / "WatchTracker.swift").exists()
+      and (IOS / "StratoScan/Views/WatchesView.swift").exists(), "the engine, the tracker and the screens are where the project looks for them")
+for name in FIVE + STAGE_A:
     n = re.escape(name)
     check(len(re.findall(r"/\* %s in Sources \*/ = \{isa = PBXBuildFile; fileRef = \w+ /\* %s \*/; \};" % (n, n), pbx)) == 1
           and len(re.findall(r"/\* %s \*/ = \{isa = PBXFileReference; lastKnownFileType = sourcecode\.swift; path = %s;" % (n, n), pbx)) == 1
@@ -173,7 +195,7 @@ for name in FIVE:
           "the project compiles %s into the app, once" % name)
 for other in ("StratoScanWatch", "StratoScanWatchWidget", "StratoScanWidget", "StratoScanNotificationService", "Shared"):
     for f in (IOS / other).rglob("*.swift"):
-        if re.search(r"\bWatchList\b|\bWatchFile\b|\bWatchRules\b", f.read_text()):
+        if re.search(r"\bWatchList\b|\bWatchFile\b|\bWatchRules\b|\bWatchMatch\b|\bWatchTracker\b|\bWatchMark\b|\bWatchesHost\b", f.read_text()):
             check(False, "%s knows nothing of the watches" % f.relative_to(ROOT))
 
 # ---- compiled: the real files against the shared fixture -------------------------------------
@@ -285,6 +307,42 @@ say("OTHERS_AS_ASKED", asked.showOnRadar)
 try! file.save(made)
 say("NEW_ROUND_TRIP", file.load().watches == made)
 
+// ---- stage A's keys: through the file and back, and an older file still reads ----
+var full = fx.expiry[0].watch
+full.target.dateIs = .arrival
+full.place.nm = 25
+full.matched = Watch.Matched(hex: "a00001", reg: "N12345", callsign: "XXX123", origin: "QQA", destination: "RDU",
+                             state: .probablyLanded, firstMatchedAt: now, lastSeenAt: now + 60, landedAt: now + 900)
+full.matched!.originPos = [33.5, -84.5]; full.matched!.destinationPos = [35.8776, -78.7875]
+full.matched!.routeUnconfirmed = true; full.matched!.confirmed = true; full.matched!.rejected = ["a00002"]
+full.matched!.last = Watch.Heard(lat: 35.5, lon: -79.5, altFt: 3500, ground: false, gs: 150, track: 61.5, vrate: -600,
+                                 callsign: "XXX123", at: now + 60, antenna: true)
+full.matched!.airborneAt = now + 10; full.matched!.awaySince = now + 20; full.matched!.elsewhere = true; full.matched!.over = true
+full.matched!.nearAt = now + 30; full.matched!.visit = 2
+full.matched!.fired = [Watch.Fired(moment: .tookOff, at: now + 10, timeEstimated: true),
+                       Watch.Fired(moment: .approach, at: now + 50, etaS: 144),
+                       Watch.Fired(moment: .landed, at: now + 900, certain: false, timeEstimated: true),
+                       Watch.Fired(moment: .near, at: now + 30, visit: 2)]
+let adir = root.appendingPathComponent("StageA", isDirectory: true)
+let afile = WatchFile(directory: adir)
+try! afile.save([full, all[1]])
+let aback = afile.load().watches
+let atext = String(data: bytes(afile.url)!, encoding: .utf8)!
+say("STAGE_A_ROUND_TRIP", aback == [full, all[1]] && WatchRules.normalized(full) == full)
+say("STAGE_A_ON_DISK", atext.hasPrefix("{\"v\":1,") && ["\"dateIs\":\"arrival\"", "\"nm\":25", "\"originPos\":[33.5,-84.5]", "\"rejected\":[\"a00002\"]",
+    "\"over\":true", "\"visit\":2", "\"antenna\":true", "\"timeEstimated\":true", "\"certain\":false", "\"etaS\":144"].allSatisfy(atext.contains))
+let plain = try! JSONEncoder().encode(all[0])
+say("STAGE_A_NIL_LEFT_OUT", !["dateIs", "originPos", "rejected", "fired", "nearAt", "\"nm\"", "last\""].contains { String(data: plain, encoding: .utf8)!.contains($0) })
+var moments: [String] = []
+for k in Watch.Target.Kind.allCases {
+    for r in [nil] + Watch.Role.allCases.map(Optional.some) {
+        moments.append("\(k.rawValue)/\(r?.rawValue ?? "-")=" + WatchRules.defaultMoments(target: target(k), role: r).map(\.rawValue).joined(separator: "+"))
+    }
+}
+say("DEFAULT_MOMENTS", moments.filter { $0.hasPrefix("flight") } == ["flight/-=took_off+approach+landed", "flight/on_it=landed",
+    "flight/meeting=took_off+approach+landed", "flight/following=took_off+approach+landed"]
+    && moments.filter { !$0.hasPrefix("flight") }.allSatisfy { $0.hasSuffix("=near") }, moments.joined(separator: " "))
+
 // ---- a file that makes no sense is moved aside, never written over ----
 let junk = Data("{\"v\":1,\"watches\":[{\"id\":\"not a watch\"}]} placeholder".utf8)
 let cdir = root.appendingPathComponent("Corrupt", isDirectory: true)
@@ -360,9 +418,53 @@ let over = WatchList(file: WatchFile(directory: ldir), now: today)
 _ = over.add(target: target(.flight), role: .following, place: me, moments: [.landed], groups: groups, now: today)
 let later = WatchList(file: WatchFile(directory: ldir), now: today + 30 * 86_400)
 say("LIST_PRUNES_ON_LOAD", over.watches.count == 3 && later.watches.count == 2)
+// stage A: add by what is known of the aircraft, and replace
+let udir = root.appendingPathComponent("Update", isDirectory: true)
+let ulist = WatchList(file: WatchFile(directory: udir), now: today)
+let route = Watch.Matched(hex: "a00001", origin: "QQA", destination: "RDU")
+var byValues: Watch?
+if case .added(let w) = ulist.add(target: target(.flight), role: .meeting, place: me, moments: [.landed], dbFlags: 0, rarePrivate: nil,
+                                  category: nil, matched: route, groups: groups, now: today) { byValues = w }
+let privateCategory = groups.privateCategories.first ?? ""
+say("LIST_ADD_BY_VALUES", byValues?.matched == route && ulist.watches == [byValues!] && byValues!.secret.count == 32
+    && ulist.add(target: target(.aircraft), place: me, moments: [.near], dbFlags: 8, rarePrivate: nil, category: nil, groups: groups, now: today) == .refused(.hidden)
+    && ulist.add(target: target(.aircraft), place: me, moments: [.near], dbFlags: 0, rarePrivate: true, category: nil, groups: groups, now: today) == .refused(.privateCategory)
+    && ulist.add(target: target(.aircraft), place: me, moments: [.near], dbFlags: nil, rarePrivate: nil, category: privateCategory, groups: groups, now: today) == .refused(.privateCategory)
+    && ulist.watches.count == 1)
+var changed = byValues!
+changed.matched?.state = .airborne
+changed.moments = [.landed, .tookOff, .landed]
+let saved = ulist.update(changed)
+say("LIST_UPDATE", saved && ulist.watches.first?.matched?.state == .airborne && ulist.watches.first?.moments == [.tookOff, .landed]
+    && WatchList(file: WatchFile(directory: udir), now: today).watches == ulist.watches)
+var other = ulist.watches[0]
+other.matched?.hex = "a00002"
+let refusedHex = ulist.update(other, dbFlags: 8, groups: groups)
+let keptHex = ulist.watches[0].matched?.hex
+var same = ulist.watches[0]
+same.note = "placeholder note"
+let sameHex = ulist.update(same, dbFlags: 8, groups: groups)      // not a new aircraft: not asked again
+other = ulist.watches[0]
+other.matched?.hex = "a00002"
+let allowed = ulist.update(other, dbFlags: 0, groups: groups)
+say("LIST_UPDATE_ASKS_THE_RULES", !refusedHex && keptHex == "a00001" && sameHex && allowed && ulist.watches[0].matched?.hex == "a00002"
+    && ulist.watches[0].note == "placeholder note")
+var stranger = ulist.watches[0]
+stranger.id = UUID()
+say("LIST_UPDATE_UNKNOWN", !ulist.update(stranger) && ulist.watches.count == 1)
+_ = ulist.add(target: target(.aircraft), place: me, moments: [.near], groups: groups, now: today)
+var a0 = ulist.watches[0], a1 = ulist.watches[1]
+a0.matched?.state = .landed; a0.matched?.landedAt = today
+a1.matched = Watch.Matched(); a1.matched?.nearAt = today; a1.matched?.visit = 1
+let both = ulist.update(all: [a1, stranger, a0])
+say("LIST_UPDATE_ALL", both && ulist.watches.map(\.id) == [a0.id, a1.id] && ulist.watches[0].matched?.state == .landed
+    && ulist.watches[1].matched?.visit == 1 && WatchList(file: WatchFile(directory: udir), now: today).watches == ulist.watches
+    && ulist.update(all: []) && ulist.update(all: [a0]))
 let nlist = WatchList(file: nfile, now: today)
 say("LIST_READ_ONLY", nlist.readOnly && nlist.watches.isEmpty
-    && nlist.add(target: target(.type), place: me, moments: [.near], groups: groups, now: today) == .failed && bytes(nfile.url) == newer)
+    && nlist.add(target: target(.type), place: me, moments: [.near], groups: groups, now: today) == .failed && bytes(nfile.url) == newer
+    && nlist.add(target: target(.type), place: me, moments: [.near], dbFlags: nil, rarePrivate: nil, category: nil, groups: groups, now: today) == .failed
+    && !nlist.update(a0) && !nlist.update(all: [a0]) && bytes(nfile.url) == newer)
 #if DEBUG
 let sdir = root.appendingPathComponent("Seed", isDirectory: true)
 let seeded = WatchList(file: WatchFile(directory: sdir), now: today)
@@ -472,7 +574,16 @@ MainActor.assumeIsolated { listChecks() }     // main.swift runs on the main thr
                 ("LIST_REMOVE_TAKES_SECRET", "removing a watch removes its secret from the file"),
                 ("LIST_PRUNES", "a flight that is over is dropped when the app comes to the front, and from the file"),
                 ("LIST_PRUNES_ON_LOAD", "and on load"),
-                ("LIST_READ_ONLY", "on a newer build's file the list is read-only and adds nothing"),
+                ("LIST_READ_ONLY", "on a newer build's file the list is read-only: it adds nothing and replaces nothing"),
+                ("STAGE_A_ROUND_TRIP", "a watch with every key stage A added comes back equal from the file"),
+                ("STAGE_A_ON_DISK", "and the keys are in the file, which is still version 1"),
+                ("STAGE_A_NIL_LEFT_OUT", "a key that holds nothing is left out, as before"),
+                ("DEFAULT_MOMENTS", "by default a traveler is told of the landing; someone meeting or following, of take-off, approach and landing; the rest, when near"),
+                ("LIST_ADD_BY_VALUES", "WatchList adds by what is known of the aircraft, with its route, and refuses a hidden or private one"),
+                ("LIST_UPDATE", "it replaces a watch, in its kept form, and saves"),
+                ("LIST_UPDATE_ASKS_THE_RULES", "a watch given another aircraft is put to the rules first; the same aircraft is not asked about again"),
+                ("LIST_UPDATE_UNKNOWN", "a watch that is not in the list is not added by replacing"),
+                ("LIST_UPDATE_ALL", "several are replaced in one write, in the list's order, leaving out any that is gone"),
                 ("SEED", "-seedWatches adds the five placeholders once; the flight five days back is gone at the next load")):
             r = said.get(tag)
             check(bool(r) and r["ok"] is True, what + ("" if r and r["ok"] else " [%s]" % (r or {}).get("detail", "did not run")))

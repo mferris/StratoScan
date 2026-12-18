@@ -67,6 +67,15 @@ enum WatchRules {
         target.kind == .flight && (role == .onIt || role == .meeting)
     }
 
+    /// What a new watch asks to be told, until the person says otherwise
+    /// (#166): someone on the flight wants only the landing; someone meeting
+    /// or following it wants the take-off, the approach and the landing. An
+    /// aircraft, a type and a group: when one is near.
+    static func defaultMoments(target: Watch.Target, role: Watch.Role?) -> [Watch.Moment] {
+        guard target.kind == .flight else { return [.near] }
+        return role == .onIt ? [.landed] : [.tookOff, .approach, .landed]
+    }
+
     /// A watch as it is kept: moments in order with no repeats, a role only
     /// on a flight, and a group never drawn on the radar.
     static func normalized(_ watch: Watch) -> Watch {

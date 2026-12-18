@@ -337,7 +337,8 @@ install -d -m 0755 /opt/stratoscan
 for f in setupd.py setup-server.py funnel-gateway.py offline-map.py heartbeat.py notable-db.py aircraft-flags.py \
          events.py pairing.py feeding.py ota.py ota-auto.sh net-watchdog.py tls-cert.sh sighting-store.py approach-store.py \
          network-compare.py photo-proxy.py tts-service.py shm-guard.sh screen-resume.sh wake-listener.py \
-         core-feed.py labels.py radio-select.py boot-cover.py controls.py clock-floor.py os-update.py; do
+         core-feed.py labels.py watchrules.py radio-select.py boot-cover.py controls.py clock-floor.py \
+         os-update.py; do
   install -m 0755 "deploy/$f" "/opt/stratoscan/$f"
 done
 install -m 0644 deploy/setup-ui.html deploy/airports.json deploy/airlines.json deploy/os-packages.json /opt/stratoscan/

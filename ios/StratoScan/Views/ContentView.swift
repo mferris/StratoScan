@@ -11,6 +11,8 @@ struct ContentView: View {
     @State private var showLogbook = false
     @State private var showSettings = false
     @State private var showInvite = false
+    /// "My flights and aircraft" (#161).
+    @State private var showWatches = false
     /// The addresses the radar view last read, to notice when they change.
     @State private var radarRead: String?
     /// The invitation on the radar screen, put away by its owner. What a
@@ -61,6 +63,10 @@ struct ContentView: View {
     /// seven buttons, and a narrow Split View window (320 pt) cut the outer
     /// two in half (#211 review, 2026-12-17). Such a window is no wall screen.
     private func showsWallButton(_ width: CGFloat) -> Bool { canWallMode && width >= 420 }
+    /// The watches' button, where the bar has room for a seventh: every
+    /// iPhone does (seven discs and five gaps are 348 pt), a 320 pt Split
+    /// View window does not, and there the list is reached from Settings.
+    private func showsWatchButton(_ width: CGFloat) -> Bool { width >= 360 }
     /// Text and controls, scaled up on the bigger screen.
     private var ui: CGFloat { isPad ? 1.4 : 1 }
 
@@ -111,6 +117,8 @@ struct ContentView: View {
                             .padding(.top, 4)
                             .transition(.opacity)
                     }
+                    // A watched flight's moment, or the flight in the air (#161, #166).
+                    WatchChip(viewModel: viewModel, showing: $showWatches).keepsTagsOut().padding(.top, 4)
                     Spacer()
                     if wantsInvite { invitePill.keepsTagsOut() }
                     footer(geo).keepsTagsOut()
@@ -209,6 +217,14 @@ struct ContentView: View {
                             }
                             .accessibilityLabel("Go to a place")
                             .help("Find an airport or a city and go there")
+                        }
+                        // My flights and aircraft (#161).
+                        if showsWatchButton(geo.size.width) {
+                            Button { showWatches = true } label: {
+                                Image(systemName: "airplane")
+                                    .topBarIcon(pal)
+                            }
+                            .accessibilityLabel("My flights and aircraft")
                         }
                         // The logbook: what this radar has seen (roadmap 2.5).
                         Button { showLogbook = true } label: {
@@ -341,7 +357,7 @@ struct ContentView: View {
         .onReceive(PushManager.shared.$openHex) { hex in
             guard let hex else { return }
             PushManager.shared.openHex = nil
-            showSky = false; showLogbook = false; showSettings = false
+            showSky = false; showLogbook = false; showSettings = false; showWatches = false
             if viewModel.plane(hex) != nil {
                 viewModel.follow(hex)
                 // a hidden aircraft is not followed, so the view stays as it was
@@ -414,7 +430,10 @@ struct ContentView: View {
         }
         // an address typed or cleared in Settings is a radar gained or lost
         .sheet(isPresented: $showSettings, onDismiss: syncHasRadar) {
-            SettingsView(viewModel: viewModel, location: location).environmentObject(pairing).environmentObject(PushManager.shared)
+            SettingsView(viewModel: viewModel, location: location, openWatches: {
+                // after Settings has gone: one presentation at a time
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showWatches = true }
+            }).environmentObject(pairing).environmentObject(PushManager.shared)
                 .environmentObject(setup)
         }
         .sheet(isPresented: $showGoTo) {
@@ -474,6 +493,9 @@ struct ContentView: View {
             set: { if !$0 { pairing.message = nil } })) {
             Button("OK", role: .cancel) { pairing.message = nil }
         }
+        // The watched flights and aircraft (#161): their tracker, for every
+        // screen above, and their list.
+        .modifier(WatchesHost(viewModel: viewModel, showing: $showWatches))
     }
 
     // The two dialogs' messages, built step by step: as one expression they
@@ -637,10 +659,12 @@ struct ContentView: View {
     private func logoLayout(_ width: CGFloat, wall: Bool) -> (height: CGFloat, below: Bool) {
         let full = 32 * ui
         if inWallMode { return (full, false) }        // no buttons up there
-        // the wider group: three discs and the two gaps between them (the
-        // gaps were left out, and the binoculars covered the logo's edge)
-        // (an iPad's right-hand group has a fourth, wall mode, #211)
-        let group: CGFloat = 3 * 44 + 2 * Self.barSpacing + (wall ? 44 + Self.barSpacing : 0)
+        // the wider group: four discs on the right (Go to, the watches, the
+        // logbook, Settings) and the three gaps between them (the gaps were
+        // left out, and the binoculars covered the logo's edge). With the
+        // fourth (#161) no iPhone has the room, and the logo goes below.
+        // (an iPad's right-hand group has a fifth, wall mode, #211)
+        let group: CGFloat = 4 * 44 + 3 * Self.barSpacing + (wall ? 44 + Self.barSpacing : 0)
         let gap = width - 2 * (group + 8)              // centered: clear of it on both sides
         let fit = gap / StratoScanLogo.widthPerHeight
         if fit >= full { return (full, false) }
@@ -730,14 +754,18 @@ struct ContentView: View {
             Button {
                 if let h = viewModel.followHex { viewModel.selectedHex = h }
             } label: {
-                Label(searching ? "LOOKING FOR \(name)" : "FOLLOWING \(name)", systemImage: "scope")
+                // A watched flight that is missing is not being looked for: it is
+                // out of coverage, and shown where it should be by now (#170).
+                Label(viewModel.followOutOfCoverage ? "\(name) · OUT OF COVERAGE, ESTIMATED"
+                      : searching ? "LOOKING FOR \(name)" : "FOLLOWING \(name)", systemImage: "scope")
                     .font(font).tracking(1)
                     .lineLimit(1).minimumScaleFactor(0.75)
                     .padding(.leading, 14 * ui).padding(.trailing, (inWallMode ? 14 : 8) * ui)
                     .frame(minHeight: 40 * ui)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel((searching ? "Looking for \(name), followed" : "Following \(name)") + offScreen)
+            .accessibilityLabel((viewModel.followOutOfCoverage ? "\(name), out of coverage, estimated position, followed"
+                                 : searching ? "Looking for \(name), followed" : "Following \(name)") + offScreen)
             .accessibilityHint("Shows its details")
             if !viewModel.followCentred && !inWallMode {
                 Button { viewModel.recentreOnFollow() } label: {
@@ -793,6 +821,9 @@ struct ContentView: View {
         // With the view moved off it, the line says where the view is, and
         // the follow chip that it is followed (#147 follow-up).
         if viewModel.followHex != nil, viewModel.followCentred, viewModel.followSearching {
+            if viewModel.followOutOfCoverage {
+                return "\(viewModel.followName) · OUT OF COVERAGE, ESTIMATED · \(rangeText)"
+            }
             return "LOOKING FOR \(viewModel.followName) · ESTIMATED · \(rangeText)"
         }
         if let h = viewModel.followHex, viewModel.followCentred, let p = viewModel.plane(h) {

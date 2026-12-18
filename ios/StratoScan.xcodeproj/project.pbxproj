@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		02BF5471DD74456EAFD595CC /* WatchMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4AB33EF3C9A3E9D63DD1C4 /* WatchMatch.swift */; };
 		0352146A4D887D2D4DE94C2F /* Geo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6905BC6DA1BAE8FB5B82B7D3 /* Geo.swift */; };
 		054A9969C0E62E8D66CD934E /* AlertsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1B79868BB0AA5534FBCB28F /* AlertsSection.swift */; };
 		07B97BDF9DE64C127292A078 /* BrandMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 109B2506F56C929129666781 /* BrandMark.swift */; };
@@ -86,9 +87,11 @@
 		BB4508356F7CF032D1549B89 /* demo-traffic.json in Resources */ = {isa = PBXBuildFile; fileRef = ADFE70925019421DA58CD9F3 /* demo-traffic.json */; };
 		BC2C37BC0301F0E59E658902 /* Geo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6905BC6DA1BAE8FB5B82B7D3 /* Geo.swift */; };
 		C21AC1382A485A5E79CCDDB3 /* WatchSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4000B97716592BC2F6C0F46E /* WatchSync.swift */; };
+		C78E883A1FB16F7BA359F352 /* WatchesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1033C06B48BC29062566E52D /* WatchesView.swift */; };
 		C9A41294E0070DF5F7DF4153 /* AirlineTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AEF2FBD702F1FB6A9136E8E /* AirlineTable.swift */; };
 		CFDA24419A4CB93DCDD32CB4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 808B86321C24DFDE215A7F10 /* Assets.xcassets */; };
 		D0419AF3AAF3B967830979F9 /* Geo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6905BC6DA1BAE8FB5B82B7D3 /* Geo.swift */; };
+		D166250C8CADD29393440BC6 /* WatchTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84447E986C365449DD44D540 /* WatchTracker.swift */; };
 		D257E4B524CEA75F7CE1B7A8 /* RadarSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A87888DC767A33BAAF2D5B9D /* RadarSetupView.swift */; };
 		D345098C577D7EA4D3147B31 /* ApproachReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65A687C4494E483CEDA48297 /* ApproachReporter.swift */; };
 		D679323A58232150307D4D11 /* NetworkFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = A576CEA30DD8149E5883D1B4 /* NetworkFeed.swift */; };
@@ -192,6 +195,7 @@
 		0B00DDDC2BDF58235124A738 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0CA3876EBB75F3DB2B38D2A4 /* MapBackgroundView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapBackgroundView.swift; sourceTree = "<group>"; };
 		0E82595BD051F46CC02FFB13 /* PlaneState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaneState.swift; sourceTree = "<group>"; };
+		1033C06B48BC29062566E52D /* WatchesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchesView.swift; sourceTree = "<group>"; };
 		1090E20A438B07C7EEB72156 /* PairingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingStore.swift; sourceTree = "<group>"; };
 		109B2506F56C929129666781 /* BrandMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandMark.swift; sourceTree = "<group>"; };
 		16423ED1D400C0B2A45C2002 /* PairingScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingScannerView.swift; sourceTree = "<group>"; };
@@ -229,6 +233,7 @@
 		808B86321C24DFDE215A7F10 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		80C9E605F666B8E6F21F9B09 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		83ECDAD1503BA5D0F233B26F /* StratoScanWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StratoScanWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		84447E986C365449DD44D540 /* WatchTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTracker.swift; sourceTree = "<group>"; };
 		89A5F15F73E851E0090FE784 /* NormalizedAircraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NormalizedAircraft.swift; sourceTree = "<group>"; };
 		8DA0A8BFA722DACA5B307874 /* StratoScanNotificationService.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = StratoScanNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8E132796E2082CED29DB7C80 /* CreditsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditsView.swift; sourceTree = "<group>"; };
@@ -245,6 +250,7 @@
 		A87888DC767A33BAAF2D5B9D /* RadarSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadarSetupView.swift; sourceTree = "<group>"; };
 		ABB3E03019CAE33D8C8A990F /* RadarViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadarViewModel.swift; sourceTree = "<group>"; };
 		ABF1D0E823BF135A626E31C8 /* ApproachActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApproachActivity.swift; sourceTree = "<group>"; };
+		AD4AB33EF3C9A3E9D63DD1C4 /* WatchMatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchMatch.swift; sourceTree = "<group>"; };
 		ADFE70925019421DA58CD9F3 /* demo-traffic.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-traffic.json"; sourceTree = "<group>"; };
 		B0768A46D367C8E1385694D4 /* BodyAnchor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyAnchor.swift; sourceTree = "<group>"; };
 		B35541D42F9E00B1B1A39885 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -322,6 +328,7 @@
 				D90A7E250CDF5539119800EB /* SettingsView.swift */,
 				03212BC50072F0E053BBA18D /* SkyLens.swift */,
 				DBB03F1CD7B7A71905FF5419 /* SkyView.swift */,
+				1033C06B48BC29062566E52D /* WatchesView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -366,7 +373,9 @@
 				28C85BB401E9702BDB063818 /* Watch.swift */,
 				5B202530CFB9C7F8640757A4 /* WatchFile.swift */,
 				6D4CFAE810FA15879BB1D716 /* WatchList.swift */,
+				AD4AB33EF3C9A3E9D63DD1C4 /* WatchMatch.swift */,
 				17E5793CFC442FC24B51ACA5 /* WatchRules.swift */,
+				84447E986C365449DD44D540 /* WatchTracker.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -801,8 +810,11 @@
 				D84AD0F3ABF3D9D6C0126136 /* Watch.swift in Sources */,
 				90C12F1DF06D585AACF9E1BE /* WatchFile.swift in Sources */,
 				1174AA6F7D106AA7F7F320DE /* WatchList.swift in Sources */,
+				02BF5471DD74456EAFD595CC /* WatchMatch.swift in Sources */,
 				B9C307DFC4622826073940F2 /* WatchRules.swift in Sources */,
 				C21AC1382A485A5E79CCDDB3 /* WatchSync.swift in Sources */,
+				D166250C8CADD29393440BC6 /* WatchTracker.swift in Sources */,
+				C78E883A1FB16F7BA359F352 /* WatchesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

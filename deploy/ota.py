@@ -208,6 +208,10 @@ DEPLOY_ALLOWED = {
     # The core feed (roadmap 1.8), and what it and events.py label aircraft
     # with. events.py imports labels.py, so the two must always ship together.
     "core-feed.py", "labels.py", "airlines.json",
+    # The watch rules (#154), the radar's copy of docs/watch-rules.md. Nothing
+    # runs it yet: it goes out a release before the first thing that does,
+    # so that thing never arrives on a unit without it.
+    "watchrules.py",
     # ota-auto.sh decides whether an unattended update may proceed, running as
     # root on a timer on a device in someone else's house. Omitting it would
     # ship it in the bundle and then refuse to install it -- which is the same

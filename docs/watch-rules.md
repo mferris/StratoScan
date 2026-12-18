@@ -4,57 +4,104 @@ A watch is something a person asked the app to keep an eye on: a flight, one
 aircraft, a type, or a notable group. This page is the one statement of the
 rules that decide what a watch matches, where the aircraft is thought to be,
 and which moments it has reached (#154). Each engine that runs them (Swift
-in the app, and later Python on the radar) is checked against the same
-fixture, `tests/fixtures/watch-rules.json`, so the copies cannot drift.
-Only the Swift code exists and is checked today. The radar's
+in the app, Python for the radar) is checked against the same fixture,
+`tests/fixtures/watch-rules.json`, so the copies cannot drift. The radar's
 screen does not run the rules; it draws what the radar works out.
 
-What is pinned by the fixture today: the record (1), refusals (2) and expiry
-(8). Matching, states, estimates, moments and group matches (3 to 7) are the
-outline the engines will be built to; a number there marked *proposed* is not
-pinned until the fixture's `cases` hold it.
+Everything is pinned by the fixture except the once-only key (section 6),
+which waits for the privacy review (#150) and is marked `"pinned": false`
+there.
 
-Every number has a name, the same in each engine.
+Every number has a name, the same in each engine. Distances are great-circle
+distances in nautical miles on a sphere of radius `EARTH_NM`. Times are whole
+Unix seconds. `round(x)` is `floor(x + 0.5)`.
 
-| Name | Value | Pinned |
+| Name | Value | For |
 |---|---|---|
-| `HIDDEN_MASK` | 12 (4 PIA, 8 LADD) | yes |
-| `FLIGHT_LANDED_KEEP_S` | 86,400 (one day) | yes |
-| `FLIGHT_LOST_KEEP_S` | 172,800 (two days) | yes |
-| `FLIGHT_UNMATCHED_KEEP_S` | 302,400 (three and a half days) | yes |
-| `MATCH_BEFORE_S` | 43,200 | proposed |
-| `MATCH_AFTER_S` | 129,600 | proposed |
-| `MATCH_ORIGIN_NM` | 50 | proposed |
-| `MATCH_ROUTE_NM` | 100 | proposed |
-| `MATCH_HEADING_DEG` | 90 | proposed |
-| `ESTIMATE_AFTER_S` | 60 | proposed |
-| `LOST_AFTER_S` | 1,800 | proposed |
-| `TURNED_AWAY_DEG` | 90 | proposed |
-| `TURNED_AWAY_S` | 300 | proposed |
-| `NEAR_DEFAULT_NM` | 10 | proposed |
-| `TOOK_OFF_NM` | 10 | proposed |
-| `APPROACH_NM` | 50 | from #154 ("about 50 nm") |
-| `APPROACH_DESCENT_FPM` | -300 | proposed |
-| `LANDED_NM` | 5 | proposed |
-| `PROBABLY_LANDED_NM` | 10 | proposed |
-| `PROBABLY_LANDED_ALT_FT` | 3,000 | proposed |
-| `PROBABLY_LANDED_GS_KT` | 200 | proposed |
-| `PROBABLY_LANDED_AFTER_S` | 300 | proposed |
-| `TOL_NM` | 0.1 | yes (comparison only) |
-| `TOL_S` | 1 | yes (comparison only) |
+| `HIDDEN_MASK` | 12 | 4 is PIA, 8 is LADD |
+| `FLIGHT_LANDED_KEEP_S` | 86,400 | expiry: one day |
+| `FLIGHT_LOST_KEEP_S` | 172,800 | expiry: two days |
+| `FLIGHT_UNMATCHED_KEEP_S` | 302,400 | expiry: three and a half days |
+| `EARTH_NM` | 3,440.065 | every distance |
+| `MATCH_BEFORE_S` | 43,200 | matching, only when the origin is unknown |
+| `MATCH_AFTER_S` | 129,600 | the same |
+| `MATCH_ORIGIN_NM` | 50 | matching |
+| `MATCH_ROUTE_NM` | 100 | matching |
+| `MATCH_HEADING_DEG` | 90 | matching |
+| `MATCH_STALE_S` | 180 | a position older than this is not matched on |
+| `MATCH_CLIMB_FPM` | 300 | airborne near the origin and climbing is a clean departure |
+| `DEPART_SLACK_S` | 10,800 | how far outside its day a flight may lie: longitude time and clock time differ |
+| `DEPART_LATE_S` | 21,600 | a delayed flight may leave this long after its day ends |
+| `EDGE_INSIDE_S` | 3,600 | the first and last hour of the day are asked about |
+| `GROUND_EARLY_S` | 7,200 | an aircraft waiting on the ground may be this much earlier |
+| `MATCH_CRUISE_KT` | 450 | the speed assumed where none was heard |
+| `ESTIMATE_AFTER_S` | 60 | silence before a position is an estimate |
+| `ESTIMATE_BEND_S` | 120 | how long an estimate keeps its heard track before bending to the destination |
+| `ESTIMATE_MIN_GS_KT` | 40 | below this no estimate moves and no time is given |
+| `ESTIMATE_NO_DEST_MAX_S` | 7,200 | how long an estimate with no destination is carried |
+| `LOST_AFTER_S` | 1,800 | counted from when the estimate reaches the destination |
+| `TURNED_AWAY_DEG` | 90 | turned away |
+| `TURNED_AWAY_S` | 300 | turned away |
+| `TURNED_AWAY_OUTSIDE_NM` | 30 | turns nearer the destination than this are the pattern |
+| `ETA_SLOW_NM` | 40 | the time to arrival: the last stretch is flown slower |
+| `ETA_SLOW_KT` | 210 | the same |
+| `ETA_FINAL_NM` | 10 | and the end of it slower still |
+| `ETA_FINAL_KT` | 150 | the same |
+| `NEAR_DEFAULT_NM` | 10 | near |
+| `NEAR_REARM_S` | 3,600 | an aircraft watch's visit ends after this long away or unheard |
+| `TOOK_OFF_NM` | 10 | took off, seen |
+| `TOOK_OFF_LATE_S` | 1,800 | an estimated take-off older than this is recorded, not told |
+| `APPROACH_NM` | 50 | approach |
+| `APPROACH_DESCENT_FPM` | -300 | descending |
+| `LANDED_NM` | 5 | landed |
+| `LANDED_SEEN_S` | 300 | a landing was seen only if the aircraft was heard this recently before it |
+| `PROBABLY_LANDED_NM` | 10 | probably landed |
+| `PROBABLY_LANDED_GS_KT` | 200 | probably landed |
+| `PROBABLY_LANDED_AFTER_S` | 300 | probably landed |
+| `SEARCH_STEP_NM` | 250 | where to look |
+| `SEARCH_ROUTE_MAX` | 10 | where to look |
+| `SEARCH_LOST_NM` | 150 | where to look |
+| `SEARCH_AFTER_S` | 64,800 | the longest flight looked for |
+| `SEARCH_GROUND_AFTER_S` | 900 | a flight last heard on the ground longer ago than this is also looked for along its route |
+| `TRAIL_MIN_S` | 45 | a flight's trail |
+| `TRAIL_GAP_S` | 180 | a flight's trail |
+| `TRAIL_MAX_POINTS` | 2,000 | a flight's trail |
+| `TOL_NM` | 0.1 | comparison only |
+| `TOL_S` | 1 | comparison only |
+
+The `BUDGET_...` numbers are in section 11.
+
+Limits, stated once:
+
+- **Longitude stands in for the time zone.** The app has no time zones, so a
+  flight's day starts at 00:00 UTC of its date less four minutes for every
+  degree of longitude east. That is up to about three hours from clock time
+  in a few places. `DEPART_SLACK_S` covers it, and a flight in the first or
+  last hour of its day is always asked about, never matched silently.
+- **A private category can only be told from a radar's own record.** The
+  network's records carry no category. So an aircraft watch matches only a
+  record that carries a radar's labels, and a flight watch on an airline
+  callsign seen only on the network is matched without that check.
+- **The sweep along a route is a best effort.** Ten points at most, so a
+  route longer than about 3,000 nm is looked at with gaps in the middle. The
+  dependable find is at the origin.
 
 ## 1. Inputs
 
 The rules are pure: everything they use is passed in, the time included.
 
 - **A watch**, as the app's file holds it (below).
-- **Aircraft**, each a record in the shape of the radar's core feed
+- **Aircraft**, each a record. Either one of the radar's core feed
   (`/api/aircraft`): `hex`, `source` (`antenna` or `network`), `flight`,
-  `lat`, `lon`, `alt`, `gs`, `track`, `vrate`, `seenPos`, `dbFlags`, `type`,
-  `rare`, `notable`. A record from an older radar has no `dbFlags`, and its
-  `rare` has no `group` or `private`.
-- **Places**: the radar's position, the phone's, a saved place, and airports
-  by code. Each is `[lat, lon]`.
+  `reg`, `lat`, `lon`, `alt`, `gs`, `track`, `vrate`, `seenPos`, `dbFlags`,
+  `type`, `rare`, `notable`. Or one of the public network's, as the relay
+  gives it: `hex`, `flight`, `r`, `t`, `lat`, `lon`, `alt_baro`, `gs`,
+  `track`, `baro_rate`, `seen_pos`, `dbFlags`, and in the fixture `source`
+  `network`; it has no `rare` and no `notable`. A record from an older radar
+  has no `dbFlags`, and its `rare` has no `group` or `private`.
+- **Places**: the radar's position and the phone's, each `[lat, lon]` or
+  nothing. A flight's airports are in the watch (`matched.originPos`,
+  `matched.destinationPos`).
 - **`now`**, in whole Unix seconds. All times are whole Unix seconds.
 - **The shared group table**, `shared/notable-groups.json`.
 
@@ -63,14 +110,14 @@ The rules are pure: everything they use is passed in, the time included.
 ```json
 {"id": "00000000-0000-4000-8000-000000000001",
  "created": 1767884400,
- "target": {"kind": "flight", "number": "DAL123", "date": "2026-01-10", "callsign": "DAL123"},
+ "target": {"kind": "flight", "number": "XX123", "date": "2026-01-10", "callsign": "XXX123"},
  "role": "meeting",
  "place": {"kind": "saved", "name": "RDU airport", "lat": 35.8776, "lon": -78.7875},
  "moments": ["approach", "landed"],
  "showOnRadar": true,
  "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "note": "notsecret placeholder note",
- "matched": {"hex": "a00001", "reg": "N12345", "callsign": "DAL123",
-             "origin": "ATL", "destination": "RDU", "state": "approach",
+ "matched": {"hex": "a00001", "reg": "N12345", "callsign": "XXX123",
+             "origin": "QQA", "destination": "RDU", "state": "approach",
              "firstMatchedAt": 1768068000, "lastSeenAt": 1768075200}}
 ```
 
@@ -80,16 +127,43 @@ The rules are pure: everything they use is passed in, the time included.
 | `created` | when it was added |
 | `target.kind` | `flight`, `aircraft`, `type` or `group` |
 | `target.number`, `target.date`, `target.callsign` | a flight: its number as typed (upper case, no spaces), its date as `YYYY-MM-DD` with no time zone, its callsign |
+| `target.dateIs` | a flight: `departure` (the day it leaves; also when the key is missing) or `arrival` (the day it arrives) |
 | `target.hex`, `target.reg`, `target.callsign` | an aircraft: its address (six lower-case hex digits), registration or callsign |
 | `target.typeCode` | a type: the ICAO designator |
 | `target.group` | a group: its id in the shared table |
 | `role` | flights only: `on_it`, `meeting` or `following` |
 | `place.kind` | `radar` (with `unit`), `me`, `saved` (with `name`, `lat`, `lon`) or `open` (only while the app is open) |
+| `place.nm` | how near counts as near; `NEAR_DEFAULT_NM` when missing |
 | `moments` | any of `took_off`, `heard`, `near`, `approach`, `landed`; kept in that order, none twice |
 | `showOnRadar` | whether the radar's screen may show it. By default true only for a flight with role `on_it` or `meeting`; always false for a group |
 | `secret` | 32 random bytes in base64, made on the phone, for the once-only key of section 6 |
 | `note` | the person's own words; never leaves the phone |
-| `matched` | what the rules have filled in: `hex`, `reg`, `callsign`, `origin`, `destination`, `state`, `firstMatchedAt`, `lastSeenAt`, `landedAt` |
+| `matched` | what the rules have filled in (below) |
+
+`matched`, every key optional:
+
+| Key | Holds |
+|---|---|
+| `hex`, `reg`, `callsign` | the aircraft flying the flight, once known; the callsign in normal form (section 3) |
+| `origin`, `destination` | the airports' codes |
+| `originPos`, `destinationPos` | each `[lat, lon]` |
+| `routeUnconfirmed` | true: the route does not fit where the aircraft is, and no path is drawn |
+| `confirmed` | true: the person chose this aircraft |
+| `rejected` | addresses the person said are not the flight |
+| `state` | section 4 |
+| `firstMatchedAt`, `lastSeenAt`, `landedAt` | times |
+| `last` | the last position heard: `lat`, `lon`, `altFt` (barometric; missing on the ground or when unknown), `ground`, `gs`, `track`, `vrate`, `callsign` (normal form), `at`, `antenna`. Flight watches only |
+| `airborneAt` | when the first airborne position was heard |
+| `awaySince` | when it was first heard heading away from the destination (section 5) |
+| `elsewhere` | true: on the ground somewhere that is not the destination, after flying |
+| `over` | true: the aircraft was next heard on a later flight; final |
+| `nearAt`, `visit` | aircraft watches: when it was last heard inside the distance, and which visit that was |
+| `fired` | the moments reached: each `moment`, `at`, and where they apply `certain` (landed: false is "probably landed"), `timeEstimated` (true: the time was worked out, not seen), `etaS` (approach), `visit` (near, on an aircraft watch) |
+
+A flight watch with a route and no aircraft yet has `matched` with the
+airports and no `hex`. An aircraft watch keeps `nearAt`, `visit` and its last
+`fired` entry, never a position. A file written before these keys reads the
+same; the file's `v` stays 1.
 
 A key that holds nothing is left out; a reader takes a missing key and a
 `null` as the same. `matched.state` is one of `waiting`, `airborne`,
@@ -131,84 +205,350 @@ Otherwise the watch is allowed. In particular these are **not** refusals:
 The same check runs when a watch is added and each time a watch would match
 an aircraft, so an aircraft that becomes hidden stops matching.
 
-## 3. Matching a flight
+## 3. Matching
 
-A flight watch names a flight number and a date; the aircraft flying it is
-not known until it is heard. An aircraft matches when all of these hold:
+### An aircraft, from a record
 
-- its callsign equals the watch's callsign (upper case, spaces removed).
-  Callsigns may hold letters after the digits (`BAW12AB`); they are compared
-  whole;
-- `now` is inside the flight's window: from `MATCH_BEFORE_S` before 00:00 UTC
-  of the watch's date to `MATCH_AFTER_S` after it. The date has no time zone,
-  so the window is wide enough for any; it is also what lets yesterday's late
-  flight still match after midnight;
-- it is placed like that flight: within `MATCH_ORIGIN_NM` of the origin, or
-  within `MATCH_ROUTE_NM` of the great circle from origin to destination;
-- it is heading for the destination: its track is within `MATCH_HEADING_DEG`
-  of the bearing to it. An aircraft on the ground near the origin passes
-  this without a track;
-- it is not refused (section 2).
+| Value | From |
+|---|---|
+| address | `hex`, in lower case, spaces removed |
+| `flight` | `flight` with the spaces at its ends trimmed; nothing when empty |
+| `reg`, type | `reg` and `type.code`; `r` and `t` of a network record |
+| position | `lat`, `lon` |
+| `ground`, `altFt` | `alt` (or `alt_baro`): the text `ground` is on the ground; a number is barometric feet |
+| `gs`, `track` | the same keys |
+| `vrate` | `vrate`, else `baro_rate`, else `geom_rate` |
+| `at` | `now - round(seenPos)` (or `seen_pos`); `now` when the record gives no age |
+| `antenna` | `source` is missing or `antenna` |
+| `labelled` | `source` is not `network`: the record carries a radar's own labels |
+| refused | section 2, from `dbFlags`, `rare.private` and `notable.category` |
 
-**Never the callsign alone.** The same number flies several legs a day; the
-leg is told apart by origin, destination and heading. When origin and
-destination are unknown, nothing matches yet.
+### Letters, digits and spaces
 
-Once matched, the watch keeps the aircraft's `hex` and follows that address,
-whatever callsign it shows next, until the watch ends.
+Everywhere in these rules a letter is one of `A` to `Z`, a digit one of `0`
+to `9`, and a space one of four characters: the space, the tab, the line
+feed and the carriage return. Text is read one Unicode character (scalar) at
+a time. A digit of another script, any other kind of space, and a mark
+joined to a letter are none of these: they stay in the text as they are, so
+the text is then "any other text" below, or not a flight number at all
+(section 12). Two texts are the same when they are the same character for
+character. Aircraft send none of this; it is said so that every engine
+reads a stray character the same way.
 
-Aircraft, type and group watches match on their own key: the `hex` (or the
-registration or callsign) of an aircraft watch, `type.code` of a type watch,
-`rare.group` of a group watch (section 7).
+### Callsigns
+
+Callsigns are compared in **normal form**: upper case, spaces removed, and
+when the text is three letters followed by a digit, the leading zeros of what
+follows the letters dropped (`XXX0123` is `XXX123`; all zeros is `XXX0`).
+A digit always stays before a letter: where dropping the zeros would leave
+a letter first, one zero is kept (`XXX00A` is `XXX0A`).
+Letters after the digits are kept and compared whole (`XXX12AB` is not
+`XXX12A`). Any other text is compared as it stands.
+
+### A flight
+
+A flight watch with no aircraft yet (`matched.hex` missing). O and D are
+`matched.originPos` and `matched.destinationPos`, `L` the distance between
+them. **With no destination known there are no candidates: never the callsign
+alone.** A watch whose date is missing or is not a real day has none either.
+
+The watch's day starts at `T0 = dayStart(date) - round(X.lon * 240)`, where X
+is O for a departure date and D for an arrival date.
+
+An aircraft is a **candidate** when all of these hold:
+
+1. It is not refused (section 2).
+2. Its callsign equals the watch's `target.callsign`, in normal form.
+3. Its address is not in `matched.rejected`.
+4. It has a position, and `now - at <= MATCH_STALE_S`.
+5. It is placed like the flight, by exactly one of:
+   - (a) on the ground within `MATCH_ORIGIN_NM` of O;
+   - (b) airborne within `MATCH_ORIGIN_NM` of O and not descending (`vrate`
+     missing, or above `APPROACH_DESCENT_FPM`). An aircraft descending into
+     O is arriving there on an earlier flight, and is no candidate;
+   - (c) airborne farther than `MATCH_ORIGIN_NM` from O, within
+     `MATCH_ROUTE_NM` of the great-circle segment from O to D (of the nearer
+     end when it is beyond either), with a track within `MATCH_HEADING_DEG`
+     of the bearing from it to D. With no track it is no candidate.
+6. It is the flight of that day. Its time `t` is:
+   - for a departure date, when it left: `now` for (a) and (b);
+     `at - round(distance(O, aircraft) / MATCH_CRUISE_KT * 3600)` for (c);
+   - for an arrival date, when it will arrive:
+     `now + round(L / MATCH_CRUISE_KT * 3600)` for (a); `at + eta` for (b)
+     and (c), with `eta` as section 5 at its own speed, or at
+     `MATCH_CRUISE_KT` when it has none or is slower than
+     `ESTIMATE_MIN_GS_KT`.
+
+   `t` must lie from `T0 - DEPART_SLACK_S` to
+   `T0 + 86,400 + DEPART_LATE_S`, both included. For (a) with a departure
+   date the start is `GROUND_EARLY_S` earlier still.
+
+**With only D known** (no O): a candidate passes 1 to 4, is airborne with a
+track within `MATCH_HEADING_DEG` of the bearing to D, and `now` lies from
+`dayStart - MATCH_BEFORE_S` to `dayStart + MATCH_AFTER_S`.
+
+The result, the first that applies:
+
+| Result | When | What happens |
+|---|---|---|
+| none | no candidate | keep looking |
+| doubtful, `several` | two or more candidates | the person is asked to pick; the addresses are given in the order the aircraft came |
+| doubtful, `no_origin` | one candidate, O unknown | asked |
+| doubtful, `edge` | one candidate whose `t` is before `T0 + EDGE_INSIDE_S` or after `T0 + 86,400 - EDGE_INSIDE_S` | asked: it may be the flight of the day before or after |
+| doubtful, `unclear` | one candidate by (b) that is not climbing (`vrate` missing or below `MATCH_CLIMB_FPM`) | asked: a level aircraft near the origin may be arriving |
+| match | one candidate and no doubt | `matched.hex`, `reg`, `callsign` (normal form) and `firstMatchedAt` (`now`) are set, and the same frame goes on to section 4 with that aircraft |
+
+A doubtful result sets nothing. A person's choice is not an input of the
+rules: whoever runs them sets `matched.hex` and `confirmed`, or adds the
+address to `rejected`.
+
+Once `matched.hex` is set, only that address is followed, whatever callsign
+it shows next, until the watch ends or the flight is over (section 4). One
+thing undoes a match short of that: an aircraft that has not yet flown as
+the flight and is next heard in the air as another (section 4).
+
+**A matched aircraft that is refused later** (it turns out hidden or
+private): `matched` goes back to `origin`, `destination`, `originPos`,
+`destinationPos`, `routeUnconfirmed` and `rejected` only. Everything else is
+cleared, and the address is **not** added to `rejected`: rule 1 refuses it
+again in every later frame, and the file keeps no trace of it. Nothing is
+raised, and the frame ends there. Whoever runs the rules deletes its trail.
+This is done before anything else in the frame, and to a watch that has
+landed or is over as well.
+
+**A refused aircraft leaves `rejected` too.** In every frame, the address of
+any refused aircraft in that frame is taken out of `matched.rejected` (an
+empty list is removed).
+
+**The same number flown again the same day** is told apart by rules 5 and 6:
+the earlier flight is heading the wrong way or descending into the origin;
+the return flight is heading away from the destination; the day before's
+flight is outside the day. Near the ends of the day the rules cannot know,
+and the person is asked. A flight delayed more than `DEPART_LATE_S` past its
+day is not matched.
+
+### An aircraft
+
+An aircraft watch (`target.hex`) is matched by the record with that address
+that is `labelled`. A network record is never matched to an aircraft watch.
+If that record is refused, the frame says `remove`, and whoever runs the
+rules removes the watch. (The rules read nothing from a network record for
+an aircraft watch. Whoever runs them may still remove the watch on a network
+record's word that the aircraft is hidden; the app does.) Watches by registration, callsign, type and group
+match nothing yet.
 
 ## 4. States
 
 | State | Means |
 |---|---|
-| `waiting` | nothing has matched yet |
-| `airborne` | matched, and a position was heard within `ESTIMATE_AFTER_S` |
-| `estimated` | matched, silent for longer than `ESTIMATE_AFTER_S`; its place is worked out (section 5) |
+| `waiting` | no aircraft yet, or its aircraft is on the ground and has not flown |
+| `airborne` | heard in the air |
+| `estimated` | silent for longer than `ESTIMATE_AFTER_S`; its place is worked out (section 5) |
 | `approach` | within `APPROACH_NM` of the destination and descending |
-| `landed` | seen on the ground near the destination |
-| `probably_landed` | lost low and slow near the destination |
-| `lost` | silent for longer than `LOST_AFTER_S`, and not near the destination |
+| `landed` | seen on the ground at the destination. Final |
+| `probably_landed` | lost low and slow near the destination, or over |
+| `lost` | silent for long after it should have arrived |
 
-`matched.lastSeenAt` is the time of the last position heard, not of the last
+A watch with no `matched.state` is `waiting`. A watch that is `landed`, or
+`over`, is never changed again and never matches again, with two
+exceptions, both section 3's and both about aircraft that may not be
+watched: a refused address leaves `rejected`, and a watch whose own aircraft
+turns out refused goes back to its route alone, landed or not, so the file
+keeps no trace of that aircraft.
+
+**One record for an address.** A frame may hold several records for one
+address (addresses are read in lower case). The rules read one of them: for
+a flight watch the one with the newest position, for an aircraft watch the
+labelled one with the newest position. A record with no position counts as
+older than any with one, and of two equally new the first is read. That
+record is refused (section 2) when any of the records it was chosen from is
+refused. Aircraft keep the order their addresses first came in.
+
+Each frame, for a flight watch with `matched.hex`: R is the record with that
+address in this frame, if it has a position newer than `matched.last.at` (or
+there is no `last`). However old that position is: `MATCH_STALE_S` is for
+finding a flight, not for following one. `prev` is `matched.last` before this frame, and
+`gap = R.at - prev.at`. `eta(prev)` is section 5's, from `prev` to D at
+`prev.gs`; nothing when `prev` was on the ground.
+
+### Heard (R exists)
+
+**Flying as another flight**, first of all. When `airborneAt` is empty (the
+aircraft has not been heard in the air as this flight), R is in the air,
+and R shows a callsign other than `matched.callsign` (both in normal form,
+both present): it is not the flight's aircraft, or the flight went unheard
+and this is its next one. Either way a take-off told now would be another
+flight's. `matched` goes back to `origin`, `destination`, `originPos`,
+`destinationPos`, `routeUnconfirmed` and `rejected` only, as for an aircraft
+that is refused later (section 3); the address is not added to `rejected`.
+Nothing is raised and the frame ends there; the next frame looks for the
+flight again. On the ground another callsign changes nothing: an aircraft
+at its destination's gate often shows its next flight already.
+
+**Over**, next. When D is known, `airborneAt` is set, `eta(prev)` exists and
+`gap > eta(prev) + LOST_AFTER_S` (the flight had time to arrive and be gone),
+and R is any of:
+
+- showing another callsign than `prev.callsign` (both in normal form, both
+  present);
+- airborne more than `TURNED_AWAY_OUTSIDE_NM` from D with a track more than
+  `TURNED_AWAY_DEG` off the bearing to D;
+- on the ground farther than `LANDED_NM` from D;
+
+then the flight is over: `over` is true, the state is `probably_landed`,
+`last` and `lastSeenAt` stay as they were, and, unless `landed` was already
+reached, `landedAt = prev.at + eta(prev)` and `landed` is reached with
+`certain` false and `timeEstimated` true. The frame ends there.
+
+**Otherwise** `last` becomes R (its callsign in normal form) and
+`lastSeenAt = R.at`; `awaySince` is brought up to date (section 5); then the
+first of these that applies:
+
+| State | When |
+|---|---|
+| `landed` | R is on the ground within `LANDED_NM` of D, and `airborneAt` is set, or O is unknown, or R is farther than `LANDED_NM` from O. Unless `landed` was already reached (after `probably_landed`: then `landedAt` stays): if `gap <= LANDED_SEEN_S`, `landedAt = R.at`; otherwise the landing was not seen, `landedAt = min(R.at, prev.at + eta(prev))` when there is an `eta(prev)`, else `R.at`, and the moment carries `timeEstimated` true. With no `prev` the landing was not seen |
+| unchanged, `elsewhere` true | R is on the ground anywhere else and `airborneAt` is set. A state of `estimated` or `lost` becomes `airborne`: it has been heard, and nothing about it is an estimate any more |
+| `waiting` | R is on the ground otherwise |
+| `approach` | R is airborne within `APPROACH_NM` of D, and descending (`vrate <= APPROACH_DESCENT_FPM`) or the state was already `approach` |
+| `airborne` | R is airborne otherwise |
+
+Any airborne R sets `airborneAt = R.at` if it is empty, and clears
+`elsewhere`. An airborne R after `probably_landed` or `lost` clears
+`landedAt`; no moment is raised twice. So a flight taken for landed, heard in
+the air again and then seen to land ends `landed` with its first `landed`
+entry and no `landedAt`: section 8 then counts from `lastSeenAt`.
+
+### Silent (no R)
+
+Nothing changes when there is no `last`, when `last` is on the ground, or
+when `silence = now - lastSeenAt` is `ESTIMATE_AFTER_S` or less. Otherwise
+the first that applies:
+
+| State | When |
+|---|---|
+| `probably_landed` | D known; `last` within `PROBABLY_LANDED_NM` of D; `last.gs` present and below `PROBABLY_LANDED_GS_KT`; `last.vrate <= APPROACH_DESCENT_FPM`, or `approach` has been reached; and `silence >= PROBABLY_LANDED_AFTER_S`. Unless `landed` was already reached, `landedAt = lastSeenAt + PROBABLY_LANDED_AFTER_S` and `landed` is reached with `certain` false |
+| `estimated` | D known: `silence <= eta(last) + LOST_AFTER_S` (an `eta` that cannot be worked out counts as 0). D unknown: `silence <= LOST_AFTER_S` |
+| `lost` | otherwise |
+
+No altitude is used: a record's altitude is barometric and the airports have
+no elevation here, so at a high airport such a test could never pass.
+
+**What `now` is where aircraft are asked for, not heard.** A phone asks; it
+does not hear every second. There a silent frame is run for a watch with
+`now` set to the time of the newest answer that looked for the flight and did
+not hold it: one that covered where the flight should be, or one that was
+asked on that flight's behalf and came back whole. When nothing is going to
+look for it, or no answer has held it for 720 s (twice the slowest pace a
+flight in the air is asked about), `now` is the clock: a flight last heard
+long ago is then an estimate, and is looked for where it should be, not
+where it was. On a radar `now` is the clock.
+
+`matched.lastSeenAt` is the time of the last position heard, never of an
 estimate.
 
 ## 5. Estimates
 
-After `ESTIMATE_AFTER_S` of silence the position is an estimate:
+**`eta(P, gs, D)`**, in seconds from a position: nothing without D, without
+a speed, or below `ESTIMATE_MIN_GS_KT`. With `L = distance(P, D)`:
 
-- it starts from the last position, speed over the ground and track heard;
-- it moves at that speed, its heading bending toward the destination, and
-  never passes the destination;
-- the time to arrival is the distance left divided by the speed over the
-  ground;
-- the projected path runs from the estimate to the destination. It is
-  dropped when the aircraft was last heard heading more than
-  `TURNED_AWAY_DEG` off the bearing to the destination for `TURNED_AWAY_S`:
-  it is going somewhere else.
+```
+round((max(0, L - ETA_SLOW_NM) / gs
+       + (min(L, ETA_SLOW_NM) - min(L, ETA_FINAL_NM)) / min(gs, ETA_SLOW_KT)
+       + min(L, ETA_FINAL_NM) / min(gs, ETA_FINAL_KT)) * 3600)
+```
+
+**`covered(L, gs, dt)`**: the distance flown in `dt` seconds with `L` to go,
+by the same three bands in the same order: at `gs` until `ETA_SLOW_NM` is
+left, then at `min(gs, ETA_SLOW_KT)` until `ETA_FINAL_NM` is left, then at
+`min(gs, ETA_FINAL_KT)`; never more than `L`. So the estimate reaches the
+destination when the time runs out.
+
+**`estimate(last, D, now)`**, with `dt = now - last.at`:
+
+- with no track, no speed, or a speed below `ESTIMATE_MIN_GS_KT`: the last
+  position;
+- with no destination, or turned away: carried along `last.track` by
+  `gs * min(dt, ESTIMATE_NO_DEST_MAX_S) / 3600`;
+- otherwise `d = covered(distance(last, D), gs, dt)`, laid out in two parts:
+  along `last.track` for `d1 = min(d, gs * ESTIMATE_BEND_S / 3600)` to P1,
+  then from P1 along the great circle toward D for
+  `min(d - d1, distance(P1, D))`. It never passes D.
+
+A frame gives:
+
+- `estimate`: when the state is `estimated` or `lost`; nothing otherwise;
+- `etaS`: heard and airborne, `eta(R)`; `estimated` or `lost`,
+  `max(0, eta(last) - silence)`; nothing otherwise, and nothing where the
+  `eta` cannot be worked out;
+- the distance left, from the heard position or the estimate to D.
+
+**Turned away.** On each heard position, in the air or on the ground, more
+than `TURNED_AWAY_OUTSIDE_NM` from D (never when D is unknown): if its track is more than `TURNED_AWAY_DEG` off the bearing to D,
+`awaySince` is set to `R.at` if it is empty; otherwise (no track included) it
+is cleared. Nearer than that it is left as it is. The aircraft is turned away
+when `last.at - awaySince >= TURNED_AWAY_S`.
+
+**The projected path** runs from the heard or estimated position to D along
+the great circle. It is shown when D is known, `routeUnconfirmed` is not
+true, the state is `airborne`, `estimated` or `approach`, and the aircraft
+is not turned away.
 
 An estimate is always shown as one, never as a heard position.
 
 ## 6. Moments
 
-Each moment is raised at most once per watch. Its once-only key is made from
-the watch's `secret` and the moment, so a moment worked out on the phone and
-on the radar is one moment (#156).
+### Flight watches
 
-| Moment | When |
-|---|---|
-| `heard` | the radar's own antenna hears the matched aircraft (`source` is `antenna`) |
-| `near` | it is within the watch's distance of the watch's place: the radar, the phone, or the saved place. `NEAR_DEFAULT_NM` unless the watch says otherwise |
-| `took_off` | its first airborne position within `TOOK_OFF_NM` of the origin |
-| `approach` | within `APPROACH_NM` of the destination, descending faster than `APPROACH_DESCENT_FPM`, with a time to arrival |
-| `landed` | on the ground within `LANDED_NM` of the destination; or `probably_landed` when it was last heard within `PROBABLY_LANDED_NM` of it, below `PROBABLY_LANDED_ALT_FT` and `PROBABLY_LANDED_GS_KT`, and has been silent for `PROBABLY_LANDED_AFTER_S` |
+Each moment is reached at most once per watch, and recorded in
+`matched.fired` whether the watch wants it or not. A frame **raises** a
+moment only when it is reached in that frame, is in the watch's `moments`,
+and is to be told. The moments one frame reaches are recorded, and raised,
+in the order `took_off`, `heard`, `approach`, `landed`.
 
-Taxiing is shown as information and is never a moment.
+| Moment | Reached when | `at` |
+|---|---|---|
+| `took_off` | the first airborne position is heard (`airborneAt` was empty), and O is known. Within `TOOK_OFF_NM` of O it was seen. Farther out the time is worked out, `R.at - round(distance(O, R) / MATCH_CRUISE_KT * 3600)`, with `timeEstimated` true; it is always recorded, and told only when `now - at <= TOOK_OFF_LATE_S` | `R.at`, or the estimate |
+| `heard` | a heard position has `antenna` true | `R.at` |
+| `approach` | the state becomes `approach`; carries `etaS`, the `eta` of that position | `R.at` |
+| `landed` | the state becomes `landed` (`certain` true; `timeEstimated` as section 4) or `probably_landed` (`certain` false; `timeEstimated` true when over) | `landedAt` |
+
+Taxiing is never a moment. A `landed` after a `probably_landed` changes the
+state and raises nothing.
+
+### Aircraft watches: `near`, once a visit
+
+The place is the radar's position for `place.kind` `radar`, the phone's for
+`me`; with no position for it, and for the other kinds, nothing happens yet.
+
+- A labelled record with a position no older than `MATCH_STALE_S`, within
+  `place.nm` (or `NEAR_DEFAULT_NM`) of the place: if `nearAt` is empty or
+  `R.at - nearAt >= NEAR_REARM_S`, a new visit begins: `visit` goes up by one
+  (from 0 when empty), and `near` is reached with that `visit`. Then
+  `nearAt = R.at`, unless that is earlier than it was: `nearAt` never goes
+  back.
+- A watch made on an aircraft that is inside the distance at that moment
+  starts with `nearAt` set and `visit` 0: nothing is raised until it has been
+  away for `NEAR_REARM_S` and comes back.
+- Only the newest `fired` entry is kept.
+
+### The once-only key (#156): not pinned
+
+Proposed, and marked `"pinned": false` in the fixture until the privacy
+review (#150) has been read:
+
+`base64url(first 16 bytes of HMAC-SHA256(key: secret, message: M))` without
+padding (22 characters), with `M = "stratoscan-watch-moment-v1:" + moment`
+for a flight watch and `"stratoscan-watch-moment-v1:near:" + visit` for an
+aircraft watch. `probably_landed` uses `landed`.
+
+Before it is pinned, the review asks for two things: a counter in the message
+that goes up when a match is dropped or the flight is edited, so a second,
+true alert is not taken for a repeat; and the rule that a secret is 32 random
+bytes made on the phone for one watch and never copied to another.
 
 ## 7. Group matches
+
+No engine runs this yet.
 
 A group watch matches an aircraft whose `rare.group` is the watch's group,
 inside the group's distance (`nm` in the shared table) of the watch's place.
@@ -232,9 +572,9 @@ A flight watch ends at the first of these that applies:
 3. it was never matched: 00:00 UTC of `target.date` +
    `FLIGHT_UNMATCHED_KEEP_S`. That is the two days after its date the person
    was promised, the date itself, and half a day because the date has no
-   time zone. When the date is missing or unreadable (not `YYYY-MM-DD`, or
-   not a day in the calendar), 00:00 UTC of the day of `created` stands in
-   for it.
+   time zone. When the date is missing or unreadable (not `YYYY-MM-DD` in
+   the digits `0` to `9`, not a day in the calendar, or a year before
+   1970), 00:00 UTC of the day of `created` stands in for it.
 
 Aircraft, type and group watches never end on their own.
 
@@ -247,12 +587,247 @@ removes its secret.
 Matches, states, moments and refusals must be equal. A position may differ
 by `TOL_NM`, a time by `TOL_S`. Expiry times are exact.
 
+## 10. Where to look for a flight
+
+A phone can only ask the public network about an area. These rules say which
+areas, for a flight watch. Each area is an exact point and a reason; whoever
+asks rounds it as the relay requires.
+
+**The time a flight is looked for**, from first to last second:
+
+| Watch | From | To |
+|---|---|---|
+| a departure date, O and D known | `T0 - DEPART_SLACK_S - GROUND_EARLY_S` | `T0 + 86,400 + DEPART_LATE_S + SEARCH_AFTER_S` |
+| an arrival date, O and D known | `T0 - DEPART_SLACK_S - round(L / MATCH_CRUISE_KT * 3600) - GROUND_EARLY_S` | `T0 + 86,400 + DEPART_LATE_S` |
+| only D known | `dayStart - MATCH_BEFORE_S` | `dayStart + MATCH_AFTER_S + SEARCH_AFTER_S` |
+| no destination, no real date, or not a flight | never | |
+
+Outside that time, and for a watch that is `landed`, `probably_landed` or
+over, nothing is asked.
+
+**Asked again and again** (`waiting`), by the first row that fits:
+
+| The watch | Areas |
+|---|---|
+| no aircraft yet, or one the person chose that has not been heard | O (`origin`); nothing when O is unknown |
+| its aircraft last heard on the ground | where it was heard (`last`) when `elsewhere` is true or O is unknown. Otherwise O (`origin`), and when it was heard there more than `SEARCH_GROUND_AFTER_S` ago (`now - last.at`), O in turn with each area of the list that is asked once (below): O, D (`destination`), O, the first `route` point, O, the next, and so on, one each turn |
+| in the air (`airborne`, `approach`) | where it was last heard (`last`) |
+| `estimated` | the estimate (`estimate`) |
+| `lost` | the estimate, then the point `SEARCH_LOST_NM` on from it toward D (`ahead`, never past D), then the point `SEARCH_LOST_NM` back from it toward where it was last heard (`behind`, never past that place): one each turn. A lost flight's estimate has usually reached D, so `ahead` is then D itself and `behind` lies on the way it came. With no destination, or turned away, ahead and behind lie along `last.track`, `SEARCH_LOST_NM` each way; with no track either, the estimate alone |
+
+**Asked once** (`firstLook`), for a watch with no aircraft yet: D
+(`destination`), then `n = min(SEARCH_ROUTE_MAX, ceil(L / SEARCH_STEP_NM) - 1)`
+points (`route`) evenly spaced along the great circle from O to D, point `i`
+of `n` at `L * i / (n + 1)` from O, given from the middle outward: nearest the
+middle first, and of two equally near, the one nearer O. With O unknown, D
+alone.
+
+The destination and the route are asked once because a flight added while it
+is already in the air is at neither end.
+
+A flight matched at the gate whose take-off nobody heard is at neither end
+either, and a position on the ground never becomes an estimate. So once its
+aircraft has not been heard for `SEARCH_GROUND_AFTER_S`, the same areas take
+turns with the origin. Every other question is still the origin, where an
+aircraft that has only been quiet at its gate will be heard leaving. No
+more is asked for this: the pace is the same (section 11).
+
+## 11. How often the network is asked
+
+One budget for all of a phone's watches. Only flight watches are ever asked
+about. Every question is one area, asked with a reach of `BUDGET_REACH_NM`
+(the widest that fits one of the relay's shared discs) and for a copy no
+older than `BUDGET_MAX_AGE_S`.
+
+| Name | Value | For |
+|---|---|---|
+| `BUDGET_MAX_AGE_S` | 120 | the oldest copy asked for |
+| `BUDGET_REACH_NM` | 106 | how far round an area is asked: the widest that fits one of the relay's shared discs |
+| `BUDGET_FIRST_LOOK_EVERY_S` | 30 | between two questions of a first look |
+| `BUDGET_LOOK_AGAIN_S` | 600 | between two first looks of one watch |
+| `BUDGET_BUSY_MIN_S` | 300 | the shortest wait after the relay says no |
+| `BUDGET_QUOTA_MAX_S` | 3,600 | the longest wait when the allowance is used up |
+| `BUDGET_FIRST_LOOK_FREE_S` | 3,600 | the time over which the first-look questions that cost no token are counted |
+| `BUDGET_AGAIN_BUCKET` | 1 | tokens the bucket starts with when the budget is made again on a day it has already asked, with no time of its last question kept |
+| `BUDGET_RADAR_BUCKET` | 3 | tokens the bucket holds, with a paired radar |
+| `BUDGET_RADAR_REFILL_S` | 180 | one token comes back, with a paired radar |
+| `BUDGET_RADAR_DAY` | 120 | questions in a UTC day, with a paired radar |
+| `BUDGET_RADAR_WAITING_S` | 600 | pace: no aircraft yet, with a paired radar |
+| `BUDGET_RADAR_GROUND_S` | 180 | pace: its aircraft on the ground, with a paired radar |
+| `BUDGET_RADAR_AIRBORNE_S` | 180 | pace: in the air, with a paired radar |
+| `BUDGET_RADAR_ESTIMATED_S` | 300 | pace: estimated, with a paired radar |
+| `BUDGET_RADAR_LOST_S` | 600 | pace: lost, with a paired radar |
+| `BUDGET_RADAR_FIRST_LOOK` | 6 | first-look questions that cost no token in any `BUDGET_FIRST_LOOK_FREE_S`, for all watches together, with a paired radar |
+| `BUDGET_ALONE_BUCKET` | 2 | tokens the bucket holds, with no radar |
+| `BUDGET_ALONE_REFILL_S` | 360 | one token comes back, with no radar |
+| `BUDGET_ALONE_DAY` | 40 | questions in a UTC day, with no radar |
+| `BUDGET_ALONE_WAITING_S` | 900 | pace: no aircraft yet, with no radar |
+| `BUDGET_ALONE_GROUND_S` | 360 | pace: its aircraft on the ground, with no radar |
+| `BUDGET_ALONE_AIRBORNE_S` | 360 | pace: in the air, with no radar |
+| `BUDGET_ALONE_ESTIMATED_S` | 600 | pace: estimated, with no radar |
+| `BUDGET_ALONE_LOST_S` | 900 | pace: lost, with no radar |
+| `BUDGET_ALONE_FIRST_LOOK` | 4 | the same, with no radar |
+
+Below, `BUCKET`, `REFILL_S` and the rest stand for the `BUDGET_RADAR_...` number
+when the phone has a paired radar and the `BUDGET_ALONE_...` number when it
+has none.
+
+The budget is asked "what now?" at a time `now`, and answers with one
+question or none:
+
+1. **The day.** The count is for a UTC day, at first `floor(now / 86,400)`,
+   and starts again at 0 when `floor(now / 86,400)` is after it. The day
+   just before it is still its day: a clock set back a day and forward
+   again starts nothing again. A clock set back further takes the count
+   with it to its own day. The count, its day and `last`, the time of the
+   last question that counted toward it, are kept between launches: bare
+   numbers, with no flight and no place beside them.
+2. **The bucket** starts full (`BUCKET` tokens) and keeps a time `since`,
+   at first the time it was made. A budget made again with `last` kept
+   (the app was started again) starts as if the bucket had been empty at
+   `last`: one token for every whole `REFILL_S` in `now - last`, at most
+   `BUCKET`, with `since` at `last` moved on by those whole `REFILL_S`
+   (or `now` when it is full); and no free first-look question (rule 5)
+   until `BUDGET_FIRST_LOOK_FREE_S` after `last`. A `last` after `now` (the
+   clock was set back) gives no token, `since` at `now`, and no free
+   question until `BUDGET_FIRST_LOOK_FREE_S` after `now`. One made with a
+   count above 0 for its day and no `last` starts with
+   `BUDGET_AGAIN_BUCKET` tokens instead, or `BUCKET` if that is fewer, and
+   has no free first-look question until `BUDGET_FIRST_LOOK_FREE_S` after
+   it was made. So starting the app again brings no token, and no free
+   question, that a budget running all along would not have had. Each time
+   it is asked: a `since` after `now` becomes `now`; for every whole
+   `REFILL_S` in `now - since` a token comes back and `since` moves on by
+   `REFILL_S`; it never holds more than `BUCKET`, and whenever it is full
+   `since` becomes `now`.
+3. Nothing is asked before the end of a wait the relay asked for (below), or
+   once the day's count has reached `DAY`.
+4. **What is asked again and again.** A flight watch whose `waiting` list
+   (section 10) is not empty is due when it was never asked about, or its
+   last question was at least its pace ago: `WAITING_S` with no aircraft yet
+   or none heard, `GROUND_S` when its aircraft was last heard on the ground,
+   `ESTIMATED_S` and `LOST_S` in those states, `AIRBORNE_S` otherwise. Of
+   those due: a watch with an aircraft before one without; then the one asked
+   about longest ago (never is longest); then the first in the list. If there
+   is one and the bucket holds a token, it is asked: a token is taken, the
+   day's count goes up, and the area is the next of its list in turn.
+5. **What is asked once.** Otherwise, if no first-look question was asked in
+   the last `BUDGET_FIRST_LOOK_EVERY_S`: the first watch in the list with
+   first-look areas left (its `firstLook` list is taken the first time it is
+   not empty) is asked about its next one. It costs no token when fewer
+   than `FIRST_LOOK` first-look questions were free in the last
+   `BUDGET_FIRST_LOOK_FREE_S` (those asked at a time `t` with
+   `now - t < BUDGET_FIRST_LOOK_FREE_S`), counted for all watches together;
+   any other needs a token, and waits when there is none. Every one counts
+   toward the day.
+6. An area the app's own view already covers is marked as asked, at no cost,
+   and the next choice is made. For a watch that is due this needs no token:
+   its turn moves on to its next area and its pace starts again from `now`,
+   and the next watch that is due is looked at. A covered first-look area is
+   dropped from its list; it is not one of the free questions, does not count
+   toward the day, and does not start the `BUDGET_FIRST_LOOK_EVERY_S` wait.
+
+A watch's `firstLook` list is taken, and its time noted, the first time the
+budget is asked while that list is not empty and no wait or cap stops it.
+Its areas are asked only while the list is still not empty for the watch as
+it is now: once the flight has an aircraft, has ended, or its time is past,
+what is left of the list is kept and not asked.
+
+**"Look again"** runs a watch's first look once more: its list is taken
+afresh. Its questions are free only as far as rule 5 still allows; the rest
+need tokens. It is refused when the watch's present first look was taken
+less than `BUDGET_LOOK_AGAIN_S` ago, and allowed when it has none. Every
+question still counts toward the day.
+
+**A watch is forgotten** when it is removed, when its aircraft is dropped
+and when the flight is edited: when it was last asked about, whose turn is
+next and its first look all go, so it is due at once and its first look is
+taken again. The free questions do not come back with it: they are counted
+by the hour, not by the watch.
+
+**What an hour can hold.** So in any hour at most `3600 / REFILL_S`
+questions come from the bucket's refilling, `BUCKET` more from a full bucket
+and `FIRST_LOOK` free ones: 29 with a paired radar and 16 with none, however
+many flights are added, edited or looked for again, and however often the
+app is started again (rule 2). The day's cap holds over all of it.
+
+**A whole day, worked through.** The app asks these questions (the owner's
+answer to the privacy review's question 2, #150). `tests/test_app_watch_tracker.py`
+runs the app's tracker through one UTC day with the app on screen
+throughout, a tick every 10 s, nothing covered by the map's own view and no
+refusals, and checks that the day stops at `DAY` and no hour passes
+`3600 / REFILL_S + BUCKET + FIRST_LOOK`. Questions in each hour, until the
+cap:
+
+| Flights | Paired, waiting | Paired, in the air | No radar, waiting | No radar, in the air |
+|---|---|---|---|---|
+| 1 | 8, then 6 an hour; 120 in hour 20 | 20 an hour; 120 in hour 6 | 6, then 4 an hour; 40 in hour 10 | 10 an hour; 40 in hour 4 |
+| 3 | 24, then 18 an hour; 120 in hour 7 | 22, then 20 an hour; 120 in hour 6 | 15, 11, 10; 40 in hour 4 | 11, then 10 an hour; 40 in hour 4 |
+| 10 | 28, 26, 26, 22; 120 in hour 5 | 22, then 20 an hour; 120 in hour 6 | 15, 14, 11; 40 in hour 3 | 11, then 10 an hour; 40 in hour 4 |
+
+"Waiting" is never found: asked at its origin at its pace, after its first
+look. "In the air" is found by the first question and asked about where it
+was last heard at its pace. However many flights there are, once the first
+looks are done no hour holds more than the bucket's refilling (20 an hour
+paired, 10 alone) and what the bucket held, and the day's cap ends it. Nothing here was measured on a phone or
+the live relay.
+
+**The relay says no.** "Busy": nothing is asked for
+`max(BUDGET_BUSY_MIN_S, Retry-After)`. "The allowance is used up": nothing is
+asked for its `Retry-After`, at least `BUDGET_BUSY_MIN_S` and at most
+`BUDGET_QUOTA_MAX_S` (that long when it names no time). A `Retry-After` below
+0 names no time. A wait is never made shorter by a later no.
+
+## 12. Reading a flight number
+
+What a person typed, with spaces and dashes removed and in upper case:
+
+1. Three letters and then a digit: a **callsign**, when what follows the
+   letters, with its leading zeros dropped as section 3 does (all zeros is
+   `0`; `00A` is `0A`), is one to four
+   digits, one to three digits and a letter, or one or two digits and two
+   letters. The callsign is the letters and that number. Any other text that
+   begins so is **invalid**.
+2. Otherwise an airline's two-character code (two letters, a letter and a
+   digit, or a digit and a letter), any zeros, then one to four digits and
+   perhaps one letter: `XX 123` is code `XX`, number `123`. With a table from
+   such codes to the three letters callsigns begin with, the answer is one
+   callsign for each airline with that code (**airline**), or
+   **unknown airline** when the table has none.
+3. Anything else is **invalid**.
+
+To show a number: three letters and then a digit get a space after the
+letters; otherwise an airline code and then a digit get a space after the
+code; anything else is shown as it stands.
+
+**A scheduled airline's flight** is a callsign whose normal form is three
+letters from the app's list of scheduled airlines and a number of the shapes
+in rule 1. Only such a flight is ever asked about on the network, by route or
+by area: any other is found only in what the map already shows. A person
+could otherwise have a private aircraft with a company callsign looked for
+across the country.
+
+## 13. A flight's trail
+
+Flight watches only. A heard position is kept when it is `TRAIL_MIN_S` or
+more after the last one kept (the first always is). When that takes the
+count past `TRAIL_MAX_POINTS`, the older half (the first `count / 2` points,
+rounded down) is thinned to every other point, its first kept. A gap longer
+than `TRAIL_GAP_S` between two kept points is drawn dashed. The file is
+`{"v":1,"points":[[lat,lon,altFt,at],...]}`, positions to four decimals, the
+altitude in whole feet, a missing altitude as `null`.
+
+The projected path (section 5) is drawn through points every 20 nm along the
+great circle, both ends included.
+
 ## The fixtures
 
 All three use placeholders only: hexes `a000xx` (civil), `ae00xx` (inside the
-US military address block) and `a0f0xx` (the hidden-list sample), flight
-`DAL123`, tail `N12345`, unit `stratoscan-000000`, and RDU airport
-(35.8776, -78.7875).
+US military address block) and `a0f0xx` (the hidden-list sample), flights
+`DAL123` and `XXX123` (typed `XX 123`), tail `N12345`, unit
+`stratoscan-000000`, RDU airport (35.8776, -78.7875), and made-up places:
+`QQA` (33.5, -84.5), `QQB`, `QQG` (about 2,700 nm from RDU) and `QQF` (about
+3,300 nm).
 
 ### `tests/fixtures/watch-rules.json`
 
@@ -262,7 +837,58 @@ US military address block) and `a0f0xx` (the hidden-list sample), flight
 | `airports` | code to `[lat, lon]` |
 | `expiry` | `{name, watch, now, expect: {expiresAt, expired}}`. `watch` is a whole record; `expiresAt` is a number or `null`, by section 8; `expired` is `expiresAt` is not `null` and `now >= expiresAt` |
 | `refuse` | `{name, target, aircraft, expect}`. `target` is a record's `target`; `aircraft` is a core-feed record or `null`; `expect` is `"hidden"`, `"private_category"`, `"unknown_group"` or `null` (allowed), by section 2 |
-| `cases` | empty until the engines are built. Each will be `{name, watch, radar, place, frames: [{now, aircraft: [...]}], expect: {match, state, estimate: {lat, lon}, etaS, moments: [{moment, at}]}}` |
+| `cases` | sections 3 to 6: `{name, watch, places: {radar, me}, frames: [{now, aircraft: [...], expect}]}`. Each frame starts from the watch the frame before left; an empty `aircraft` list is silence. `expect` is checked after its frame, and a key left out is not checked |
+| `search` | section 10: `{name, watch, now, expect: {window, waiting, firstLook}}`. `window` is `[first, last]` or `null`; an area is `[lat, lon, why]` |
+| `budget` | section 11: `{name, radar, watches, start, tickS, hours, used, refusals, covered, lookAgain, forget, expect}`. The budget is made at `start` for that day with a count of `used` (0 when left out, and then with a full bucket), then asked "what now?" at `start`, `start + tickS`, ... for `hours` hours, with the same watches each time. A refusal `{at, why, retryAfterS}` is given to it before the first question at or after `at`; so is a "look again" `{at, watch}` (`watch` counts the case's watches from 0), and so is a watch being forgotten, `forget`: `{at, watch}`. `covered` lists the reasons (`origin`, `route`, ...) of the areas the app's own view is taken to cover throughout. `expect`: `asks` (questions in all), `firstLook` (of them, asked once), `perHourMax` (the most in any one of the run's whole hours), `dayCap`, and where given `sequence` (the run's first questions, each as `"watch:reason"`, in order) and `lookAgain` (whether each was allowed) |
+| `keys` | section 6, `"pinned": false`: `{secret, moment, visit, expect}` |
+| `numbers` | section 12: a made-up `table`, and `{typed, expect, display}`; `expect.kind` is `callsign`, `airline`, `unknown_airline` or `invalid` |
+| `scheduled` | section 12: made-up `airlines`, and `{callsign, expect}` |
+
+What a frame's `expect` may hold:
+
+| Key | Holds |
+|---|---|
+| `found` | `none`, `match` or `doubtful`; with `doubtful`, `doubt` and `among` (the addresses) |
+| `hex` | `matched.hex` after the frame, or `null` |
+| `state` | the state after the frame (`waiting` when the watch has none) |
+| `estimate` | `[lat, lon]`, or `null` for none |
+| `etaS` | seconds, or `null` for none |
+| `pathShown` | whether the projected path is shown |
+| `remove` | an aircraft watch that can no longer be watched |
+| `raised` | the moments this frame raised, whole, in order; not a running list |
+| `reached` | the moments in `matched.fired` after the frame, in order |
+| `matched` | keys of `matched` after the frame; `null` means the key is not there |
+
+A person's choice is never a frame: it is another case, whose watch starts
+with `matched.hex` and `confirmed`, or `rejected`, already set.
+
+The expected places and times were worked out from the formulas on this page
+before either engine was written. Cases 38 to 42, the two `lost` searches
+with the estimate at the destination, the budget cases from "one waiting and
+one in the air, both due" to the three with the allowance used up, and four
+of the numbers were added when the two engines were first run against each
+other: each is a place where they had read this page differently. The page
+was made to say one thing, and the case was worked out from it the same way.
+
+Cases 43 to 49, the searches for a flight last heard on the ground long ago,
+the budget cases after those above and the numbers with other digits and
+spaces were added after a review of both engines. Some hold rules the review added (flying as another flight, one
+record for an address, the ground search, the free questions by the hour,
+which characters count). The others hold lines that both engines already
+kept and no case would have missed: that a landed or finished flight never
+changes, the two hours a waiting aircraft may be early, an old report for an
+aircraft watch, and what is kept when a match is dropped. Their numbers come
+from the same reference calculation, never from an engine.
+
+No case marks an aircraft as hidden and gives it a registration, in its
+records, in the callsign it shows or in the watch: a hidden aircraft is
+never named, here either.
+
+What the fixture cannot hold without odd text among its placeholders, each
+engine's own test holds against the other: one normal form for callsigns
+with other digits, other spaces and joined marks, that none of them is a
+scheduled airline's flight, that a date in other digits or before 1970 is
+unreadable, and that an address in capital letters is the same address.
 
 ### `tests/fixtures/notable-cases.json`
 

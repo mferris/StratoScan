@@ -257,13 +257,83 @@ if None in (cases_doc, hidden_doc, rules_doc):
     print("%d FAILED" % fails)
     sys.exit(1)
 
+# The watch rules' cases fly made-up routes between RDU and four made-up
+# places, so they hold positions along those routes. Only there: a number
+# that could be a place anywhere else in that file has to be RDU's or one of
+# the four, by value.
+AIRPORTS = {"RDU": [35.8776, -78.7875], "QQA": [33.5, -84.5], "QQB": [35.0, -81.0], "QQG": [22.0, -134.5], "QQF": [19.5, -139.0]}
+ALONG_A_ROUTE = [
+    r"cases\.\[\]\.frames\.\[\]\.aircraft\.\[\]\.(lat|lon|track)",
+    r"cases\.\[\]\.frames\.\[\]\.expect\.estimate\.\[\]",
+    r"(cases|search|budget)\.\[\](\.watches\.\[\])?(\.watch)?\.matched\.last\.(lat|lon|track)",
+    r"cases\.\[\]\.frames\.\[\]\.expect\.matched\.last\.(lat|lon|track)",
+    r"search\.\[\]\.expect\.(waiting|firstLook)\.\[\]\.\[\]",
+    r"constants\.(EARTH_NM|TOL_NM)",
+]
+
+
+def paths(v, at=()):
+    """Every value inside a JSON value, with where it is."""
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield from paths(x, at + (k,))
+    elif isinstance(v, list):
+        for x in v:
+            yield from paths(x, at + ("[]",))
+    else:
+        yield ".".join(at), v
+
+
+def strange_places(doc):
+    """What in watch-rules.json could be a real place: a number that is not RDU's, away from a made-up route."""
+    out = []
+    for at, x in paths(doc):
+        if isinstance(x, float) and x not in RDU and not any(re.fullmatch(p, at) for p in ALONG_A_ROUTE):
+            out.append((at, x))
+    return out
+
+
+def ends(v):
+    """Every originPos and destinationPos in a JSON value."""
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if k in ("originPos", "destinationPos"):
+                yield x
+            else:
+                yield from ends(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from ends(x)
+
+
 for name, doc in (("notable-cases.json", cases_doc), ("hidden-sample.json", hidden_doc), ("watch-rules.json", rules_doc)):
-    check(not strange(doc), "%s holds only placeholder addresses and RDU: %s" % (name, strange(doc)[:5]))
+    if name == "watch-rules.json":
+        odd = [x for x in strange(doc) if not isinstance(x, float)]
+        pinned = {k: v for k, v in doc.items() if k != "airports"}
+        for pos in ends(pinned):
+            if pos is not None and pos not in AIRPORTS.values():
+                odd.append(pos)
+        odd += [x for x in strange_places(pinned) if not x[0].endswith(("originPos.[]", "destinationPos.[]"))]
+        check(doc.get("airports") == AIRPORTS, "watch-rules.json: its airports are RDU and four made-up places, by value")
+        check(all(c["places"].get(k) in (None, AIRPORTS["RDU"]) for c in doc["cases"] for k in ("radar", "me"))
+              and all(set(c["places"]) == {"radar", "me"} for c in doc["cases"]),
+              "watch-rules.json: every case's radar and phone are at RDU or nowhere")
+    else:
+        odd = strange(doc)
+    check(not odd, "%s holds only placeholder addresses, RDU, and for the watch rules places along made-up routes: %s" % (name, odd[:5]))
     check("about" in doc or name == "hidden-sample.json", "%s says how its fields are worked out" % name)
+# the bounded exemption itself: a place pasted in anywhere else is caught
+probe = {"cases": [{"places": {"radar": [40.5, -74.25], "me": None}, "frames": [{"aircraft": [{"lat": 40.5, "lon": -74.25}]}],
+                    "watch": {"matched": {"originPos": [40.5, -74.25]}}}], "note": 40.5}
+check([at for at, _ in strange_places(probe)] == ["cases.[].places.radar.[]", "cases.[].places.radar.[]",
+                                                  "cases.[].watch.matched.originPos.[]", "cases.[].watch.matched.originPos.[]", "note"]
+      and [list(x) for x in ends(probe)] == [[40.5, -74.25]],
+      "a number that could be a place is let through only along a case's made-up route")
 everything = "".join((FIX / n).read_text(encoding="utf-8") for n in ("notable-cases.json", "hidden-sample.json", "watch-rules.json"))
 check(set(re.findall(r"\bN[0-9]{1,5}[A-Z]{0,2}\b", everything)) <= {"N12345"}, "the only tail is N12345")
-check(set(re.findall(r'"(?:number|callsign|flight)": "([^"]*)"', everything)) == {"DAL123", "N12345"},
-      "the only flight is DAL123, the only other callsign the tail's")
+check(all(re.fullmatch(r"DAL123|N12345|(XX|XXX|QQQ|YYY)[0-9A-Z]* ?|[0-9]{1,4}[A-Z]?|", f, re.I)
+          for f in re.findall(r'"(?:number|callsign|flight)": "([^"]*)"', everything)),
+      "the only flights are DAL123 and the made-up XX, XXX, QQQ and YYY ones; the only other callsign is the tail's")
 check(set(re.findall(r"stratoscan-[0-9a-z]+", everything)) <= {"stratoscan-000000"}, "the only unit is stratoscan-000000")
 
 # ---- notable-cases.json ---------------------------------------------------------
@@ -463,10 +533,12 @@ check({8, 4, 12, 0} <= set(sample["expect"].values()), "the sample has LADD, PIA
 # ---- watch-rules.json -----------------------------------------------------------
 
 K = rules_doc["constants"]
-check(rules_doc["v"] == 1 and rules_doc["cases"] == [] and rules_doc["airports"] == {"RDU": [35.8776, -78.7875]},
-      "watch-rules.json: version 1, RDU, and no engine cases yet")
-check(K == {"HIDDEN_MASK": 12, "FLIGHT_LANDED_KEEP_S": 86400, "FLIGHT_LOST_KEEP_S": 172800,
-            "FLIGHT_UNMATCHED_KEEP_S": 302400} and K["HIDDEN_MASK"] == G["hiddenMask"],
+check(rules_doc["v"] == 1 and len(rules_doc["cases"]) >= 40 and rules_doc["airports"]["RDU"] == [35.8776, -78.7875]
+      and set(rules_doc["airports"]) == {"RDU", "QQA", "QQB", "QQG", "QQF"},
+      "watch-rules.json: version 1, RDU and four made-up places, and the engines' cases")
+check({k: K.get(k) for k in ("HIDDEN_MASK", "FLIGHT_LANDED_KEEP_S", "FLIGHT_LOST_KEEP_S", "FLIGHT_UNMATCHED_KEEP_S")}
+      == {"HIDDEN_MASK": 12, "FLIGHT_LANDED_KEEP_S": 86400, "FLIGHT_LOST_KEEP_S": 172800,
+          "FLIGHT_UNMATCHED_KEEP_S": 302400} and K["HIDDEN_MASK"] == G["hiddenMask"],
       "its constants: the hidden mask is the table's; a day, two days, three and a half days")
 
 MOMENTS = ["took_off", "heard", "near", "approach", "landed"]

@@ -154,7 +154,7 @@ check("if isEstimate(p) {" in body(radar, "private func drawBlip(") and "dash: [
 check('let last = isEstimate(p) ? "LAST " : ""' in body(radar, "private func labelContent("),
       "and its height and speed are labelled as its last report's")
 check("viewModel.followSearching && p.hex == viewModel.followHex" in body(radar, "private func isEstimate("),
-      "only the followed one while it is looked for")
+      "the followed one while it is looked for, and a watched one whose place is an estimate")
 
 # ---- given up in the end -------------------------------------------------------------------
 check((secs("followQuietS"), secs("followSearchMaxS"), secs("followMaxS")) == (90, 1800, 7200),
@@ -264,6 +264,8 @@ final class M {
     var followFix: FollowedFix?
     var followSearching = true
     var followCentred = true
+    /// No watched flight here (#170): the estimate is the last track carried on.
+    var followMark: (estimated: Bool, position: [Double]?)? { nil }
     var rangeNm = 5.0
     var clock = Date()
     static let followMaxS: TimeInterval = %(maxs)r

@@ -309,6 +309,20 @@ enum AirportTable {
             .prefix(limit).map(\.0.airport)
     }
 
+    /// The airport with this code, IATA or ICAO, in either case (#162).
+    static func byCode(_ code: String) -> Airport? {
+        let c = code.trimmingCharacters(in: .whitespaces).uppercased()
+        guard c.count == 3 || c.count == 4 else { return nil }
+        return codes[c]
+    }
+    private static let codes: [String: Airport] = {
+        var found: [String: Airport] = [:]
+        // an IATA code wins over another airport's ICAO code that reads the same
+        for a in all where !a.icao.isEmpty && found[a.icao] == nil { found[a.icao] = a }
+        for a in all where !a.iata.isEmpty { found[a.iata] = a }
+        return found
+    }()
+
     /// The airport nearest `c`, no further than `nm`.
     static func nearest(_ c: Coordinate, within nm: Double) -> Airport? {
         all.lazy.map { ($0, Geo.haversineBearingRange(lat1: c.lat, lon1: c.lon, lat2: $0.coordinate.lat, lon2: $0.coordinate.lon).range) }

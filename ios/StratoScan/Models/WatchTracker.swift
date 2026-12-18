@@ -1,0 +1,1529 @@
+import Foundation
+import Combine
+import CryptoKit
+import UserNotifications
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Keeps the watched flights and aircraft up to date while the app is on
+/// screen (#164, #166, #171, #179): after every poll it puts what the app
+/// already has to the rules (WatchMatch), saves what changed, keeps each
+/// flight's trail, writes what the map draws, and raises a banner when a
+/// moment is reached. Nothing here runs with the app closed, and no system
+/// notification is raised.
+///
+/// It reads no clock of its own: `tick` is given the time, and anything
+/// that happens between ticks asks `clock`. Nothing about a flight, an
+/// aircraft or a note is ever logged.
+@MainActor
+final class WatchTracker: ObservableObject {
+    // Four switches, as the owner answered their questions (#150): the
+    // first three on, the timed landing notice off.
+    /// Ask the relay for the route of a flight that is not on screen.
+    static let routeLookupForAbsentFlights = true
+    /// Ask the network about areas, to find a flight that is not on screen.
+    static let asksNetwork = true
+    /// Offer "Keep an eye on this" for an aircraft the radar has identified.
+    static let tailWatches = true
+    /// One notification at the time a flight should land.
+    static let timedLandingNotice = false
+
+    /// The three-letter codes of the scheduled airlines the app knows, and
+    /// their two-character codes. Only these flights are ever asked about
+    /// on the network (WatchFlightNumber.isScheduledAirline).
+    static let airlines = WatchAirlines.scheduled(Array(AirlineTable.byICAO.keys))
+    static let iataToIcao = WatchAirlines.iataToIcao(AirlineTable.byICAO.map { (icao: $0.key, iata: $0.value.iata) })
+
+    /// What a banner is about. The screens put it into words.
+    struct Banner: Identifiable, Equatable {
+        enum Kind: Equatable {
+            /// A moment was reached.
+            case moment(Watch.Fired)
+            /// A watched aircraft the antenna hears is on the map, outside
+            /// its near distance. Quiet, and never recorded.
+            case onTheMap
+        }
+        /// The moment's once-only key, bare; for `onTheMap`, the watch's id
+        /// and ":map".
+        let id: String
+        var watch: UUID
+        var kind: Kind
+        var hex: String?
+        /// The flight as typed, spaced; else the tail; else the address.
+        var name: String
+        /// The codes of where it flies from and to, when known.
+        var origin: String?
+        var destination: String?
+        /// Heard: how far from the radar. Near: how far from the place.
+        var nm: Double?
+        /// Near: the radar or the phone.
+        var place: Watch.Place.Kind?
+        /// Landed: the flight was over before the app was opened.
+        var over = false
+        /// Approach: the antenna hears it and the destination is within
+        /// 30 nm of the radar.
+        var heardNearRadar = false
+    }
+
+    /// Why a flight's row says what it says, where the watch itself does
+    /// not tell.
+    enum Status: Equatable {
+        /// Not looked for yet; from this time on.
+        case beforeWindow(Int)
+        case noRoute
+        case looking
+        /// The person is asked which aircraft it is (`doubts`).
+        case doubtful(WatchMatch.Doubt)
+        case found
+        /// Its time is over and it was never found.
+        case notFound
+        /// The public network is switched off.
+        case networkOff
+        /// Asking is switched off, or the day's cap is used.
+        case notAsking
+        /// The shared network's allowance is used up for now.
+        case allowanceUsed
+        /// The relay is busy or cannot be reached.
+        case unreachable
+        /// Not a scheduled airline's flight: found only on the map.
+        case airlineOnly
+    }
+
+    /// What is known of a callsign's route, for the add screen.
+    enum RouteAnswer {
+        /// Routes are not asked for (the switch, the network, or not a
+        /// scheduled airline's flight).
+        case off
+        case asking
+        case noRoute
+        /// Nothing came back in time.
+        case noAnswer
+        case stops([FeedRouteStop])
+    }
+
+    /// What an aircraft's details may offer for watching it by tail.
+    enum TailOffer: Equatable {
+        /// Nothing is shown (the switch is off, or the aircraft is hidden).
+        case none
+        /// "Keep an eye on this".
+        case watch
+        /// "Stop keeping an eye on this": the watch to remove.
+        case stop(UUID)
+        /// Only aircraft the radar has identified can be watched for now.
+        case notIdentified
+        /// "This aircraft can't be watched."
+        case refused
+    }
+
+    /// The moment now showing.
+    @Published private(set) var banner: Banner?
+    /// The aircraft to pick from, for each flight the rules are unsure of.
+    @Published private(set) var doubts: [UUID: [WatchAircraft]] = [:]
+    @Published private(set) var status: [UUID: Status] = [:]
+    /// An aircraft was removed from the list because it can no longer be
+    /// watched: said once.
+    @Published private(set) var removedNote = false
+    /// The watch whose page the list is to open on, when a banner's tap
+    /// could not show its flight on the map (it is over, or cannot be
+    /// followed). The list takes it and clears it.
+    @Published var pageAsked: UUID?
+
+    // ---- its numbers ------------------------------------------------------------
+
+    /// A position alone is saved this often; a state, an aircraft, a moment
+    /// or a route at once.
+    static let saveEveryS = 60
+    /// A trail's file is written this often, and when the app leaves the front.
+    static let trailWriteEveryS = 60
+    /// How long the add screen waits for a route before it says so (5.3).
+    static let routeAnswerWaitS = 15
+    /// A flight with no route is asked about again at most this often, and
+    /// this many times in a day (the #150 review, F2).
+    static let routeRetryEveryS = 3_600
+    static let routeRetriesADay = 6
+    /// "On approach, picked up by your radar": the destination is this near
+    /// the radar.
+    static let approachNearRadarNm = 30.0
+    /// A flight heard this lately in what the app already has is not asked
+    /// about.
+    static let heardForFreeS = 60
+    /// A flight in the air that no answer has held for this long is silent
+    /// by the clock, whatever is still asking about it: twice the slowest
+    /// pace a flight in the air is asked about. Where it was last heard
+    /// says little by then; it is looked for where it should be.
+    static let silentAfterS = 2 * WatchBudget.budgetAloneAirborneS
+    /// Flights that are over are dropped from the list this often while the
+    /// app stays on screen (the list itself drops them only when it is read).
+    static let pruneEveryS = 3_600
+    /// The preferences' three keys: the UTC day, how many questions were
+    /// asked on it, and when the last one was. Bare numbers, with nothing of
+    /// a flight beside them.
+    static let asksDayKey = "stratoscan.watchAsks.day"
+    static let asksUsedKey = "stratoscan.watchAsks.used"
+    static let asksLastKey = "stratoscan.watchAsks.last"
+    /// The tracker's own small file beside the watches: which watch was
+    /// being followed, and when each flight's route was last asked for. No
+    /// position and no address; out of backups with the folder.
+    static let stateName = "tracker.json"
+    static let trailsName = "trails"
+
+    private weak var list: WatchList?
+    private weak var model: RadarViewModel?
+    private let directory: URL
+    private let defaults: UserDefaults
+    /// The time, in Unix seconds, for what happens between ticks.
+    private let clock: () -> Int
+    /// The table of groups and private categories.
+    var groups: NotableGroups = .shared
+
+    /// Each watch as the rules last left it: newer than the saved list by
+    /// up to a minute of positions.
+    private var live: [UUID: Watch] = [:]
+    /// The list's own copy of each, as last read: one that differs was
+    /// changed by somebody else, and is taken as it is.
+    private var seen: [UUID: Watch] = [:]
+    private var order: [UUID] = []
+    private var dirty: Set<UUID> = []
+    private var savedAt = 0
+    private var prunedAt = 0
+    private var doubtWhy: [UUID: WatchMatch.Doubt] = [:]
+    /// What the app's own answers held at the last tick.
+    private var sky = Sky()
+    /// Watches whose aircraft is in what the app already has, lately.
+    private var inSky: Set<UUID> = []
+    private var queue: [Banner] = []
+    /// When "is on the map" was last said for a watch. Memory only.
+    private var mapSaidAt: [UUID: Int] = [:]
+    /// Whether an aircraft watch's aircraft was on the map at the last tick.
+    private var wasOnMap: Set<UUID> = []
+
+    private var trails: [UUID: [WatchTrail.Point]] = [:]
+    private var trailDirty: Set<UUID> = []
+    private var trailWrittenAt = 0
+    private var swept: Set<UUID>?
+
+    private var budget: WatchBudget
+    private var keptCount: (day: Int, used: Int, last: Int?)?
+    /// The one question on its way. A test may wait for it.
+    private(set) var asking: Task<Void, Never>?
+    /// The last question got no answer at all.
+    private var unreachable = false
+
+    /// When each callsign's route was asked for from the add screen.
+    private var routeAsked: [String: Int] = [:]
+    /// Callsigns whose answer the add screen is waiting to hear of.
+    private var routeWaiting: Set<String> = []
+
+    private struct Kept: Codable, Equatable {
+        var v = 1
+        var follow: UUID?
+        var routeAsks: [String: [Int]] = [:]
+        /// Flights saved after the person turned the looked-up route down
+        /// and chose no airports: no route is taken or asked for them.
+        var noRoute: [String]? = nil
+    }
+    private var kept = Kept()
+    private var bag: Set<AnyCancellable> = []
+
+    init(directory: URL = WatchFile.defaultDirectory(), defaults: UserDefaults = .standard,
+         clock: @escaping () -> Int = { WatchList.now() }) {
+        self.directory = directory
+        self.defaults = defaults
+        self.clock = clock
+        budget = WatchBudget(radar: false, now: clock(), day: defaults.object(forKey: Self.asksDayKey) as? Int,
+                             used: defaults.object(forKey: Self.asksUsedKey) as? Int ?? 0,
+                             last: defaults.object(forKey: Self.asksLastKey) as? Int)
+    }
+
+    /// Once, from WatchesHost.
+    func attach(list: WatchList, model: RadarViewModel) {
+        guard self.list == nil else { return }
+        self.list = list
+        self.model = model
+        let now = clock()
+        prunedAt = now
+        budget = WatchBudget(radar: model.hasRadar, now: now, day: budget.day, used: budget.used, last: budget.last)
+        if let data = try? Data(contentsOf: stateURL), let k = try? JSONDecoder().decode(Kept.self, from: data), k.v == 1 {
+            kept = k
+        }
+        sync()
+        sweepTrails(Set(list.watches.map(\.id)))
+        // whenever the list changes: trails of flights no longer in it go
+        list.$watches.sink { [weak self] watches in self?.sweepTrails(Set(watches.map(\.id))) }.store(in: &bag)
+        model.onTick = { [weak self] in self?.tick() }
+        #if canImport(UIKit)
+        NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)
+            .sink { [weak self] _ in self?.leftFront() }.store(in: &bag)
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.cameToFront() }.store(in: &bag)
+        #endif
+        restoreFollow()
+        retryRoutes(now: now)
+        refresh(now: now)
+    }
+
+    // ---- each tick --------------------------------------------------------------
+
+    /// From the view model's `onTick`, after each poll.
+    func tick(now: Int = WatchList.now()) {
+        guard let model else { return }
+        // A flight that is over goes while the app stays on screen too.
+        if now - prunedAt >= Self.pruneEveryS {
+            prunedAt = now
+            list?.prune(now: now)
+        }
+        sync()
+        announceRoutes(now: now)
+        guard !order.isEmpty else {
+            if !model.watchMarks.isEmpty { model.watchMarks = [] }
+            keepFollowed(nil)
+            return
+        }
+        sky = look(model)
+        var urgent = fillRoutes(model)
+        var seenNow: Set<UUID> = []
+        for id in order {
+            guard let w = live[id] else { continue }
+            // Silent by the clock when something looked where it should be,
+            // when nothing is going to look, or when no answer has held it
+            // for a long while (the app was away, or the network could not
+            // be asked): then "in the air" would stand for ever.
+            if frame(w, in: sky, now: now, heard: &seenNow, missed: {
+                self.lookedAndMissed($0, at: $1, model: model) || !self.isLookedFor($0, now: now, model: model)
+                    || self.unheardLong($0, now: now)
+            }) { urgent = true }
+        }
+        inSky = seenNow
+        onTheMap(model, now: now)
+        save(now: now, urgent: urgent)
+        writeTrails(now: now)
+        refresh(now: now)
+        keepFollowed(order.first { id in live[id].flatMap(hex(of:)).map { $0 == model.followHex } ?? false })
+        askIfDue(now: now)
+    }
+
+    /// What the app's own answers hold of the aircraft the watches care
+    /// about: one record for an address, the newest.
+    private struct Sky {
+        var byHex: [String: WatchAircraft] = [:]
+        /// A callsign in normal form, and the addresses showing it.
+        var byCallsign: [String: [String]] = [:]
+        /// Addresses the radar's own feed holds.
+        var onRadar: Set<String> = []
+    }
+
+    /// An aircraft on screen, as the rules see it.
+    static func aircraft(_ p: PlaneState) -> WatchAircraft {
+        let ground = p.alt.isGround
+        // On the ground a position that has not changed is still where it
+        // is: when it was last in an answer. In the air: when it was there.
+        let heard = ground ? p.lastSeen : (p.fixAt ?? p.lastSeen)
+        var a = WatchAircraft(hex: p.hex.lowercased(), at: Int(heard.timeIntervalSince1970.rounded()),
+                              antenna: !p.isNetwork, labelled: p.fromFeed)
+        if !p.cs.isEmpty, p.cs.lowercased() != a.hex { a.flight = p.cs }
+        a.reg = p.reg
+        a.lat = p.lat
+        a.lon = p.lon
+        a.altFt = p.alt.feetValue
+        a.ground = ground
+        a.gs = p.speed
+        a.track = p.realHdg
+        a.vrate = p.vrate
+        a.dbFlags = p.dbFlags
+        a.group = p.rare?.group
+        a.isPrivate = p.rare?.isPrivate
+        a.category = p.notable?.category
+        return a
+    }
+
+    private func look(_ model: RadarViewModel) -> Sky {
+        var hexes: Set<String> = []
+        var callsigns: Set<String> = []
+        var letters: Set<String> = []
+        for id in order {
+            guard let w = live[id] else { continue }
+            switch w.target.kind {
+            case .flight:
+                // A flight that is over is still looked at for one thing:
+                // whether its aircraft has turned out hidden.
+                if isOver(w) {
+                    if let h = hex(of: w) { hexes.insert(h) }
+                    continue
+                }
+                hexes.formUnion(w.matched?.rejected ?? [])
+                if let h = hex(of: w) {
+                    hexes.insert(h)
+                } else if let cs = w.target.callsign, !cs.isEmpty {
+                    let normal = WatchMatch.normalCallsign(cs)
+                    callsigns.insert(normal)
+                    letters.insert(String(normal.prefix(3)))
+                }
+            case .aircraft:
+                if let h = w.target.hex, !h.isEmpty { hexes.insert(h.lowercased()) }
+            case .type, .group:
+                break
+            }
+        }
+        var sky = Sky()
+        guard !hexes.isEmpty || !callsigns.isEmpty else { return sky }
+        func take(_ p: PlaneState, radar: Bool) {
+            let hex = p.hex.lowercased()
+            var wanted = hexes.contains(hex)
+            if !wanted, !callsigns.isEmpty, letters.contains(String(p.cs.prefix(3)).uppercased()) {
+                wanted = callsigns.contains(WatchMatch.normalCallsign(p.cs))
+            }
+            guard wanted else { return }
+            if radar { sky.onRadar.insert(hex) }
+            var a = Self.aircraft(p)
+            if let b = sky.byHex[hex] {
+                // one record for an address: the newer position, with what
+                // either says of who it is and whether it is hidden
+                let newer = (a.lat != nil && a.lon != nil) && (b.lat == nil || b.lon == nil || a.at > b.at)
+                var best = newer ? a : b
+                let other = newer ? b : a
+                if WatchRules.isHidden(dbFlags: other.dbFlags) { best.dbFlags = other.dbFlags }
+                if other.labelled, !best.labelled {
+                    best.labelled = true
+                    best.group = other.group
+                    best.isPrivate = other.isPrivate
+                    best.category = other.category
+                }
+                if best.reg == nil { best.reg = other.reg }
+                a = best
+            }
+            sky.byHex[hex] = a
+        }
+        for p in model.planes.values { take(p, radar: true) }
+        for p in model.viewNetwork.values { take(p, radar: false) }
+        for p in model.nearMe.values { take(p, radar: false) }
+        for (hex, a) in sky.byHex {
+            if let flight = a.flight { sky.byCallsign[WatchMatch.normalCallsign(flight), default: []].append(hex) }
+        }
+        return sky
+    }
+
+    /// One frame for one watch against what one answer holds. `missed` says
+    /// whether the answer looked where the flight should be: only then is a
+    /// flight that is not in it taken as silent (4.4). True when something
+    /// that must be saved at once changed.
+    @discardableResult
+    private func frame(_ w: Watch, in sky: Sky, now: Int, heard: inout Set<UUID>,
+                       missed: (Watch, [Double]) -> Bool) -> Bool {
+        let places = WatchPlaces(radar: radarPlace, me: model.flatMap { $0.me }.map { [$0.lat, $0.lon] })
+        switch w.target.kind {
+        case .flight:
+            guard w.matched != nil else { return false }
+            if isOver(w) {
+                // Over, and its aircraft may no longer be watched: the rules
+                // take it back to the route alone, so nothing of it is kept.
+                guard let hex = hex(of: w), let r = sky.byHex[hex], WatchMatch.refused(w, r, groups: groups) else { return false }
+                return take(WatchMatch.step(w, aircraft: [r], places: places, groups: groups, now: now),
+                            was: w, records: [r], now: now)
+            }
+            let turnedDown = (w.matched?.rejected ?? []).compactMap { sky.byHex[$0] }
+            if let hex = hex(of: w) {
+                let last = w.matched?.last
+                if let r = sky.byHex[hex] {
+                    if now - r.at <= WatchMatch.matchStaleS { heard.insert(w.id) }
+                    let newer = r.lat != nil && r.lon != nil && (last.map { r.at > $0.at } ?? true)
+                    if newer || WatchMatch.refused(w, r, groups: groups) {
+                        return take(WatchMatch.step(w, aircraft: [r] + turnedDown, places: places, groups: groups, now: now),
+                                    was: w, records: [r], now: now)
+                    }
+                }
+                // Not in this answer. Silent only when the answer looked
+                // where it should be by now.
+                guard let last, !last.ground else { return false }
+                let place = WatchMatch.estimate(last: last, destination: w.matched?.destinationPos,
+                                                turnedAway: WatchMatch.turnedAway(w), now: now)
+                guard missed(w, place) else { return false }
+                return take(WatchMatch.step(w, aircraft: [], places: places, groups: groups, now: now),
+                            was: w, records: [], now: now)
+            }
+            guard let cs = w.target.callsign, !cs.isEmpty else { return false }
+            let showing = (sky.byCallsign[WatchMatch.normalCallsign(cs)] ?? []).compactMap { sky.byHex[$0] }
+                .sorted { $0.hex < $1.hex }
+            let records = showing + turnedDown.filter { r in !showing.contains { $0.hex == r.hex } }
+            if records.isEmpty {
+                // those it was unsure of are gone: nothing to pick from
+                if let offered = doubts[w.id], offered.allSatisfy({ now - $0.at > WatchMatch.matchStaleS }) { doubt(w.id, nil, nil) }
+                return false
+            }
+            let urgent = take(WatchMatch.step(w, aircraft: records, places: places, groups: groups, now: now),
+                              was: w, records: records, now: now)
+            // found in this answer: it is in hand, as any flight heard in it
+            if let found = live[w.id].flatMap(hex(of:)), let r = sky.byHex[found], now - r.at <= WatchMatch.matchStaleS {
+                heard.insert(w.id)
+            }
+            return urgent
+        case .aircraft:
+            guard let hex = w.target.hex?.lowercased(), let r = sky.byHex[hex] else { return false }
+            // Hidden by anybody's word: it goes, labelled or not.
+            if !r.labelled {
+                guard WatchRules.isHidden(dbFlags: r.dbFlags) else { return false }
+                remove(w.id)
+                return true
+            }
+            return take(WatchMatch.step(w, aircraft: [r], places: places, groups: groups, now: now),
+                        was: w, records: [r], now: now)
+        case .type, .group:
+            return false
+        }
+    }
+
+    /// What one frame worked out, put in place: the watch, its trail, the
+    /// aircraft to pick from and the banners. True when it must be saved now.
+    private func take(_ step: WatchMatch.Step, was: Watch, records: [WatchAircraft], now: Int) -> Bool {
+        let id = was.id
+        if step.remove {
+            remove(id)
+            return true
+        }
+        let new = step.watch
+        var urgent = false
+        if new != was {
+            live[id] = new
+            dirty.insert(id)
+            urgent = Self.withoutPosition(new) != Self.withoutPosition(was)
+        }
+        if new.target.kind == .flight {
+            let before = hex(of: was), after = hex(of: new)
+            if before != nil, after == nil {
+                // it turned out hidden or private: nothing of it is kept
+                dropped(id)
+            } else if let after {
+                if before == nil { seedTrail(id, hex: after) }
+                if let last = new.matched?.last, last != was.matched?.last { addToTrail(id, last) }
+            }
+            switch step.found {
+            case .doubtful(let hexes, let why) where after == nil:
+                doubt(id, hexes.compactMap { h in records.first { $0.hex == h } }, why)
+            case .match:
+                doubt(id, nil, nil)
+            default:
+                if after != nil { doubt(id, nil, nil) }
+            }
+        }
+        for fired in step.alerts { raise(banner(for: fired, of: new, record: records.first)) }
+        return urgent
+    }
+
+    /// A watch without what changes at every position: what is left is
+    /// saved as soon as it changes.
+    private static func withoutPosition(_ w: Watch) -> Watch {
+        var w = w
+        w.matched?.last = nil
+        w.matched?.lastSeenAt = nil
+        w.matched?.nearAt = nil
+        return w
+    }
+
+    /// Whether something the app is already doing looked where a flight
+    /// should be, and did not find it there.
+    private func lookedAndMissed(_ w: Watch, at place: [Double], model: RadarViewModel) -> Bool {
+        // the follow is looking for it where it should be
+        if let hex = hex(of: w), model.followHex == hex, model.followSearching { return true }
+        // inside the radar's own ring, which the radar answers for
+        if let radar = radarPlace, model.connected || model.isDemo,
+           WatchMatch.distanceNm(radar, place) <= model.ringNm { return true }
+        // under the view's own question, answered lately
+        return model.networkOn && !model.isDemo && !model.networkPaused
+            && model.viewCovers(Coordinate(lat: place[0], lon: place[1]), reach: 1)
+    }
+
+    /// Whether anything will ask the network about this flight: the
+    /// tracker's own questions, or the follow's.
+    private func isLookedFor(_ w: Watch, now: Int, model: RadarViewModel) -> Bool {
+        if let hex = hex(of: w), model.followHex == hex { return true }
+        return asks(model) && isScheduled(w) && !budget.capReached(now: now) && !WatchSearch.waiting(w, now: now).isEmpty
+    }
+
+    /// No answer has held this flight for so long that where it was last
+    /// heard is no place to keep asking about.
+    private func unheardLong(_ w: Watch, now: Int) -> Bool {
+        guard let heard = w.matched?.lastSeenAt ?? w.matched?.last?.at else { return false }
+        return now - heard > Self.silentAfterS
+    }
+
+    private var radarPlace: [Double]? {
+        guard let model, model.hasRadar || model.isDemo, let home = model.home else { return nil }
+        return [home.lat, home.lon]
+    }
+
+    private func hex(of w: Watch) -> String? {
+        guard let h = w.matched?.hex, !h.isEmpty else { return nil }
+        return h
+    }
+
+    /// A flight that will never be matched or followed again.
+    private func isOver(_ w: Watch) -> Bool {
+        w.matched?.state == .landed || w.matched?.over == true
+    }
+
+    // ---- the list ---------------------------------------------------------------
+
+    /// A watch as the rules last left it: newer than the saved list's copy
+    /// by up to a minute of positions.
+    func current(_ id: UUID) -> Watch? {
+        live[id] ?? list?.watches.first { $0.id == id }
+    }
+
+    /// Take in what the list holds: a watch that is gone is let go, and one
+    /// somebody else changed is taken as it now is.
+    private func sync() {
+        guard let list else { return }
+        let watches = list.watches
+        if watches.count != seen.count || !watches.allSatisfy({ seen[$0.id] != nil }) {
+            let ids = Set(watches.map(\.id))
+            for id in Array(seen.keys) where !ids.contains(id) { forget(id) }
+        }
+        for w in watches where seen[w.id] != w {
+            seen[w.id] = w
+            live[w.id] = w
+            dirty.remove(w.id)
+        }
+        let ids = watches.map(\.id)
+        if ids != order { order = ids }
+    }
+
+    private func save(now: Int, urgent: Bool) {
+        guard !dirty.isEmpty, let list, urgent || now - savedAt >= Self.saveEveryS else { return }
+        savedAt = now
+        guard list.update(all: dirty.compactMap { live[$0] }) else { return }
+        for w in list.watches where dirty.contains(w.id) {
+            seen[w.id] = w
+            live[w.id] = w
+        }
+        dirty = []
+    }
+
+    /// One watch changed by the person, saved now. False when it was not.
+    private func put(_ w: Watch, dbFlags: Int? = nil, rarePrivate: Bool? = nil, category: String? = nil,
+                     checked: Bool = false) -> Bool {
+        guard let list, list.update(w, dbFlags: dbFlags, rarePrivate: rarePrivate, category: category,
+                                    groups: checked ? groups : nil) else { return false }
+        if let saved = list.watches.first(where: { $0.id == w.id }) {
+            seen[w.id] = saved
+            live[w.id] = saved
+        }
+        dirty.remove(w.id)
+        return true
+    }
+
+    private func remove(_ id: UUID) {
+        list?.remove(id)
+        // gone from the list: said once. (A list that cannot be written
+        // keeps it, and it is tried again.)
+        if list?.watches.contains(where: { $0.id == id }) == false {
+            forget(id)
+            if !removedNote { removedNote = true }
+        }
+    }
+
+    /// A watch is gone: everything kept of it goes too.
+    private func forget(_ id: UUID) {
+        if let w = live[id] ?? seen[id] { dropNotice(of: w) }
+        dropBanners(of: id)
+        live[id] = nil
+        seen[id] = nil
+        dirty.remove(id)
+        doubt(id, nil, nil)
+        if status[id] != nil { status[id] = nil }
+        trails[id] = nil
+        trailDirty.remove(id)
+        deleteTrail(id)
+        budget.forget(id)
+        inSky.remove(id)
+        mapSaidAt[id] = nil
+        wasOnMap.remove(id)
+        if kept.routeAsks[id.uuidString] != nil || kept.noRoute?.contains(id.uuidString) == true {
+            kept.routeAsks[id.uuidString] = nil
+            keepRoute(id)
+            writeKept()
+        }
+    }
+
+    /// A flight's aircraft was dropped (hidden, "Not this aircraft", or the
+    /// flight was edited): its trail and its questions go.
+    private func dropped(_ id: UUID) {
+        if let w = live[id] { dropNotice(of: w) }
+        dropBanners(of: id)
+        trails[id] = nil
+        trailDirty.remove(id)
+        deleteTrail(id)
+        budget.forget(id)
+        inSky.remove(id)
+        doubt(id, nil, nil)
+    }
+
+    /// A watch is gone, or its aircraft was dropped: nothing more is said
+    /// of it, showing or waiting.
+    private func dropBanners(of id: UUID) {
+        queue.removeAll { $0.watch == id }
+        if banner?.watch == id { dismissBanner() }
+    }
+
+    private func doubt(_ id: UUID, _ offered: [WatchAircraft]?, _ why: WatchMatch.Doubt?) {
+        let offered = offered?.isEmpty == false ? offered : nil
+        if doubts[id] != offered { doubts[id] = offered }
+        doubtWhy[id] = offered == nil ? nil : why
+    }
+
+    // ---- what the person does ---------------------------------------------------
+
+    /// The pick screen: this aircraft is the flight, or (nil) none of these.
+    /// False when it was not saved.
+    @discardableResult
+    func choose(_ watch: UUID, hex: String?) -> Bool {
+        guard var w = current(watch), w.target.kind == .flight, self.hex(of: w) == nil,
+              let offered = doubts[watch] else { return false }
+        var m = w.matched ?? Watch.Matched()
+        let now = clock()
+        guard let hex else {
+            // none of these: they are not offered again
+            var turned = m.rejected ?? []
+            for a in offered where !turned.contains(a.hex) { turned.append(a.hex) }
+            m.rejected = turned
+            w.matched = m
+            guard put(w) else { return false }
+            doubt(watch, nil, nil)
+            refresh(now: now)
+            return true
+        }
+        guard let a = offered.first(where: { $0.hex == hex }) else { return false }
+        m.hex = a.hex
+        if let reg = a.reg, !reg.isEmpty { m.reg = reg }
+        m.callsign = a.flight.map(WatchMatch.normalCallsign)
+        m.firstMatchedAt = now
+        m.confirmed = true
+        m.state = .waiting
+        w.matched = m
+        guard put(w, dbFlags: a.dbFlags, rarePrivate: a.isPrivate, category: a.category, checked: true),
+              let saved = live[watch] else { return false }
+        doubt(watch, nil, nil)
+        seedTrail(watch, hex: a.hex)
+        // where it was when it was offered is its first position
+        let places = WatchPlaces(radar: radarPlace, me: model.flatMap { $0.me }.map { [$0.lat, $0.lon] })
+        let urgent = take(WatchMatch.step(saved, aircraft: [a], places: places, groups: groups, now: now),
+                          was: saved, records: [a], now: now)
+        save(now: now, urgent: urgent)
+        refresh(now: now)
+        return true
+    }
+
+    /// "Not this aircraft": the matched aircraft is not the flight. False
+    /// when it was not saved.
+    @discardableResult
+    func reject(_ watch: UUID) -> Bool {
+        guard var w = current(watch), w.target.kind == .flight, let old = w.matched, let hex = hex(of: w) else { return false }
+        var m = Self.routeAlone(old)
+        m.rejected = (old.rejected ?? []).filter { $0 != hex } + [hex]
+        w.matched = m
+        guard put(w) else { return false }
+        dropped(watch)
+        if model?.followHex == hex { model?.stopFollowing() }
+        refresh(now: clock())
+        return true
+    }
+
+    /// What is left of a match when its aircraft is dropped: the route.
+    private static func routeAlone(_ m: Watch.Matched) -> Watch.Matched {
+        var bare = Watch.Matched(origin: m.origin, destination: m.destination)
+        bare.originPos = m.originPos
+        bare.destinationPos = m.destinationPos
+        bare.routeUnconfirmed = m.routeUnconfirmed
+        return bare
+    }
+
+    /// "Look again": the first look, once more, and the route asked for
+    /// again when the flight has none. False when nothing was started: it
+    /// was run less than ten minutes ago, or nothing is asked.
+    @discardableResult
+    func lookAgain(_ watch: UUID) -> Bool {
+        let now = clock()
+        sync()
+        let routes = retryRoutes(now: now, only: watch)
+        guard let model, asks(model), live[watch] != nil else { return routes }
+        return budget.lookAgain(watch, now: now) || routes
+    }
+
+    /// Whether "Look again" can do anything for this flight: it is not
+    /// found yet, and the network may be asked about it or for its route.
+    /// With both switches off it never can, and the button is not shown.
+    func canLookAgain(_ watch: UUID) -> Bool {
+        guard let model, let w = current(watch), w.target.kind == .flight, hex(of: w) == nil, isScheduled(w) else { return false }
+        if asks(model), !WatchSearch.firstLook(w, now: clock()).isEmpty { return true }
+        guard w.matched?.destinationPos == nil, w.matched?.originPos == nil, let callsign = w.target.callsign else { return false }
+        return routesAsked(for: WatchMatch.normalCallsign(callsign))
+    }
+
+    /// The address a watch is followed by, when it has one.
+    private func address(of w: Watch) -> String? {
+        let address = w.target.kind == .flight ? hex(of: w) : w.target.hex?.lowercased()
+        guard let address, !address.isEmpty else { return nil }
+        return address
+    }
+
+    /// Whether `open` would show this watch on the map: its aircraft is in
+    /// an answer the app has, or it is a scheduled airline's flight still on
+    /// its way that the network can be asked about from where it was last
+    /// heard. Any other flight is never searched for (F5).
+    func canOpen(_ watch: UUID) -> Bool {
+        guard let model, let w = current(watch), let address = address(of: w), !model.isHidden(address) else { return false }
+        if model.plane(address) != nil { return true }
+        return isScheduled(w) && !isOver(w) && w.matched?.state != .probablyLanded && followFix(w) != nil
+            && model.networkOn && !model.isDemo
+    }
+
+    /// Follow it and show its details. False when it could not be shown on
+    /// the map: the screens then open its page.
+    @discardableResult
+    func open(_ watch: UUID) -> Bool {
+        guard let model, canOpen(watch), let w = current(watch), let address = address(of: w) else { return false }
+        if model.plane(address) != nil {
+            model.follow(address)
+            if model.followHex == address { model.selectedHex = address }
+            return model.followHex == address
+        }
+        guard let fix = followFix(w) else { return false }
+        return model.followWatched(fix)
+    }
+
+    /// Where a watched flight was last heard, for following it from there.
+    private func followFix(_ w: Watch) -> RadarViewModel.FollowedFix? {
+        guard let model, let hex = hex(of: w), let last = w.matched?.last else { return nil }
+        let at = Date(timeIntervalSince1970: TimeInterval(last.at))
+        return RadarViewModel.FollowedFix(hex: hex, cs: w.matched?.callsign ?? w.target.callsign ?? hex.uppercased(),
+                                          lat: last.lat, lon: last.lon, track: last.track,
+                                          speed: last.ground ? nil : last.gs, at: at, seenAt: at,
+                                          searchingSince: nil, rangeNm: model.rangeNm, centred: true)
+    }
+
+    /// What the map draws for this watch, when it has anything to draw.
+    func mark(of watch: UUID) -> WatchMark? {
+        model?.watchMarks.first { $0.id == watch }
+    }
+
+    /// Save a watch the person edited. A change of number, date or airports
+    /// drops its aircraft, and it is looked for again. False when it could
+    /// not be saved.
+    @discardableResult
+    func edited(_ watch: Watch) -> Bool {
+        guard let old = current(watch.id) else { return false }
+        var w = watch
+        let route: (Watch.Matched?) -> [String?] = { [$0?.origin, $0?.destination] }
+        let places: (Watch.Matched?) -> [[Double]?] = { [$0?.originPos, $0?.destinationPos] }
+        let again = w.target != old.target || route(w.matched) != route(old.matched)
+            || places(w.matched) != places(old.matched)
+        if again {
+            // looked for afresh: the route as edited, and nothing else
+            w.matched = w.matched.map(Self.routeAlone)
+        } else {
+            // what the rules know is newer than the screen's copy
+            w.matched = old.matched
+        }
+        guard put(w) else { return false }
+        // another flight: a route turned down for the old one says nothing of it
+        if w.target != old.target, kept.noRoute?.contains(w.id.uuidString) == true {
+            keepRoute(w.id)
+            writeKept()
+        }
+        if again {
+            dropped(w.id)
+            if let hex = hex(of: old), model?.followHex == hex { model?.stopFollowing() }
+        }
+        refresh(now: clock())
+        return true
+    }
+
+    func dismissBanner() {
+        banner = queue.isEmpty ? nil : queue.removeFirst()
+    }
+
+    func dismissRemovedNote() {
+        removedNote = false
+    }
+
+    // ---- banners (#166) ---------------------------------------------------------
+
+    nonisolated static func hmac(_ key: Data, _ message: Data) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: key)))
+    }
+
+    private func name(of w: Watch) -> String {
+        switch w.target.kind {
+        case .flight:
+            return WatchFlightNumber.display(w.target.number ?? w.target.callsign ?? "")
+        default:
+            if let reg = w.target.reg ?? w.matched?.reg, !reg.isEmpty { return reg }
+            return (w.target.hex ?? "").uppercased()
+        }
+    }
+
+    private func banner(for fired: Watch.Fired, of w: Watch, record: WatchAircraft?) -> Banner {
+        let m = w.matched
+        let key = WatchMatch.momentKey(secret: w.secret, moment: fired.moment, visit: fired.visit, hmac: Self.hmac)
+        var b = Banner(id: key, watch: w.id, kind: .moment(fired),
+                       hex: w.target.kind == .flight ? m?.hex : w.target.hex?.lowercased(), name: name(of: w),
+                       origin: m?.origin, destination: m?.destination)
+        let radar = radarPlace
+        // where it is: a flight's last position, an aircraft's record
+        let at: [Double]? = m?.last.map { [$0.lat, $0.lon] }
+            ?? record.flatMap { r in r.lat.flatMap { lat in r.lon.map { [lat, $0] } } }
+        switch fired.moment {
+        case .heard:
+            if let radar, let at { b.nm = WatchMatch.distanceNm(radar, at) }
+        case .near:
+            b.place = w.place.kind
+            let here = w.place.kind == .radar ? radar : model.flatMap { $0.me }.map { [$0.lat, $0.lon] }
+            if let here, let at { b.nm = WatchMatch.distanceNm(here, at) }
+        case .approach:
+            if let radar, let dest = m?.destinationPos, m?.last?.antenna == true {
+                b.heardNearRadar = WatchMatch.distanceNm(radar, dest) <= Self.approachNearRadarNm
+            }
+        case .landed:
+            b.over = m?.over == true
+        case .tookOff:
+            break
+        }
+        return b
+    }
+
+    private func raise(_ b: Banner) {
+        guard banner?.id != b.id, !queue.contains(where: { $0.id == b.id }) else { return }
+        if banner == nil { banner = b } else { queue.append(b) }
+    }
+
+    /// "Is on the map" (#179): a watched aircraft the antenna itself hears
+    /// has come onto the map, outside its near distance. At most once in
+    /// NEAR_REARM_S for a watch; kept in memory only, never recorded.
+    private func onTheMap(_ model: RadarViewModel, now: Int) {
+        var on: Set<UUID> = []
+        for id in order {
+            guard let w = live[id], w.target.kind == .aircraft, let hex = w.target.hex?.lowercased(),
+                  sky.onRadar.contains(hex), let r = sky.byHex[hex], r.labelled, r.antenna,
+                  let lat = r.lat, let lon = r.lon, now - r.at <= WatchMatch.matchStaleS else { continue }
+            on.insert(id)
+            guard !wasOnMap.contains(id), mapSaidAt[id].map({ now - $0 >= WatchMatch.nearRearmS }) ?? true else { continue }
+            // inside its distance the moment itself tells
+            let here = w.place.kind == .radar ? radarPlace : model.me.map { [$0.lat, $0.lon] }
+            if let here, WatchMatch.distanceNm(here, [lat, lon]) <= w.place.nm ?? WatchMatch.nearDefaultNm { continue }
+            mapSaidAt[id] = now
+            raise(Banner(id: id.uuidString + ":map", watch: id, kind: .onTheMap, hex: hex, name: name(of: w)))
+        }
+        wasOnMap = on
+    }
+
+    // ---- what the map draws, and what the rows say (#161) ------------------------
+
+    /// The marks and each flight's status, from the watches as they are now.
+    private func refresh(now: Int) {
+        guard let model else { return }
+        var marks: [WatchMark] = []
+        var said: [UUID: Status] = [:]
+        for id in order {
+            guard let w = live[id] else { continue }
+            if let mark = mark(for: w, now: now) { marks.append(mark) }
+            if let s = status(of: w, now: now, model: model) { said[id] = s }
+        }
+        if model.watchMarks != marks { model.watchMarks = marks }
+        if status != said { status = said }
+    }
+
+    private func mark(for w: Watch, now: Int) -> WatchMark? {
+        switch w.target.kind {
+        case .flight:
+            guard let m = w.matched, let hex = hex(of: w), let last = m.last else { return nil }
+            let state = m.state ?? .waiting
+            let ended = state == .landed || state == .probablyLanded
+            let away = WatchMatch.turnedAway(w)
+            var position = [last.lat, last.lon]
+            var estimated = false
+            var eta: Int?
+            if !ended, !last.ground {
+                if state == .estimated || state == .lost {
+                    estimated = true
+                    position = WatchMatch.estimate(last: last, destination: m.destinationPos, turnedAway: away, now: now)
+                } else if !inSky.contains(w.id) {
+                    // between answers it is carried on, as the map carries
+                    // any aircraft of the network's
+                    position = WatchMatch.estimate(last: last, destination: m.destinationPos, turnedAway: away, now: now)
+                }
+                eta = WatchMatch.eta(from: [last.lat, last.lon], gs: last.gs, destination: m.destinationPos)
+                    .map { max(0, $0 - max(0, now - last.at)) }
+            }
+            let shown = m.destinationPos != nil && m.routeUnconfirmed != true && !away
+                && (state == .airborne || state == .estimated || state == .approach)
+            return WatchMark(id: w.id, kind: .flight, hex: hex, name: name(of: w),
+                             tag: m.callsign ?? w.target.callsign ?? "", state: state, position: position,
+                             track: last.track, estimated: estimated, trail: trail(w.id),
+                             destination: m.destinationPos, pathShown: shown,
+                             leftNm: ended ? nil : m.destinationPos.map { WatchMatch.distanceNm(position, $0) }, etaS: eta,
+                             scheduled: isScheduled(w))
+        case .aircraft:
+            guard let hex = w.target.hex?.lowercased(), let r = sky.byHex[hex], r.labelled,
+                  let lat = r.lat, let lon = r.lon else { return nil }
+            return WatchMark(id: w.id, kind: .aircraft, hex: hex, name: name(of: w), tag: r.flight ?? "",
+                             state: r.ground ? .waiting : .airborne, position: [lat, lon], track: r.track)
+        case .type, .group:
+            return nil
+        }
+    }
+
+    /// Whether the network may be asked on this flight's behalf at all: a
+    /// scheduled airline's callsign (the #150 review, F5).
+    private func isScheduled(_ w: Watch) -> Bool {
+        WatchFlightNumber.isScheduledAirline(callsign: w.target.callsign, airlines: Self.airlines)
+    }
+
+    private func status(of w: Watch, now: Int, model: RadarViewModel) -> Status? {
+        guard w.target.kind == .flight else { return nil }
+        // the relay said to wait, or did not answer
+        let trouble: Status? = now < budget.quietUntil ? (budget.quotaWait ? .allowanceUsed : .unreachable)
+            : (unreachable ? .unreachable : nil)
+        if let hex = hex(of: w) {
+            // its row is worded from the watch; only trouble finding it is added
+            if isOver(w) || w.matched?.state == .probablyLanded || inSky.contains(w.id) || model.followHex == hex
+                || !asks(model) || !isScheduled(w) { return .found }
+            return trouble ?? .found
+        }
+        if let why = doubtWhy[w.id], doubts[w.id] != nil { return .doubtful(why) }
+        guard let window = WatchSearch.window(w) else { return .noRoute }
+        if now < window.lowerBound { return .beforeWindow(window.lowerBound) }
+        if now > window.upperBound { return .notFound }
+        if !model.networkOn { return .networkOff }
+        if !isScheduled(w) { return .airlineOnly }
+        if !Self.asksNetwork || model.isDemo || budget.capReached(now: now) { return .notAsking }
+        return trouble ?? .looking
+    }
+
+    // ---- asking the network (#164) ----------------------------------------------
+
+    /// Whether the tracker's own questions happen at all just now.
+    private func asks(_ model: RadarViewModel) -> Bool {
+        Self.asksNetwork && model.networkOn && !model.isDemo && !model.networkPaused
+    }
+
+    /// One area, when one is due and the budget allows. Flight watches of
+    /// scheduled airlines only; never one the app is already hearing, one
+    /// the follow is asking about, or one waiting for the person to pick.
+    private func askIfDue(now: Int) {
+        guard let model, asking == nil, asks(model) else { return }
+        if budget.radar != model.hasRadar { budget.radar = model.hasRadar }
+        let about = order.compactMap { live[$0] }.filter { w in
+            w.target.kind == .flight && isScheduled(w) && !inSky.contains(w.id) && doubts[w.id] == nil
+                && (hex(of: w).map { $0 != model.followHex } ?? true)
+        }
+        let ask = budget.next(about, now: now) { area in
+            model.viewCovers(Coordinate(lat: area.lat, lon: area.lon), reach: WatchBudget.budgetReachNm)
+        }
+        keepCount()
+        guard let ask else { return }
+        asking = Task { [weak self] in
+            let look = await model.watchLook(around: Coordinate(lat: ask.area.lat, lon: ask.area.lon))
+            self?.answered(ask, look)
+        }
+    }
+
+    /// The day's count of questions, kept as three bare numbers: the day,
+    /// the count, and when the last question was.
+    private func keepCount() {
+        guard keptCount?.day != budget.day || keptCount?.used != budget.used || keptCount?.last != budget.last else { return }
+        keptCount = (budget.day, budget.used, budget.last)
+        defaults.set(budget.day, forKey: Self.asksDayKey)
+        defaults.set(budget.used, forKey: Self.asksUsedKey)
+        if let last = budget.last { defaults.set(last, forKey: Self.asksLastKey) }
+    }
+
+    /// The answer to one question. Only the watched aircraft are taken from
+    /// it: nothing else it holds is kept or shown.
+    private func answered(_ ask: WatchBudget.Ask, _ look: NetworkFeed.Look?) {
+        asking = nil
+        let now = clock()
+        // nothing was asked: the network was switched off meanwhile
+        guard let look else { return }
+        guard let items = look.aircraft else {
+            let wait = look.retryAfterS.map { Int($0.rounded(.up)) }
+            if look.quota {
+                budget.refused(.quota, retryAfterS: wait, now: now)
+            } else if look.busy {
+                budget.refused(.busy, retryAfterS: wait, now: now)
+            } else {
+                unreachable = true
+            }
+            refresh(now: now)
+            return
+        }
+        unreachable = false
+        sync()
+        var held = Sky()
+        for item in items {
+            // The network's word: never the antenna's, and with no labels.
+            var a = WatchAircraft(record: item.raw, now: now)
+            a.hex = a.hex.lowercased()
+            a.at = Int(item.reportedAt.timeIntervalSince1970.rounded())
+            a.antenna = false
+            a.labelled = false
+            a.group = nil
+            a.isPrivate = nil
+            a.category = nil
+            if a.reg == nil { a.reg = item.extra.r }
+            if let b = held.byHex[a.hex], b.at >= a.at { continue }
+            held.byHex[a.hex] = a
+        }
+        // What the app already knows of an address stands: one it holds as
+        // hidden is hidden here too, and the radar's word that it is a
+        // private person's is taken, which the network's record never says.
+        for (hex, var a) in held.byHex {
+            if !WatchRules.isHidden(dbFlags: a.dbFlags), model?.isHidden(hex) == true { a.dbFlags = WatchRules.hiddenMask }
+            if let p = model?.planes[hex], p.fromFeed {
+                a.group = p.rare?.group
+                a.isPrivate = p.rare?.isPrivate
+                a.category = p.notable?.category
+            }
+            held.byHex[hex] = a
+        }
+        for (hex, a) in held.byHex {
+            if let flight = a.flight { held.byCallsign[WatchMatch.normalCallsign(flight), default: []].append(hex) }
+        }
+        var urgent = false
+        var heard: Set<UUID> = []
+        for id in order {
+            guard let w = live[id], w.target.kind == .flight, isScheduled(w) else { continue }
+            // Only the flight that was asked about can be missed by it, and
+            // only when the whole area came back. Wherever it should be by
+            // now: the area asked was the best place there was to look, and
+            // a flight not heard there is silent by the clock. (Held to
+            // areas that reach where it should be, a flight last heard long
+            // ago was asked about at that old place for ever.)
+            let missed: (Watch, [Double]) -> Bool = { watch, _ in
+                watch.id == ask.watch && !look.partial
+            }
+            if frame(w, in: held, now: now, heard: &heard, missed: missed) { urgent = true }
+        }
+        save(now: now, urgent: urgent)
+        refresh(now: now)
+    }
+
+    // ---- trails (#171) ----------------------------------------------------------
+
+    private var trailsURL: URL { directory.appendingPathComponent(Self.trailsName, isDirectory: true) }
+    private func trailURL(_ id: UUID) -> URL { trailsURL.appendingPathComponent(id.uuidString + ".json") }
+    private var stateURL: URL { directory.appendingPathComponent(Self.stateName) }
+
+    /// The trail kept for a flight, read from its file the first time.
+    private func trail(_ id: UUID) -> [WatchTrail.Point] {
+        if let have = trails[id] { return have }
+        let read = (try? Data(contentsOf: trailURL(id))).map(WatchTrail.decode) ?? []
+        trails[id] = read
+        return read
+    }
+
+    private func addToTrail(_ id: UUID, _ heard: Watch.Heard) {
+        let have = trail(id)
+        // only ever onward: an older answer adds nothing
+        if let last = have.last, heard.at <= last.at { return }
+        let next = WatchTrail.adding(heard, to: have)
+        guard next != have else { return }
+        trails[id] = next
+        trailDirty.insert(id)
+    }
+
+    /// A flight just matched to an aircraft the radar hears begins with
+    /// the radar's own trail of it, which the app already has.
+    private func seedTrail(_ id: UUID, hex: String) {
+        guard trail(id).isEmpty, let p = model?.planes[hex], !p.isNetwork else { return }
+        var points: [WatchTrail.Point] = []
+        for fix in p.history {
+            let ground = fix.altFt <= 0
+            points = WatchTrail.adding(Watch.Heard(lat: fix.lat, lon: fix.lon, altFt: ground ? nil : fix.altFt,
+                                                   ground: ground, at: Int(fix.at.timeIntervalSince1970.rounded()),
+                                                   antenna: true), to: points)
+        }
+        guard !points.isEmpty else { return }
+        trails[id] = points
+        trailDirty.insert(id)
+    }
+
+    private func writeTrails(now: Int, all: Bool = false) {
+        guard !trailDirty.isEmpty, all || now - trailWrittenAt >= Self.trailWriteEveryS else { return }
+        trailWrittenAt = now
+        try? FileManager.default.createDirectory(at: trailsURL, withIntermediateDirectories: true)
+        for id in trailDirty {
+            guard let points = trails[id], live[id] != nil else { continue }
+            // the watch file's own options: whole or not at all, and
+            // readable only after the phone's first unlock
+            try? WatchTrail.encode(points).write(to: trailURL(id),
+                                                 options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        trailDirty = []
+    }
+
+    private func deleteTrail(_ id: UUID) {
+        try? FileManager.default.removeItem(at: trailURL(id))
+    }
+
+    /// Every trail file whose flight is not in the list is removed.
+    private func sweepTrails(_ ids: Set<UUID>) {
+        guard swept != ids else { return }
+        swept = ids
+        let files = (try? FileManager.default.contentsOfDirectory(at: trailsURL, includingPropertiesForKeys: nil)) ?? []
+        for file in files {
+            if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), ids.contains(id) { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private func writeKept() {
+        if kept == Kept() {
+            try? FileManager.default.removeItem(at: stateURL)
+            return
+        }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(kept) else { return }
+        try? data.write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    // ---- the app leaves the front and comes back ---------------------------------
+
+    /// The app is leaving the front: what was not saved yet is saved now.
+    func leftFront() {
+        let now = clock()
+        sync()
+        save(now: now, urgent: true)
+        writeTrails(now: now, all: true)
+        planNotices(now: now)
+    }
+
+    /// The app is at the front again.
+    func cameToFront() {
+        let now = clock()
+        sync()
+        clearNotices()
+        retryRoutes(now: now)
+    }
+
+    // ---- following a watched flight (#170) ----------------------------------------
+
+    /// Which watch is being followed is kept beside the watches, never in
+    /// the preferences: a relaunch takes the follow up from the watch's own
+    /// last position.
+    private func keepFollowed(_ id: UUID?) {
+        guard kept.follow != id else { return }
+        kept.follow = id
+        writeKept()
+    }
+
+    private func restoreFollow() {
+        guard let model, let id = kept.follow else { return }
+        guard model.followHex == nil, let w = live[id], w.target.kind == .flight, isScheduled(w), !isOver(w),
+              w.matched?.state != .probablyLanded, let fix = followFix(w) else { return }
+        // Only a flight still on its way by the clock: one that has had
+        // time to arrive and has not been heard since is not taken up again.
+        let places = WatchPlaces(radar: radarPlace, me: model.me.map { [$0.lat, $0.lon] })
+        let state = WatchMatch.step(w, aircraft: [], places: places, groups: groups, now: clock()).watch.matched?.state
+        guard state == .airborne || state == .approach || state == .estimated
+                || (state == .waiting && TimeInterval(clock() - (w.matched?.last?.at ?? 0)) < RadarViewModel.followMaxS)
+        else { return }
+        _ = model.followWatched(fix)
+    }
+
+    // ---- the route of a flight (#162) -------------------------------------------
+
+    /// Whether a callsign's route may be asked for: the switch, the public
+    /// network, and a scheduled airline's flight.
+    private func routesAsked(for callsign: String) -> Bool {
+        guard Self.routeLookupForAbsentFlights, let model, model.networkOn, !model.isDemo else { return false }
+        return WatchFlightNumber.isScheduledAirline(callsign: callsign, airlines: Self.airlines)
+    }
+
+    /// Ask for a callsign's route: once, when the person has finished
+    /// typing, never for each character. That one callsign, with no position.
+    func askRoute(callsign: String) {
+        let cs = WatchMatch.normalCallsign(callsign)
+        guard routesAsked(for: cs), let model else { return }
+        // each new question waits its own time for an answer
+        if routeAsked[cs] == nil || model.routeClient.cache[cs] == nil { routeAsked[cs] = clock() }
+        routeWaiting.insert(cs)
+        model.routeClient.queueLookup(callsign: cs, lat: nil, lon: nil)
+    }
+
+    /// What is known of a callsign's route. It asks nothing.
+    func routeAnswer(callsign: String) -> RouteAnswer {
+        let cs = WatchMatch.normalCallsign(callsign)
+        guard routesAsked(for: cs), let model else { return .off }
+        if let answer = model.routeClient.cache[cs] {
+            guard let stops = answer?.stops, stops.count >= 2 else { return .noRoute }
+            return .stops(stops)
+        }
+        guard let at = routeAsked[cs] else { return .off }
+        return clock() - at >= Self.routeAnswerWaitS ? .noAnswer : .asking
+    }
+
+    /// The add screen hears of an answer, or of none in time, at the next tick.
+    private func announceRoutes(now: Int) {
+        guard !routeWaiting.isEmpty, let model else { return }
+        var told = false
+        for cs in routeWaiting {
+            let answered = model.routeClient.cache[cs] != nil
+            guard answered || now - (routeAsked[cs] ?? now) >= Self.routeAnswerWaitS else { continue }
+            routeWaiting.remove(cs)
+            told = true
+        }
+        if told { objectWillChange.send() }
+    }
+
+    /// Where a stop is: as the answer said, else from the app's own airports.
+    private func position(of stop: FeedRouteStop) -> [Double]? {
+        if let lat = stop.lat, let lon = stop.lon { return [lat, lon] }
+        return stop.code.flatMap(AirportTable.byCode).map { [$0.coordinate.lat, $0.coordinate.lon] }
+    }
+
+    /// The person turned the looked-up route down and saved the flight with
+    /// no airports: that answer is not put back, nor asked for again.
+    func routeTurnedDown(_ watch: UUID) {
+        guard kept.noRoute?.contains(watch.uuidString) != true else { return }
+        kept.noRoute = (kept.noRoute ?? []) + [watch.uuidString]
+        writeKept()
+    }
+
+    private func keepRoute(_ watch: UUID) {
+        kept.noRoute?.removeAll { $0 == watch.uuidString }
+        if kept.noRoute?.isEmpty == true { kept.noRoute = nil }
+    }
+
+    private func routeRefused(_ watch: UUID) -> Bool { kept.noRoute?.contains(watch.uuidString) == true }
+
+    /// A saved flight with no route takes one as soon as an answer has it:
+    /// copied into the watch, so the answers being emptied later costs
+    /// nothing. Only a route of two stops says which way the flight goes;
+    /// with more the person chooses the part. True when a watch changed.
+    private func fillRoutes(_ model: RadarViewModel) -> Bool {
+        guard Self.routeLookupForAbsentFlights else { return false }
+        var changed = false
+        for id in order {
+            guard var w = live[id], w.target.kind == .flight, hex(of: w) == nil, w.matched?.destinationPos == nil,
+                  w.matched?.originPos == nil, !routeRefused(id), let callsign = w.target.callsign else { continue }
+            let cs = WatchMatch.normalCallsign(callsign)
+            guard routesAsked(for: cs), let stops = (model.routeClient.cache[cs] ?? nil)?.stops, stops.count == 2,
+                  let from = position(of: stops[0]), let to = position(of: stops[1]) else { continue }
+            var m = w.matched ?? Watch.Matched()
+            m.origin = stops[0].code
+            m.destination = stops[1].code
+            m.originPos = from
+            m.destinationPos = to
+            w.matched = m
+            live[id] = w
+            dirty.insert(id)
+            changed = true
+        }
+        return changed
+    }
+
+    /// A flight that still has no route is asked about again: when the app
+    /// opens or comes to the front, and on "Look again". At most once an
+    /// hour and six times a day for a flight, however often the app is
+    /// opened.
+    @discardableResult
+    private func retryRoutes(now: Int, only: UUID? = nil) -> Bool {
+        guard Self.routeLookupForAbsentFlights, let model else { return false }
+        var wrote = false
+        for id in order where only == nil || only == id {
+            guard let w = live[id], w.target.kind == .flight, hex(of: w) == nil, w.matched?.destinationPos == nil,
+                  w.matched?.originPos == nil, !routeRefused(id), let callsign = w.target.callsign else { continue }
+            let cs = WatchMatch.normalCallsign(callsign)
+            guard routesAsked(for: cs), (model.routeClient.cache[cs] ?? nil) == nil else { continue }
+            // a time after now (the clock was set back) counts as now
+            let times = (kept.routeAsks[id.uuidString] ?? []).map { min($0, now) }.filter { now - $0 < 86_400 }
+            guard times.count < Self.routeRetriesADay, times.last.map({ now - $0 >= Self.routeRetryEveryS }) ?? true
+            else { continue }
+            kept.routeAsks[id.uuidString] = times + [now]
+            wrote = true
+            model.routeClient.forget(callsign: cs)
+            model.routeClient.queueLookup(callsign: cs, lat: nil, lon: nil)
+        }
+        if wrote { writeKept() }
+        return wrote
+    }
+
+    // ---- from an aircraft's details (#163, #179) ----------------------------------
+
+    private func hidden(_ plane: PlaneState) -> Bool {
+        WatchRules.isHidden(dbFlags: plane.dbFlags) || (model?.isHidden(plane.hex) ?? false)
+    }
+
+    /// The flight watch that already has this aircraft, if any.
+    private func flightWatch(on plane: PlaneState) -> Watch? {
+        let address = plane.hex.lowercased()
+        return order.compactMap { live[$0] }.first { $0.target.kind == .flight && hex(of: $0) == address && !isOver($0) }
+    }
+
+    /// Whether "This is my flight" is offered: a scheduled airline's
+    /// callsign on an aircraft that is not hidden, not in a private
+    /// category by the radar's word, and not a watched flight already.
+    func canBeMyFlight(_ plane: PlaneState) -> Bool {
+        guard WatchFlightNumber.isScheduledAirline(callsign: plane.cs, airlines: Self.airlines), !hidden(plane),
+              flightWatch(on: plane) == nil else { return false }
+        let target = Watch.Target(kind: .flight, callsign: WatchMatch.normalCallsign(plane.cs))
+        return WatchRules.refusal(target: target, dbFlags: plane.dbFlags, rarePrivate: plane.rare?.isPrivate,
+                                  category: plane.notable?.category, groups: groups) == nil
+    }
+
+    /// Make a flight watch of this aircraft, dated today. Its route is the
+    /// aircraft's own, as the app already has it: nothing is asked.
+    func myFlight(_ plane: PlaneState) -> WatchList.AddResult {
+        guard let list, let model, canBeMyFlight(plane) else { return .failed }
+        let now = clock()
+        let cs = WatchMatch.normalCallsign(plane.cs)
+        let target = Watch.Target(kind: .flight, number: cs, date: Self.day(now), callsign: cs, dateIs: .departure)
+        var m = Watch.Matched(hex: plane.hex.lowercased(), reg: plane.reg, callsign: cs, firstMatchedAt: now)
+        m.confirmed = true
+        m.state = .waiting
+        if let route = model.routeClient.answer(for: plane),
+           let (first, last) = leg(of: route.stops ?? [], at: plane) {
+            m.origin = first.code
+            m.destination = last.code
+            m.originPos = position(of: first)
+            m.destinationPos = position(of: last)
+            if route.plausible == false { m.routeUnconfirmed = true }
+        }
+        let role = Watch.Role.following
+        // "open", as a flight added by its number is: watched only while the app is open
+        let made = list.add(target: target, role: role, place: Watch.Place(kind: .open),
+                            moments: WatchRules.defaultMoments(target: target, role: role),
+                            dbFlags: plane.dbFlags, rarePrivate: plane.rare?.isPrivate,
+                            category: plane.notable?.category, matched: m, groups: groups, now: now)
+        if case .added = made {
+            sync()
+            refresh(now: now)
+        }
+        return made
+    }
+
+    /// The part of a route an aircraft is flying: of two stops, those; of
+    /// more, the two whose line it is nearest. None when that cannot be told.
+    private func leg(of stops: [FeedRouteStop], at plane: PlaneState) -> (FeedRouteStop, FeedRouteStop)? {
+        guard stops.count >= 2 else { return nil }
+        if stops.count == 2 { return (stops[0], stops[1]) }
+        guard let lat = plane.lat, let lon = plane.lon else { return nil }
+        var best: (nm: Double, from: FeedRouteStop, to: FeedRouteStop)?
+        for i in 0..<(stops.count - 1) {
+            guard let a = position(of: stops[i]), let b = position(of: stops[i + 1]) else { continue }
+            let nm = WatchMatch.segmentDistanceNm(from: [lat, lon], a, b)
+            if best.map({ nm < $0.nm }) ?? true { best = (nm, stops[i], stops[i + 1]) }
+        }
+        return best.map { ($0.from, $0.to) }
+    }
+
+    /// The phone's own day, as a watch's date is written.
+    private static func day(_ t: Int) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date(timeIntervalSince1970: TimeInterval(t)))
+    }
+
+    func tailOffer(_ plane: PlaneState) -> TailOffer {
+        guard Self.tailWatches, !hidden(plane) else { return .none }
+        let address = plane.hex.lowercased()
+        if let w = order.compactMap({ live[$0] }).first(where: { $0.target.kind == .aircraft && $0.target.hex?.lowercased() == address }) {
+            return .stop(w.id)
+        }
+        // only the radar's own record says whether it is somebody's private aircraft
+        guard plane.fromFeed else { return .notIdentified }
+        let target = Watch.Target(kind: .aircraft, hex: address, reg: plane.reg)
+        return WatchRules.refusal(target: target, dbFlags: plane.dbFlags, rarePrivate: plane.rare?.isPrivate,
+                                  category: plane.notable?.category, groups: groups) == nil ? .watch : .refused
+    }
+
+    /// Make an aircraft watch of this aircraft: near the radar.
+    func keepAnEye(on plane: PlaneState) -> WatchList.AddResult {
+        guard let list, tailOffer(plane) == .watch else { return .failed }
+        let now = clock()
+        let target = Watch.Target(kind: .aircraft, hex: plane.hex.lowercased(), reg: plane.reg)
+        var matched: Watch.Matched?
+        // Inside the distance already: nothing is said until it has been
+        // away and comes back.
+        if let radar = radarPlace, let lat = plane.lat, let lon = plane.lon,
+           WatchMatch.distanceNm(radar, [lat, lon]) <= WatchMatch.nearDefaultNm {
+            var m = Watch.Matched()
+            m.nearAt = now
+            m.visit = 0
+            matched = m
+        }
+        let made = list.add(target: target, place: Watch.Place(kind: .radar),
+                            moments: WatchRules.defaultMoments(target: target, role: nil),
+                            dbFlags: plane.dbFlags, rarePrivate: plane.rare?.isPrivate,
+                            category: plane.notable?.category, matched: matched, groups: groups, now: now)
+        if case .added(let w) = made {
+            sync()
+            // it is on the map now: that is not news
+            wasOnMap.insert(w.id)
+            refresh(now: now)
+        }
+        return made
+    }
+
+    // ---- the timed landing notice (owner question 4: off) -------------------------
+
+    /// The notices asked for, by their identifiers: each a flight's bare
+    /// `landed` key.
+    private var notices: Set<String> = []
+
+    private func noticeKey(_ w: Watch) -> String {
+        WatchMatch.momentKey(secret: w.secret, moment: .landed, visit: nil, hmac: Self.hmac)
+    }
+
+    /// One notification at the time a flight in the air should land, for
+    /// when the app is not on screen to say so. It names no flight (the
+    /// #150 review, F17), is never recorded as a moment, and is taken away
+    /// when the app comes back.
+    private func planNotices(now: Int) {
+        guard Self.timedLandingNotice else { return }
+        var due: [(key: String, watch: UUID, after: Int)] = []
+        for id in order {
+            guard let w = live[id], w.target.kind == .flight, w.moments.contains(.landed), let m = w.matched,
+                  let last = m.last, !last.ground,
+                  m.state == .airborne || m.state == .approach || m.state == .estimated,
+                  let eta = WatchMatch.eta(from: [last.lat, last.lon], gs: last.gs, destination: m.destinationPos),
+                  last.at + eta > now else { continue }
+            due.append((noticeKey(w), id, last.at + eta - now))
+        }
+        guard !due.isEmpty else { return }
+        for d in due { notices.insert(d.key) }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
+            guard granted else { return }
+            let center = UNUserNotificationCenter.current()
+            for d in due {
+                let content = UNMutableNotificationContent()
+                content.title = "Your flight should be landing about now"
+                content.body = "Estimated from when StratoScan was last open. Open it to check."
+                content.userInfo = ["watch": d.watch.uuidString]
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(max(1, d.after)), repeats: false)
+                center.add(UNNotificationRequest(identifier: d.key, content: content, trigger: trigger))
+            }
+        }
+    }
+
+    private func clearNotices(_ keys: [String]? = nil) {
+        guard Self.timedLandingNotice else { return }
+        let ids = keys ?? Array(notices)
+        guard !ids.isEmpty else { return }
+        notices.subtract(ids)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    /// A flight was deleted, or its aircraft dropped: its notice goes,
+    /// waiting or shown.
+    private func dropNotice(of w: Watch) {
+        guard Self.timedLandingNotice, w.target.kind == .flight else { return }
+        clearNotices([noticeKey(w)])
+    }
+}

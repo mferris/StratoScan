@@ -177,14 +177,30 @@ enum NetworkFeed {
         var partial = false
         /// From the owner's radar, which may be asked more often.
         var fromRadar = false
+        /// A watch's question only (`quiet: .watch`), when `busy`: the
+        /// month's allowance is used up, and how long the relay said to
+        /// wait, in seconds (nothing when it did not say). When the question
+        /// was not sent at all, the time still left of the wait.
+        var quota = false
+        var retryAfterS: Double? = nil
     }
+
+    /// Whose wait a refusal sets. `.view` is the map's and Sky view's, shared
+    /// by every view. `.watch` is a watched flight's own (#164): a refused
+    /// watch question never silences the map.
+    enum Quiet { case view, watch }
 
     /// The aircraft over a view: from the owner's radar when `radar` (its
     /// place, while it answers) is near enough and it has them (#88); else
     /// every disc of the plan from the relay, one after another, merged by
     /// hex, the newest report first. A disc with no answer twice is left out.
-    static func fetchView(around centre: Coordinate, halfNm: Double, radar: Coordinate?) async -> Look {
-        if let radar, nearRadar(centre, halfNm: halfNm, radar: radar),
+    ///
+    /// `maxAge` asks the relay for a copy no older than that many seconds
+    /// (nothing: the view's own ages), and `quiet` says whose wait a refusal
+    /// sets. A watch's question is never asked of the radar.
+    static func fetchView(around centre: Coordinate, halfNm: Double, radar: Coordinate?,
+                          maxAge: Int? = nil, quiet: Quiet = .view) async -> Look {
+        if quiet == .view, let radar, nearRadar(centre, halfNm: halfNm, radar: radar),
            let got = await fromRadar(around: centre, halfNm: halfNm) {
             return Look(aircraft: got, fromRadar: true)
         }
@@ -196,12 +212,16 @@ enum NetworkFeed {
         for (i, d) in plan.discs.enumerated() {
             if i > 0 { try? await Task.sleep(for: .seconds(paceSeconds)) }
             if Date() >= deadline || Task.isCancelled { break }
-            var got = await fromRelay(d.at, nm: d.nm, plan: plan)
+            var got = await fromRelay(d.at, nm: d.nm, plan: plan, maxAge: maxAge, quiet: quiet)
             if case .failed = got, plan.isTiled, Date().addingTimeInterval(retrySeconds) < deadline {
                 try? await Task.sleep(for: .seconds(retrySeconds))
-                got = await fromRelay(d.at, nm: d.nm, plan: plan)
+                got = await fromRelay(d.at, nm: d.nm, plan: plan, maxAge: maxAge, quiet: quiet)
             }
             if case .busy = got { look.busy = true; break }      // the rest would only be refused too
+            if case .refused(let quota, let retryAfterS) = got {
+                look.busy = true; look.quota = quota; look.retryAfterS = retryAfterS
+                break
+            }
             guard case .list(let list) = got else { continue }
             answered += 1
             for item in list where merged[item.raw.hex].map({ $0.reportedAt < item.reportedAt }) ?? true { merged[item.raw.hex] = item }
@@ -286,19 +306,60 @@ enum NetworkFeed {
         return max(said ?? 0, min(refusedMaxSeconds, doubled))
     }
 
-    private enum RelayAnswer { case list([Item]), busy, failed }
+    // A watched flight's questions (`quiet: .watch`, #164) keep a wait of
+    // their own. A refused one never adds to the count above or moves
+    // `quietUntil`, so it cannot silence the map or Sky view; an answered one
+    // does not clear them either. While the views have been told to wait, a
+    // watch waits too: the relay would only refuse it.
+    //
+    // The watches' own pace (WatchBudget) waits at least five minutes after
+    // a refusal. This is only what the relay itself said, so that nothing is
+    // sent sooner whoever asks: its Retry-After, 15 s when it gave none, an
+    // hour at most (a month's allowance used up says days).
+    static let watchRetryAfterMaxSeconds = 3600.0
+    private static var watchQuietUntil = Date.distantPast
 
-    private static func fromRelay(_ at: Coordinate, nm: Int, plan: Plan) async -> RelayAnswer {
+    /// What a refusal's Retry-After says, in seconds: nothing when it is
+    /// missing or not a time to wait.
+    static func retryAfterSeconds(_ retryAfter: String?) -> Double? {
+        retryAfter.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+    }
+
+    /// The relay's reason for a refusal is "quota": the month's allowance is
+    /// used up (relay/src/aircraft.js).
+    private struct Refusal: Decodable { let reason: String? }
+    static func saysQuota(_ data: Data) -> Bool {
+        (try? JSONDecoder().decode(Refusal.self, from: data))?.reason == "quota"
+    }
+
+    /// `.busy` is a view's refusal, which every view shares. `.refused` is a
+    /// watch's own: whether the month's allowance is used up, and how long
+    /// the relay said to wait (or how long is left of a wait already set).
+    private enum RelayAnswer { case list([Item]), busy, refused(quota: Bool, retryAfterS: Double?), failed }
+
+    private static func fromRelay(_ at: Coordinate, nm: Int, plan: Plan, maxAge: Int? = nil, quiet: Quiet = .view) async -> RelayAnswer {
         guard let ask = relay else { return .failed }
-        if lock.withLock({ Date() < quietUntil }) { return .busy }
-        let got = await ask(at, nm, plan.isTiled ? tiledMaxAgeS : maxAgeS)
+        let age = maxAge ?? (plan.isTiled ? tiledMaxAgeS : maxAgeS)
+        if quiet == .watch {
+            // not asked while the views wait, or while a watch was told to
+            let left = lock.withLock { max(quietUntil, watchQuietUntil).timeIntervalSinceNow }
+            if left > 0 { return .refused(quota: false, retryAfterS: left) }
+        } else if lock.withLock({ Date() < quietUntil }) {
+            return .busy
+        }
+        let got = await ask(at, nm, age)
         switch got.status {
         case 200:
             guard let answer = try? JSONDecoder().decode(Answer.self, from: got.data), let ac = answer.ac else { return .failed }
-            lock.withLock { refusals = 0; quietUntil = .distantPast }
+            if quiet == .view { lock.withLock { refusals = 0; quietUntil = .distantPast } }
             NetworkCredit.keep(answer.source?.value)
             return .list(items(ac, plan: plan) { ($0.r, $0.t) })
         case 429, 503:
+            if quiet == .watch {
+                let said = retryAfterSeconds(got.retryAfter)
+                lock.withLock { watchQuietUntil = Date().addingTimeInterval(min(said ?? refusedSeconds, watchRetryAfterMaxSeconds)) }
+                return .refused(quota: saysQuota(got.data), retryAfterS: said)
+            }
             lock.withLock {
                 refusals += 1
                 quietUntil = Date().addingTimeInterval(refusedWait(refusals, retryAfter: got.retryAfter))
