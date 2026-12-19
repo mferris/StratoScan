@@ -97,6 +97,13 @@ words = block(view, "enum WatchWords")
 
 # ---- the file itself -----------------------------------------------------------
 check(re.findall(r"^import (\w+)", raw, re.M) == ["SwiftUI"], "the screens import SwiftUI alone")
+# The day: a calendar inside the form, never the compact pop-up, which closed
+# at once whenever the form redrew (TestFlight 15).
+pickers = re.findall(r"DatePicker\([^\n]*\n(?:[^\n]*\n){0,3}", view)
+check(pickers and all(".datePickerStyle(.graphical)" in p for p in pickers),
+      "every date picker on the watch screens is the in-form calendar, not the compact pop-up")
+check("showCalendar.toggle()" in view and "focus = nil" in view.split("showCalendar.toggle()")[0][-200:],
+      "the Date row closes the keyboard first, then opens or closes the calendar")
 check(not re.search(r"\bRelayClient\b|\bURLSession\b|\bfetchView\b|\bURLRequest\b|\bwatchLook\b|\bqueueLookup\b", view),
       "the screens never reach the relay or the network themselves")
 check(not re.search(r"\bprint\(|\bNSLog\b|\bos_log\b|\bLogger\b|\bdebugPrint\(|\bdump\(", view),

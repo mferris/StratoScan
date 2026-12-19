@@ -1150,6 +1150,7 @@ private struct WatchFlightForm: View {
     @State private var byHandProblem: String?
 
     @State private var day = Date()
+    @State private var showCalendar = false
     @State private var dateIs = Watch.DateIs.departure
     @State private var dateIsChosen = false
     @State private var role = Watch.Role.meeting
@@ -1189,7 +1190,24 @@ private struct WatchFlightForm: View {
         Form {
             numberSection
             Section {
-                DatePicker("Date", selection: $day, in: dayRange, displayedComponents: .date)
+                // A row that opens a calendar inside the form, not the compact
+                // picker: its pop-up closed at once whenever the form redrew,
+                // which it does as the number is read and the map updates
+                // (TestFlight 15, 2026-12-18).
+                Button {
+                    focus = nil
+                    withAnimation { showCalendar.toggle() }
+                } label: {
+                    LabeledContent("Date", value: day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityHint(showCalendar ? "Closes the calendar" : "Opens a calendar to choose the day")
+                if showCalendar {
+                    DatePicker("Date", selection: Binding(get: { day }, set: { day = $0; withAnimation { showCalendar = false } }),
+                               in: dayRange, displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                        .labelsHidden()
+                }
                 Picker("The date is", selection: Binding(get: { dateIs }, set: { dateIs = $0; dateIsChosen = true })) {
                     ForEach(Watch.DateIs.allCases, id: \.self) { Text(WatchWords.dateIs($0)).tag($0) }
                 }
