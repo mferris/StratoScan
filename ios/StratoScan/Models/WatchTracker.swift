@@ -182,7 +182,7 @@ final class WatchTracker: ObservableObject {
     static let silentAfterS = 2 * WatchBudget.budgetAloneAirborneS
     /// Flights that are over are dropped from the list this often while the
     /// app stays on screen (the list itself drops them only when it is read).
-    static let pruneEveryS = 3_600
+    static let pruneEveryS = 300
     /// The preferences' three keys: the UTC day, how many questions were
     /// asked on it, and when the last one was. Bare numbers, with nothing of
     /// a flight beside them.

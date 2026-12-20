@@ -96,6 +96,7 @@ for name in ("Watch.swift", "WatchRules.swift", "WatchFile.swift", "NotableGroup
 rules = src["WatchRules.swift"]
 consts = fixture["constants"]
 for swift_name, key in (("hiddenMask", "HIDDEN_MASK"), ("flightLandedKeepS", "FLIGHT_LANDED_KEEP_S"),
+                        ("flightCancelledKeepS", "FLIGHT_CANCELLED_KEEP_S"),
                         ("flightLostKeepS", "FLIGHT_LOST_KEEP_S"), ("flightUnmatchedKeepS", "FLIGHT_UNMATCHED_KEEP_S")):
     m = re.search(r"static let %s = ([\d_]+)" % swift_name, rules)
     check(bool(m) and int(m.group(1).replace("_", "")) == consts[key],

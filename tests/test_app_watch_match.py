@@ -102,7 +102,7 @@ def swift_name(key):
     return parts[0] + "".join(p.capitalize() for p in parts[1:])
 
 
-SHARED = ("HIDDEN_MASK", "FLIGHT_LANDED_KEEP_S", "FLIGHT_LOST_KEEP_S", "FLIGHT_UNMATCHED_KEEP_S", "TOL_NM", "TOL_S")
+SHARED = ("HIDDEN_MASK", "FLIGHT_LANDED_KEEP_S", "FLIGHT_CANCELLED_KEEP_S", "FLIGHT_LOST_KEEP_S", "FLIGHT_UNMATCHED_KEEP_S", "TOL_NM", "TOL_S")
 rules = code((MODELS / "WatchRules.swift").read_text())
 wrong = []
 for key, value in K.items():

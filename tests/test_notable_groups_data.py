@@ -536,10 +536,11 @@ K = rules_doc["constants"]
 check(rules_doc["v"] == 1 and len(rules_doc["cases"]) >= 40 and rules_doc["airports"]["RDU"] == [35.8776, -78.7875]
       and set(rules_doc["airports"]) == {"RDU", "QQA", "QQB", "QQG", "QQF"},
       "watch-rules.json: version 1, RDU and four made-up places, and the engines' cases")
-check({k: K.get(k) for k in ("HIDDEN_MASK", "FLIGHT_LANDED_KEEP_S", "FLIGHT_LOST_KEEP_S", "FLIGHT_UNMATCHED_KEEP_S")}
-      == {"HIDDEN_MASK": 12, "FLIGHT_LANDED_KEEP_S": 86400, "FLIGHT_LOST_KEEP_S": 172800,
+check({k: K.get(k) for k in ("HIDDEN_MASK", "FLIGHT_LANDED_KEEP_S", "FLIGHT_CANCELLED_KEEP_S", "FLIGHT_LOST_KEEP_S",
+                             "FLIGHT_UNMATCHED_KEEP_S")}
+      == {"HIDDEN_MASK": 12, "FLIGHT_LANDED_KEEP_S": 3600, "FLIGHT_CANCELLED_KEEP_S": 86400, "FLIGHT_LOST_KEEP_S": 172800,
           "FLIGHT_UNMATCHED_KEEP_S": 302400} and K["HIDDEN_MASK"] == G["hiddenMask"],
-      "its constants: the hidden mask is the table's; a day, two days, three and a half days")
+      "its constants: the hidden mask is the table's; an hour, a day, two days, three and a half days")
 
 MOMENTS = ["took_off", "heard", "near", "approach", "landed"]
 STATES = {"waiting", "airborne", "estimated", "approach", "landed", "probably_landed", "lost"}
@@ -588,7 +589,11 @@ def expires_at(w):
         return m["landedAt"] + K["FLIGHT_LANDED_KEEP_S"]
     s = w.get("schedule") or {}
     if s.get("status") == "cancelled" and (s.get("from") or {}).get("sched") is not None:
-        return s["from"]["sched"] + K["FLIGHT_LANDED_KEEP_S"]
+        return s["from"]["sched"] + K["FLIGHT_CANCELLED_KEEP_S"]
+    to = s.get("to") or {}
+    arr = to.get("revised", to.get("sched"))
+    if s.get("status") == "arrived" and arr is not None:
+        return arr + K["FLIGHT_LANDED_KEEP_S"]
     seen = m.get("lastSeenAt", m.get("firstMatchedAt"))
     if seen is not None:
         return seen + K["FLIGHT_LOST_KEEP_S"]

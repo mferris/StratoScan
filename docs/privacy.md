@@ -380,10 +380,12 @@ screen.
   number and the time of the last one, with nothing about any flight
   beside them.
 - **When it is removed.** A flight and its trail are deleted when you delete
-  it, and otherwise on their own: a day after it landed, two days after it
-  was last heard if it was never seen to land, or three and a half days after
-  its date if it was never found. The app does that when it is opened, and
-  about once an hour while it stays open.
+  it, and otherwise on their own: an hour after it landed (or after the
+  airline says it arrived, on a phone that may look up flight times), a day
+  after the airline cancelled it, two days after it was last heard if it was
+  never seen to land, or three and a half days after its date if it was never
+  found. The app does that when it is opened, and every five minutes while it
+  stays open.
   Deleting the app deletes all of it.
 - **Following a watched flight** works as following any aircraft does, with
   two differences. The app keeps asking for as long as the flight should

@@ -19,7 +19,8 @@ Unix seconds. `round(x)` is `floor(x + 0.5)`.
 | Name | Value | For |
 |---|---|---|
 | `HIDDEN_MASK` | 12 | 4 is PIA, 8 is LADD |
-| `FLIGHT_LANDED_KEEP_S` | 86,400 | expiry: one day |
+| `FLIGHT_LANDED_KEEP_S` | 3,600 | expiry: one hour |
+| `FLIGHT_CANCELLED_KEEP_S` | 86,400 | expiry: one day |
 | `FLIGHT_LOST_KEEP_S` | 172,800 | expiry: two days |
 | `FLIGHT_UNMATCHED_KEEP_S` | 302,400 | expiry: three and a half days |
 | `EARTH_NM` | 3,440.065 | every distance |
@@ -570,11 +571,15 @@ A flight watch ends at the first of these that applies:
    flight has a `landedAt` too;
 2. its schedule says it is cancelled (`schedule.status` is `cancelled`,
    section 14) and `schedule.from.sched` is there: `schedule.from.sched +
-   FLIGHT_LANDED_KEEP_S`;
-3. it was matched and never landed: `matched.lastSeenAt +
+   FLIGHT_CANCELLED_KEEP_S`;
+3. its schedule says it arrived (`schedule.status` is `arrived`, section 14)
+   and `arr` is there (`schedule.to.revised`, else `schedule.to.sched`):
+   `arr + FLIGHT_LANDED_KEEP_S`. This ends a flight the radar and the
+   network never heard land;
+4. it was matched and never landed: `matched.lastSeenAt +
    FLIGHT_LOST_KEEP_S`, using `matched.firstMatchedAt` when there is no
    `lastSeenAt`;
-4. it was never matched: 00:00 UTC of `target.date` +
+5. it was never matched: 00:00 UTC of `target.date` +
    `FLIGHT_UNMATCHED_KEEP_S`. That is the two days after its date the person
    was promised, the date itself, and half a day because the date has no
    time zone. When the date is missing or unreadable (not `YYYY-MM-DD` in
@@ -846,7 +851,7 @@ The rules read only these of it:
 
 | Key | Holds |
 |---|---|
-| `schedule.status` | the relay's word; only `cancelled` is read |
+| `schedule.status` | the relay's word; only `cancelled` and `arrived` are read |
 | `schedule.from.sched`, `schedule.from.revised` | the scheduled and the revised departure, Unix seconds |
 | `schedule.to.sched`, `schedule.to.revised` | the same for the arrival |
 

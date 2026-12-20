@@ -10,8 +10,11 @@ enum WatchRules {
     /// address (PIA, 4) or the FAA's limited-data list (LADD, 8). The same
     /// number as the shared table's `hiddenMask`.
     static let hiddenMask = 12
-    /// A flight that landed is kept a day.
-    static let flightLandedKeepS = 86_400
+    /// A flight that landed, or that the airline says arrived, is kept an
+    /// hour.
+    static let flightLandedKeepS = 3_600
+    /// A flight the airline cancelled is kept a day from when it was to leave.
+    static let flightCancelledKeepS = 86_400
     /// A flight that was matched and never seen to land: two days from when
     /// it was last seen.
     static let flightLostKeepS = 172_800
@@ -109,7 +112,12 @@ enum WatchRules {
         if let landed = watch.matched?.landedAt { return landed + flightLandedKeepS }
         // Cancelled by the airline: a day after it was to leave.
         if watch.schedule?.status == "cancelled", let sched = watch.schedule?.from.sched {
-            return sched + flightLandedKeepS
+            return sched + flightCancelledKeepS
+        }
+        // Arrived, by the airline's word: an hour after its arrival. This
+        // ends the flights the radar and the network never heard.
+        if watch.schedule?.status == "arrived", let to = watch.schedule?.to, let arr = to.revised ?? to.sched {
+            return arr + flightLandedKeepS
         }
         if let seen = watch.matched?.lastSeenAt ?? watch.matched?.firstMatchedAt { return seen + flightLostKeepS }
         // Never matched. A date that is missing or is not a day in the

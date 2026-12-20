@@ -31,7 +31,8 @@ import re
 # ---- every number, by the name the spec and the fixture give it ---------------
 
 HIDDEN_MASK = 12                  # 4 is PIA, 8 is LADD
-FLIGHT_LANDED_KEEP_S = 86400
+FLIGHT_LANDED_KEEP_S = 3600
+FLIGHT_CANCELLED_KEEP_S = 86400
 FLIGHT_LOST_KEEP_S = 172800
 FLIGHT_UNMATCHED_KEEP_S = 302400
 EARTH_NM = 3440.065
@@ -310,7 +311,10 @@ def expires_at(watch):
         return int(m["landedAt"]) + FLIGHT_LANDED_KEEP_S
     sched = _num((_schedule(watch).get("from") or {}).get("sched")) if _cancelled(watch) else None
     if sched is not None:
-        return int(sched) + FLIGHT_LANDED_KEEP_S
+        return int(sched) + FLIGHT_CANCELLED_KEEP_S
+    arr = _end_time(_schedule(watch).get("to")) if _schedule(watch).get("status") == "arrived" else None
+    if arr is not None:
+        return int(arr) + FLIGHT_LANDED_KEEP_S
     if m.get("hex"):
         seen = _num(m.get("lastSeenAt"))
         if seen is None:

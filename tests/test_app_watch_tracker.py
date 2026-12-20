@@ -121,7 +121,7 @@ check("or one that was asked on that flight's behalf and came back whole" in rul
       and "no answer has held it for 720 s" in rules_page and "static let silentAfterS = 2 * WatchBudget.budgetAloneAirborneS" in src,
       "the rules page says when a phone takes a flight as silent: an answer asked for it that lacks it, or 12 minutes unheard")
 check("another follow is given up after half an hour" in privacy and "picks the follow up again when the app is reopened" in privacy
-      and "about once an hour while it stays open" in privacy,
+      and "every five minutes while it stays open" in privacy,
       "the privacy page says how a watched flight's follow differs from any other, and when a flight is removed")
 check(re.findall(r"^\s*import (\w+)", src, re.M) == ["Foundation", "Combine", "CryptoKit", "UserNotifications", "UIKit"]
       and "#if canImport(UIKit)\nimport UIKit\n#endif" in src,
@@ -2305,8 +2305,8 @@ func flightTimes() async {
     }
 }
 
-check(WatchTracker.silentAfterS == 720 && WatchTracker.pruneEveryS == 3_600,
-      "a flight in the air unheard for 12 minutes is silent by the clock, as the rules page says; the list is pruned hourly")
+check(WatchTracker.silentAfterS == 720 && WatchTracker.pruneEveryS == 300,
+      "a flight in the air unheard for 12 minutes is silent by the clock, as the rules page says; the list is pruned every five minutes")
 Clock.t = NOON
 await wholeFlight()
 await picking()
