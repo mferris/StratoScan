@@ -218,3 +218,26 @@ CREATE TABLE IF NOT EXISTS owner_phones (
   phone  TEXT PRIMARY KEY,
   added  INTEGER NOT NULL
 );
+
+-- Flight times and search (docs/flight-lookups.md; src/flights.js). Added to
+-- the live database by migrations/2026-12-19-flight-lookups.sql. Counters
+-- only: no table here ever holds an answer from AeroDataBox, a flight
+-- number, an airport or a phone id. Who may ask is owner_phones, above.
+-- Units spent in each billing cycle, in totals.
+CREATE TABLE IF NOT EXISTS flight_usage (
+  cycle       TEXT PRIMARY KEY,          -- the cycle's first day, YYYY-MM-DD
+  units       INTEGER NOT NULL,
+  calls       INTEGER NOT NULL,
+  refused     INTEGER NOT NULL,
+  hold_until  INTEGER NOT NULL DEFAULT 0,
+  remaining   INTEGER,                   -- the provider's own count, when it sends one
+  updated     INTEGER NOT NULL
+);
+-- Each day's shares, under keyed tags only the relay can work out; deleted
+-- the next day.
+CREATE TABLE IF NOT EXISTS flight_spend (
+  tag  TEXT NOT NULL,
+  day  INTEGER NOT NULL,
+  n    INTEGER NOT NULL,
+  PRIMARY KEY (tag, day)
+);

@@ -5,8 +5,10 @@ import Foundation
 /// (not the app group, so no extension reads it) and in a directory left out
 /// of backups (#153). `{"v":1,"watches":[...]}`, keys sorted.
 ///
-/// A file that cannot be understood is moved aside, never written over. A
-/// file from a newer build (`v` above this one's) is left exactly as it is.
+/// A file that cannot be understood is moved aside, never written over;
+/// nothing from AeroDataBox is kept in a file set aside (it is taken out, or
+/// the file is deleted when it cannot be). A file from a newer build (`v`
+/// above this one's) is left exactly as it is: this build does not open it.
 struct WatchFile {
     static let version = 1
     static let name = "watches.json"
@@ -46,6 +48,7 @@ struct WatchFile {
     /// What is on the phone. A missing file is an empty list.
     func load() -> Loaded {
         keepOutOfBackups()
+        defer { scrubSetAside() }
         switch existing() {
         case .none:
             return Loaded()
@@ -69,7 +72,9 @@ struct WatchFile {
         switch existing() {
         case .newer: throw SaveError.newerFile
         case .unreadable: throw SaveError.unreadable
-        case .corrupt: if !moveAside() { throw SaveError.unreadable }
+        case .corrupt:
+            if !moveAside() { throw SaveError.unreadable }
+            scrubSetAside()
         case .none, .good: break
         }
         let encoder = JSONEncoder()
@@ -109,6 +114,37 @@ struct WatchFile {
         // version and anything else inside is not a list to write over.
         guard let stored = try? JSONDecoder().decode(Stored.self, from: data) else { return .corrupt }
         return .good(stored.watches)
+    }
+
+    /// Every file set aside, without the keys that hold AeroDataBox's data
+    /// (`schedule`, `lookup`): taken out of each watch when the file reads
+    /// as JSON, else the file is deleted. Nothing can be told of an
+    /// unreadable file's fetch times, so it cannot wait out the six days.
+    func scrubSetAside() {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
+        for name in names where name.hasPrefix("watches.corrupt") && name.hasSuffix(".json") {
+            let at = directory.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: at) else { continue }
+            let text = String(decoding: data, as: UTF8.self)
+            guard text.contains("\"schedule\"") || text.contains("\"lookup\"") else { continue }
+            if var top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               var list = top["watches"] as? [Any] {
+                list = list.map { item in
+                    guard var w = item as? [String: Any] else { return item }
+                    w["schedule"] = nil
+                    w["lookup"] = nil
+                    return w
+                }
+                top["watches"] = list
+                if let clean = try? JSONSerialization.data(withJSONObject: top, options: [.sortedKeys]),
+                   !String(decoding: clean, as: UTF8.self).contains("\"schedule\""),
+                   (try? clean.write(to: at, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil {
+                    continue
+                }
+            }
+            try? fm.removeItem(at: at)
+        }
     }
 
     /// The file out of the way under a name of its own. An earlier one set

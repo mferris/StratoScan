@@ -320,25 +320,50 @@ enum WatchMatch {
         return candidates(watch, among: frame.aircraft, refused: frame.refused, now: now)
     }
 
+    /// The schedule's departure and arrival (each the revised time, else the
+    /// scheduled one), when they are what a flight watch is matched and
+    /// looked for by (section 14 of the spec): it has a schedule with both
+    /// times, the arrival is not before the departure, and its origin and
+    /// destination are known.
+    static func scheduleTimes(_ watch: Watch) -> (dep: Int, arr: Int)? {
+        guard watch.target.kind == .flight, let s = watch.schedule,
+              let dep = s.from.revised ?? s.from.sched, let arr = s.to.revised ?? s.to.sched, arr >= dep,
+              place(watch.matched?.originPos) != nil, place(watch.matched?.destinationPos) != nil else { return nil }
+        return (dep, arr)
+    }
+
+    /// Whether a flight watch's schedule says the flight is cancelled.
+    static func cancelled(_ watch: Watch) -> Bool {
+        watch.target.kind == .flight && watch.schedule?.status == "cancelled"
+    }
+
     /// The same, for a frame that already holds one aircraft for an address.
     private static func candidates(_ watch: Watch, among: [WatchAircraft], refused: Set<String>, now: Int) -> Found {
         let m = watch.matched
         let origin = place(m?.originPos)
-        guard watch.target.kind == .flight, let want = watch.target.callsign, !want.isEmpty,
-              let start = watch.target.date.flatMap(WatchRules.dayStart),
+        // A cancelled flight has no candidates at all.
+        guard watch.target.kind == .flight, !cancelled(watch) else { return .none }
+        let wanted = watch.target.callsign.flatMap { $0.isEmpty ? nil : normalCallsign($0) }
+        // With the schedule's times the date is not read: the schedule says
+        // which day it is (section 14).
+        let times = scheduleTimes(watch)
+        let start = watch.target.date.flatMap(WatchRules.dayStart)
+        // Only the watch's own callsign picks an aircraft: nothing of the
+        // schedule ever does (section 14).
+        guard let wanted, times != nil || start != nil,
               let dest = place(m?.destinationPos) else { return .none }
-        let wanted = normalCallsign(want)
         let arrival = watch.target.dateIs == .arrival
         let rejected = Set(m?.rejected ?? [])
-        // each candidate's address, and why the person would be asked about it alone
+        // each candidate's address, and why the person would be asked about
+        // it alone
         var found: [(hex: String, doubt: Doubt?)] = []
         for a in among {
-            guard !refused.contains(a.hex), let flight = a.flight, !flight.isEmpty,
-                  same(normalCallsign(flight), wanted), !rejected.contains(a.hex),
+            let shows = a.flight.map { !$0.isEmpty && same(normalCallsign($0), wanted) } ?? false
+            guard !refused.contains(a.hex), shows, !rejected.contains(a.hex),
                   let p = position(a), now - a.at <= matchStaleS else { continue }
             guard let origin else {
                 // only the destination is known
-                guard !a.ground, let track = a.track, off(track, bearingDeg(p, dest)) <= matchHeadingDeg,
+                guard let start, !a.ground, let track = a.track, off(track, bearingDeg(p, dest)) <= matchHeadingDeg,
                       now >= start - matchBeforeS, now <= start + matchAfterS else { continue }
                 found.append((a.hex, .noOrigin))
                 continue
@@ -358,22 +383,30 @@ enum WatchMatch {
                       off(track, bearingDeg(p, dest)) <= matchHeadingDeg else { continue }
                 how = .enRoute
             }
-            guard let t0 = dayT0(watch) else { continue }
-            let speed = a.gs.flatMap { $0 >= estimateMinGsKt ? $0 : nil } ?? matchCruiseKt
-            let t: Int
-            if arrival {
-                t = how == .ground
-                    ? now + round(distanceNm(origin, dest) / matchCruiseKt * 3600)
-                    : a.at + (eta(from: p, gs: speed, destination: dest) ?? 0)
-            } else {
-                t = how == .enRoute ? a.at - round(distanceNm(origin, p) / matchCruiseKt * 3600) : now
-            }
-            let first = t0 - departSlackS - (how == .ground && !arrival ? groundEarlyS : 0)
-            guard t >= first, t <= t0 + 86_400 + departLateS else { continue }
             var doubt: Doubt?
-            if t < t0 + edgeInsideS || t > t0 + 86_400 - edgeInsideS {
-                doubt = .edge
-            } else if how == .leaving, (a.vrate ?? -.infinity) < matchClimbFpm {
+            if let times {
+                // By the flight's own times; no edge doubt.
+                if how == .enRoute {
+                    guard a.at >= times.dep - departSlackS, a.at <= times.arr + departLateS else { continue }
+                } else {
+                    guard now >= times.dep - groundEarlyS, now <= times.dep + departLateS else { continue }
+                }
+            } else {
+                guard let t0 = dayT0(watch) else { continue }
+                let speed = a.gs.flatMap { $0 >= estimateMinGsKt ? $0 : nil } ?? matchCruiseKt
+                let t: Int
+                if arrival {
+                    t = how == .ground
+                        ? now + round(distanceNm(origin, dest) / matchCruiseKt * 3600)
+                        : a.at + (eta(from: p, gs: speed, destination: dest) ?? 0)
+                } else {
+                    t = how == .enRoute ? a.at - round(distanceNm(origin, p) / matchCruiseKt * 3600) : now
+                }
+                let first = t0 - departSlackS - (how == .ground && !arrival ? groundEarlyS : 0)
+                guard t >= first, t <= t0 + 86_400 + departLateS else { continue }
+                if t < t0 + edgeInsideS || t > t0 + 86_400 - edgeInsideS { doubt = .edge }
+            }
+            if doubt == nil, how == .leaving, (a.vrate ?? -.infinity) < matchClimbFpm {
                 doubt = .unclear
             }
             found.append((a.hex, doubt))
@@ -478,7 +511,7 @@ enum WatchMatch {
             }
             m.hex = a.hex
             if let reg = a.reg, !reg.isEmpty { m.reg = reg }
-            m.callsign = a.flight.map(normalCallsign)
+            m.callsign = a.flight.flatMap { $0.isEmpty ? nil : normalCallsign($0) }
             m.firstMatchedAt = now
             m.state = .waiting
         }
@@ -759,10 +792,18 @@ enum WatchSearch {
         }
     }
 
-    /// The time a flight watch is looked for in. Nothing for a watch with
-    /// no route, and for every other kind.
+    /// The time a flight watch is looked for in: by its schedule's times
+    /// when it has them, never for a cancelled flight. Nothing for a watch
+    /// with no route, and for every other kind.
     static func window(_ watch: Watch) -> ClosedRange<Int>? {
         let m = watch.matched
+        // A schedule's own times come first; a cancelled flight is never
+        // looked for (section 14 of the spec).
+        if WatchMatch.cancelled(watch) { return nil }
+        if let times = WatchMatch.scheduleTimes(watch) {
+            let first = times.dep - WatchMatch.groundEarlyS - 3_600, last = times.arr + WatchMatch.departLateS
+            return first <= last ? first...last : nil
+        }
         guard watch.target.kind == .flight, let start = watch.target.date.flatMap(WatchRules.dayStart),
               let dest = pair(m?.destinationPos) else { return nil }
         guard let origin = pair(m?.originPos) else {

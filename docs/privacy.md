@@ -311,7 +311,9 @@ screen.
 - **Your list never leaves your phone.** The list, your notes and the
   trails go to no one: not the relay, not your radar, not another phone.
   What the relay is asked on a flight's behalf is its callsign, for its
-  route, and areas along that route (below); nothing else from the list.
+  route, and areas along that route (below), and, on the relay
+  maintainer's own phones, its number and day (Flight times, below);
+  nothing else from the list.
   The app raises no notification for a watched flight and asks for no
   permission.
   It gives nothing about one to the Apple Watch app, widgets, Spotlight or
@@ -419,6 +421,35 @@ screen.
   its address and its trail, and goes back to looking. "This is my flight" is
   offered only for the flights of scheduled airlines the app knows.
 
+**Flight times.** Flight times are only for the relay maintainer's own
+phones. Every other phone is told they are not available, and adds flights
+with the route from VRS as before. On the maintainer's phones, searching for
+a flight sends what you searched for, a flight number and a day, or two
+airport codes and a day, to the relay, signed with your phone's key. The
+relay asks AeroDataBox, a flight-data service, through the maintainer's own
+free, non-commercial account on RapidAPI. AeroDataBox and RapidAPI see the
+relay, the flight number and the day, never your phone, your location or
+your note. The relay keeps nothing of the answer: it passes on only the
+fields the app shows (never a registration, an aircraft's address or a
+position), and forgets the rest at once. It stores no flight, no
+airport and no time, and does not store who asked. It counts how many
+lookups each phone made today, under a code only the relay can work out,
+and deletes the counts the next day; and it keeps the month's total of
+lookups, as numbers only. While StratoScan is open, a saved flight's times
+are checked again, more often near departure and landing, and not while the
+flight is in the air until shortly before it lands. On your phone the
+times are kept with the flight in the watch file (not in backups) and shown
+in the list of flights, the search and the flight's own page, never on the
+map, and nothing of them decides which aircraft on the map is your flight:
+only its callsign, or your own "This is my flight", does. They are deleted
+six days after the relay got them, whatever you chose ("I'm on it", "I'm
+meeting it" or "Just following"), also when the app has been closed all
+that time (they are gone when it next opens, before the list shows), and
+fetched again when needed. They are also deleted with the flight, on any unpairing,
+and if your phone stops being allowed flight times. What you typed into the
+search field is not saved. Turn this off under Settings, "Look up flight
+times". The flight is then added with the route from VRS as before.
+
 **Runway outlines** on the map come from your radar, which keeps a copy from
 OpenStreetMap's Overpass service (above). Only when the app can't reach your
 radar and has no copy of its own does it ask Overpass itself: for the area
@@ -472,6 +503,7 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 | A one-time pairing code's fingerprint (never the code itself), and a fingerprint of the network block it came from (its /24 or /48, never the address), used only to limit how many codes one network can have open | Until used, or 10 minutes |
 | How many changes new radars and phones, and phones with no radar, made today from one address, and how many times they had the relay fetch the network's aircraft: a fingerprint of the address's /64 (an IPv4 address itself) or IPv6 /48, mixed with the date, never the address or the place asked about, used only to cap what they can use in a day | Until the day is over |
 | Fingerprints of fleet invite codes and administrator links (never the codes) | Until replaced or the fleet is removed |
+| How many flight-time lookups each phone made today, under a code only the relay can work out, and the month's total of lookups as numbers. Never a flight, an airport, a time or anything else AeroDataBox sends: answers are passed on and not kept | The day's counts until the next day; the month's totals 13 months |
 | Aircraft positions, routes and registered owners fetched for radars and phones (the shared cache), never kept against whoever asked. An owner comes from public aircraft registries and, for a private aircraft, can be a person's name | Positions up to 2 minutes, route files a day and airport files a week (public Virtual Radar Server data, nothing about who asked), owners 7 days |
 
 The relay doesn't store IP addresses. To stop floods it counts requests per
@@ -484,7 +516,8 @@ when it delivers requests, under
 A factory reset of a radar unpairs its phones and gives it a new identity.
 Nothing on the relay is sold, or used for advertising or tracking. What it
 passes on is what this page says: alerts to Apple's push service, a circle
-of the world to FlyItalyADSB, and an aircraft's address to adsbdb.
+of the world to FlyItalyADSB, an aircraft's address to adsbdb, and a flight
+number and day, or two airports and a day, to AeroDataBox.
 
 ## Contact
 

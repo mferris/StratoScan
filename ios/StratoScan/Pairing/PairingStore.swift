@@ -246,6 +246,10 @@ final class PairingStore: ObservableObject {
             radars.removeAll { $0.unit == radar.unit }
             save()
             message = "Unpaired from \(radar.name)."
+            // Any unpairing: everything from AeroDataBox goes from every
+            // watch (docs/flight-lookups.md); a later lookup brings it back
+            // if this phone may still have it.
+            NotificationCenter.default.post(name: WatchTracker.noPairings, object: nil)
             // The radar view's addresses, when pairing with this radar filled
             // them in: left behind, the app went on counting a radar it no
             // longer had, and the screens for someone without one never
@@ -339,6 +343,12 @@ final class PairingStore: ObservableObject {
             radars.removeAll { !live.contains($0.unit) }
             if radars.count != before { save() }
             ApproachReporter.shared.vet(listed)
+            // Unpaired from a radar (here or at the radar), or paired with
+            // none: everything from AeroDataBox goes from every watch (the
+            // tracker).
+            if listed.isEmpty || radars.count != before {
+                NotificationCenter.default.post(name: WatchTracker.noPairings, object: nil)
+            }
         } catch {
             // Offline: keep what we know; the next refresh settles it.
         }

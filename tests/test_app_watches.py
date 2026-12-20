@@ -164,6 +164,27 @@ check("enum DateIs: String, Codable, CaseIterable { case departure, arrival }" i
       and "struct Heard: Codable, Equatable {" in wsrc and "struct Fired: Codable, Equatable {" in wsrc,
       "and the three new types")
 check("static let version = 1" in wf, "the file is still version 1")
+
+# ---- what flight lookups add to the record (docs/flight-lookups.md) -----------------------
+for line in ("var schedule: Schedule? = nil", "var scheduleAlerts: Bool? = nil", "var lookup: Lookup? = nil",
+             "var told: Told? = nil", "var notFoundAt: Int? = nil"):
+    check(line in wsrc, "Watch.swift: %s (optional, so an older file still reads)" % line)
+check("struct Schedule: Codable, Equatable {" in wsrc and "struct Lookup: Codable, Equatable {" in wsrc
+      and "struct End: Codable, Equatable {" in wsrc and "struct Told: Codable, Equatable {" in wsrc
+      and "var status: String" in wsrc and "var result: String" in wsrc,
+      "and their types, whose words are strings: no stored enum changes, so the file stays version 1")
+check("enum Status" not in wsrc and "enum Result" not in wsrc, "no new stored enum in the record")
+fs_raw = (MODELS / "FlightSearch.swift").read_text() if (MODELS / "FlightSearch.swift").exists() else ""
+fs = code(fs_raw)
+check(bool(fs_raw), "ios/StratoScan/Models/FlightSearch.swift is there")
+check(re.findall(r"^\s*import (\w+)", fs, re.M) == ["Foundation"], "FlightSearch.swift imports Foundation alone")
+for word in ("RelayClient", "URLSession", "URLRequest", "FlightLookupClient", "PushManager", "WatchSync"):
+    check(word not in fs_raw, "FlightSearch.swift does not name %s: it is pure, and asks nobody" % word)
+check("Date()" not in fs and "print(" not in fs and "NSLog" not in fs and "Logger" not in fs,
+      "FlightSearch.swift reads no clock and logs nothing")
+check('static let timesSwitchKey = "stratoscan.flightTimes"' in fs and "meetingIsUserRecord" not in fs
+      and "static let keepS = 6 * 86_400" in fs,
+      "the Settings switch's key, and every role keeps AeroDataBox's data six days at most")
 check("static func defaultMoments(target: Watch.Target, role: Watch.Role?) -> [Watch.Moment]" in rules, "WatchRules.defaultMoments is there")
 check(wl.index("aircraft: RawAircraft? = nil, groups: NotableGroups,") < wl.index("dbFlags: Int?, rarePrivate: Bool?, category: String?,")
       and "WatchRules.refusal(target: target, dbFlags: dbFlags, rarePrivate: rarePrivate,\n" in wl,
@@ -186,7 +207,12 @@ pbx = (IOS / "StratoScan.xcodeproj/project.pbxproj").read_text()
 STAGE_A = ["WatchMatch.swift", "WatchTracker.swift", "WatchesView.swift"]
 check((MODELS / "WatchMatch.swift").exists() and (MODELS / "WatchTracker.swift").exists()
       and (IOS / "StratoScan/Views/WatchesView.swift").exists(), "the engine, the tracker and the screens are where the project looks for them")
-for name in FIVE + STAGE_A:
+# the flight lookups' three files (docs/flight-lookups.md)
+LOOKUPS = {"FlightSearch.swift": MODELS / "FlightSearch.swift",
+           "FlightLookupClient.swift": IOS / "StratoScan/Networking/FlightLookupClient.swift",
+           "FlightSearchView.swift": IOS / "StratoScan/Views/FlightSearchView.swift"}
+check(all(p.exists() for p in LOOKUPS.values()), "the flight lookups' files are where the project looks for them")
+for name in FIVE + STAGE_A + list(LOOKUPS):
     n = re.escape(name)
     check(len(re.findall(r"/\* %s in Sources \*/ = \{isa = PBXBuildFile; fileRef = \w+ /\* %s \*/; \};" % (n, n), pbx)) == 1
           and len(re.findall(r"/\* %s \*/ = \{isa = PBXFileReference; lastKnownFileType = sourcecode\.swift; path = %s;" % (n, n), pbx)) == 1
@@ -332,7 +358,35 @@ say("STAGE_A_ROUND_TRIP", aback == [full, all[1]] && WatchRules.normalized(full)
 say("STAGE_A_ON_DISK", atext.hasPrefix("{\"v\":1,") && ["\"dateIs\":\"arrival\"", "\"nm\":25", "\"originPos\":[33.5,-84.5]", "\"rejected\":[\"a00002\"]",
     "\"over\":true", "\"visit\":2", "\"antenna\":true", "\"timeEstimated\":true", "\"certain\":false", "\"etaS\":144"].allSatisfy(atext.contains))
 let plain = try! JSONEncoder().encode(all[0])
-say("STAGE_A_NIL_LEFT_OUT", !["dateIs", "originPos", "rejected", "fired", "nearAt", "\"nm\"", "last\""].contains { String(data: plain, encoding: .utf8)!.contains($0) })
+// ---- flight lookups' keys: through the file and back, and an older file still reads ----
+var timed = fx.expiry[0].watch
+timed.scheduleAlerts = false
+timed.lookup = Watch.Lookup(at: now, result: "far")
+var sched = Watch.Schedule(fetchedAt: now - 3_600, number: "XX 123", callsign: "XXX123", airline: "Example Air",
+                           status: "delayed", codeshare: "operator",
+                           from: .init(code: "QQA", city: "Exampleton", tz: "America/New_York", offset: -300, sched: now + 600,
+                                       revised: now + 1_560, terminal: "2", gate: "C19", live: true),
+                           to: .init(code: "RDU", city: "Raleigh/Durham", tz: "America/New_York", sched: now + 5_100,
+                                     revised: now + 5_760, gate: "B7", belt: "9", live: true),
+                           model: "Example 320")
+sched.told = Watch.Schedule.Told(delayMin: 16, arrDelayMin: 11, gate: "C19", cancelled: false)
+sched.notFoundAt = now + 60
+timed.schedule = sched
+let tdir = root.appendingPathComponent("Timed", isDirectory: true)
+let tfile = WatchFile(directory: tdir)
+try! tfile.save([timed, all[1]])
+let tback = tfile.load()
+let ttext = String(data: bytes(tfile.url)!, encoding: .utf8)!
+say("SCHEDULE_ROUND_TRIP", tback.watches == [timed, all[1]] && !tback.readOnly && WatchRules.normalized(timed) == timed)
+say("SCHEDULE_ON_DISK", ttext.hasPrefix("{\"v\":1,") && ["\"scheduleAlerts\":false", "\"lookup\":{\"at\":", "\"result\":\"far\"",
+    "\"fetchedAt\":", "\"status\":\"delayed\"", "\"belt\":\"9\"", "\"arrDelayMin\":11", "\"notFoundAt\":"].allSatisfy(ttext.contains))
+let older = try! JSONDecoder().decode(Watch.self, from: JSONEncoder().encode(all[0]))
+let laterWord = Data(String(data: try! JSONEncoder().encode(timed), encoding: .utf8)!
+    .replacingOccurrences(of: "\"delayed\"", with: "\"a_later_word\"").replacingOccurrences(of: "\"far\"", with: "\"another\"").utf8)
+let fromLater = try? JSONDecoder().decode(Watch.self, from: laterWord)
+say("SCHEDULE_OLDER_FILE", older == all[0] && older.schedule == nil && older.scheduleAlerts == nil && older.lookup == nil
+    && fromLater?.schedule?.status == "a_later_word" && fromLater?.lookup?.result == "another")
+say("STAGE_A_NIL_LEFT_OUT", !["dateIs", "originPos", "rejected", "fired", "nearAt", "\"nm\"", "last\"", "schedule", "lookup"].contains { String(data: plain, encoding: .utf8)!.contains($0) })
 var moments: [String] = []
 for k in Watch.Target.Kind.allCases {
     for r in [nil] + Watch.Role.allCases.map(Optional.some) {
@@ -372,6 +426,25 @@ let emptyDir = root.appendingPathComponent("Empty", isDirectory: true)
 try! WatchFile(directory: emptyDir).save([])
 say("EMPTY_LIST", WatchFile(directory: emptyDir).load() == WatchFile.Loaded()
     && String(data: bytes(WatchFile(directory: emptyDir).url)!, encoding: .utf8) == "{\"v\":1,\"watches\":[]}")
+
+// ---- nothing from AeroDataBox stays in a file set aside ----
+var withTimes = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(timed)) as! [String: Any]
+withTimes["id"] = "not a watch"
+let sdir = root.appendingPathComponent("Scrub", isDirectory: true)
+try! FileManager.default.createDirectory(at: sdir, withIntermediateDirectories: true)
+let sfile = WatchFile(directory: sdir)
+try! JSONSerialization.data(withJSONObject: ["v": 1, "watches": [withTimes]]).write(to: sfile.url)
+let s1 = sfile.load()
+let sText = bytes(sdir.appendingPathComponent(WatchFile.corruptName)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+say("ASIDE_SCRUBBED", s1.movedAside && sText.contains("not a watch") && sText.contains("\"note\"") && sText.contains("\"target\"")
+    && !sText.contains("\"schedule\"") && !sText.contains("\"lookup\"") && !sText.contains("fetchedAt"),)
+let xdir = root.appendingPathComponent("ScrubCut", isDirectory: true)
+try! FileManager.default.createDirectory(at: xdir, withIntermediateDirectories: true)
+let xfile = WatchFile(directory: xdir)
+let whole = String(decoding: try! JSONEncoder().encode(timed), as: UTF8.self)
+try! Data(("{\"v\":1,\"watches\":[" + String(whole.dropLast(12))).utf8).write(to: xfile.url)
+let x1 = xfile.load()
+say("ASIDE_CUT_DELETED", x1.movedAside && whole.contains("\"schedule\"") && !exists(xdir.appendingPathComponent(WatchFile.corruptName)))
 
 // ---- a newer build's file is left exactly as it is ----
 let newer = Data("{\"v\":2,\"watches\":[{\"shape\":\"of a later build\"}],\"more\":true}".utf8)
@@ -418,6 +491,23 @@ let over = WatchList(file: WatchFile(directory: ldir), now: today)
 _ = over.add(target: target(.flight), role: .following, place: me, moments: [.landed], groups: groups, now: today)
 let later = WatchList(file: WatchFile(directory: ldir), now: today + 30 * 86_400)
 say("LIST_PRUNES_ON_LOAD", over.watches.count == 3 && later.watches.count == 2)
+// AeroDataBox's fields go six days after the relay's fetch, on load and on
+// coming to the front, before any tick: however long the app was closed
+var aged = timed
+aged.target.date = "2026-02-10"
+let adir = root.appendingPathComponent("Aged", isDirectory: true)
+try! WatchFile(directory: adir).save([aged])
+let fresh = WatchList(file: WatchFile(directory: adir), now: now)
+let keptFresh = fresh.watches.first?.schedule != nil && fresh.watches.first?.lookup != nil
+fresh.becameActive(now: now + 6 * 86_400 + 1)
+let aText = String(decoding: bytes(WatchFile(directory: adir).url)!, as: UTF8.self)
+say("ADB_DROPPED_ON_ACTIVE", keptFresh && fresh.watches.count == 1 && fresh.watches[0].schedule == nil && fresh.watches[0].lookup == nil
+    && !aText.contains("fetchedAt") && !aText.contains("\"lookup\""))
+try! WatchFile(directory: adir).save([aged])
+let reopened = WatchList(file: WatchFile(directory: adir), now: now + 8 * 86_400)
+let rText = String(decoding: bytes(WatchFile(directory: adir).url)!, as: UTF8.self)
+say("ADB_DROPPED_ON_LOAD", reopened.watches.count == 1 && reopened.watches[0].schedule == nil && reopened.watches[0].lookup == nil
+    && reopened.watches[0].target.number == aged.target.number && !rText.contains("fetchedAt"))
 // stage A: add by what is known of the aircraft, and replace
 let udir = root.appendingPathComponent("Update", isDirectory: true)
 let ulist = WatchList(file: WatchFile(directory: udir), now: today)
@@ -479,11 +569,31 @@ say("SEED", unasked && kinds == ["flight", "aircraft", "type", "group", "flight"
     && next.watches.map(\.target.kind.rawValue) == ["flight", "aircraft", "type", "group"]
     && seeded.watches[4].target.date == "2026-01-05" && seeded.watches[0].target.date == "2026-01-10",
     kinds.joined(separator: " "))
+// The list's time order: flights by day, then by when they were seen, then
+// by when they were added; anything with no day after every flight.
+var f1 = seeded.watches[0], f2 = seeded.watches[0], f3 = seeded.watches[0], f4 = seeded.watches[0]
+let plane = seeded.watches[1]
+f1.id = UUID(); f1.target.date = "2026-03-02"; f1.created = 50
+f2.id = UUID(); f2.target.date = "2026-03-01"; f2.created = 90
+f3.id = UUID(); f3.target.date = "2026-03-02"; f3.created = 10
+f4.id = UUID(); f4.target.date = "2026-03-02"; f4.created = 99
+f4.matched = Watch.Matched(firstMatchedAt: 5)
+let ordered = [plane, f1, f3, f4, f2].sorted(by: Watch.chronological).map(\.id)
+say("ORDER", ordered == [f2.id, f4.id, f3.id, f1.id, plane.id], "")
+// once a schedule is known, flights on the same day go by their scheduled departure
+var f5 = f1, f6 = f1
+f5.id = UUID(); f5.created = 300
+f5.schedule = Watch.Schedule(fetchedAt: 0, status: "scheduled", from: .init(code: "QQA", sched: 3), to: .init(code: "RDU", sched: 9))
+f6.id = UUID(); f6.created = 1
+f6.schedule = Watch.Schedule(fetchedAt: 0, status: "scheduled", from: .init(code: "QQA", sched: 7), to: .init(code: "RDU", sched: 9))
+let scheduled = [plane, f6, f1, f3, f4, f2, f5].sorted(by: Watch.chronological).map(\.id)
+say("ORDER_SCHEDULE", scheduled == [f2.id, f5.id, f4.id, f6.id, f3.id, f1.id, plane.id], "")
 #endif
 }
 MainActor.assumeIsolated { listChecks() }     // main.swift runs on the main thread
 ''')
-    sources = [str(MODELS / n) for n in FIVE] + [str(IOS / "Shared/Aircraft.swift"), str(IOS / "Shared/Geo.swift")]
+    # FlightSearch.swift holds the six days the list keeps AeroDataBox's fields for.
+    sources = [str(MODELS / n) for n in FIVE + ["FlightSearch.swift"]] + [str(IOS / "Shared/Aircraft.swift"), str(IOS / "Shared/Geo.swift")]
     built = subprocess.run([swiftc, "-D", "DEBUG", *sources, str(work / "main.swift"), "-o", str(work / "run")],
                            capture_output=True, text=True)
     check(built.returncode == 0, "the watches compile for the Mac, whole" + ("" if built.returncode == 0 else ": " + built.stderr[-3000:]))
@@ -566,6 +676,10 @@ MainActor.assumeIsolated { listChecks() }     // main.swift runs on the main thr
                 ("ODD_2", "an empty object is set aside"), ("ODD_3", "no version is set aside"),
                 ("ODD_4", "version 0 is set aside"), ("ODD_5", "a version that is not a number is set aside"),
                 ("EMPTY_LIST", "an empty list is {\"v\":1,\"watches\":[]}"),
+                ("ASIDE_SCRUBBED", "a file set aside keeps no schedule or lookup: they are taken out, the rest is kept"),
+                ("ASIDE_CUT_DELETED", "one set aside that cannot be read and may hold them is deleted"),
+                ("ADB_DROPPED_ON_ACTIVE", "a schedule and a lookup go six days after the fetch when the app comes to the front, from the file too"),
+                ("ADB_DROPPED_ON_LOAD", "and when the list is loaded after the app was closed for days: the watch itself stays"),
                 ("NEWER_UNTOUCHED", "a v2 file is read-only: loading and saving leave its bytes alone, and nothing is set aside"),
                 ("LIST_STARTS_EMPTY", "WatchList starts empty with no file"),
                 ("LIST_ADDS", "it adds a flight, a tail, a type and a group, each with its own secret"),
@@ -584,7 +698,12 @@ MainActor.assumeIsolated { listChecks() }     // main.swift runs on the main thr
                 ("LIST_UPDATE_ASKS_THE_RULES", "a watch given another aircraft is put to the rules first; the same aircraft is not asked about again"),
                 ("LIST_UPDATE_UNKNOWN", "a watch that is not in the list is not added by replacing"),
                 ("LIST_UPDATE_ALL", "several are replaced in one write, in the list's order, leaving out any that is gone"),
-                ("SEED", "-seedWatches adds the five placeholders once; the flight five days back is gone at the next load")):
+                ("SEED", "-seedWatches adds the five placeholders once; the flight five days back is gone at the next load"),
+                ("ORDER", "the list is in time order: flights by day, then by when seen, then by when added; aircraft last"),
+                ("ORDER_SCHEDULE", "on the same day a flight with a schedule goes by its scheduled departure"),
+                ("SCHEDULE_ROUND_TRIP", "a watch with a schedule, its alerts switch and a lookup comes back equal from the file"),
+                ("SCHEDULE_ON_DISK", "and its keys are in the file, which is still version 1"),
+                ("SCHEDULE_OLDER_FILE", "a watch written before them reads with none, and a later build's words read as they are")):
             r = said.get(tag)
             check(bool(r) and r["ok"] is True, what + ("" if r and r["ok"] else " [%s]" % (r or {}).get("detail", "did not run")))
 

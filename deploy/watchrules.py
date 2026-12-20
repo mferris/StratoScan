@@ -268,6 +268,36 @@ def refusal(target, aircraft, table):
     return None
 
 
+# ---- section 14: a flight with the airline's schedule -----------------------------
+
+def _schedule(watch):
+    """The watch's schedule, or {} when it has none."""
+    s = watch.get("schedule")
+    return s if isinstance(s, dict) else {}
+
+
+def _cancelled(watch):
+    return _schedule(watch).get("status") == "cancelled"
+
+
+def _end_time(end):
+    """An end's revised time, else its scheduled time; None with neither."""
+    end = end if isinstance(end, dict) else {}
+    t = _num(end.get("revised"))
+    return t if t is not None else _num(end.get("sched"))
+
+
+def schedule_times(watch, origin, dest):
+    """(dep, arr) when the schedule's times are used: the watch has a
+    schedule with both times, arr is not before dep, and O and D are known.
+    Otherwise None."""
+    s = _schedule(watch)
+    dep, arr = _end_time(s.get("from")), _end_time(s.get("to"))
+    if not s or dep is None or arr is None or arr < dep or origin is None or dest is None:
+        return None
+    return (int(dep), int(arr))
+
+
 # ---- section 8: expiry -----------------------------------------------------------
 
 def expires_at(watch):
@@ -278,6 +308,9 @@ def expires_at(watch):
     m = watch.get("matched") or {}
     if _num(m.get("landedAt")) is not None:
         return int(m["landedAt"]) + FLIGHT_LANDED_KEEP_S
+    sched = _num((_schedule(watch).get("from") or {}).get("sched")) if _cancelled(watch) else None
+    if sched is not None:
+        return int(sched) + FLIGHT_LANDED_KEEP_S
     if m.get("hex"):
         seen = _num(m.get("lastSeenAt"))
         if seen is None:
@@ -437,19 +470,25 @@ def candidates(watch, aircraft, now):
     m = watch.get("matched") or {}
     origin, dest = _pos(m.get("originPos")), _pos(m.get("destinationPos"))
     start = day_start(target.get("date"))
-    if target.get("kind") != "flight" or dest is None or start is None:
+    times = schedule_times(watch, origin, dest)       # section 14: the flight's own times
+    if target.get("kind") != "flight" or dest is None or _cancelled(watch):
         return ("none", [], None)
+    if start is None and times is None:
+        return ("none", [], None)
+    # Only the watch's own callsign picks an aircraft: nothing of the
+    # schedule ever does (section 14).
     want = normal_callsign(target.get("callsign"))
     if not want:
         return ("none", [], None)
     rejected = m.get("rejected") or []
     arrival = target.get("dateIs") == "arrival"
-    t0 = _t0(target, origin, dest)
+    t0 = _t0(target, origin, dest) if times is None else None
     length = distance_nm(origin, dest) if origin is not None else None
 
-    found = []                                        # (hex, time, how it was placed)
+    found = []                                        # (hex, time, how it was placed, aircraft)
     for a in aircraft:
-        if a["refused"] or not a["flight"] or normal_callsign(a["flight"]) != want:
+        shows = bool(a["flight"]) and normal_callsign(a["flight"]) == want
+        if a["refused"] or not shows:
             continue
         if a["hex"] in rejected or a["pos"] is None or now - a["at"] > MATCH_STALE_S:
             continue
@@ -458,7 +497,7 @@ def candidates(watch, aircraft, now):
         if origin is None:
             if (not a["ground"] and on_course
                     and start - MATCH_BEFORE_S <= now <= start + MATCH_AFTER_S):
-                found.append((a["hex"], now, "d"))
+                found.append((a["hex"], now, "d", a))
             continue
         from_origin = distance_nm(origin, a["pos"])
         if a["ground"]:
@@ -468,6 +507,15 @@ def candidates(watch, aircraft, now):
         else:
             how = "c" if on_course and segment_distance_nm(a["pos"], origin, dest) <= MATCH_ROUTE_NM else None
         if how is None:
+            continue
+        if times is not None:
+            dep, arr = times
+            if how in ("a", "b"):
+                ok = dep - GROUND_EARLY_S <= now <= dep + DEPART_LATE_S
+            else:
+                ok = dep - DEPART_SLACK_S <= a["at"] <= arr + DEPART_LATE_S
+            if ok:
+                found.append((a["hex"], now if how in ("a", "b") else a["at"], how, a))
             continue
         if not arrival:
             t = now if how in ("a", "b") else a["at"] - rnd(from_origin / MATCH_CRUISE_KT * 3600)
@@ -488,7 +536,7 @@ def candidates(watch, aircraft, now):
     one = found[0]
     if origin is None:
         return ("doubtful", [one[0]], "no_origin")
-    if one[1] < t0 + EDGE_INSIDE_S or one[1] > t0 + DAY_S - EDGE_INSIDE_S:
+    if times is None and (one[1] < t0 + EDGE_INSIDE_S or one[1] > t0 + DAY_S - EDGE_INSIDE_S):
         return ("doubtful", [one[0]], "edge")
     if one[2] == "b" and (one[3]["vrate"] is None or one[3]["vrate"] < MATCH_CLIMB_FPM):
         return ("doubtful", [one[0]], "unclear")
@@ -584,7 +632,8 @@ def _flight_step(watch, aircraft, now):
         m["hex"] = one["hex"]
         if one["reg"]:
             m["reg"] = one["reg"]
-        m["callsign"] = normal_callsign(one["flight"])
+        if one["flight"]:
+            m["callsign"] = normal_callsign(one["flight"])
         m["firstMatchedAt"] = now
         watch["matched"] = m
 
@@ -793,8 +842,13 @@ def search_window(watch):
     target = watch.get("target") or {}
     m = watch.get("matched") or {}
     origin, dest = _pos(m.get("originPos")), _pos(m.get("destinationPos"))
+    if target.get("kind") != "flight" or _cancelled(watch):
+        return None
+    times = schedule_times(watch, origin, dest)       # section 14 first, whatever the date says
+    if times is not None:
+        return [times[0] - GROUND_EARLY_S - 3600, times[1] + DEPART_LATE_S]
     start = day_start(target.get("date"))
-    if target.get("kind") != "flight" or dest is None or start is None:
+    if dest is None or start is None:
         return None
     if origin is None:
         return [start - MATCH_BEFORE_S, start + MATCH_AFTER_S + SEARCH_AFTER_S]

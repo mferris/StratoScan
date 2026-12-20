@@ -107,6 +107,10 @@ enum WatchRules {
     static func expiresAt(_ watch: Watch) -> Int? {
         guard watch.target.kind == .flight else { return nil }
         if let landed = watch.matched?.landedAt { return landed + flightLandedKeepS }
+        // Cancelled by the airline: a day after it was to leave.
+        if watch.schedule?.status == "cancelled", let sched = watch.schedule?.from.sched {
+            return sched + flightLandedKeepS
+        }
         if let seen = watch.matched?.lastSeenAt ?? watch.matched?.firstMatchedAt { return seen + flightLostKeepS }
         // Never matched. A date that is missing or is not a day in the
         // calendar gives way to the day the watch was made.

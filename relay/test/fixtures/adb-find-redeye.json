@@ -1,0 +1,128 @@
+{
+ "madeUp": true,
+ "about": "GET /flights/number/XX789/2026-01-10?dateLocalRole=Both: a daily red-eye. The first left the night before (Fri 9 Jan local) and lands on Sat 10 Jan; the second leaves on Sat 10 Jan. Made up.",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": [
+  {
+   "departure": {
+    "airport": {
+     "icao": "KQQA",
+     "iata": "QQA",
+     "name": "Exampleton Example Field",
+     "shortName": "Example Field",
+     "municipalityName": "Exampleton",
+     "location": {
+      "lat": 33.5,
+      "lon": -84.5
+     },
+     "countryCode": "US",
+     "timeZone": "America/New_York"
+    },
+    "scheduledTime": {
+     "utc": "2026-01-10 04:30Z",
+     "local": "2026-01-09 23:30-05:00"
+    },
+    "quality": [
+     "Basic"
+    ]
+   },
+   "arrival": {
+    "airport": {
+     "icao": "KRDU",
+     "iata": "RDU",
+     "name": "Raleigh/Durham Raleigh–Durham",
+     "shortName": "Raleigh–Durham",
+     "municipalityName": "Raleigh/Durham",
+     "location": {
+      "lat": 35.8776,
+      "lon": -78.7875
+     },
+     "countryCode": "US",
+     "timeZone": "America/New_York"
+    },
+    "scheduledTime": {
+     "utc": "2026-01-10 11:40Z",
+     "local": "2026-01-10 06:40-05:00"
+    },
+    "quality": [
+     "Basic"
+    ]
+   },
+   "number": "XX 789",
+   "callSign": "XXX789",
+   "status": "Arrived",
+   "codeshareStatus": "IsOperator",
+   "isCargo": false,
+   "aircraft": {
+    "model": "Example 320"
+   },
+   "airline": {
+    "name": "Example Air",
+    "iata": "XX",
+    "icao": "XXX"
+   }
+  },
+  {
+   "departure": {
+    "airport": {
+     "icao": "KQQA",
+     "iata": "QQA",
+     "name": "Exampleton Example Field",
+     "shortName": "Example Field",
+     "municipalityName": "Exampleton",
+     "location": {
+      "lat": 33.5,
+      "lon": -84.5
+     },
+     "countryCode": "US",
+     "timeZone": "America/New_York"
+    },
+    "scheduledTime": {
+     "utc": "2026-01-11 04:30Z",
+     "local": "2026-01-10 23:30-05:00"
+    },
+    "quality": [
+     "Basic"
+    ]
+   },
+   "arrival": {
+    "airport": {
+     "icao": "KRDU",
+     "iata": "RDU",
+     "name": "Raleigh/Durham Raleigh–Durham",
+     "shortName": "Raleigh–Durham",
+     "municipalityName": "Raleigh/Durham",
+     "location": {
+      "lat": 35.8776,
+      "lon": -78.7875
+     },
+     "countryCode": "US",
+     "timeZone": "America/New_York"
+    },
+    "scheduledTime": {
+     "utc": "2026-01-11 11:40Z",
+     "local": "2026-01-11 06:40-05:00"
+    },
+    "quality": [
+     "Basic"
+    ]
+   },
+   "number": "XX 789",
+   "callSign": "XXX789",
+   "status": "Expected",
+   "codeshareStatus": "IsOperator",
+   "isCargo": false,
+   "aircraft": {
+    "model": "Example 320"
+   },
+   "airline": {
+    "name": "Example Air",
+    "iata": "XX",
+    "icao": "XXX"
+   }
+  }
+ ]
+}

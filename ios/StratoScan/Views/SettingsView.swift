@@ -44,6 +44,7 @@ struct SettingsView: View {
                         Text("A flight you are taking or meeting, followed on the map. For now StratoScan can only tell you about it while it is open on screen.")
                     }
                 }
+                FlightTimesSection()
                 ThemeSection()
                 WeatherSection()
 
@@ -206,6 +207,23 @@ extension SettingsView {
 #Preview {
     SettingsView(viewModel: RadarViewModel(), location: PhoneLocation()).environmentObject(PairingStore()).environmentObject(PushManager.shared)
         .environmentObject(RadarSetup())
+}
+
+
+/// The airline's times for a watched flight (docs/flight-lookups.md), under
+/// the watch lines: on unless turned off. They come only to the relay
+/// owner's own phones; on any other the relay says no and nothing changes. Off, a flight is added with the
+/// route from route records, as before, and nothing is looked up.
+private struct FlightTimesSection: View {
+    @AppStorage(FlightSearch.timesSwitchKey) private var flightTimes = true
+
+    var body: some View {
+        Section {
+            Toggle("Look up flight times", isOn: $flightTimes)
+        } footer: {
+            Text("Searches for a flight and shows its airline times, gate and delays in your list of flights, never on the map. Only on the relay owner's own phones. The relay asks AeroDataBox, never with your location or your note, and keeps nothing; this phone keeps the times six days at most. Informational only, not for navigation. Off, a flight is added with the route from route records, as before.")
+        }
+    }
 }
 
 

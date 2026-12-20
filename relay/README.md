@@ -135,6 +135,55 @@ no membership rule here: that rule protects the discs radars hand up to the
 shared cache, and a new radar no longer waits two days for routes. The retired
 `POST /v1/net/routes` answers 503 so older radars and apps know to update.
 
+## Flight times
+
+`POST /v1/flights` (`src/flights.js`; the contract is
+[docs/flight-lookups.md](../docs/flight-lookups.md)) looks up a flight's
+airline times, the days a number flies, or the nonstop flights from one
+airport to another, from AeroDataBox, for "Add a flight" and a saved
+flight's times in the app. It is off until the maintainer sets a key:
+without one every phone is told `unconfigured` and adds flights with the
+route from VRS, as before.
+
+- **Who may ask:** only the maintainer's own phones: a phone marked "Mine"
+  under "Your phones" at `/fleet` (`owner_phones`), still paired with a
+  radar, and never a radar's key. Every other phone is refused
+  `not_enabled`, and the app adds flights with the route from VRS. There is
+  no switch to open it to anyone else: that needs AeroDataBox's written
+  permission and a change to the code. A yes is read from the database on
+  every request, so "Not mine" or an unpairing stops answers at once.
+- **What it asks:** four narrow questions, each built by the relay from
+  checked values. Nothing about the phone reaches the flight service.
+- **What it keeps:** nothing of any answer. Each question is asked, trimmed
+  to what a screen shows (never a registration, an aircraft's address or a
+  position), answered and forgotten: no database row, no Cache API entry, no KV value. The only
+  rows are counters, as numbers: the cycle's units (`flight_usage`, 13
+  months) and each day's shares under tags keyed by the secret
+  (`flight_spend`, deleted the next day), cleaned up in a batch of their own.
+- **What it spends:** every unit is counted before the call, against the
+  plan's units for the cycle, with stops at 70% (no route search), 80%
+  (only flights within about a day and a half) and 92% (nothing), a pacing
+  line across the cycle, and day shares per phone.
+- **Free plan, RapidAPI only.** Your own AeroDataBox account and key, on
+  its free plan through RapidAPI, for non-commercial use. `ADB_GATEWAY` may
+  only be `rapidapi`: AeroDataBox's API.Market listing is for businesses
+  only and is refused. Never a plan that bills past its units: on the free
+  plan an error in the relay's count only stops lookups early. The app
+  always shows "Flight times: AeroDataBox" where the data shows, with
+  "Informational only. Not for navigation or safety.", and never shows it on
+  the map. This repository's key is never shared.
+- **CPU:** a flight's answer is a few KB. A departures board can be large:
+  one over 600 KB is not read. Measured in Node 26 on made-up boards, timing
+  the whole route ask (reading the bytes, parsing, trimming every row, and
+  the answer built from the body already in hand, 200 runs each): 0.5 MB took 3.9 ms
+  (median; 4.6 ms for 9 in 10), 0.6 MB 4.7 ms (5.5 ms) and 0.7 MB 5.5 ms
+  (6.4 ms). The limit is the largest size whose 9 in 10 stays under 6 ms,
+  leaving room inside the free plan's 10 ms a request for the signature check
+  and the rest. It is checked again on the real service with a real board
+  before boards are used.
+
+Setting it up: `docs/flight-lookups.md`, "Turning it on".
+
 ## Fleets
 
 A fleet is a group of radars with its own administrators (roadmap 1.13): for example, the radars one person has given to their family, or a club's radars.
@@ -252,6 +301,9 @@ npx wrangler secret put APNS_KEY < AuthKey_XXXX.p8  # the APNs auth key from dev
 # npx wrangler secret put TS_OAUTH_CLIENT_SECRET
 # optional, for the network's aircraft (your own key from flyitalyadsb.com):
 # npx wrangler secret put FIA_API_KEY
+# optional, for flight times (your own AeroDataBox key; docs/flight-lookups.md):
+# npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-19-flight-lookups.sql
+# npx wrangler secret put ADB_API_KEY
 npm run deploy                                      # serves the custom domain in wrangler.toml (and https://stratoscan-relay.<you>.workers.dev)
 ```
 

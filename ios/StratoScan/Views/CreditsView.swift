@@ -44,6 +44,8 @@ struct CreditsView: View {
                        "Each photo is credited to its photographer where it is shown.", "https://www.planespotters.net/")
                 credit("Route data: Virtual Radar Server standing data (CC0), contributed by VRS users",
                        nil, "https://github.com/vradarserver/standing-data")
+                credit("Flight times and schedules: AeroDataBox",
+                       "Informational only. Not for navigation or safety.", "https://aerodatabox.com")
                 credit("Aircraft types and registrations: Mictronics aircraft database via tar1090-db (ODC-By 1.0), read from your radar",
                        nil, "https://github.com/wiedehopf/tar1090-db")
                 credit("Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db",

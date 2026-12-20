@@ -1,0 +1,184 @@
+{
+ "madeUp": true,
+ "about": "GET /flights/airports/iata/QQA/2026-01-10T00:00/2026-01-10T11:59?direction=Departure&withLeg=true&...: QQA's departures before noon. Two bound for RDU (given out of order), one for QQB, one with no arrival airport. Every row carries a registration and an address the relay must drop. Made up.",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "departures": [
+   {
+    "departure": {
+     "airport": {
+      "name": "Exampleton Example Field"
+     },
+     "scheduledTime": {
+      "utc": "2026-01-10 15:45Z",
+      "local": "2026-01-10 10:45-05:00"
+     },
+     "quality": [
+      "Basic"
+     ]
+    },
+    "arrival": {
+     "airport": {
+      "icao": "KRDU",
+      "iata": "RDU",
+      "name": "Raleigh/Durham Raleigh–Durham",
+      "timeZone": "America/New_York"
+     },
+     "scheduledTime": {
+      "utc": "2026-01-10 17:00Z",
+      "local": "2026-01-10 12:00-05:00"
+     },
+     "quality": [
+      "Basic"
+     ]
+    },
+    "number": "XX 300",
+    "callSign": "XXX300",
+    "status": "Expected",
+    "codeshareStatus": "IsOperator",
+    "isCargo": false,
+    "aircraft": {
+     "reg": "N0000X",
+     "modeS": "A00002",
+     "model": "Example 320"
+    },
+    "airline": {
+     "name": "Example Air",
+     "iata": "XX",
+     "icao": "XXX"
+    }
+   },
+   {
+    "departure": {
+     "airport": {
+      "name": "Exampleton Example Field"
+     },
+     "scheduledTime": {
+      "utc": "2026-01-10 13:05Z",
+      "local": "2026-01-10 08:05-05:00"
+     },
+     "quality": [
+      "Basic"
+     ],
+     "gate": "C19"
+    },
+    "arrival": {
+     "airport": {
+      "icao": "KRDU",
+      "iata": "RDU",
+      "name": "Raleigh/Durham Raleigh–Durham",
+      "timeZone": "America/New_York"
+     },
+     "scheduledTime": {
+      "utc": "2026-01-10 14:20Z",
+      "local": "2026-01-10 09:20-05:00"
+     },
+     "quality": [
+      "Basic"
+     ]
+    },
+    "number": "XX 123",
+    "callSign": "XXX123",
+    "status": "Delayed",
+    "codeshareStatus": "IsOperator",
+    "isCargo": false,
+    "aircraft": {
+     "reg": "N0000X",
+     "modeS": "A00002",
+     "model": "Example 320"
+    },
+    "airline": {
+     "name": "Example Air",
+     "iata": "XX",
+     "icao": "XXX"
+    }
+   },
+   {
+    "departure": {
+     "airport": {
+      "name": "Exampleton Example Field"
+     },
+     "scheduledTime": {
+      "utc": "2026-01-10 14:00Z",
+      "local": "2026-01-10 09:00-05:00"
+     },
+     "quality": [
+      "Basic"
+     ]
+    },
+    "arrival": {
+     "airport": {
+      "icao": "KQQB",
+      "iata": "QQB",
+      "name": "Otherton Other Field",
+      "timeZone": "America/New_York"
+     },
+     "scheduledTime": {
+      "utc": "2026-01-10 15:00Z",
+      "local": "2026-01-10 10:00-05:00"
+     },
+     "quality": [
+      "Basic"
+     ]
+    },
+    "number": "XX 200",
+    "callSign": "XXX200",
+    "status": "Expected",
+    "codeshareStatus": "IsOperator",
+    "isCargo": false,
+    "aircraft": {
+     "reg": "N0000X",
+     "modeS": "A00002",
+     "model": "Example 320"
+    },
+    "airline": {
+     "name": "Example Air",
+     "iata": "XX",
+     "icao": "XXX"
+    }
+   },
+   {
+    "departure": {
+     "airport": {
+      "name": "Exampleton Example Field"
+     },
+     "scheduledTime": {
+      "utc": "2026-01-10 16:00Z",
+      "local": "2026-01-10 11:00-05:00"
+     },
+     "quality": [
+      "Basic"
+     ]
+    },
+    "arrival": {
+     "scheduledTime": {
+      "utc": "2026-01-10 17:00Z",
+      "local": "2026-01-10 12:00-05:00"
+     },
+     "quality": [
+      "Basic"
+     ]
+    },
+    "number": "XX 400",
+    "callSign": "XXX400",
+    "status": "Expected",
+    "codeshareStatus": "IsOperator",
+    "isCargo": false,
+    "aircraft": {
+     "reg": "N0000X",
+     "modeS": "A00002",
+     "model": "Example 320"
+    },
+    "airline": {
+     "name": "Example Air",
+     "iata": "XX",
+     "icao": "XXX"
+    }
+   }
+  ],
+  "arrivals": []
+ }
+}

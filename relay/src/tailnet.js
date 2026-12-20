@@ -458,7 +458,7 @@ A radar from a give image gets a one-time key when one of your phones below pair
 <b>Allow again</b> gives a radar that had its keys and never joined one more go.</p>
 ${rows ? `<table><tr><th>Radar</th><th>State</th><th>Asked</th><th>Approved</th><th>Key</th><th></th></tr>${rows}</table>` : '<p>No radar has asked yet.</p>'}
 <h3>Your phones</h3>
-<p>Pairing one of these with a give-image radar lets it join your tailnet. Don't scan radars you didn't build.</p>
+<p>Pairing one of these with a give-image radar lets it join your tailnet. Don't scan radars you didn't build. These phones, and only these, also get flight times (AeroDataBox): mark only phones that are really yours.</p>
 <ul>${mineRows || '<li>None yet.</li>'}</ul>
 ${offerRows
     ? `<p>Phones paired with radars you named. Before clicking Mine, check the radars each is paired with: a giftee's phone paired with a gift you named is listed too, and a phone names itself.</p><ul>${offerRows}</ul>`

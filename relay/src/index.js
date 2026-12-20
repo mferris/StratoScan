@@ -20,6 +20,7 @@
 // POST /v1/routes      signed by any unit or phone; callsigns in, routes out (#118; routes.js)
 // GET  /v1/net/aircraft   signed by any unit or phone; the network's aircraft near a rounded place (aircraft.js)
 // POST /v1/unit/tailnet          a given-away radar's one-time Tailscale key (#48; tailnet.js)
+// POST /v1/flights     signed by one of the maintainer's own phones; flight times and search, passed through (flights.js)
 // GET  /fleet          the maintainer's view of every unit (HTTP Basic auth)
 // GET  /fleet.json     the same, as JSON
 // POST /fleet/name     name a unit ("Dad's radar")
@@ -54,6 +55,7 @@ import { vrsRoutes } from './routes.js';
 // The network's aircraft from FlyItalyADSB (2026-12-11), which only the relay asks.
 import { aircraftRoutes } from './aircraft.js';
 import { tailnetRoutes } from './tailnet.js';
+import { flightRoutes } from './flights.js';
 
 const nowS = () => Math.floor(Date.now() / 1000);
 
@@ -960,6 +962,7 @@ const net = netRoutes({ json, readBody, nowS });
 const vrs = vrsRoutes({ json, readBody, nowS });
 const aircraft = aircraftRoutes({ json, readBody, nowS });
 const tailnet = tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, esc, ago });
+const flights = flightRoutes({ json, signedJson, nowS, esc, ago });
 
 // Every response, whatever made it (security and privacy audit, 2026-10-12):
 // HSTS, so a browser that has once reached the relay over https never tries
@@ -1049,6 +1052,7 @@ async function route(request, env, ctx) {
   if (pathname === '/v1/unit/locations' && m === 'GET') return unitLocations(request, env);
   if (pathname === '/v1/phone/boxkey' && m === 'POST') return phoneBoxKey(request, env);
   if (pathname === '/v1/phone/location' && m === 'POST') return phoneLocation(request, env);
+  if (pathname === '/v1/flights') return (await flights.route(request, env, pathname, m)) || json(404, { error: 'not found' });
   if (pathname === '/v1/routes') return (await vrs.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   if (pathname === '/v1/net/aircraft') return (await aircraft.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   if (pathname.startsWith('/v1/net/')) return (await net.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
@@ -1059,7 +1063,7 @@ async function route(request, env, ctx) {
   if (pathname === '/fleet' || pathname === '/fleet.json' || pathname === '/fleet/name') {
     const state = maintainer(request, env);
     if (state !== 'ok') return needAuth(state);
-    if (pathname === '/fleet' && m === 'GET') return fleetPage(env, (await fleets.fleetsSection(env)) + (await tailnet.fleetSection(env)));
+    if (pathname === '/fleet' && m === 'GET') return fleetPage(env, (await fleets.fleetsSection(env)) + (await tailnet.fleetSection(env)) + (await flights.fleetSection(env)));
     if (pathname === '/fleet.json' && m === 'GET') {
       const now = nowS();
       return json(200, (await listUnits(env)).map(u => ({ ...u, payload: undefined, ...assess(u, now) })));

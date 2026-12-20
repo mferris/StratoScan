@@ -15,6 +15,12 @@ hang the watches on the main screen; when an aircraft's details offer "This
 is my flight" and "Keep an eye on this"; and the six operators that are not
 scheduled airlines, left out of what a typed number may name.
 
+With flight times (docs/flight-lookups.md): "Add a flight" opens the search
+only when flight times can be looked up, decided once each time it is
+opened; the toast with Undo; the rows', page's and chip's airline times;
+the form's switch for delays, gate changes and cancellations; and the credit.
+The search screen itself is held by tests/test_app_flight_screens.py.
+
 Where swiftc is installed the last part cuts the worked-out parts of the
 screens out of WatchesView.swift (`enum WatchWords`, the words; `enum
 WatchForm`, what the add and edit screen saves) and compiles them for the Mac
@@ -34,6 +40,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 IOS = ROOT / "ios"
 VIEWS = IOS / "StratoScan/Views"
+TRACKER = IOS / "StratoScan/Models/WatchTracker.swift"
 fails = 0
 
 
@@ -416,6 +423,106 @@ check(examples == ["XX 123", "XXX123"], "the only flights in the words are XX 12
 check(not re.search(r"\b[NG]-?[0-9][0-9A-Z]{2,5}\b", " ".join(strings)), "no registration is in a string")
 check(not re.search(r"\b(19|20)\d\d-\d\d-\d\d\b", view), "no date is written into the screens")
 
+# ---- flight times (docs/flight-lookups.md; the design's 3.1, 3.6, 3.9, 4.3) ------
+add = block(sheet, "private func openAdd(")
+check("if viewModel.flightClient.available {" in add and 'path.append(.search("", nil))' in add
+      and "path.append(.add)" in add and "Button { openAdd() }" in sheet,
+      "Add a flight opens the search only when flight times can be looked up, else the form, decided once as it opens")
+check("withoutChecking: { typed, day in path.append(.addTyped(typed, day)) }" in sheet
+      and "path.append(.addPrefilled)" in sheet and "startTyped: typed, startDay: day" in sheet
+      and "prefill: prefill, added: took" in sheet,
+      "the search's Add without checking and Change alerts and add a note open the form")
+check(".task { await viewModel.flightClient.refreshStatus() }" in sheet, "the list asks the relay whether flight times are on as it appears")
+toastend = block(sheet, "private func endToast(")
+check('Button("Undo") { undo(toast.ids) }' in sheet and "10 - Date().timeIntervalSince(shown.at)" in toastend
+      and "if voiceOver || switchControl || left <= 0" in toastend
+      and "endToast()" in block(sheet, "private func tap(") and "endToast()" in add and "endToast()" in block(sheet, "private func delete("),
+      "Added ..., with Undo: it stays until the next action and at least 10 s; with VoiceOver or Switch Control until the next action")
+check('if undoable.contains(w.id) { Button("Undo add") { undo([w.id]) } }' in sheet
+      and '.accessibilityActions {' in block(sheet, "private func row(")
+      and "AccessibilityNotification.Announcement(text).post()" in block(sheet, "private func took("),
+      "the new row offers Undo add as a swipe and a VoiceOver action, and the adding is read out")
+took = block(sheet, "private func took(")
+check("$0.created >= now - 120" in took and "path.removeAll()" in took and "highlighted = id" in took,
+      "Undo takes back only what was just added, and the list shows the new row marked")
+check("if list.watches.contains(where: { $0.schedule != nil || $0.lookup != nil }) {" in sheet
+      and "Link(WatchWords.credit, destination: URL(string: WatchWords.creditURL)!)" in sheet,
+      "the list's foot credits the airline's times when a row shows them")
+check('static let credit = "Flight times: AeroDataBox"' in words and 'static let creditURL = "https://aerodatabox.com"' in words
+      and "noreferrer" not in view and not re.search(r"partner|powered by|official", " ".join(strings), re.I),
+      "the credit is from AeroDataBox, never a partner or powered by")
+times = block(page, "private func times(")
+check('Button("Check again") { tracker.checkAgain(w.id) }' in times and ".disabled" not in times
+      and "WatchWords.upToDate(s.fetchedAt, next: FlightSearch.nextCheck(w, now: now), now: now)" in times
+      and "Link(WatchWords.credit" in times and "Text(WatchWords.notForNavigation)" in times and 'Text("Times")' in times,
+      "the flight's page has its Times, Up to date as of, Check again (always there) and the credit")
+check("Text(WatchWords.notInSchedule)" in times and 'Button("Search again") { path.append(.search(' in times
+      and "Text(WatchWords.notLive)" in times and "Label(said.words, systemImage: said.symbol)" in times,
+      "a flight no longer in the schedule says so and searches again; times not live say so; the status has words and a symbol")
+endrow = block(page, "private func endRow(")
+check(".strikethrough()" in endrow and r"\u{2192}" not in view and "\u2192" not in view and "->" not in "".join(strings),
+      "a changed time is struck through, never an arrow")
+check("plannedHex" not in view and "matched?.reg" not in times, "no screen shows the planned aircraft's address, or a registration from a lookup")
+check('static let timesSwitch = "Delays, gate changes and cancellations"' in words
+      and "Toggle(WatchWords.timesSwitch, isOn: Binding(get: { alerts }, set: { alerts = $0; alertsChosen = true }))" in form
+      and "if !alertsChosen { alerts = role != .following }" in form,
+      "the form's switch for delays, gate changes and cancellations: on for on it and meeting, off for following")
+check("\"From \\(Self.end(p.leg.from)) to \\(Self.end(p.leg.to)), from the airline's schedule.\"" in form
+      and "tracker.searched(p.leg, answer: p.answer, role: role, also: nil)" in view
+      and "w.scheduleAlerts = alertsChosen ? alerts : nil" in view,
+      "a result's form keeps the airline's number, day and airports, and is added by the tracker with the person's choices")
+bt = block(words, "static func bannerTitle(")
+check("guard case .moment(let fired) = b.kind else { return b.name }" in bt and "switch b.kind" not in bt
+      and "schedule" not in bt and "schedule" not in block(words, "static func bannerDetail("),
+      "a banner over the map never says the airline's times (AeroDataBox is never on the map)")
+news = block(view, "private struct WatchNewsRow")
+check("WatchWords.changeTitle(news.name, news.change)" in news and "WatchWords.changeDetail(news.change, schedule: news.schedule)" in news
+      and "ForEach(tracker.news.reversed()) { n in WatchNewsRow(news: n) }" in sheet
+      and 'Text("From the airline")' in sheet and "ForEach(airlineNews.reversed()) { n in WatchNewsRow(news: n) }" in page,
+      "the airline's changes are said in the list and on the flight's page, in the airport's time")
+check(view.count("Text(WatchWords.notForNavigation)") >= 3
+      and 'static let notForNavigation = "Informational only. Not for navigation or safety."' in words,
+      "beside each credit: informational only, not for navigation")
+for text in ('"\\(name) is delayed"', '"\\(name) gate change"', '"\\(name) is cancelled"',
+             "time, \\(min) min late (airline's time).", '"Now gate \\(now) (was \\(was))."',
+             '"The airline lists it as cancelled. Check with the airline."'):
+    check(text in words, "a change of the airline's times can say " + text[:60])
+# ---- AeroDataBox never on the map (the owner's decision, 2026-12-18) ----------------
+# Every piece of code that draws over or on the map, and what it may not read.
+ADB_FIELDS = (".schedule", "schedule?", "schedule!", ".lookup", "tracker.news", "callsignNews", "plannedHex", "FlightSearch.",
+              "flightClient", "WatchNewsRow", "notForNavigation", "WatchWords.credit")
+radar_view = code((VIEWS / "RadarView.swift").read_text())
+map_view = code((VIEWS / "MapBackgroundView.swift").read_text())
+sky_view = code((VIEWS / "SkyView.swift").read_text())
+content_view = code((VIEWS / "ContentView.swift").read_text())
+tracker_src = code(TRACKER.read_text())
+drawing = {
+    "the chip and banner over the map (WatchChip)": chip,
+    "the chip's words (WatchWords.chip)": block(words, "static func chip("),
+    "a banner's title (WatchWords.bannerTitle)": block(words, "static func bannerTitle("),
+    "a banner's line (WatchWords.bannerDetail)": block(words, "static func bannerDetail("),
+    "the marks the map draws (WatchTracker.mark(for:))": block(tracker_src, "private func mark(for w: Watch, now: Int)"),
+    "a moment's banner (WatchTracker.banner(for:))": block(tracker_src, "private func banner(for fired: Watch.Fired"),
+    "the radar map (RadarView.swift)": radar_view,
+    "the map background (MapBackgroundView.swift)": map_view,
+    "Sky view (SkyView.swift)": sky_view,
+    "the main screen (ContentView.swift)": content_view,
+}
+for name, text in drawing.items():
+    check(len(text) > 200, "found: %s" % name)
+    hit = [f for f in ADB_FIELDS if f in text]
+    check(not hit, "no AeroDataBox field is read by %s: %s" % (name, hit))
+check("case schedule" not in block(tracker_src, "struct Banner: Identifiable, Equatable"),
+      "a banner over the map has no kind for the airline's times")
+add = block(tracker_src, "private func add(_ leg: FlightSearch.Leg")
+take = block(tracker_src, "private func take(_ a: FlightSearch.Answer")
+for name, text in (("adding from a search", add), ("a refresh", take)):
+    check("w.matched" not in text.replace("w.matched?.origin", "") and "originPos" not in text and "destinationPos" not in text
+          and "w.target.callsign =" not in text and "matched: nil" in add,
+          "%s puts nothing of the lookup into what the map draws (airports, path, callsign)" % name)
+check("raise(" not in take and "raise(" not in block(tracker_src, "private func lookedUp(") and "tell(change, of: w)" in tracker_src,
+      "the airline's changes are told in the list, never raised as a banner over the map")
+
 # ---- the six operators that are not scheduled airlines -------------------------
 left = re.search(r"static let leftOut: Set<String> = \[([^\]]*)\]", match)
 check(left is not None and set(re.findall(r'"([A-Z]{3})"', left.group(1))) == {"EJA", "LXJ", "FDX", "UPS", "GTI", "ABX"},
@@ -671,6 +778,87 @@ let kept = F.edited(odd, role: .meeting, moments: [], note: nil, day: "2026-01-1
                     wasFrom: nil, from: nil, wasTo: "RDU", to: .init(code: "RDU", pos: D))
 check(kept.matched?.origin == "ZZZZ" && kept.matched?.originPos == O, "a code the app's list does not hold is left as it was")
 
+// ---- the airline's times (docs/flight-lookups.md) ----
+// What the words say is held to the pure half's own words (FlightSearch.Words,
+// held by tests/test_app_flight_search.py): here, how the rows put them together.
+let NY = TimeZone(identifier: "America/New_York")!
+func sched(_ status: String, dep: Int, rev: Int? = nil, arr: Int, arrRev: Int? = nil, gate: String? = "C19",
+           live: Bool = true) -> Watch.Schedule {
+    Watch.Schedule(fetchedAt: T, number: "XX 123", callsign: "XXX123", airline: "Example Air", status: status,
+                   from: .init(code: "QQA", city: "Exampleton", tz: "America/New_York", sched: dep, revised: rev, gate: gate, live: live),
+                   to: .init(code: "RDU", city: "Raleigh", tz: "America/New_York", sched: arr, revised: arrRev, live: live),
+                   model: "Example 320")
+}
+typealias FW = FlightSearch.Words
+var up = flight(nil, hex: nil)
+up.schedule = sched("boarding", dep: now + 3_600, rev: now + 4_560, arr: now + 8_100)
+let us = up.schedule!
+let rows = W.scheduleLines(us, now: now, phone: NY)
+let day1 = FW.rowDay(now + 4_560, end: us.from, now: now)
+let said1 = FW.status(us, now: now).words
+check(rows.count == 2 && rows[0] == ([day1].compactMap { $0 } + ["Leaves Exampleton " + FW.time(now + 4_560, end: us.from) + " local"]
+          + (said1.isEmpty || said1 == "Scheduled" ? [] : [said1]) + ["Gate C19"]).joined(separator: " · ")
+      && rows[1] == "Lands Raleigh " + FW.time(now + 8_100, end: us.to) + " local",
+      "a flight with the airline's times: its day unless today, when it leaves its city (local), the status, the gate; then when it lands: \(rows)")
+check(W.local(now, us.from, phone: NY) == FW.time(now, end: us.from) + " local"
+      && W.local(now, us.from, phone: TimeZone(identifier: "Europe/London")!)
+         == FW.time(now, end: us.from) + " local" + (FW.yourTime(now, end: us.from, phone: TimeZone(identifier: "Europe/London")!).map { " (" + $0 + ")" } ?? ""),
+      "'your time' follows a local time only when this phone's zone is another")
+check(W.line(up, status: .looking, mark: nil, hasRadar: true, now: now) == W.scheduleLines(us, now: now).joined(separator: "\n")
+      && W.spoken(up, status: .looking, mark: nil, hasRadar: true, now: now) == "XX 123, " + W.scheduleLines(us, now: now).joined(separator: ". "),
+      "the row of a flight not found yet shows the airline's times, and VoiceOver reads them as one sentence")
+check(W.line(up, status: .networkOff, mark: nil, hasRadar: true, now: now).hasSuffix("\n" + W.networkOff)
+      && W.line(up, status: .doubtful(.several), mark: nil, hasRadar: true, now: now) == W.askPick,
+      "and still says why it is not found, and still asks when in doubt")
+var gone = up
+gone.schedule?.notFoundAt = now
+check(W.line(gone, status: .looking, mark: nil, hasRadar: true, now: now) == W.notInSchedule
+      && W.notInSchedule == "No longer in the airline's schedule. The number may have changed.",
+      "a flight no longer in the airline's schedule says so")
+var off = up
+off.schedule?.status = "cancelled"
+check(W.section(off) == 2 && W.ended(off) && W.line(off, status: .looking, mark: nil, hasRadar: true, now: now) == "Cancelled by the airline"
+      && W.section(up) == 0 && !W.ended(up),
+      "a cancelled flight says Cancelled by the airline, and moves to Landed")
+var flyingOff = flight(.airborne)
+flyingOff.schedule = sched("cancelled", dep: T - 3_600, arr: T + 3_600)
+check(W.section(flyingOff) == 1 && !W.ended(flyingOff), "but not one an aircraft is flying")
+let lead = W.chip(up, mark: nil)
+check(!lead.contains("leaves") && !lead.contains("delayed") && !lead.contains(FW.time(now + 4_560, end: us.from)),
+      "before take-off the chip never says the airline's time: \(lead)")
+var high = flight(.airborne)
+high.schedule = sched("en_route", dep: T - 3_600, arr: T + 4_800, arrRev: T + 5_400)
+let hs = high.schedule!
+check(W.chip(high, mark: mark(high, eta: 4_800)) == "XX 123, lands in about 1 h 20 min (estimated)"
+      && W.chip(air, mark: mark(air, eta: 4_800)) == "XX 123, lands in about 1 h 20 min (estimated)",
+      "in the air the chip says only the radar's estimate: never the airline's time")
+check(line(high, eta: 4_800) == "In the air. Lands in about 1 h 20 min (about \(W.clock(now + 4_800)) your time, estimated). Airline's time "
+          + FW.time(T + 5_400, end: hs.to) + " Raleigh time.",
+      "in the air the row has the radar's estimate first, then the airline's time")
+check(W.upToDate(T, next: T + 1_800, now: T + 600) == "Up to date as of \(W.clock(T)). Next check about \(W.clock(T + 1_800))."
+      && W.upToDate(T, next: nil, now: T + 30) == "Checked a moment ago." && W.upToDate(T, next: T - 5, now: T + 600) == "Up to date as of \(W.clock(T)).",
+      "Up to date as of, and the next check, in real times")
+check(W.changeTitle("XX 123", .delayed(31)) == "XX 123 is delayed" && W.changeTitle("XX 123", .landsLate(16)) == "XX 123 is delayed"
+      && W.changeTitle("XX 123", .gateChange(from: "C19", to: "C21")) == "XX 123 gate change"
+      && W.changeTitle("XX 123", .cancelled) == "XX 123 is cancelled", "the banners' titles for the airline's changes")
+check(W.changeDetail(.delayed(16), schedule: us) == "Now leaves \(FW.time(now + 4_560, end: us.from)) Exampleton time, 16 min late (airline's time)."
+      && W.changeDetail(.landsLate(9), schedule: hs) == "Now lands \(FW.time(T + 5_400, end: hs.to)) Raleigh time, 9 min late (airline's time)."
+      && W.changeDetail(.gateChange(from: "C19", to: "C21"), schedule: us) == "Now gate C21 (was C19)."
+      && W.changeDetail(.cancelled, schedule: us) == "The airline lists it as cancelled. Check with the airline.",
+      "and their lines, in the airport's time, called the airline's")
+let sn = WatchTracker.News(id: "s", watch: UUID(), change: .delayed(16), name: "XX 123", schedule: us)
+check(W.changeTitle(sn.name, sn.change) == "XX 123 is delayed" && W.changeDetail(sn.change, schedule: sn.schedule) == W.changeDetail(.delayed(16), schedule: us),
+      "the airline's news in the list and on the page says its change")
+check(W.shortDay("2026-01-10") == "Sat 10 Jan" && W.shortDay("2028-02-29") == "Tue 29 Feb" && W.shortDay("nope") == nil,
+      "a day as the airline's times write it")
+var named = up
+named.target.date = "2026-01-10"
+check(W.added(named) == "Example Air 123, Sat 10 Jan" && W.added(air) == "XX 123, Sat 10 Jan", "the toast names the flight and its day")
+check(W.spokenTime(us.from) == FW.time(now + 4_560, end: us.from) + ", was " + FW.time(now + 3_600, end: us.from)
+      && W.spokenTime(us.to) == FW.time(now + 8_100, end: us.to), "VoiceOver hears a changed time and what it was")
+check(W.city(.init(code: "RDU")) == "Raleigh" && W.city(.init(code: "QQZ")) == "QQZ" && W.city(us.from) == "Exampleton",
+      "an airport is named by its city")
+
 print(failed == 0 ? "DONE" : "DONE with \(failed) failed")
 exit(failed == 0 ? 0 : 1)
 '''
@@ -687,17 +875,19 @@ else:
     cut_string = block(raw, "private extension String {")
     cut_banner = block(tracker_raw, "struct Banner: Identifiable, Equatable {")
     cut_status = block(tracker_raw, "enum Status: Equatable {")
-    check(all((cut_words, cut_form, cut_string, cut_banner, cut_status)),
+    cut_news = block(tracker_raw, "struct News: Identifiable, Equatable {")
+    check(all((cut_words, cut_form, cut_string, cut_banner, cut_status, cut_news)),
           "the words, the form's sums, and the tracker's banner and status are cut from the real files")
     check(not re.search(r"\b(View|Color|Font|Binding|EnvironmentObject|tracker\.|list\.|viewModel)\b", code(cut_words + cut_form)),
           "the words and the form's sums are plain values: nothing of the screen, the list or the tracker")
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(tmp)
         (work / "cut.swift").write_text("import Foundation\n\n" + cut_words + "\n\n" + cut_form + "\n\n" + cut_string
-                                        + "\n\nenum WatchTracker {\n" + cut_banner + "\n" + cut_status + "\n}\n")
+                                        + "\n\nenum WatchTracker {\n" + cut_banner + "\n" + cut_news + "\n" + cut_status + "\n}\n")
         (work / "standins.swift").write_text(STANDINS)
         (work / "main.swift").write_text(MAIN)
-        sources = [str(MODELS / n) for n in ("Watch.swift", "WatchRules.swift", "NotableGroups.swift", "WatchMatch.swift")]
+        sources = [str(MODELS / n) for n in ("Watch.swift", "WatchRules.swift", "NotableGroups.swift", "WatchMatch.swift",
+                                             "FlightSearch.swift")]
         sources += [str(IOS / "Shared/Aircraft.swift"), str(IOS / "Shared/Geo.swift")]
         sources += [str(work / n) for n in ("cut.swift", "standins.swift", "main.swift")]
         built = subprocess.run([swiftc, "-swift-version", "5", *sources, "-o", str(work / "run")], capture_output=True, text=True)

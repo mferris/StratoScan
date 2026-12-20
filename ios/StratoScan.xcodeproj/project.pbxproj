@@ -110,6 +110,9 @@
 		EEE12213C8DA5F899E964ADD /* MapBackgroundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CA3876EBB75F3DB2B38D2A4 /* MapBackgroundView.swift */; };
 		EF30B2F476FFFFAE03E658F5 /* AirlineLogos.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD92F606AFE2E18D2B0D041D /* AirlineLogos.swift */; };
 		F14EEBD43626C281A4908B6A /* LocationBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA2499CEE4298B39243830CF /* LocationBox.swift */; };
+		F1A6C0D3E4B5A69788990A01 /* FlightSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A6C0D3E4B5A69788990A02 /* FlightSearch.swift */; };
+		F1A6C0D3E4B5A69788990A03 /* FlightLookupClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A6C0D3E4B5A69788990A04 /* FlightLookupClient.swift */; };
+		F1A6C0D3E4B5A69788990A05 /* FlightSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A6C0D3E4B5A69788990A06 /* FlightSearchView.swift */; };
 		F441AEAF7530A7F39A3B8594 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BDFEB58F51F452F250E97B40 /* PrivacyInfo.xcprivacy */; };
 		F5990E1CF8C208E28F8463E4 /* RadarFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C2E4B86399C51B12F423B1B /* RadarFinder.swift */; };
 		F696E73247B6BAB082EC3B30 /* PhoneName.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD5B4D3C996C72F2A43FE11F /* PhoneName.swift */; };
@@ -270,6 +273,9 @@
 		E12CD0D546205422368A65C2 /* StratoScanWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StratoScanWidget.swift; sourceTree = "<group>"; };
 		E60AF4100439FB20D72664EA /* AircraftTypeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AircraftTypeClient.swift; sourceTree = "<group>"; };
 		E69F680442A5720A8114153F /* PairedRadarsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairedRadarsSection.swift; sourceTree = "<group>"; };
+		F1A6C0D3E4B5A69788990A02 /* FlightSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightSearch.swift; sourceTree = "<group>"; };
+		F1A6C0D3E4B5A69788990A04 /* FlightLookupClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightLookupClient.swift; sourceTree = "<group>"; };
+		F1A6C0D3E4B5A69788990A06 /* FlightSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightSearchView.swift; sourceTree = "<group>"; };
 		FA0BC8C34AFAE9D21BA9E106 /* StratoScanWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StratoScanWidget.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -320,6 +326,7 @@
 				3DB756F4C0E00A8B80A67B26 /* CompassView.swift */,
 				532F388099584CEEA9C0299C /* ContentView.swift */,
 				8E132796E2082CED29DB7C80 /* CreditsView.swift */,
+				F1A6C0D3E4B5A69788990A06 /* FlightSearchView.swift */,
 				53FCE9789DB353F57B791A7D /* LogbookView.swift */,
 				0CA3876EBB75F3DB2B38D2A4 /* MapBackgroundView.swift */,
 				E69F680442A5720A8114153F /* PairedRadarsSection.swift */,
@@ -337,6 +344,7 @@
 			isa = PBXGroup;
 			children = (
 				E60AF4100439FB20D72664EA /* AircraftTypeClient.swift */,
+				F1A6C0D3E4B5A69788990A04 /* FlightLookupClient.swift */,
 				B58ED1F8B15582C0D6DADA1D /* RouteLookupClient.swift */,
 				1BDF545DE5A8F64037D0FADF /* RunwayClient.swift */,
 			);
@@ -367,6 +375,7 @@
 		52E825E725DB690EA3473E75 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				F1A6C0D3E4B5A69788990A02 /* FlightSearch.swift */,
 				89A5F15F73E851E0090FE784 /* NormalizedAircraft.swift */,
 				757CB184E3644667318D4541 /* NotableGroups.swift */,
 				0E82595BD051F46CC02FFB13 /* PlaneState.swift */,
@@ -776,6 +785,9 @@
 				8DE093837B6BAFBD028C1A71 /* ContentView.swift in Sources */,
 				2474402DE9D6E2A16B4EAA8A /* CreditsView.swift in Sources */,
 				62764A4C2015D31F9F971900 /* DemoFeed.swift in Sources */,
+				F1A6C0D3E4B5A69788990A03 /* FlightLookupClient.swift in Sources */,
+				F1A6C0D3E4B5A69788990A01 /* FlightSearch.swift in Sources */,
+				F1A6C0D3E4B5A69788990A05 /* FlightSearchView.swift in Sources */,
 				BC2C37BC0301F0E59E658902 /* Geo.swift in Sources */,
 				9C38DCC3E87DA7DEE9B6FEE5 /* LocationBox.swift in Sources */,
 				9D8617F4429628CE7056BFCF /* LogbookView.swift in Sources */,

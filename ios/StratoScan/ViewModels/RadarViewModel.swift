@@ -692,6 +692,7 @@ final class RadarViewModel: ObservableObject {
     var onTick: (() -> Void)?
 
     let routeClient = RouteLookupClient()
+    let flightClient = FlightLookupClient()
     let typeClient = AircraftTypeClient()
 
     private var pollTask: Task<Void, Never>?

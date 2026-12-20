@@ -1,0 +1,68 @@
+{
+ "madeUp": true,
+ "about": "GET /flights/number/XX55/2026-01-10?dateLocalRole=Both: an airport with schedules only. No live times, no gate, no revised time, no address. Made up.",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": [
+  {
+   "departure": {
+    "airport": {
+     "icao": "KQQA",
+     "iata": "QQA",
+     "name": "Exampleton Example Field",
+     "shortName": "Example Field",
+     "municipalityName": "Exampleton",
+     "location": {
+      "lat": 33.5,
+      "lon": -84.5
+     },
+     "countryCode": "US",
+     "timeZone": "America/New_York"
+    },
+    "scheduledTime": {
+     "utc": "2026-01-10 17:00Z",
+     "local": "2026-01-10 12:00-05:00"
+    },
+    "quality": [
+     "Basic"
+    ]
+   },
+   "arrival": {
+    "airport": {
+     "icao": "KRDU",
+     "iata": "RDU",
+     "name": "Raleigh/Durham Raleigh–Durham",
+     "shortName": "Raleigh–Durham",
+     "municipalityName": "Raleigh/Durham",
+     "location": {
+      "lat": 35.8776,
+      "lon": -78.7875
+     },
+     "countryCode": "US",
+     "timeZone": "America/New_York"
+    },
+    "scheduledTime": {
+     "utc": "2026-01-10 18:15Z",
+     "local": "2026-01-10 13:15-05:00"
+    },
+    "quality": [
+     "Basic"
+    ]
+   },
+   "number": "XX 55",
+   "status": "Unknown",
+   "codeshareStatus": "Unknown",
+   "isCargo": false,
+   "aircraft": {
+    "model": "Example 320"
+   },
+   "airline": {
+    "name": "Example Air",
+    "iata": "XX",
+    "icao": "XXX"
+   }
+  }
+ ]
+}

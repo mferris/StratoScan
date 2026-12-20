@@ -12,7 +12,9 @@ test. It runs every list:
   from the watch the frame before left;
 - `search` (section 10) and `budget` (section 11);
 - `keys` (section 6; not pinned yet), `numbers` and `scheduled` (section 12);
-- the trail and the projected path (sections 13 and 5), by direct calls.
+- the trail and the projected path (sections 13 and 5), by direct calls;
+- section 14 (the airline's schedule): what the cases leave open, by direct
+  calls.
 
 And what holds the file in place: it reads no clock and logs nothing, an
 update may deliver it and the installer copies it, and nothing on a radar
@@ -153,6 +155,66 @@ for c in doc["search"]:
     check(got["window"] == e["window"], "search, %s, window: %r, expected %r" % (c["name"], got["window"], e["window"]))
     for key in ("waiting", "firstLook"):
         check(same_areas(got[key], e[key]), "search, %s, %s: %r, expected %r" % (c["name"], key, got[key], e[key]))
+
+
+# ---- section 14, by direct calls: what the fixture's cases leave open ------------------------------
+def by_name(prefix):
+    return next(c for c in doc["cases"] if c["name"].startswith(prefix))
+
+
+def first_frame(c, watch=None, aircraft=None):
+    f = c["frames"][0]
+    return wr.step(watch or c["watch"], f["aircraft"] if aircraft is None else aircraft, {}, table, f["now"])
+
+
+c50 = by_name("50.")
+# The flight's own callsign at the gate, in place of 50's aircraft under another one.
+shows = [dict(c50["frames"][0]["aircraft"][0], flight="XXX123")]
+check(first_frame(c50)["found"] == "none" and first_frame(c50, aircraft=shows)["found"] == "match",
+      "only the watch's callsign picks an aircraft: the schedule's planned address never does")
+no_cs = json.loads(json.dumps(c50["watch"]))
+no_cs["target"].pop("callsign")
+check(first_frame(c50, no_cs)["found"] == "none" and first_frame(c50, no_cs, shows)["found"] == "none",
+      "a watch with no callsign has no candidate, whatever the schedule names")
+upper = json.loads(json.dumps(c50["watch"]))
+upper["schedule"]["plannedHex"] = "A00001"
+check(first_frame(c50, upper)["found"] == "none", "an upper-case planned address is not read either")
+rej = json.loads(json.dumps(c50["watch"]))
+rej["matched"]["rejected"] = ["a00001"]
+check(first_frame(c50, rej, shows)["found"] == "none", "a rejected aircraft is no candidate (rule 3)")
+silent = [dict(c50["frames"][0]["aircraft"][0])]
+silent[0].pop("flight")
+check(first_frame(c50, aircraft=silent)["found"] == "none", "the planned aircraft showing no callsign is not matched")
+stale = [dict(shows[0], seen_pos=wr.MATCH_STALE_S + 1)]
+check(first_frame(c50, aircraft=stale)["found"] == "none", "an aircraft with an old position is no candidate (rule 4)")
+early = json.loads(json.dumps(c50["watch"]))
+early["schedule"]["from"]["sched"] = c50["frames"][0]["now"] + wr.GROUND_EARLY_S + 1
+early["schedule"]["to"]["sched"] = early["schedule"]["from"]["sched"] + 4500   # still lands after it leaves
+check(first_frame(c50, early, shows)["found"] == "none", "at the gate before dep - GROUND_EARLY_S: no candidate")
+early["schedule"]["from"]["sched"] -= 1
+check(first_frame(c50, early, shows)["found"] == "match", "at dep - GROUND_EARLY_S exactly: a candidate")
+no_arr = json.loads(json.dumps(c50["watch"]))
+no_arr["schedule"]["to"].pop("sched")
+check(wr.schedule_times(no_arr, [33.5, -84.5], [35.8776, -78.7875]) is None, "with no arrival time the schedule's times are not used")
+check(wr.search_window(no_arr) == wr.search_window({k: v for k, v in no_arr.items() if k != "schedule"}),
+      "and the search window is the date's")
+undated = json.loads(json.dumps(c50["watch"]))
+undated["target"]["date"] = "not a date"
+check(first_frame(c50, undated, shows)["found"] == "match", "with the schedule's times the date is not needed")
+check(wr.search_window(undated) == [1768050300 - wr.GROUND_EARLY_S - 3600, 1768054800 + wr.DEPART_LATE_S],
+      "nor for the search window")
+cancelled_no_time = json.loads(json.dumps(c50["watch"]))
+cancelled_no_time["schedule"]["status"] = "cancelled"
+cancelled_no_time["schedule"]["from"].pop("sched")
+cancelled_no_time.pop("matched")
+plain = {k: v for k, v in cancelled_no_time.items() if k != "schedule"}
+check(wr.expires_at(cancelled_no_time) == wr.expires_at(plain), "a cancelled schedule with no departure time: expiry as before")
+landed = json.loads(json.dumps(by_name("58.")["watch"]))
+landed["matched"]["landedAt"] = 1768000000
+check(wr.expires_at(landed) == 1768000000 + wr.FLIGHT_LANDED_KEEP_S, "a landing comes before a cancelled schedule")
+c57 = by_name("57.")
+check(first_frame(c57)["among"] == ["a00002", "a00001"], "several: in the order the aircraft came")
+check(first_frame(c57, aircraft=c57["frames"][0]["aircraft"][::-1])["among"] == ["a00001", "a00002"], "the other order, too")
 
 
 # ---- how often ------------------------------------------------------------------------------------

@@ -1,0 +1,71 @@
+{
+ "madeUp": true,
+ "about": "GET /flights/number/XX123/2026-01-10?dateLocalRole=Both: a marketing record. Sold as XX 123 by Example Air, flown as YYY456. Made up.",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": [
+  {
+   "departure": {
+    "airport": {
+     "icao": "KQQA",
+     "iata": "QQA",
+     "name": "Exampleton Example Field",
+     "shortName": "Example Field",
+     "municipalityName": "Exampleton",
+     "location": {
+      "lat": 33.5,
+      "lon": -84.5
+     },
+     "countryCode": "US",
+     "timeZone": "America/New_York"
+    },
+    "scheduledTime": {
+     "utc": "2026-01-10 13:05Z",
+     "local": "2026-01-10 08:05-05:00"
+    },
+    "quality": [
+     "Basic",
+     "Live"
+    ]
+   },
+   "arrival": {
+    "airport": {
+     "icao": "KRDU",
+     "iata": "RDU",
+     "name": "Raleigh/Durham Raleigh–Durham",
+     "shortName": "Raleigh–Durham",
+     "municipalityName": "Raleigh/Durham",
+     "location": {
+      "lat": 35.8776,
+      "lon": -78.7875
+     },
+     "countryCode": "US",
+     "timeZone": "America/New_York"
+    },
+    "scheduledTime": {
+     "utc": "2026-01-10 14:20Z",
+     "local": "2026-01-10 09:20-05:00"
+    },
+    "quality": [
+     "Basic",
+     "Live"
+    ]
+   },
+   "number": "XX 123",
+   "callSign": "YYY456",
+   "status": "Canceled",
+   "codeshareStatus": "IsCodeshared",
+   "isCargo": false,
+   "aircraft": {
+    "model": "Example 320"
+   },
+   "airline": {
+    "name": "Example Air",
+    "iata": "XX",
+    "icao": "XXX"
+   }
+  }
+ ]
+}

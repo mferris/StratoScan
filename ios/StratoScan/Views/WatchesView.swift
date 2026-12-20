@@ -3,6 +3,10 @@ import SwiftUI
 // "My flights and aircraft" (#161, #163, #164): the list, a flight's page,
 // adding and editing, the pick screen, and the chip and banner on the map.
 //
+// AeroDataBox's data (a watch's `schedule` and `lookup`, and the tracker's
+// `news`) shows only in the list, the search and a flight's page, each with
+// its credit: never in the chip or a banner over the map.
+//
 // Everything here works only while StratoScan is on screen, and says so.
 // Nothing in this file asks the network: it reads the watch list and the
 // tracker (WatchTracker), and tells the tracker what the person chose.
@@ -45,6 +49,116 @@ enum WatchWords {
     static let routeNoAnswer = "Can't reach the network right now. Choose the airports, or save and StratoScan will try again."
     static let notIdentified = "Only aircraft your radar has identified can be watched for now."
     static let pickTitle = "Which one is your flight?"
+
+    // ---- the airline's times (docs/flight-lookups.md; the design's 3.9) ----
+
+    static let cancelledByAirline = "Cancelled by the airline"
+    static let notInSchedule = "No longer in the airline's schedule. The number may have changed."
+    static let notLive = "Times from the schedule. This airport doesn't send live updates."
+    static let farAhead = "StratoScan will look up the airline's times when the day is nearer."
+    /// The credit for the airline's times (terms 5.4): "from", never "partner"
+    /// or "powered by".
+    static let credit = "Flight times: AeroDataBox"
+    static let creditURL = "https://aerodatabox.com"
+    /// Beside the credit wherever the airline's times show.
+    static let notForNavigation = "Informational only. Not for navigation or safety."
+    static let timesSwitch = "Delays, gate changes and cancellations"
+
+    /// An airport of the airline's schedule, by its city.
+    static func city(_ e: Watch.Schedule.End) -> String {
+        if let c = e.city, !c.isEmpty { return c }
+        return AirportTable.byCode(e.code)?.shortCity ?? e.code
+    }
+
+    /// "8:21 am local", and "(2:31 pm your time)" after it when this phone's
+    /// zone is another.
+    static func local(_ t: Int, _ e: Watch.Schedule.End, phone: TimeZone = .current) -> String {
+        let here = FlightSearch.Words.time(t, end: e) + " local"
+        guard let yours = FlightSearch.Words.yourTime(t, end: e, phone: phone) else { return here }
+        return here + " (" + yours + ")"
+    }
+
+    /// A flight's schedule in two lines: "Sat 10 Jan · Leaves Exampleton
+    /// 8:21 am local · Delayed 16 min · Gate C19", then "Lands Raleigh 9:31
+    /// am local". The day is left out today.
+    static func scheduleLines(_ s: Watch.Schedule, now: Int, phone: TimeZone = .current) -> [String] {
+        var first: [String] = []
+        if let dep = s.departs {
+            if let day = FlightSearch.Words.rowDay(dep, end: s.from, now: now) { first.append(day) }
+            first.append("Leaves \(city(s.from)) \(local(dep, s.from, phone: phone))")
+        }
+        let said = FlightSearch.Words.status(s, now: now).words
+        if !said.isEmpty && said != "Scheduled" { first.append(said) }
+        if let gate = s.from.gate, !gate.isEmpty { first.append("Gate \(gate)") }
+        var lines = first.isEmpty ? [] : [first.joined(separator: " · ")]
+        if let arr = s.arrives { lines.append("Lands \(city(s.to)) \(local(arr, s.to, phone: phone))") }
+        return lines
+    }
+
+    /// A cancelled flight that no aircraft is flying: it is over.
+    static func cancelled(_ w: Watch) -> Bool {
+        guard w.target.kind == .flight, w.schedule?.status == "cancelled" else { return false }
+        return w.matched?.hex == nil || w.matched?.state == .waiting
+    }
+
+    /// The row of a flight not found yet, with the airline's times.
+    private static func scheduled(_ s: Watch.Schedule, status: WatchTracker.Status?, hasRadar: Bool, now: Int,
+                                  spoken: Bool) -> String {
+        if s.notFoundAt != nil { return notInSchedule }
+        var lines = scheduleLines(s, now: now)
+        switch status {
+        case .networkOff, .notFound, .allowanceUsed, .airlineOnly, .unreachable, .notAsking:
+            lines.append(unfound(status, hasRadar: hasRadar))
+        default: break
+        }
+        return lines.joined(separator: spoken ? ". " : "\n")
+    }
+
+    /// "Up to date as of 8:02 am. Next check about 8:30 am.", on this
+    /// phone's clock.
+    static func upToDate(_ fetchedAt: Int, next: Int?, now: Int) -> String {
+        let asOf = clock(fetchedAt)
+        var text = now - fetchedAt < 60 ? "Checked a moment ago." : "Up to date as of \(asOf)."
+        if let next, next > now {
+            let then = clock(next)
+            text += " Next check about \(then)."
+        }
+        return text
+    }
+
+    /// A time as the airline has it, the scheduled one first when it was
+    /// changed; for VoiceOver, "9:31 am, was 9:20 am".
+    static func spokenTime(_ e: Watch.Schedule.End) -> String? {
+        guard let now = e.revised ?? e.sched else { return nil }
+        let shown = FlightSearch.Words.time(now, end: e)
+        guard let sched = e.sched, e.revised != nil, e.revised != sched else { return shown }
+        return shown + ", was " + FlightSearch.Words.time(sched, end: e)
+    }
+
+    // ---- what the airline's times tell (the design's 4.3): in the list and on the page, never over the map ----
+
+    static func changeTitle(_ name: String, _ c: FlightSearch.Change) -> String {
+        switch c {
+        case .delayed, .landsLate: return "\(name) is delayed"
+        case .gateChange: return "\(name) gate change"
+        case .cancelled: return "\(name) is cancelled"
+        }
+    }
+
+    static func changeDetail(_ c: FlightSearch.Change, schedule s: Watch.Schedule?) -> String {
+        switch c {
+        case .delayed(let min):
+            guard let s, let t = s.departs else { return "\(min) min late (airline's time)." }
+            return "Now leaves \(FlightSearch.Words.time(t, end: s.from)) \(city(s.from)) time, \(min) min late (airline's time)."
+        case .landsLate(let min):
+            guard let s, let t = s.arrives else { return "\(min) min late (airline's time)." }
+            return "Now lands \(FlightSearch.Words.time(t, end: s.to)) \(city(s.to)) time, \(min) min late (airline's time)."
+        case .gateChange(let was, let now):
+            return "Now gate \(now) (was \(was))."
+        case .cancelled:
+            return "The airline lists it as cancelled. Check with the airline."
+        }
+    }
 
     static func routeNotFound(_ callsign: String) -> String {
         "We couldn't find a route for \(callsign). The flight may use a different callsign. You can choose the airports, or tap the aircraft on the map and choose 'This is my flight'."
@@ -139,6 +253,8 @@ enum WatchWords {
     /// Which part of the list a watch is in: an index into `sections`.
     static func section(_ w: Watch) -> Int {
         guard w.target.kind == .flight else { return 3 }
+        // cancelled by the airline: over, unless an aircraft is flying it
+        if cancelled(w) { return 2 }
         guard let m = w.matched, m.hex != nil, let state = m.state else { return 0 }
         if m.over == true { return 2 }
         switch state {
@@ -150,6 +266,7 @@ enum WatchWords {
 
     /// A flight that is over: its page is opened, not the map.
     static func ended(_ w: Watch) -> Bool {
+        if cancelled(w) { return true }
         guard let m = w.matched else { return false }
         return m.over == true || m.state == .landed || m.state == .probablyLanded
     }
@@ -159,8 +276,17 @@ enum WatchWords {
                      spoken: Bool = false) -> String {
         guard w.target.kind == .flight else { return aircraftLine(w, mark: mark) }
         if case .doubtful = status { return askPick }
-        guard let m = w.matched, m.hex != nil else { return unfound(status, hasRadar: hasRadar) }
+        if cancelled(w) { return cancelledByAirline }
+        guard let m = w.matched, m.hex != nil else {
+            if let s = w.schedule { return scheduled(s, status: status, hasRadar: hasRadar, now: now, spoken: spoken) }
+            return unfound(status, hasRadar: hasRadar)
+        }
         var text = found(m, mark: mark, now: now, spoken: spoken)
+        // In the air: the radar's estimate first, then the airline's time.
+        if let s = w.schedule, let arr = s.arrives, m.over != true, m.elsewhere != true,
+           [.airborne, .estimated, .approach].contains(m.state ?? .waiting) {
+            text = sentence(text) + " Airline's time \(FlightSearch.Words.time(arr, end: s.to)) \(city(s.to)) time."
+        }
         // The row keeps its last state and says why it is not newer.
         let stale = m.state == .estimated || m.state == .lost
         switch status {
@@ -252,7 +378,9 @@ enum WatchWords {
 
     /// The quiet chip: "XX 123, lands in about 1 h 20 min (estimated)".
     /// "In the air" is said only of a flight that is heard: one whose place
-    /// is worked out, or that is lost, says so.
+    /// is worked out, or that is lost, says so. It is drawn over the map, so
+    /// it reads only what the radar heard and what the person chose: never
+    /// the airline's times (AeroDataBox).
     static func chip(_ w: Watch, mark: WatchMark?) -> String {
         let n = name(w)
         let state = w.matched?.state
@@ -272,19 +400,17 @@ enum WatchWords {
     // ---- banners (#166): on screen only, the flight as typed, never the note ----
 
     static func bannerTitle(_ b: WatchTracker.Banner) -> String {
-        switch b.kind {
-        case .onTheMap: return "\(b.name) is on the map"
-        case .moment(let fired):
-            switch fired.moment {
-            case .tookOff: return fired.timeEstimated == true ? "\(b.name) has taken off" : "\(b.name) took off"
-            case .heard: return "\(b.name) is picked up by your radar"
-            case .near: return b.place == .me ? "\(b.name) is near you" : "\(b.name) is near your radar"
-            case .approach:
-                return b.heardNearRadar ? "\(b.name) is on approach, picked up by your radar" : "\(b.name) is on approach"
-            case .landed:
-                if fired.certain == false { return "\(b.name) probably landed" }
-                return fired.timeEstimated == true ? "\(b.name) has landed" : "\(b.name) landed"
-            }
+        if case .onTheMap = b.kind { return "\(b.name) is on the map" }
+        guard case .moment(let fired) = b.kind else { return b.name }
+        switch fired.moment {
+        case .tookOff: return fired.timeEstimated == true ? "\(b.name) has taken off" : "\(b.name) took off"
+        case .heard: return "\(b.name) is picked up by your radar"
+        case .near: return b.place == .me ? "\(b.name) is near you" : "\(b.name) is near your radar"
+        case .approach:
+            return b.heardNearRadar ? "\(b.name) is on approach, picked up by your radar" : "\(b.name) is on approach"
+        case .landed:
+            if fired.certain == false { return "\(b.name) probably landed" }
+            return fired.timeEstimated == true ? "\(b.name) has landed" : "\(b.name) landed"
         }
     }
 
@@ -424,6 +550,29 @@ enum WatchWords {
     static func dayShown(_ text: String?) -> String {
         day(text).map { $0.formatted(date: .abbreviated, time: .omitted) } ?? (text ?? "No date")
     }
+
+    /// "Sat 10 Jan", from "YYYY-MM-DD", as the airline's times write a day.
+    static func shortDay(_ text: String?) -> String? {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+        guard let d = day(text, calendar: utc) else { return nil }
+        let c = utc.dateComponents([.weekday, .day, .month], from: d)
+        let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        guard let wd = c.weekday, let dd = c.day, let mm = c.month, (1...7).contains(wd), (1...12).contains(mm) else { return nil }
+        return "\(weekdays[wd - 1]) \(dd) \(months[mm - 1])"
+    }
+
+    /// A flight as the toast after adding names it: "Example Air 123, Sat 10 Jan".
+    static func added(_ w: Watch) -> String {
+        var n = name(w)
+        // "XX 123" sold by Example Air: "Example Air 123"
+        if let airline = w.schedule?.airline, !airline.isEmpty,
+           let parts = w.schedule?.number?.split(separator: " "), parts.count == 2 {
+            n = airline + " " + String(parts[1])
+        }
+        return shortDay(w.target.date).map { n + ", " + $0 } ?? n
+    }
 }
 
 private extension String {
@@ -498,9 +647,11 @@ struct WatchChip: View {
     private var pal: Palette { Palette.named(themeID) }
     private var ui: CGFloat { sizeClass == .regular ? 1.4 : 1 }
 
-    /// The first watched flight in the air.
+    /// The first watched flight in the air, by what the radar heard. Never
+    /// one picked by the airline's times: nothing from AeroDataBox is drawn
+    /// over the map.
     private var flying: Watch? {
-        list.watches.first { $0.target.kind == .flight && WatchWords.section($0) == 1 }
+        list.watches.first(where: { $0.target.kind == .flight && WatchWords.section($0) == 1 })
     }
 
     var body: some View {
@@ -647,10 +798,40 @@ struct WatchChip: View {
     }
 }
 
+/// One piece of the airline's news (a delay, a later landing, a new gate, a
+/// cancellation): in the list and on the flight's page only.
+private struct WatchNewsRow: View {
+    let news: WatchTracker.News
+
+    var body: some View {
+        let detail = WatchWords.changeDetail(news.change, schedule: news.schedule)
+        VStack(alignment: .leading, spacing: 3) {
+            Label(WatchWords.changeTitle(news.name, news.change), systemImage: Self.symbol(news.change)).font(.headline)
+            if !detail.isEmpty { Text(detail).font(.subheadline).foregroundColor(.secondary) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    static func symbol(_ c: FlightSearch.Change) -> String {
+        switch c {
+        case .delayed, .landsLate: return "clock"
+        case .gateChange: return "door.left.hand.open"
+        case .cancelled: return "xmark.circle"
+        }
+    }
+}
+
 // ---- the list --------------------------------------------------------------------
 
 private enum WatchRoute: Hashable {
     case add
+    /// "Add without checking": the form, with what was typed and the day.
+    case addTyped(String, String?)
+    /// "Change alerts and add a note": the form, filled in from a search's
+    /// result (WatchesSheet.prefill).
+    case addPrefilled
+    /// The search (FlightSearchView), with what to search for first.
+    case search(String, String?)
     case page(UUID)
     case edit(UUID)
     case pick(UUID)
@@ -665,6 +846,18 @@ private struct WatchesSheet: View {
     @State private var path: [WatchRoute] = []
     /// A change that was not saved, said at the top of the list.
     @State private var failed: String?
+    /// The result "Change alerts and add a note" opens the form with.
+    @State private var prefill: WatchFlightForm.Prefill?
+    /// The flights just added, with Undo; and when they were.
+    @State private var toast: (ids: [UUID], text: String, at: Date)?
+    /// The watches in the list when "Add a flight" was opened: what is new
+    /// since is what Undo takes back.
+    @State private var before: Set<UUID> = []
+    /// Rows that offer "Undo add" until the sheet is next opened.
+    @State private var undoable: Set<UUID> = []
+    @State private var highlighted: UUID?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -682,8 +875,35 @@ private struct WatchesSheet: View {
                         Button("OK") { tracker.dismissBanner() }
                     }
                 }
+                if !tracker.news.isEmpty {
+                    // The airline's news (AeroDataBox): here and on the
+                    // flight's page only, never over the map.
+                    Section {
+                        ForEach(tracker.news.reversed()) { n in WatchNewsRow(news: n) }
+                        Button("OK") { tracker.dismissNews() }
+                    } header: {
+                        Text("From the airline")
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Link(WatchWords.credit, destination: URL(string: WatchWords.creditURL)!).font(.caption)
+                            Text(WatchWords.notForNavigation).font(.caption2)
+                        }
+                    }
+                }
                 if let failed {
                     Section { Text(failed).foregroundColor(.red) }
+                }
+                if let toast {
+                    // Stays until the next action, and at least 10 s.
+                    Section {
+                        HStack {
+                            Text(toast.text)
+                            Spacer()
+                            Button("Undo") { undo(toast.ids) }
+                                .buttonStyle(.borderless)
+                        }
+                        .frame(minHeight: 44)
+                    }
                 }
                 if tracker.removedNote {
                     Section {
@@ -698,12 +918,14 @@ private struct WatchesSheet: View {
                     let rows = rows(i)
                     if !rows.isEmpty {
                         Section(WatchWords.sections[i]) {
-                            ForEach(rows) { w in row(w) }
+                            ForEach(rows) { w in
+                                row(w).listRowBackground(highlighted == w.id ? Color.accentColor.opacity(0.12) : nil)
+                            }
                         }
                     }
                 }
                 Section {
-                    Button { path.append(.add) } label: { Label(WatchWords.addFlight, systemImage: "plus") }
+                    Button { openAdd() } label: { Label(WatchWords.addFlight, systemImage: "plus") }
                         .disabled(list.readOnly)
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
@@ -711,6 +933,12 @@ private struct WatchesSheet: View {
                         Text(WatchWords.foot)
                         // a new or restored phone starts with an empty list (the #150 review, F14)
                         Text(WatchWords.keptHere)
+                        // the rows show the airline's times: their credit (terms 5.4)
+                        if list.watches.contains(where: { $0.schedule != nil || $0.lookup != nil }) {
+                            Link(WatchWords.credit, destination: URL(string: WatchWords.creditURL)!)
+                                .font(.caption)
+                            Text(WatchWords.notForNavigation).font(.caption2)
+                        }
                     }
                 }
             }
@@ -720,7 +948,26 @@ private struct WatchesSheet: View {
             .navigationDestination(for: WatchRoute.self) { route in
                 switch route {
                 case .add:
-                    WatchFlightForm(viewModel: viewModel, editing: nil, done: { path.removeAll() })
+                    WatchFlightForm(viewModel: viewModel, editing: nil, done: { path.removeAll() }, added: took)
+                case .addTyped(let typed, let day):
+                    WatchFlightForm(viewModel: viewModel, editing: nil, done: { path.removeAll() },
+                                    startTyped: typed, startDay: day, added: took)
+                case .addPrefilled:
+                    if let prefill {
+                        WatchFlightForm(viewModel: viewModel, editing: nil, done: { path.removeAll() },
+                                        prefill: prefill, added: took)
+                    } else {
+                        Text("This is no longer in your list.").foregroundColor(.secondary)
+                    }
+                case .search(let typed, let day):
+                    FlightSearchView(viewModel: viewModel, initial: typed, initialDay: day,
+                                     withoutChecking: { typed, day in path.append(.addTyped(typed, day)) },
+                                     changeAndAdd: { leg, answer, role in
+                                         prefill = .init(leg: leg, answer: answer, role: role)
+                                         path.append(.addPrefilled)
+                                     },
+                                     added: took,
+                                     open: { id in path = [.page(id)] })
                 case .edit(let id):
                     if let w = list.watches.first(where: { $0.id == id }) {
                         WatchFlightForm(viewModel: viewModel, editing: w, done: { if !path.isEmpty { path.removeLast() } })
@@ -736,6 +983,59 @@ private struct WatchesSheet: View {
             // a banner's tap that could not show its flight on the map
             .onAppear { takePage() }
             .onChange(of: tracker.pageAsked) { _, _ in takePage() }
+            // whether this phone may look up flight times (at most every 10 minutes)
+            .task { await viewModel.flightClient.refreshStatus() }
+        }
+    }
+
+    /// "Add a flight": the search when flight times can be looked up, else
+    /// the form with the route from route records. Decided here, once each
+    /// time it is opened; the screen never swaps while it is open.
+    private func openAdd() {
+        endToast()
+        before = Set(list.watches.map(\.id))
+        if viewModel.flightClient.available {
+            path.append(.search("", nil))
+        } else {
+            path.append(.add)
+        }
+    }
+
+    /// A flight was added from the search or the form: back to the list,
+    /// with the new rows marked and Undo.
+    private func took(_ id: UUID) {
+        // new since "Add a flight" was opened, and made just now
+        let now = WatchList.now()
+        let ids = list.watches.filter { $0.id == id || (!before.contains($0.id) && $0.created >= now - 120) }.map(\.id)
+        let new = ids.contains(id) ? ids : ids + [id]
+        path.removeAll()
+        highlighted = id
+        undoable.formUnion(new)
+        guard let w = list.watches.first(where: { $0.id == id }) else { return }
+        let text = new.count > 1 ? "Added \(WatchWords.name(w)), \(new.count) flights" : "Added \(WatchWords.added(w))"
+        toast = (new, text, Date())
+        AccessibilityNotification.Announcement(text).post()
+    }
+
+    /// Take back what was just added. Nothing is shown as gone that was not.
+    private func undo(_ ids: [UUID]) {
+        for id in ids { list.remove(id) }
+        let still = ids.contains { id in list.watches.contains { $0.id == id } }
+        failed = still ? (list.readOnly ? WatchWords.newerFile : WatchWords.notSaved) : nil
+        undoable.subtract(ids)
+        toast = nil
+        highlighted = nil
+    }
+
+    /// The person's next action ends the toast, but not before 10 s; with
+    /// VoiceOver or Switch Control only the next action does.
+    private func endToast() {
+        guard let shown = toast else { return }
+        let left = 10 - Date().timeIntervalSince(shown.at)
+        if voiceOver || switchControl || left <= 0 { toast = nil; return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(left))
+            if toast?.at == shown.at { toast = nil }
         }
     }
 
@@ -749,7 +1049,8 @@ private struct WatchesSheet: View {
     /// watches switched on, or when the list already holds one (so nothing
     /// kept on the phone is out of sight).
     private func rows(_ section: Int) -> [Watch] {
-        let rows = list.watches.filter { WatchWords.section($0) == section }
+        // In time order, earliest first (Watch.chronological).
+        let rows = list.watches.filter { WatchWords.section($0) == section }.sorted(by: Watch.chronological)
         if section == 3 && !WatchTracker.tailWatches && rows.isEmpty { return [] }
         return rows
     }
@@ -763,6 +1064,7 @@ private struct WatchesSheet: View {
     /// followed on the map; a flight the rules are unsure of asks which one
     /// it is; anything else opens its page.
     private func tap(_ w: Watch) {
+        endToast()
         if case .doubtful = tracker.status[w.id] { path.append(.pick(w.id)); return }
         if shows(w) { show(w.id) } else { path.append(.page(w.id)) }
     }
@@ -783,6 +1085,7 @@ private struct WatchesSheet: View {
 
     /// Delete a row. Nothing is shown as gone that was not.
     private func delete(_ id: UUID) {
+        endToast()
         list.remove(id)
         failed = list.watches.contains { $0.id == id } ? (list.readOnly ? WatchWords.newerFile : WatchWords.notSaved) : nil
     }
@@ -812,7 +1115,11 @@ private struct WatchesSheet: View {
         .swipeActions(edge: .trailing) {
             if !list.readOnly {
                 Button("Delete", role: .destructive) { delete(w.id) }
+                if undoable.contains(w.id) { Button("Undo add") { undo([w.id]) } }
             }
+        }
+        .accessibilityActions {
+            if undoable.contains(w.id) && !list.readOnly { Button("Undo add") { undo([w.id]) } }
         }
     }
 
@@ -916,14 +1223,93 @@ private struct WatchPage: View {
                 }
             }
         }
+        // what the airline said has been read here
+        .onDisappear {
+            tracker.dismissNews(of: w.id)
+            tracker.sawCallsignNews(w.id)
+        }
         .confirmationDialog("Delete \(WatchWords.name(w))?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { remove(w.id) }
             Button("Cancel", role: .cancel) {}
         }
     }
 
+    /// The airline's times, above the route (the design's 3.9). The lookup
+    /// never gives an aircraft's address: a registration comes only from a
+    /// real match at the radar.
+    @ViewBuilder private func times(_ w: Watch) -> some View {
+        let now = WatchList.now()
+        let airlineNews = tracker.news.filter { $0.watch == w.id }
+        if let s = w.schedule {
+            Section {
+                // the airline's news for this flight: here, never over the map
+                ForEach(airlineNews.reversed()) { n in WatchNewsRow(news: n) }
+                if let cs = tracker.callsignNews[w.id] {
+                    Text("Air traffic control calls it \(cs).").font(.callout)
+                }
+                if s.notFoundAt != nil {
+                    Text(WatchWords.notInSchedule)
+                    Button("Search again") { path.append(.search(w.target.number ?? "", w.target.date)) }
+                }
+                let said = FlightSearch.Words.status(s, now: now)
+                if !said.words.isEmpty {
+                    Label(said.words, systemImage: said.symbol)
+                }
+                endRow("Departs", s.from, start: s.from, from: s.departs, gateOnly: true)
+                endRow("Arrives", s.to, start: s.from, from: s.departs, gateOnly: false)
+                if let model = s.model, !model.isEmpty { LabeledContent("Aircraft", value: model) }
+                if s.from.live != true || s.to.live != true {
+                    Text(WatchWords.notLive).font(.footnote).foregroundColor(.secondary)
+                }
+                Text(WatchWords.upToDate(s.fetchedAt, next: FlightSearch.nextCheck(w, now: now), now: now))
+                    .font(.footnote).foregroundColor(.secondary)
+                // always there; the tracker keeps it to one ask in five minutes
+                Button("Check again") { tracker.checkAgain(w.id) }
+            } header: {
+                Text("Times")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Link(WatchWords.credit, destination: URL(string: WatchWords.creditURL)!).font(.caption)
+                    Text(WatchWords.notForNavigation).font(.caption2)
+                }
+            }
+        } else if w.lookup?.result == "far" {
+            Section("Times") { Text(WatchWords.farAhead).foregroundColor(.secondary) }
+        }
+    }
+
+    /// One end: the time (the scheduled one struck through when changed,
+    /// never an arrow between them), the day when it is another, and the
+    /// terminal, gate and belt when given.
+    @ViewBuilder private func endRow(_ title: String, _ e: Watch.Schedule.End, start: Watch.Schedule.End, from: Int?,
+                                     gateOnly: Bool) -> some View {
+        if let now = e.revised ?? e.sched {
+            let shift = from.map { FlightSearch.Words.dayShift(now, from: $0, end: e, start: start) } ?? 0
+            let place = [e.terminal.map { "Terminal \($0)" }, e.gate.map { "Gate \($0)" },
+                         gateOnly ? nil : e.belt.map { "Belt \($0)" }].compactMap { $0 }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title + ", " + WatchWords.city(e)).font(.subheadline).foregroundColor(.secondary)
+                HStack(spacing: 6) {
+                    if let sched = e.sched, e.revised != nil, e.revised != sched {
+                        Text(FlightSearch.Words.time(sched, end: e)).strikethrough().foregroundColor(.secondary)
+                    }
+                    Text(FlightSearch.Words.time(now, end: e)).font(.headline)
+                    if shift != 0 { Text(shift > 0 ? "+\(shift)" : "\u{2212}\(-shift)").font(.caption) }
+                }
+                if let yours = FlightSearch.Words.yourTime(now, end: e, phone: .current) {
+                    Text(yours).font(.footnote).foregroundColor(.secondary)
+                }
+                if !place.isEmpty { Text(place.joined(separator: " · ")).font(.footnote) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([title, WatchWords.city(e), WatchWords.spokenTime(e) ?? "", place.joined(separator: ", ")]
+                .filter { !$0.isEmpty }.joined(separator: ", "))
+        }
+    }
+
     @ViewBuilder private func flight(_ w: Watch) -> some View {
         let m = w.matched
+        times(w)
         Section {
             LabeledContent("Flight number", value: WatchWords.name(w))
             if let cs = w.target.callsign {
@@ -1130,8 +1516,23 @@ private struct WatchFlightForm: View {
     /// the switches, the note, the date and the airports, not the number.
     let editing: Watch?
     let done: () -> Void
+    /// A search's result to add, filled in: its number, day and airports
+    /// stay as the airline has them; the role, the switches and the note
+    /// are the person's.
+    var prefill: Prefill? = nil
+    /// "Add without checking": what was typed in the search, and its day.
+    var startTyped = ""
+    var startDay: String? = nil
+    /// A flight was added (its id): the list shows it, with Undo.
+    var added: ((UUID) -> Void)? = nil
     @EnvironmentObject private var list: WatchList
     @EnvironmentObject private var tracker: WatchTracker
+
+    struct Prefill {
+        var leg: FlightSearch.Leg
+        var answer: FlightSearch.Answer
+        var role: Watch.Role?
+    }
 
     private enum Field { case number, callsign, note }
     @FocusState private var focus: Field?
@@ -1157,6 +1558,10 @@ private struct WatchFlightForm: View {
     @State private var wanted: Set<Watch.Moment> = []
     @State private var wantedChosen = false
     @State private var note = ""
+    /// Delays, gate changes and cancellations: on for "I'm on it" and
+    /// "I'm meeting it" until the person chooses.
+    @State private var alerts = true
+    @State private var alertsChosen = false
 
     /// The airports chosen by hand.
     @State private var from: Airport?
@@ -1186,33 +1591,25 @@ private struct WatchFlightForm: View {
         return (cal.date(byAdding: .day, value: -1, to: today) ?? today)...(cal.date(byAdding: .year, value: 1, to: today) ?? today)
     }
 
+    /// The switch for the airline's times is offered where there are, or
+    /// may be, times: a search's result, a flight that has them, or a new
+    /// flight while they can be looked up.
+    private var offersAlerts: Bool {
+        prefill != nil || editing?.schedule != nil || (editing == nil && viewModel.flightClient.available)
+    }
+
     var body: some View {
         Form {
             numberSection
-            Section {
-                // A row that opens a calendar inside the form, not the compact
-                // picker: its pop-up closed at once whenever the form redrew,
-                // which it does as the number is read and the map updates
-                // (TestFlight 15, 2026-12-18).
-                Button {
-                    focus = nil
-                    withAnimation { showCalendar.toggle() }
-                } label: {
-                    LabeledContent("Date", value: day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
-                        .foregroundStyle(.primary)
+            if let p = prefill {
+                Section {
+                    LabeledContent("Date", value: (WatchWords.shortDay(FlightScreens.departureDay(p.leg)) ?? "") + ", "
+                                   + WatchWords.dateIs(.departure))
+                } footer: {
+                    Text(WatchWords.dateIsNote(.departure))
                 }
-                .accessibilityHint(showCalendar ? "Closes the calendar" : "Opens a calendar to choose the day")
-                if showCalendar {
-                    DatePicker("Date", selection: Binding(get: { day }, set: { day = $0; withAnimation { showCalendar = false } }),
-                               in: dayRange, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-                        .labelsHidden()
-                }
-                Picker("The date is", selection: Binding(get: { dateIs }, set: { dateIs = $0; dateIsChosen = true })) {
-                    ForEach(Watch.DateIs.allCases, id: \.self) { Text(WatchWords.dateIs($0)).tag($0) }
-                }
-            } footer: {
-                Text(WatchWords.dateIsNote(dateIs))
+            } else {
+                dateSection
             }
             Section {
                 Picker("Why", selection: $role) {
@@ -1221,7 +1618,13 @@ private struct WatchFlightForm: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             }
-            routeSection
+            if let p = prefill {
+                Section("Route") {
+                    Text("From \(Self.end(p.leg.from)) to \(Self.end(p.leg.to)), from the airline's schedule.")
+                }
+            } else {
+                routeSection
+            }
             Section {
                 ForEach(offered, id: \.self) { m in
                     Toggle(WatchWords.moment(m), isOn: Binding(
@@ -1230,6 +1633,9 @@ private struct WatchFlightForm: View {
                             if on { wanted.insert(m) } else { wanted.remove(m) }
                             wantedChosen = true
                         }))
+                }
+                if offersAlerts {
+                    Toggle(WatchWords.timesSwitch, isOn: Binding(get: { alerts }, set: { alerts = $0; alertsChosen = true }))
                 }
             } header: {
                 Text("Tell me when it")
@@ -1241,7 +1647,7 @@ private struct WatchFlightForm: View {
             }
             Section {
                 Button(editing == nil ? WatchWords.addFlight : "Save") { save() }
-                    .disabled(list.readOnly || (editing == nil && Self.clean(typed).isEmpty))
+                    .disabled(list.readOnly || (editing == nil && prefill == nil && Self.clean(typed).isEmpty))
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     if list.readOnly { Text(WatchWords.newerFile) }
@@ -1257,6 +1663,40 @@ private struct WatchFlightForm: View {
         .onChange(of: role) { _, _ in defaults() }
     }
 
+    /// One end of a search's result: "Raleigh (RDU)".
+    private static func end(_ e: FlightSearch.Leg.End) -> String {
+        guard let code = e.code else { return e.city ?? e.name ?? "an airport" }
+        return AirportTable.byCode(code).map(WatchWords.airport) ?? (e.city.map { "\($0) (\(code))" } ?? code)
+    }
+
+    @ViewBuilder private var dateSection: some View {
+        Section {
+            // A row that opens a calendar inside the form, not the compact
+            // picker: its pop-up closed at once whenever the form redrew,
+            // which it does as the number is read and the map updates
+            // (TestFlight 15, 2026-12-18).
+            Button {
+                focus = nil
+                withAnimation { showCalendar.toggle() }
+            } label: {
+                LabeledContent("Date", value: day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
+                    .foregroundStyle(.primary)
+            }
+            .accessibilityHint(showCalendar ? "Closes the calendar" : "Opens a calendar to choose the day")
+            if showCalendar {
+                DatePicker("Date", selection: Binding(get: { day }, set: { day = $0; withAnimation { showCalendar = false } }),
+                           in: dayRange, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+            }
+            Picker("The date is", selection: Binding(get: { dateIs }, set: { dateIs = $0; dateIsChosen = true })) {
+                ForEach(Watch.DateIs.allCases, id: \.self) { Text(WatchWords.dateIs($0)).tag($0) }
+            }
+        } footer: {
+            Text(WatchWords.dateIsNote(dateIs))
+        }
+    }
+
     /// "Is picked up by my radar" only with a radar.
     private var offered: [Watch.Moment] {
         [.tookOff, .heard, .approach, .landed].filter { $0 != .heard || viewModel.hasRadar }
@@ -1265,7 +1705,12 @@ private struct WatchFlightForm: View {
     // ---- the number ----
 
     @ViewBuilder private var numberSection: some View {
-        if let w = editing {
+        if let p = prefill {
+            Section {
+                LabeledContent("Flight number", value: p.leg.number ?? p.leg.callsign ?? "")
+                if let cs = p.leg.callsign { LabeledContent("Air traffic control calls it", value: cs) }
+            }
+        } else if let w = editing {
             Section {
                 LabeledContent("Flight number", value: WatchWords.name(w))
                 if let cs = w.target.callsign { LabeledContent("Air traffic control calls it", value: cs) }
@@ -1457,15 +1902,31 @@ private struct WatchFlightForm: View {
         if !wantedChosen {
             wanted = Set(WatchRules.defaultMoments(target: Watch.Target(kind: .flight), role: role))
         }
+        if !alertsChosen { alerts = role != .following }
     }
 
     private func load() {
         guard !loaded else { return }
         loaded = true
-        guard let w = editing else { defaults(); focus = .number; return }
+        if let p = prefill {
+            role = p.role ?? .meeting
+            dateIs = .departure
+            dateIsChosen = true
+            day = WatchWords.day(FlightScreens.departureDay(p.leg)) ?? Date()
+            defaults()
+            return
+        }
+        guard let w = editing else {
+            defaults()
+            if let d = WatchWords.day(startDay) { day = d }
+            if !startTyped.isEmpty { typed = startTyped; finished() } else { focus = .number }
+            return
+        }
         dateIsChosen = true
         wantedChosen = true
+        alertsChosen = w.scheduleAlerts != nil
         role = w.role ?? .following
+        alerts = w.scheduleAlerts ?? (role != .following)
         dateIs = w.target.dateIs ?? .departure
         day = WatchWords.day(w.target.date) ?? Date()
         wanted = Set(w.moments)
@@ -1483,15 +1944,17 @@ private struct WatchFlightForm: View {
 
     private func save() {
         saveFailed = nil
+        if prefill != nil { savePrefilled(); return }
         let moments = WatchForm.moments(wanted: wanted, offered: offered)
         if let old = editing {
             // Airports are changed only when the person chose others: codes
             // the app's list does not hold are left as they were.
             func end(_ a: Airport?) -> WatchForm.End? { a.map { .init(code: $0.code, pos: [$0.coordinate.lat, $0.coordinate.lon]) } }
-            let w = WatchForm.edited(old, role: role, moments: moments, note: WatchForm.note(note), day: WatchWords.dayString(day),
+            var w = WatchForm.edited(old, role: role, moments: moments, note: WatchForm.note(note), day: WatchWords.dayString(day),
                                      dateIs: dateIs,
                                      wasFrom: old.matched?.origin.flatMap { AirportTable.byCode($0) }?.code, from: end(from),
                                      wasTo: old.matched?.destination.flatMap { AirportTable.byCode($0) }?.code, to: end(to))
+            if alertsChosen { w.scheduleAlerts = alerts }
             // Nothing is shown as saved that was not.
             if tracker.edited(w) { done() } else { refuse(list.readOnly ? WatchWords.newerFile : WatchWords.notSaved) }
             return
@@ -1520,7 +1983,37 @@ private struct WatchFlightForm: View {
         case .added(let w):
             // "Not right? Choose airports", and none chosen: the route is not put back later
             if chooseAirports, route.origin == nil, route.destination == nil { tracker.routeTurnedDown(w.id) }
+            if alertsChosen, offersAlerts {
+                var x = w
+                x.scheduleAlerts = alerts
+                tracker.edited(x)
+            }
+            added?(w.id)
             done()
+        case .refused: refuse(WatchWords.cantBeWatched)
+        case .failed: refuse(list.readOnly ? WatchWords.newerFile : WatchWords.notSaved)
+        }
+    }
+}
+
+extension WatchFlightForm {
+    /// A search's result, added with the role, switches and note chosen
+    /// here: the tracker adds it with the airline's schedule, then the
+    /// person's choices are saved on it.
+    fileprivate func savePrefilled() {
+        guard let p = prefill else { return }
+        let moments = WatchForm.moments(wanted: wanted, offered: offered)
+        switch tracker.searched(p.leg, answer: p.answer, role: role, also: nil) {
+        case .added(var w):
+            w.moments = moments
+            w.note = WatchForm.note(note)
+            w.scheduleAlerts = alertsChosen ? alerts : nil
+            if tracker.edited(w) {
+                added?(w.id)
+                done()
+            } else {
+                refuse(list.readOnly ? WatchWords.newerFile : WatchWords.notSaved)
+            }
         case .refused: refuse(WatchWords.cantBeWatched)
         case .failed: refuse(list.readOnly ? WatchWords.newerFile : WatchWords.notSaved)
         }

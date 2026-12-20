@@ -65,3 +65,21 @@ APNS_TOPIC = "com.example.stratoscan"
 #       "unconfigured" and show only what the radar itself hears; src/aircraft.js)
 # Optional, with the Tailscale pair: TAILNET_MAX_GRANTS = "45" under [vars], below your
 # Tailscale plan's limit on tagged devices.
+#
+# Optional: flight times and search from AeroDataBox (docs/flight-lookups.md;
+# src/flights.js), for your own phones only (marked "Mine" at /fleet). No
+# setting opens it to any other phone: that needs AeroDataBox's written
+# permission and a code change. The relay keeps no answer, only counters.
+# Your own account and key on AeroDataBox's free plan through RapidAPI,
+# non-commercial use, never API.Market and never a plan that bills past its
+# units:
+#   npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-19-flight-lookups.sql
+#   npx wrangler secret put ADB_API_KEY
+# Without the key, or with ADB_MONTHLY_UNITS at 0, every phone is told
+# "unconfigured" and adds flights as before. The settings, under [vars], each
+# from your own plan (the defaults are shown; never put a key here):
+#   ADB_MONTHLY_UNITS = "0"         # your free plan's units per billing cycle
+#   ADB_CYCLE_DAY = "1"             # the day of the month your plan's units start again; if unsure, the later day
+#   ADB_DAYS_AHEAD = "180"          # how far ahead your plan answers
+#   ADB_RATE_PER_S = "1"            # your plan's calls a second
+#   ADB_GATEWAY = "rapidapi"        # the only value accepted; anything else leaves lookups off

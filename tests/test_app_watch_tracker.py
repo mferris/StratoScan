@@ -14,12 +14,21 @@ real files have.
 
 Where swiftc is installed the second part compiles the real files for the Mac
 (Watch.swift, WatchRules.swift, WatchFile.swift, WatchList.swift,
-NotableGroups.swift, WatchMatch.swift and WatchTracker.swift, with the shared
-Aircraft.swift and Geo.swift) beside stand-ins for the view model, the
-aircraft on screen, the route lookup and the tables, and drives the tracker
-with a clock and answers of the test's own. It is built twice: as it is, with
-the first three switches on, and from a copy with every switch off, so what
-the switches hold back is held as well. The build as it is also runs a whole
+NotableGroups.swift, WatchMatch.swift, FlightSearch.swift and WatchTracker.swift,
+with the shared Aircraft.swift and Geo.swift) beside stand-ins for the view
+model, the aircraft on screen, the route lookup, the flight lookup and the
+tables, and drives the tracker with a clock and answers of the test's own. It
+is built twice: as it is, with the first three switches and the airline's
+times on, and from a copy with every switch off, so what the switches hold
+back is held as well. The airline's times (docs/flight-lookups.md, design 4.3
+to 4.5) are driven through the stand-in flight lookup: one lookup a tick, the
+waits after a refusal and after an empty answer, the news of a change told
+once and by role (in the list and on the page, never a banner over the
+map), nothing told of what the card showed, the schedules dropped when the
+phone may no longer look up flights and six days after the relay's fetch
+for every role, a cancelled flight asked about nowhere, nothing of a lookup
+put into what the map draws (airports, path, callsign), and no aircraft
+ever picked by a schedule: only the person's callsign matches. The build as it is also runs a whole
 UTC day for one, three and ten watched flights, with and without a radar,
 and counts the questions asked in each hour and in the day.
 
@@ -41,7 +50,8 @@ IOS = ROOT / "ios"
 MODELS = IOS / "StratoScan/Models"
 TRACKER = MODELS / "WatchTracker.swift"
 TABLE = ROOT / "shared/notable-groups.json"
-REAL = ["Watch.swift", "WatchRules.swift", "WatchFile.swift", "WatchList.swift", "NotableGroups.swift", "WatchMatch.swift"]
+REAL = ["Watch.swift", "WatchRules.swift", "WatchFile.swift", "WatchList.swift", "NotableGroups.swift", "WatchMatch.swift",
+        "FlightSearch.swift"]
 SWITCHES = ["routeLookupForAbsentFlights", "asksNetwork", "tailWatches", "timedLandingNotice"]
 # The owner's answers to the privacy review's questions 1 to 4 (#150).
 ANSWERS = {"routeLookupForAbsentFlights": True, "asksNetwork": True, "tailWatches": True, "timedLandingNotice": False}
@@ -138,9 +148,11 @@ writes = re.findall(r"\.write\(to: [^\n]*\n?[^\n]*", src)
 check(len(writes) == 2 and all(".atomic, .completeFileProtectionUntilFirstUserAuthentication" in w for w in writes),
       "its two files (a trail, and its own small one) are written with the watch file's options")
 kept = body(src, "private struct Kept")
-check(re.findall(r"var (\w+)", kept) == ["v", "follow", "routeAsks", "noRoute"] and "follow: UUID?" in kept and "[String: [Int]]" in kept
-      and "var noRoute: [String]? = nil" in kept,
-      "its own file holds a watch's id and times, never a position, an address or a callsign")
+check(re.findall(r"var (\w+)", kept) == ["v", "follow", "routeAsks", "noRoute", "scheduleAsks", "scheduleHold"]
+      and "follow: UUID?" in kept and "[String: [Int]]" in kept
+      and "var noRoute: [String]? = nil" in kept and "var scheduleAsks: [String: [Int]]? = nil" in kept
+      and "var scheduleHold: [String: Int]? = nil" in kept,
+      "its own file holds a watch's id and times, never a position, an address, a callsign or a schedule")
 
 # asking is behind its switch, and goes through the view model alone
 check(src.count("model.watchLook(") == 1 and "model.watchLook(" in body(src, "private func askIfDue("),
@@ -197,6 +209,58 @@ look = body(nf, "struct Look")
 check(all(("var %s" % f) in look for f in ("aircraft: [Item]?", "busy", "partial", "quota", "retryAfterS: Double?"))
       and "struct Item { let raw: RawAircraft; let extra: Extra; let reportedAt: Date }" in nf,
       "a look has the fields the tracker reads")
+
+# ---- the airline's times (design 4.3 to 4.5) --------------------------------------------------
+check(re.search(r"static let scheduleLookups = true\b", src) is not None, "the airline's times are looked up (its switch is on)")
+fc = code((IOS / "StratoScan/Networking/FlightLookupClient.swift").read_text())
+client_used = sorted(set(re.findall(r"\b(?:flightClient|client)\.(\w+)", src)))
+client_missing = [m for m in client_used if not re.search(r"\b(?:var|let|func) %s\b" % m, fc)]
+check(set(client_used) >= {"find", "forget", "refreshStatus", "available", "status", "hasRadar"} and not client_missing,
+      "the flight lookup has every member the tracker reads (%s)%s" % (", ".join(client_used), ": missing " + ", ".join(client_missing) if client_missing else ""))
+check("let flightClient = FlightLookupClient()" in vm, "RadarViewModel owns the flight lookup")
+finds = [m.start() for m in re.finditer(r"\.find\(number:", src)]
+check(len(finds) == 1 and "forWatch: true" in src[finds[0]:finds[0] + 120] and ".find(number:" in body(src, "private func lookUp("),
+      "a saved flight's times are asked for in one place, marked as a saved flight's refresh")
+check(re.search(r"guard Self\.scheduleLookups, let model, lookingUp == nil else \{ return \}", body(src, "private func lookUpIfDue(")) is not None
+      and "Self.scheduleLookups && (model?.flightClient.available ?? false)" in body(src, "private var flightTimesOn"),
+      "and only with its switch on and the flight lookup available")
+due = body(src, "private func lookUpIfDue(")
+check("FlightSearch.refreshDue(w, now: now, daysAhead: daysAhead)" in due and "FlightSearch.refreshesADay" in due
+      and "Self.scheduleAskGapS" in due and "if let best { lookUp(best.w, now: now) }" in due,
+      "one flight a tick, when the freshness table says, under a day's ceiling and a gap")
+check("static let scheduleWaitMinS = 300" in src and "max(Self.scheduleWaitMinS, retryAfter ?? 0)" in body(src, "private func lookedUp(")
+      and "budget." not in body(src, "private func lookedUp("),
+      "a refusal waits the relay's Retry-After, at least five minutes, and never touches the network's own waits")
+check("forget()" in body(src, "func dropSchedules(") and "w.schedule = nil" in body(src, "func dropSchedules(")
+      and "w.lookup = nil" in body(src, "func dropSchedules(") and "save(now: now, urgent: true)" in body(src, "func dropSchedules("),
+      "dropping the schedules clears every watch's schedule and lookup in one write and forgets the remembered status")
+check("FlightSearch.keepSchedule(w, now: now)" in body(src, "private func dropOldSchedules(")
+      and "FlightSearch.keepLookup(w, now: now)" in body(src, "private func dropOldSchedules(")
+      and "role" not in body(src, "private func dropOldSchedules(")
+      and "if dropOldSchedules(now: now) { urgent = true }" in body(src, "func tick("),
+      "every tick drops the schedules and lookups the phone may no longer keep, whatever the role")
+check("!cancelled(w)" in body(src, "private func askIfDue(") and "!cancelled(w)" in body(src, "private func isLookedFor("),
+      "a cancelled flight is asked about nowhere")
+check("w.schedule" not in body(src, "private func fillRoutes(") and "w.schedule" not in body(src, "private func retryRoutes(")
+      and "retryRoutes(now: now)" in body(src, "private func add(_ leg: FlightSearch.Leg"),
+      "a flight with the airline's schedule takes its route from the route lookup, as a typed one: never from AeroDataBox")
+check("plannedHex" not in body(src, "private func choose(") and not re.search(r"\bm\.hex = [^\n]*planned", src)
+      and not re.search(r"matched\??\.hex = [^\n]*planned", src),
+      "the planned aircraft is never put into matched by the tracker: only the rules match it")
+ps_store = code((IOS / "StratoScan/Pairing/PairingStore.swift").read_text())
+check("if listed.isEmpty || radars.count != before {" in body(ps_store, "func refresh()")
+      and "NotificationCenter.default.post(name: WatchTracker.noPairings, object: nil)" in body(ps_store, "func refresh()")
+      and "NotificationCenter.default.post(name: WatchTracker.noPairings, object: nil)" in body(ps_store, "func unpair(_ radar: Radar)")
+      and "if radars.isEmpty" not in body(ps_store, "func unpair(_ radar: Radar)")
+      and "NotificationCenter.default.publisher(for: Self.noPairings)" in body(src, "func attach(")
+      and "self?.dropSchedules()" in body(src, "func attach("),
+      "on any unpairing, and when the relay lists no radar, the pairings tell the tracker, which drops every schedule")
+check("askFlightStatus()" in body(src, "func cameToFront(") and "askFlightStatus()" in body(src, "func attach(")
+      and "await client.refreshStatus()" in body(src, "private func askFlightStatus("),
+      "the relay's status is asked when the app opens and comes to the front")
+check(re.search(r"case schedule\(FlightSearch\.Change\)", src) is None and "struct News: Identifiable, Equatable" in src
+      and "news.append(n)" in body(src, "private func tell("),
+      "a schedule change is news for the list and the page, never a banner over the map")
 
 # ---- the compiled checks --------------------------------------------------------------------
 swiftc = shutil.which("swiftc") or (subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True, text=True).stdout.strip()
@@ -290,6 +354,48 @@ final class RouteLookupClient {
     func answer(for p: PlaneState) -> FeedRoute? { p.feedRoute ?? (cache[p.cs] ?? nil) }
 }
 
+/// The flight lookup: the real one's members, answered by the test.
+@MainActor
+final class FlightLookupClient {
+    enum Outcome: Equatable {
+        case answer(FlightSearch.Answer)
+        case refused(reason: String, words: String, retryAfter: Int?, resets: Int?, resumes: String?)
+        case notEnabled
+        case noAnswer
+    }
+    enum Status: Equatable {
+        case unknown
+        case enabled(route: Bool, nearOnly: Bool, daysAhead: Int)
+        case unavailable(String)
+        case notEnabled
+    }
+    var status: Status = .unknown
+    var hasRadar = false
+    /// The Settings switch and not the demo, in the stand-in.
+    var switchOn = true
+    var available: Bool {
+        guard switchOn, hasRadar, case .enabled = status else { return false }
+        return true
+    }
+
+    // the stand-in's own: what was asked, and the answers
+    var finds: [String] = []
+    var findTimes: [Int] = []
+    var replies: [Outcome] = []
+    var reply: ((String, String) -> Outcome)?
+    var statusAsks = 0
+    var forgot = 0
+    func refreshStatus(force: Bool = false) async { statusAsks += 1 }
+    func forget() { forgot += 1; status = .unknown }
+    func find(number: String, date: String, by: String, forWatch: Bool) async -> Outcome {
+        finds.append("\(number)|\(date)|\(by)|\(forWatch)")
+        findTimes.append(Clock.t)
+        await Task.yield()
+        if let reply { return reply(number, date) }
+        return replies.isEmpty ? .noAnswer : replies.removeFirst()
+    }
+}
+
 @MainActor
 final class RadarViewModel {
     struct FollowedFix: Codable, Equatable {
@@ -324,6 +430,7 @@ final class RadarViewModel {
     var watchMarks: [WatchMark] = []
     var onTick: (() -> Void)?
     let routeClient = RouteLookupClient()
+    let flightClient = FlightLookupClient()
 
     // the stand-in's own: what the view covers, what was asked, what is answered
     var covers = false
@@ -415,6 +522,7 @@ final class World {
     func tick() async {
         tracker.tick(now: Clock.t)
         await tracker.asking?.value
+        await tracker.lookingUp?.value
     }
 
     @discardableResult
@@ -1778,6 +1886,425 @@ func relaunching() async {
     }
 }
 
+// ---- the airline's times (docs/flight-lookups.md, design 4.3 to 4.5) -----------------------------
+@MainActor
+func leg(dep: Int, arr: Int, status: String = "scheduled", revised: Int? = nil, arrRevised: Int? = nil, gate: String? = "C19",
+         number: String = "XX 123", callsign: String = "XXX123",
+         from: String = "QQA", to: String = "RDU") -> FlightSearch.Leg {
+    FlightSearch.Leg(number: number, callsign: callsign, airline: .init(name: "Example Air", iata: "XX", icao: "XXX"),
+                     codeshare: "operator", status: status,
+                     from: .init(iata: from, icao: "K" + from, name: "Example Field", city: "Exampleton", tz: "America/New_York",
+                                 offset: -300, sched: dep, revised: revised, terminal: "2", gate: gate, live: true),
+                     to: .init(iata: to, icao: "K" + to, name: "Example Port", city: "Raleigh/Durham", tz: "America/New_York",
+                               offset: -300, sched: arr, revised: arrRevised, gate: "B7", belt: "9", live: true),
+                     aircraft: .init(model: "Example 320"))
+}
+func found(_ legs: [FlightSearch.Leg], fetched: Int, stale: Bool = false) -> FlightLookupClient.Outcome {
+    .answer(FlightSearch.Answer(ask: "find", fetched: fetched, stale: stale, legs: legs))
+}
+func refused(_ reason: String, retryAfter: Int? = nil) -> FlightLookupClient.Outcome {
+    .refused(reason: reason, words: "The flight service said no.", retryAfter: retryAfter, resets: nil, resumes: nil)
+}
+/// The airline's latest news (the list and the page; never a banner).
+func change(_ n: WatchTracker.News?) -> FlightSearch.Change? { n?.change }
+
+@MainActor
+func flightTimes() async {
+    let FT = WatchTracker.scheduleLookups
+    let enabled = FlightLookupClient.Status.enabled(route: true, nearOnly: false, daysAhead: 180)
+    Clock.t = NOON
+    let dep = NOON + 4 * 3_600, arr = dep + 7_200
+
+    // ---- added from a search: the leg, its schedule, and what the card showed
+    do {
+        let w = World("times-add", capped: true)
+        w.model.hasRadar = true
+        let shown = leg(dep: dep, arr: arr, revised: dep + 20 * 60)
+        let made = w.tracker.searched(shown, answer: FlightSearch.Answer(ask: "find", fetched: NOON - 600, stale: false, legs: [shown]),
+                                      role: .onIt, also: nil)
+        guard case .added(let a) = made, let s = w.saved(a.id) else { check(false, "a flight found by a search is added"); return }
+        check(s.target.kind == .flight && s.target.number == "XX123" && s.target.date == "2026-01-10" && s.target.dateIs == .departure
+              && s.target.callsign == "XXX123" && s.role == .onIt && s.place.kind == .open
+              && s.moments == WatchRules.defaultMoments(target: s.target, role: .onIt),
+              "a flight found by a search is added: its number, its day where it leaves, its callsign read from the number, the role's moments, place open")
+        check(s.matched?.origin == nil && s.matched?.destination == nil && s.matched?.originPos == nil && s.matched?.destinationPos == nil
+              && s.matched?.hex == nil && s.matched?.reg == nil,
+              "nothing of the lookup goes into what the map draws: no airports, no path, no aircraft")
+        let odd = leg(dep: dep, arr: arr, number: "XX 77", callsign: "XXX990")
+        if case .added(let o) = w.tracker.searched(odd, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [odd]),
+                                                   role: .following, also: nil) {
+            check(w.saved(o.id)?.target.callsign == "XXX77" && w.saved(o.id)?.schedule?.callsign == "XXX990",
+                  "the watch's callsign is read from its number, never taken from the answer (the map's tag reads it)")
+            w.list.remove(o.id)
+        } else { check(false, "a second flight is added") }
+        check(s.schedule?.fetchedAt == NOON - 600 && s.schedule?.from.sched == dep && s.schedule?.to.sched == arr,
+              "its schedule is kept, dated from the relay's fetch, not the phone's clock")
+        check(s.schedule?.told?.delayMin == 20 && s.schedule?.told?.gate == "C19" && s.schedule?.told?.cancelled == nil,
+              "what the card showed is remembered as told: 20 min late at gate C19")
+        check(s.matched?.hex == nil, "nothing of the lookup picks an aircraft: matched has none")
+        let again = WatchList(file: WatchFile(directory: w.dir), now: Clock.t).watches.first { $0.id == a.id }
+        check(again?.schedule == s.schedule && again?.schedule != nil, "and it is on disk")
+        check(w.model.flightClient.finds.isEmpty, "adding asks nothing")
+
+        // two legs at once
+        let first = leg(dep: dep, arr: arr), second = leg(dep: arr + 3_600, arr: arr + 9_000, from: "RDU", to: "QQB")
+        let both = w.tracker.searched(first, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [first, second]),
+                                      role: .following, also: second)
+        if case .added = both {} else { check(false, "both legs are added") }
+        check(w.list.watches.filter { $0.schedule?.from.code == "RDU" && $0.schedule?.to.code == "QQB" }.count == 1
+              && w.list.watches.count == 3, "'Both legs' adds the next leg too")
+
+    }
+
+    // ---- a saved flight's times are refreshed: once a tick, banners once, by role
+    do {
+        Clock.t = NOON
+        let w = World("times-refresh", capped: true)
+        w.model.hasRadar = true
+        w.model.flightClient.status = enabled
+        let shown = leg(dep: dep, arr: arr, revised: dep + 20 * 60)
+        guard case .added(let a) = w.tracker.searched(shown, answer: FlightSearch.Answer(ask: "find", fetched: NOON - 7 * 3_600, stale: false, legs: [shown]),
+                                                      role: .onIt, also: nil) else { check(false, "added"); return }
+        w.model.flightClient.reply = { _, _ in found([leg(dep: dep, arr: arr, revised: dep + 51 * 60)], fetched: Clock.t) }
+        await w.tick()
+        check(w.model.flightClient.hasRadar, "the flight lookup is told a radar is set up")
+        if !FT {
+            for _ in 0..<20 { Clock.t += 600; await w.tick() }
+            check(w.model.flightClient.finds.isEmpty && w.tracker.banner == nil,
+                  "with its switch off the tracker never asks for a flight's times")
+            check(w.model.flightClient.statusAsks == 0, "nor the relay's status")
+            return
+        }
+        check(w.model.flightClient.finds == ["XX123|2026-01-10|number|true"],
+              "a flight whose copy is due is asked about by its number and day, as a saved flight: \(w.model.flightClient.finds)")
+        check(change(w.tracker.news.last) == .delayed(51) && w.tracker.news.last?.name == "XX 123" && w.tracker.news.last?.watch == a.id
+              && w.tracker.news.last?.schedule?.from.revised == dep + 51 * 60,
+              "51 min late, when the card showed 20: 'XX 123 is delayed', with the new time, in the list")
+        check(w.tracker.banner == nil, "and never as a banner over the map")
+        check(w.saved(a.id)?.schedule?.told?.delayMin == 51 && w.saved(a.id)?.schedule?.fetchedAt == Clock.t,
+              "and it is remembered as told, at once")
+        w.tracker.dismissNews()
+        Clock.t += 60
+        await w.tick()
+        check(w.model.flightClient.finds.count == 1, "not asked again while the copy is fresh")
+        Clock.t += 2 * 3_600
+        await w.tick()
+        check(w.model.flightClient.finds.count == 2 && w.tracker.news.isEmpty, "asked again when due, and the same delay is not told twice")
+
+        // a new gate before take-off
+        w.model.flightClient.reply = { _, _ in found([leg(dep: dep, arr: arr, revised: dep + 51 * 60, gate: "C21")], fetched: Clock.t) }
+        Clock.t += 2 * 3_600
+        await w.tick()
+        check(change(w.tracker.news.last) == .gateChange(from: "C19", to: "C21") && w.saved(a.id)?.schedule?.told?.gate == "C21"
+              && w.tracker.banner == nil,
+              "a new gate is told once, in the list: \(String(describing: change(w.tracker.news.last)))")
+        w.tracker.dismissNews(of: a.id)
+
+        // the leg is gone from the answer: kept, and marked
+        w.model.flightClient.reply = { _, _ in found([], fetched: Clock.t) }
+        Clock.t += 3_600
+        await w.tick()
+        let gone = w.saved(a.id)?.schedule
+        check(gone != nil && gone?.notFoundAt == Clock.t && gone?.from.gate == "C21" && w.saved(a.id)?.lookup == nil,
+              "a leg no longer in the answer keeps its schedule, marked as not found")
+        // its old copy's time says it is due, but it waits as an empty answer would: no new call every five minutes
+        let notFound = w.model.flightClient.finds.count
+        for _ in 0..<12 { Clock.t += 300; await w.tick() }
+        check(w.model.flightClient.finds.count == notFound,
+              "a leg not found is not asked about again every five minutes: \(w.model.flightClient.finds.count - notFound) more calls in an hour")
+
+        // cancelled: told once, and asked about nowhere afterwards
+        w.model.flightClient.reply = { _, _ in found([leg(dep: dep, arr: arr, status: "cancelled", revised: dep + 51 * 60, gate: "C21")],
+                                                     fetched: Clock.t) }
+        // the person asks: 'Check again' is not held back by the wait
+        w.tracker.checkAgain(a.id)
+        await w.tracker.lookingUp?.value
+        check(change(w.tracker.news.last) == .cancelled && w.saved(a.id)?.schedule?.status == "cancelled"
+              && w.saved(a.id)?.schedule?.notFoundAt == nil && w.saved(a.id)?.schedule?.told?.cancelled == true && w.tracker.banner == nil,
+              "a cancellation is told, once, in the list")
+        if let n = w.tracker.news.last { w.tracker.dismissNews(n.id) }
+        let asked = w.model.flightClient.finds.count
+        for _ in 0..<8 { Clock.t += 15 * 60; await w.tick() }
+        check(w.model.flightClient.finds.count == asked && w.tracker.news.isEmpty && w.tracker.banner == nil,
+              "a cancelled flight is final: not asked about again")
+
+        // the day's ceiling: a copy that stays old is asked about at most 12 times a day, and not oftener than 5 min
+        Clock.t = NOON
+        let far = World("times-ceiling", capped: true)
+        far.model.hasRadar = true
+        far.model.flightClient.status = enabled
+        let later = NOON + 3 * 3_600
+        let old = leg(dep: later, arr: later + 7_200)
+        guard case .added(let b) = far.tracker.searched(old, answer: FlightSearch.Answer(ask: "find", fetched: NOON - 2 * 86_400, stale: false, legs: [old]),
+                                                        role: .onIt, also: nil) else { check(false, "added"); return }
+        far.model.flightClient.reply = { _, _ in found([old], fetched: NOON - 2 * 86_400, stale: true) }
+        let start = Clock.t
+        while Clock.t < start + 86_400 {
+            await far.tick()
+            Clock.t += 120
+        }
+        let times = far.model.flightClient.findTimes
+        let gaps = zip(times.dropFirst(), times).map { $0 - $1 }
+        check(times.count == FlightSearch.refreshesADay && (gaps.min() ?? 300) >= WatchTracker.scheduleAskGapS,
+              "a copy that stays old is asked about \(times.count) times in a day, never more than \(FlightSearch.refreshesADay), at least 5 min apart")
+        check(far.kept.contains("scheduleAsks") && far.kept.contains(b.id.uuidString) && !far.kept.contains("XX"),
+              "the times asked are kept beside the watches, by the watch's id, with nothing of the flight")
+    }
+
+    // ---- a flight added without checking: its first lookup, an empty day, a callsign
+    do {
+        Clock.t = NOON
+        let w = World("times-unchecked", capped: true)
+        w.model.hasRadar = true
+        w.model.flightClient.status = enabled
+        let id = w.flight(callsign: "XXX123", number: "XX123")
+        w.model.flightClient.replies = [found([], fetched: Clock.t)]
+        await w.tick()
+        check(w.model.flightClient.finds.count == 1 && w.saved(id)?.lookup == Watch.Lookup(at: Clock.t, result: "empty")
+              && w.saved(id)?.schedule == nil,
+              "a flight added without checking is looked up once; an empty day is remembered as such")
+        for _ in 0..<10 { Clock.t += 1_800; await w.tick() }
+        check(w.model.flightClient.finds.count == 1, "and not asked again for six hours")
+        Clock.t += 3 * 3_600
+        w.model.flightClient.replies = [found([leg(dep: Clock.t + 4 * 3_600, arr: Clock.t + 6 * 3_600, callsign: "XXX456")], fetched: Clock.t)]
+        await w.tick()
+        let s = w.saved(id)
+        check(w.model.flightClient.finds.count == 2 && s?.schedule != nil && s?.lookup == nil,
+              "six hours on it is asked again, and takes the airline's schedule")
+        check(s?.target.callsign == "XXX123" && w.tracker.callsignNews[id] == "XXX456" && s?.target.number == "XX123"
+              && s?.schedule?.callsign == "XXX456",
+              "the airline's callsign is said on the page once; the watch keeps its own (the map's tag reads it)")
+        w.tracker.sawCallsignNews(id)
+        check(w.tracker.callsignNews[id] == nil, "once said, it is not said again")
+        check(s?.matched?.hex == nil, "a lookup is never a match")
+        check(w.tracker.banner == nil && w.tracker.news.isEmpty, "a meeting flight on time raises nothing")
+
+        // meeting: a later landing is told, also in the air
+        var x = w.saved(id)!
+        x.matched?.state = .airborne
+        x.matched?.airborneAt = Clock.t
+        _ = w.list.update(x)
+        let s0 = s!.schedule!
+        w.model.flightClient.replies = [found([leg(dep: s0.from.sched!, arr: s0.to.sched!, arrRevised: s0.to.sched! + 20 * 60, callsign: "XXX456")],
+                                              fetched: Clock.t + 4 * 3_600)]
+        Clock.t += 4 * 3_600
+        await w.tick()
+        check(change(w.tracker.news.last) == .landsLate(20) && w.tracker.banner == nil,
+              "meeting it, in the air: the later landing is told, in the list: \(String(describing: w.tracker.news.last))")
+        w.tracker.dismissNews()
+    }
+
+    // ---- refusals: the relay's wait, the far day, the one it can't read, no answer
+    do {
+        Clock.t = NOON
+        let w = World("times-refused", capped: true)
+        w.model.hasRadar = true
+        w.model.flightClient.status = enabled
+        let id = w.flight()
+        w.model.flightClient.replies = [refused("quota", retryAfter: 60)]
+        await w.tick()
+        check(w.model.flightClient.finds.count == 1, "asked once")
+        Clock.t += 120
+        await w.tick()
+        check(w.model.flightClient.finds.count == 1, "after a refusal it waits at least five minutes, whatever the relay said")
+        let networkStatus = w.tracker.status[id]
+        check(networkStatus != .allowanceUsed && networkStatus != .unreachable, "and the network's own waits are untouched")
+        Clock.t += 200
+        w.model.flightClient.replies = [refused("busy", retryAfter: 900)]
+        await w.tick()
+        check(w.model.flightClient.finds.count == 2, "then asks again")
+        Clock.t += 600
+        await w.tick()
+        check(w.model.flightClient.finds.count == 2, "a longer Retry-After is honoured")
+        Clock.t += 301
+        w.model.flightClient.replies = [refused("out_of_range")]
+        await w.tick()
+        check(w.saved(id)?.lookup == Watch.Lookup(at: Clock.t, result: "far"), "a day too far ahead is remembered as far")
+
+        let u = World("times-unreadable", capped: true)
+        u.model.hasRadar = true
+        u.model.flightClient.status = enabled
+        let uid = u.flight()
+        u.model.flightClient.replies = [refused("bad_request")]
+        await u.tick()
+        check(u.saved(uid)?.lookup == Watch.Lookup(at: Clock.t, result: "empty") && u.kept.contains("scheduleHold"),
+              "a flight the service can't read is remembered as empty")
+        Clock.t += 7 * 3_600
+        await u.tick()
+        check(u.model.flightClient.finds.count == 1, "and waits a whole day, not six hours")
+        Clock.t += 18 * 3_600
+        u.model.flightClient.replies = [.noAnswer]
+        await u.tick()
+        check(u.model.flightClient.finds.count == 2, "then is asked again")
+        Clock.t += 60
+        await u.tick()
+        Clock.t += 200
+        await u.tick()
+        check(u.model.flightClient.finds.count == 2, "no answer waits five minutes")
+    }
+
+    // ---- may no longer look up flights: every schedule goes
+    do {
+        Clock.t = NOON
+        let w = World("times-drop", capped: true)
+        w.model.hasRadar = true
+        w.model.flightClient.status = enabled
+        let l = leg(dep: dep, arr: arr)
+        guard case .added(let a) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: NOON - 7 * 3_600, stale: false, legs: [l]),
+                                                      role: .onIt, also: nil) else { check(false, "added"); return }
+        let other = w.flight(number: "XX124", route: false)
+        var o = w.saved(other)!
+        o.lookup = Watch.Lookup(at: Clock.t, result: "empty")
+        _ = w.list.update(o)
+        w.model.flightClient.replies = [.notEnabled]
+        await w.tick()
+        if FT {
+            check(w.saved(a.id)?.schedule == nil && w.saved(other)?.lookup == nil && w.model.flightClient.forgot >= 1
+                  && w.saved(a.id)?.target.number == "XX123" && w.saved(a.id)?.target.date == "2026-01-10",
+                  "'not enabled' drops every schedule and lookup and forgets the status; the number and day the person chose stay")
+            let disk = WatchList(file: WatchFile(directory: w.dir), now: Clock.t).watches
+            check(disk.allSatisfy { $0.schedule == nil && $0.lookup == nil }, "on disk too")
+        }
+        // the pairings say there is no radar
+        guard case .added(let b) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [l]),
+                                                      role: .onIt, also: nil) else { check(false, "added"); return }
+        NotificationCenter.default.post(name: WatchTracker.noPairings, object: nil)
+        check(w.saved(b.id)?.schedule == nil, "when the relay lists no radar for this phone, its schedules go")
+        // a remembered 'not enabled' status with a schedule left
+        guard case .added(let c) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [l]),
+                                                      role: .onIt, also: nil) else { check(false, "added"); return }
+        w.model.flightClient.status = .notEnabled
+        Clock.t += 10
+        await w.tick()
+        check(w.saved(c.id)?.schedule == nil || !FT, "a status of 'not enabled' drops what is left")
+        // edited into another flight: its schedule goes
+        guard case .added(let d) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [l]),
+                                                      role: .onIt, also: nil) else { check(false, "added"); return }
+        var e = w.saved(d.id)!
+        e.target.date = "2026-01-11"
+        w.tracker.edited(e)
+        check(w.saved(d.id)?.schedule == nil && w.saved(d.id)?.target.date == "2026-01-11", "a flight edited to another day loses its schedule")
+        guard case .added(let g) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [l]),
+                                                      role: .onIt, also: nil) else { check(false, "added"); return }
+        var h = w.saved(g.id)!
+        h.note = "a note"
+        h.schedule = nil
+        w.tracker.edited(h)
+        check(w.saved(g.id)?.schedule != nil && w.saved(g.id)?.note == "a note", "an edit of the note keeps the tracker's schedule")
+    }
+
+    // ---- kept six days from the relay's fetch, for every role
+    do {
+        Clock.t = NOON
+        let w = World("times-keep", capped: true)
+        let fetched = NOON - 6 * 86_400 - 1
+        let l = leg(dep: dep, arr: arr)
+        var ids: [Watch.Role: UUID] = [:]
+        for role in Watch.Role.allCases {
+            guard case .added(let a) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: fetched, stale: false, legs: [l]),
+                                                          role: role, also: nil) else { check(false, "added"); return }
+            ids[role] = a.id
+        }
+        let fresh = leg(dep: dep + 86_400, arr: arr + 86_400, number: "XX 124")
+        guard case .added(let young) = w.tracker.searched(fresh, answer: FlightSearch.Answer(ask: "find", fetched: NOON - 6 * 86_400 + 60,
+                                                                                            stale: false, legs: [fresh]),
+                                                          role: .onIt, also: nil) else { check(false, "added"); return }
+        let empty = w.flight(number: "XX125", route: false)
+        var e = w.saved(empty)!
+        e.lookup = Watch.Lookup(at: NOON - 6 * 86_400 - 1, result: "empty")
+        _ = w.list.update(e)
+        await w.tick()
+        check(Watch.Role.allCases.allSatisfy { w.saved(ids[$0]!)?.schedule == nil },
+              "a copy fetched more than six days ago goes for every role, 'I'm on it' and 'I'm meeting it' too, even with lookups off")
+        check(w.saved(young.id)?.schedule != nil, "one fetched a minute under six days ago stays")
+        check(w.saved(empty)?.lookup == nil, "a lookup's result goes after six days too")
+        let disk = WatchList(file: WatchFile(directory: w.dir), now: Clock.t).watches
+        check(disk.filter { $0.id != young.id }.allSatisfy { $0.schedule == nil && $0.lookup == nil }, "on disk too")
+        Clock.t += 61
+        await w.tick()
+        check(w.saved(young.id)?.schedule == nil, "and it goes a minute later")
+    }
+
+    // ---- a cancelled flight asks the network about no area
+    if ON {
+        Clock.t = NOON
+        let w = World("times-cancelled")
+        let id = w.flight(moments: [.tookOff, .heard, .approach, .landed])
+        var x = w.saved(id)!
+        x.schedule = Watch.Schedule(fetchedAt: NOON, status: "cancelled", from: .init(code: "QQA", sched: NOON + 3_600),
+                                    to: .init(code: "RDU", sched: NOON + 9_000))
+        _ = w.list.update(x)
+        for _ in 0..<6 { await w.tick(); Clock.t += 400 }
+        check(w.model.looks.isEmpty, "a cancelled flight asks the network about no area")
+    }
+
+    // ---- a schedule alone never picks an aircraft: only the person's callsign does
+    do {
+        Clock.t = NOON
+        let w = World("times-planned", capped: true)
+        let l = leg(dep: NOON + 1_800, arr: NOON + 9_000, callsign: "XXX123")
+        guard case .added(let a) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [l]),
+                                                      role: .onIt, also: nil) else { check(false, "added"); return }
+        // its route as the route records (or the person) give one: never from the lookup
+        var r = w.saved(a.id)!
+        var m = r.matched ?? Watch.Matched()
+        m.origin = "QQA"; m.destination = "RDU"; m.originPos = O; m.destinationPos = D
+        r.matched = m
+        _ = w.list.update(r)
+        await w.tick()
+        check(w.saved(a.id)?.matched?.hex == nil, "with nothing in sight nothing is matched")
+        // A watch from an earlier build may still name a planned aircraft: it is not read.
+        if let data = try? JSONEncoder().encode(w.saved(a.id)!), let text = String(data: data, encoding: .utf8) {
+            let old = text.replacingOccurrences(of: "\"model\":\"Example 320\"", with: "\"model\":\"Example 320\",\"plannedHex\":\"a00009\"")
+            check(old.contains("plannedHex"), "an old watch with a planned aircraft is made")
+            if let back = try? JSONDecoder().decode(Watch.self, from: Data(old.utf8)) {
+                _ = w.list.update(back)
+                check(w.saved(a.id)?.schedule != nil, "the old watch still reads, with its schedule")
+            } else { check(false, "the old watch decodes") }
+        }
+        // at the gate under no callsign, alone, and under another callsign: never the flight
+        w.model.viewNetwork["a00009"] = plane("a00009", "", at: O)
+        await w.tick()
+        check(w.saved(a.id)?.matched?.hex == nil && w.tracker.doubts[a.id] == nil,
+              "an aircraft at the gate showing no callsign is not the flight, whatever a lookup said (section 14)")
+        w.model.viewNetwork["a00009"] = plane("a00009", "YYY456", at: O)
+        await w.tick()
+        check(w.saved(a.id)?.matched?.hex == nil && w.tracker.doubts[a.id] == nil, "nor one under another callsign")
+        // the person's callsign at the gate: matched by the rules
+        w.model.viewNetwork["a00010"] = plane("a00010", "XXX123", at: O)
+        await w.tick()
+        check(w.saved(a.id)?.matched?.hex == "a00010", "the aircraft showing the flight's callsign is the flight")
+    }
+
+    // ---- 'Check again', the status at the front, and nothing while unavailable
+    do {
+        Clock.t = NOON
+        let w = World("times-front", capped: true)
+        w.model.hasRadar = true
+        let l = leg(dep: dep, arr: arr)
+        guard case .added(let a) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [l]),
+                                                      role: .onIt, also: nil) else { check(false, "added"); return }
+        await Task.yield()
+        let atOpen = w.model.flightClient.statusAsks
+        w.tracker.cameToFront()
+        await Task.yield()
+        await Task.yield()
+        check(!FT || (atOpen >= 1 && w.model.flightClient.statusAsks == atOpen + 1),
+              "the relay's status is asked when the app opens and when it comes to the front")
+        w.tracker.checkAgain(a.id)
+        await w.tracker.lookingUp?.value
+        check(w.model.flightClient.finds.isEmpty, "with lookups unavailable 'Check again' asks nothing")
+        w.model.flightClient.status = enabled
+        w.model.flightClient.replies = [found([l], fetched: NOON)]
+        w.tracker.checkAgain(a.id)
+        await w.tracker.lookingUp?.value
+        check(w.model.flightClient.finds.count == (FT ? 1 : 0), "'Check again' asks at once, though the copy is fresh")
+        w.model.flightClient.switchOn = false
+        for _ in 0..<10 { Clock.t += 3_600; await w.tick() }
+        check(w.model.flightClient.finds.count == (FT ? 1 : 0), "with the Settings switch off nothing is asked")
+    }
+}
+
 check(WatchTracker.silentAfterS == 720 && WatchTracker.pruneEveryS == 3_600,
       "a flight in the air unheard for 12 minutes is silent by the clock, as the rules page says; the list is pruned hourly")
 Clock.t = NOON
@@ -1800,6 +2327,7 @@ await routes()
 await dayOfAsking()
 await relaunching()
 await unscheduledFollow()
+await flightTimes()
 print(failed == 0 ? "DONE" : "DONE with \(failed) failed")
 exit(failed == 0 ? 0 : 1)
 '''
@@ -1809,11 +2337,11 @@ with tempfile.TemporaryDirectory() as tmp:
     (work / "fakes.swift").write_text(FAKES)
     (work / "main.swift").write_text(MAIN)
     off = raw
-    for name in SWITCHES[:3]:
+    for name in SWITCHES[:3] + ["scheduleLookups"]:
         off = off.replace("static let %s = true" % name, "static let %s = false" % name)
     (work / "off").mkdir()
     (work / "off/WatchTracker.swift").write_text(off)
-    check(raw.count("= true") - off.count("= true") == 3, "the copy has every switch off and is otherwise the same file")
+    check(raw.count("= true") - off.count("= true") == 4, "the copy has every switch off and is otherwise the same file")
     shared = [str(MODELS / n) for n in REAL] + [str(IOS / "Shared/Aircraft.swift"), str(IOS / "Shared/Geo.swift"),
                                                   str(work / "fakes.swift"), str(work / "main.swift")]
     for label, tracker in (("on", TRACKER), ("off", work / "off/WatchTracker.swift")):

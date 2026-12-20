@@ -115,10 +115,19 @@ final class WatchList: ObservableObject {
         save(watches.filter { $0.id != id })
     }
 
-    /// Drop the flights that are over.
+    /// Drop the flights that are over, and what came from AeroDataBox six
+    /// days after the relay's fetch (docs/flight-lookups.md): run when the
+    /// list is loaded and each time the app comes to the front, before
+    /// anything is shown, so the six days hold however long the app was
+    /// closed.
     func prune(now: Int = WatchList.now()) {
-        let kept = watches.filter { !WatchRules.isExpired($0, now: now) }
-        guard kept.count != watches.count else { return }
+        let kept = watches.filter { !WatchRules.isExpired($0, now: now) }.map { watch -> Watch in
+            var w = watch
+            if !FlightSearch.keepSchedule(w, now: now) { w.schedule = nil }
+            if !FlightSearch.keepLookup(w, now: now) { w.lookup = nil }
+            return w
+        }
+        guard kept != watches else { return }
         #if DEBUG
         let over = watches.filter { WatchRules.isExpired($0, now: now) }
         print("watches: \(over.count) over and dropped [\(Self.kinds(over))], \(kept.count) kept")

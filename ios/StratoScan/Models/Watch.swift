@@ -24,6 +24,23 @@ struct Watch: Codable, Identifiable, Equatable {
     var note: String?
     /// Filled in later by the rules, once an aircraft matches.
     var matched: Matched?
+    /// Flights only: the airline's schedule for this flight, from the relay's
+    /// flight lookup (AeroDataBox; docs/flight-lookups.md). Phone only;
+    /// deleted six days after the relay's fetch whatever the role
+    /// (FlightSearch.keepSchedule), with the watch, on any unpairing, and
+    /// when this phone may no longer look up flights
+    /// (WatchTracker.dropSchedules). Shown in the list and on the flight's
+    /// page, never drawn on the map. The rules read its times and planned
+    /// aircraft to tell which heard aircraft is the flight (docs/watch-rules.md
+    /// section 14).
+    var schedule: Schedule? = nil
+    /// Tell me about delays, gate changes and cancellations. Nothing means on
+    /// for on_it and meeting, off for following.
+    var scheduleAlerts: Bool? = nil
+    /// The last lookup that gave no schedule: when, and why. So a watch with
+    /// nothing to show does not ask on every tick. Deleted six days after it
+    /// came, as the schedule is.
+    var lookup: Lookup? = nil
 
     struct Target: Codable, Equatable {
         enum Kind: String, Codable, CaseIterable { case flight, aircraft, type, group }
@@ -166,5 +183,113 @@ struct Watch: Codable, Identifiable, Equatable {
     enum State: String, Codable, CaseIterable {
         case waiting, airborne, estimated, approach, landed
         case probablyLanded = "probably_landed", lost
+    }
+
+    /// A lookup that found no schedule. Plain words, not an enum, so a word
+    /// from a later build reads as "empty" and the file stays version 1.
+    struct Lookup: Codable, Equatable {
+        /// Phone time of the answer.
+        var at: Int
+        /// "empty" (no flight that day) or "far" (further ahead than the
+        /// lookups reach); any other word reads as "empty".
+        var result: String
+    }
+
+    /// The airline's schedule, as the relay trimmed it. Times are Unix
+    /// seconds. `status` and `codeshare` are the relay's words, kept as
+    /// strings so that a new word never makes the file unreadable.
+    struct Schedule: Codable, Equatable {
+        /// When the relay got this copy from the flight service (the
+        /// answer's `fetched`), never when the phone got it.
+        var fetchedAt: Int
+        /// "XX 123", as the airline sells it.
+        var number: String?
+        /// As the answer gave it.
+        var callsign: String?
+        /// The airline's name.
+        var airline: String?
+        /// The relay's word; an unknown one reads as "unknown".
+        var status: String
+        /// operator | marketing | unknown
+        var codeshare: String?
+        var from: End
+        var to: End
+        var model: String?
+        /// What has been said, so nothing is said twice.
+        var told: Told? = nil
+        /// A refresh found no leg: the flight may have been dropped.
+        var notFoundAt: Int? = nil
+
+        struct End: Codable, Equatable {
+            /// IATA, else ICAO.
+            var code: String
+            var city: String?
+            /// IANA time zone name.
+            var tz: String?
+            /// Minutes from UTC, for when `tz` is missing.
+            var offset: Int?
+            var sched: Int?
+            var revised: Int?
+            var terminal: String?
+            var gate: String?
+            /// Arrival only.
+            var belt: String?
+            var live: Bool?
+
+            init(code: String, city: String? = nil, tz: String? = nil, offset: Int? = nil, sched: Int? = nil,
+                 revised: Int? = nil, terminal: String? = nil, gate: String? = nil, belt: String? = nil,
+                 live: Bool? = nil) {
+                self.code = code; self.city = city; self.tz = tz; self.offset = offset; self.sched = sched
+                self.revised = revised; self.terminal = terminal; self.gate = gate; self.belt = belt
+                self.live = live
+            }
+        }
+
+        struct Told: Codable, Equatable {
+            /// The departure delay last told (or shown when added), minutes.
+            var delayMin: Int? = nil
+            /// The arrival delay last told, for "I'm meeting it".
+            var arrDelayMin: Int? = nil
+            /// The departure gate last told, or first known.
+            var gate: String? = nil
+            var cancelled: Bool? = nil
+        }
+
+        init(fetchedAt: Int, number: String? = nil, callsign: String? = nil, airline: String? = nil,
+             status: String, codeshare: String? = nil, from: End, to: End, model: String? = nil,
+             told: Told? = nil, notFoundAt: Int? = nil) {
+            self.fetchedAt = fetchedAt; self.number = number; self.callsign = callsign; self.airline = airline
+            self.status = status; self.codeshare = codeshare; self.from = from; self.to = to; self.model = model
+            self.told = told; self.notFoundAt = notFoundAt
+        }
+
+        /// The departure as it now stands: revised, else scheduled.
+        var departs: Int? { from.revised ?? from.sched }
+        /// The arrival as it now stands: revised, else scheduled.
+        var arrives: Int? { to.revised ?? to.sched }
+    }
+}
+
+extension Watch {
+    /// The order the list shows watches in: flights by their day, earliest
+    /// first; on the same day by the airline's scheduled departure once a
+    /// schedule is known, else by the time the flight is known to have left
+    /// (or landed), then by the order they were added. A flight whose day is
+    /// the day it arrives counts from that day. Aircraft, types and groups
+    /// have no day and keep the order they were added.
+    static func chronological(_ a: Watch, _ b: Watch) -> Bool {
+        let ka = a.orderKey, kb = b.orderKey
+        if ka.day != kb.day { return ka.day < kb.day }
+        if ka.time != kb.time { return ka.time < kb.time }
+        if a.created != b.created { return a.created < b.created }
+        return a.id.uuidString < b.id.uuidString
+    }
+
+    private var orderKey: (day: String, time: Int) {
+        // No day sorts after every real one ("~" is above every digit).
+        let day = target.kind == .flight ? (target.date ?? "~") : "~"
+        let m = matched
+        let time = (target.kind == .flight ? schedule?.from.sched : nil) ?? m?.firstMatchedAt ?? m?.landedAt ?? Int.max
+        return (day, time)
     }
 }

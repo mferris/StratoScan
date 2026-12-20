@@ -139,6 +139,8 @@ The rules are pure: everything they use is passed in, the time included.
 | `secret` | 32 random bytes in base64, made on the phone, for the once-only key of section 6 |
 | `note` | the person's own words; never leaves the phone |
 | `matched` | what the rules have filled in (below) |
+| `schedule` | a flight: the airline's schedule, from the relay's flight lookup, when the phone has one (section 14). Only `status`, `from.sched`, `from.revised`, `to.sched` and `to.revised` are read by the rules |
+| `scheduleAlerts`, `lookup` | the phone's own: never read by the rules |
 
 `matched`, every key optional:
 
@@ -566,10 +568,13 @@ A flight watch ends at the first of these that applies:
 
 1. it landed: `matched.landedAt + FLIGHT_LANDED_KEEP_S`. A `probably_landed`
    flight has a `landedAt` too;
-2. it was matched and never landed: `matched.lastSeenAt +
+2. its schedule says it is cancelled (`schedule.status` is `cancelled`,
+   section 14) and `schedule.from.sched` is there: `schedule.from.sched +
+   FLIGHT_LANDED_KEEP_S`;
+3. it was matched and never landed: `matched.lastSeenAt +
    FLIGHT_LOST_KEEP_S`, using `matched.firstMatchedAt` when there is no
    `lastSeenAt`;
-3. it was never matched: 00:00 UTC of `target.date` +
+4. it was never matched: 00:00 UTC of `target.date` +
    `FLIGHT_UNMATCHED_KEEP_S`. That is the two days after its date the person
    was promised, the date itself, and half a day because the date has no
    time zone. When the date is missing or unreadable (not `YYYY-MM-DD` in
@@ -600,7 +605,12 @@ asks rounds it as the relay requires.
 | a departure date, O and D known | `T0 - DEPART_SLACK_S - GROUND_EARLY_S` | `T0 + 86,400 + DEPART_LATE_S + SEARCH_AFTER_S` |
 | an arrival date, O and D known | `T0 - DEPART_SLACK_S - round(L / MATCH_CRUISE_KT * 3600) - GROUND_EARLY_S` | `T0 + 86,400 + DEPART_LATE_S` |
 | only D known | `dayStart - MATCH_BEFORE_S` | `dayStart + MATCH_AFTER_S + SEARCH_AFTER_S` |
+| a schedule with both times, `arr` not before `dep`, O and D known (section 14) | `dep - GROUND_EARLY_S - 3,600` | `arr + DEPART_LATE_S` |
+| a cancelled schedule (section 14) | never | |
 | no destination, no real date, or not a flight | never | |
+
+The schedule rows come first: a watch they fit takes its time from them,
+whatever its date says.
 
 Outside that time, and for a watch that is `landed`, `probably_landed` or
 over, nothing is asked.
@@ -820,6 +830,60 @@ altitude in whole feet, a missing altitude as `null`.
 The projected path (section 5) is drawn through points every 20 nm along the
 great circle, both ends included.
 
+## 14. A flight with the airline's schedule
+
+A phone that may look up flight times (`docs/flight-lookups.md`: only the
+relay maintainer's own phones) keeps the airline's schedule with the watch,
+as `schedule`, for at most six days from the relay's fetch. It changes
+matching (section 3) in two places, the time a flight is looked for
+(section 10) and its expiry (section 8). Everything else is unchanged, and
+the refusals of section 2 come first, as always. The schedule is a hint for
+these rules only: nothing of it is drawn on the map, and the watch's
+airports and callsign never come from it (they come from the route records
+or the person, as for a typed flight).
+
+The rules read only these of it:
+
+| Key | Holds |
+|---|---|
+| `schedule.status` | the relay's word; only `cancelled` is read |
+| `schedule.from.sched`, `schedule.from.revised` | the scheduled and the revised departure, Unix seconds |
+| `schedule.to.sched`, `schedule.to.revised` | the same for the arrival |
+
+`dep` is `from.revised`, else `from.sched`; `arr` is `to.revised`, else
+`to.sched`. **The schedule's times are used** when the watch has a
+`schedule`, both `dep` and `arr` are there, `arr` is not before `dep`, and O
+and D are known. The watch's date is then not needed: a watch with no date,
+or one that cannot be read, is matched and looked for by the schedule alone.
+Otherwise section 3 applies as it stands.
+
+**A cancelled schedule** (`status` is `cancelled`) has no candidates at all,
+and its flight is not looked for (section 10), whatever else is known: O,
+D, the times or the date.
+
+**By time.** Rule 6's test of the day becomes the flight's own times:
+
+- for (a) and (b), `now` must lie from `dep - GROUND_EARLY_S` to
+  `dep + DEPART_LATE_S`, both included;
+- for (c), `at` must lie from `dep - DEPART_SLACK_S` to `arr + DEPART_LATE_S`,
+  both included.
+
+The date's `dateIs` is not used then: the schedule says which day it is. For
+the same reason no `edge` doubt is raised. `unclear` (a level aircraft by
+(b)) is still asked.
+
+**No aircraft is picked by the schedule.** Rule 2, the watch's own
+callsign, applies to every candidate, as in section 3: the schedule only
+says when to look among the aircraft that show it. A watch with no callsign
+has no candidate. Nothing of AeroDataBox names, places or labels an aircraft,
+so the identification on the map never comes from it, and what was matched
+stays the radar's and the network's own after the schedule is deleted. A
+watch file from an earlier build may still hold `schedule.plannedHex`: it is
+not read, and goes at the next save.
+
+A hidden aircraft is never a candidate, whatever its callsign: rule 1 comes
+first.
+
 ## The fixtures
 
 All three use placeholders only: hexes `a000xx` (civil), `ae00xx` (inside the
@@ -869,6 +933,16 @@ one in the air, both due" to the three with the allowance used up, and four
 of the numbers were added when the two engines were first run against each
 other: each is a place where they had read this page differently. The page
 was made to say one thing, and the case was worked out from it the same way.
+
+Cases 50 to 58, the schedule searches and the cancelled expiries hold
+section 14. Their numbers come from a reference calculation written from
+section 14 alone. Cases 59 to 62 and the last two schedule searches were
+added when the two engines were first run against each other on section 14:
+each is a place the page left open (no date, a cancelled flight with only D
+known, a watch with no callsign, the flight's callsign with only D known, a
+schedule that lands before it leaves). Cases 50, 51, 56, 57, 61 and 62 once
+held a planned aircraft matched by its address alone; they now hold that a
+schedule never picks an aircraft. The page now says one thing for each.
 
 Cases 43 to 49, the searches for a flight last heard on the ground long ago,
 the budget cases after those above and the numbers with other digits and

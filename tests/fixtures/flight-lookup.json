@@ -1,0 +1,3086 @@
+{
+ "v": 1,
+ "madeUp": true,
+ "about": [
+  "Flight lookups (docs/flight-lookups.md): cases the relay (relay/src/flights.js) and the app (FlightSearch.swift, FlightLookupClient.swift) are both held to. Every flight, airline, airport and address here is made up: XX 123 of Example Air, YY of Other Air, QQA, QQB and QQC, a00001. RDU is the fixture airport.",
+  "answers: the relay's 200 answers, made by trimming relay/test/fixtures/<upstream> as docs/flight-lookups.md says, at fetched = 1768023000 with ADB_FREE_PLAN 1. The relay's answer must equal expect after sorting keys; the app must decode expect. status and refusals are the other answers the app decodes; refusals give the HTTP status and Retry-After.",
+  "fresh: {dep, arr, status, empty, now, expect}: seconds a copy of a find answer stays fresh, or null for final, by the freshness table (the app's: the relay keeps no copy). For an empty answer dep is 00:00 UTC of the day asked for.",
+  "queries: FlightSearch.read with this file's airlines and airports (airports: the typed word in upper case to its codes) and understood with names (code to city). expect.kind is empty, number, callsign, bare, route, from, to, airportOnly or unreadable.",
+  "pastes: FlightSearch.fromPaste; expect null is nothing found. number is the airline's code, a space and the digits without leading zeros. A day without a year is the first such day from yesterday on.",
+  "words: FlightSearch.Words.status; times: Words.time ('9:31 am'); yourTime: Words.yourTime (null when the phone's offset is the airport's at that time; the weekday when the day differs); shifts: Words.dayShift; rowDays: Words.rowDay (null today, 'Tomorrow', else 'Sat 17 Jan'), all in the end's zone, else its offset.",
+  "groups: FlightSearch.group; legs, alsoLands and others are indexes into the case's legs. A leg's day is its departure's local day. legs is the chain that starts with the earliest leg leaving on the chosen day: each next leg leaves from the last one's arrival airport within 24 h of the first departure. alsoLands left on another day and lands on the chosen day. others is the rest. Duplicates (number, origin, scheduled departure) are one: the fuller is kept.",
+  "changes: FlightSearch.changes(old:new:role:alerts:airborne:), in the order cancelled (alone), delayed, landsLate, gateChange; told is FlightSearch.told(new, after:).told, which also records the first gate known. A delay is told at 15 min or more and 15 min more than told before. alerts null is on for on_it and meeting, off for following.",
+  "keep: FlightSearch.keepSchedule for a watch with that role and schedule.fetchedAt: six days from the relay's fetch, the same for every role."
+ ],
+ "airlines": [
+  {
+   "iata": "XX",
+   "icao": "XXX",
+   "name": "Example Air"
+  },
+  {
+   "iata": "YY",
+   "icao": "YYY",
+   "name": "Other Air"
+  }
+ ],
+ "airports": {
+  "RDU": [
+   "RDU"
+  ],
+  "QQA": [
+   "QQA"
+  ],
+  "QQB": [
+   "QQB"
+  ],
+  "RALEIGH": [
+   "RDU"
+  ],
+  "RALEIGH/DURHAM": [
+   "RDU"
+  ],
+  "EXAMPLETON": [
+   "QQA"
+  ],
+  "OTHERTON": [
+   "QQB",
+   "QQC"
+  ],
+  "QQC": [
+   "QQC"
+  ]
+ },
+ "names": {
+  "RDU": "Raleigh/Durham",
+  "QQA": "Exampleton",
+  "QQB": "Otherton",
+  "QQC": "Otherton"
+ },
+ "answers": [
+  {
+   "name": "two legs that chain, from the space and T time forms; no registration, no runway, the address in lower case",
+   "upstream": "adb-find-two-legs.json",
+   "ask": {
+    "ask": "find",
+    "number": "XX123",
+    "date": "2026-01-10",
+    "by": "number"
+   },
+   "expect": {
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    },
+    "ask": "find",
+    "fetched": 1768023000,
+    "stale": false,
+    "legs": [
+     {
+      "number": "XX 123",
+      "callsign": "XXX123",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "operator",
+      "status": "boarding",
+      "from": {
+       "iata": "QQA",
+       "icao": "KQQA",
+       "name": "Example Field",
+       "city": "Exampleton",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768050300,
+       "revised": 1768051260,
+       "terminal": "2",
+       "gate": "C19",
+       "live": true
+      },
+      "to": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh–Durham",
+       "city": "Raleigh/Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768054800,
+       "revised": 1768055460,
+       "gate": "B7",
+       "belt": "9",
+       "live": true
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     },
+     {
+      "number": "XX 123",
+      "callsign": "XXX123",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "operator",
+      "status": "scheduled",
+      "from": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh–Durham",
+       "city": "Raleigh/Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768057800,
+       "gate": "B9",
+       "live": false
+      },
+      "to": {
+       "iata": "QQB",
+       "icao": "KQQB",
+       "name": "Other Field",
+       "city": "Otherton",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768062600,
+       "live": false
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a red-eye: the one that left the night before and the one that leaves on the day",
+   "upstream": "adb-find-redeye.json",
+   "ask": {
+    "ask": "find",
+    "number": "XX789",
+    "date": "2026-01-10",
+    "by": "number"
+   },
+   "expect": {
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    },
+    "ask": "find",
+    "fetched": 1768023000,
+    "stale": false,
+    "legs": [
+     {
+      "number": "XX 789",
+      "callsign": "XXX789",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "operator",
+      "status": "arrived",
+      "from": {
+       "iata": "QQA",
+       "icao": "KQQA",
+       "name": "Example Field",
+       "city": "Exampleton",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768019400,
+       "live": false
+      },
+      "to": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh–Durham",
+       "city": "Raleigh/Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768045200,
+       "live": false
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     },
+     {
+      "number": "XX 789",
+      "callsign": "XXX789",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "operator",
+      "status": "scheduled",
+      "from": {
+       "iata": "QQA",
+       "icao": "KQQA",
+       "name": "Example Field",
+       "city": "Exampleton",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768105800,
+       "live": false
+      },
+      "to": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh–Durham",
+       "city": "Raleigh/Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768131600,
+       "live": false
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a duplicate: one leg, the fuller one",
+   "upstream": "adb-find-duplicate.json",
+   "ask": {
+    "ask": "find",
+    "number": "XX123",
+    "date": "2026-01-10",
+    "by": "number"
+   },
+   "expect": {
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    },
+    "ask": "find",
+    "fetched": 1768023000,
+    "stale": false,
+    "legs": [
+     {
+      "number": "XX 123",
+      "callsign": "XXX123",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "operator",
+      "status": "scheduled",
+      "from": {
+       "iata": "QQA",
+       "icao": "KQQA",
+       "name": "Example Field",
+       "city": "Exampleton",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768050300,
+       "terminal": "2",
+       "gate": "C19",
+       "live": true
+      },
+      "to": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh–Durham",
+       "city": "Raleigh/Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768054800,
+       "gate": "B7",
+       "live": true
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a codeshare: marketing, flown under another callsign, cancelled",
+   "upstream": "adb-find-codeshare.json",
+   "ask": {
+    "ask": "find",
+    "number": "XX123",
+    "date": "2026-01-10",
+    "by": "number"
+   },
+   "expect": {
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    },
+    "ask": "find",
+    "fetched": 1768023000,
+    "stale": false,
+    "legs": [
+     {
+      "number": "XX 123",
+      "callsign": "YYY456",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "marketing",
+      "status": "cancelled",
+      "from": {
+       "iata": "QQA",
+       "icao": "KQQA",
+       "name": "Example Field",
+       "city": "Exampleton",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768050300,
+       "live": true
+      },
+      "to": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh–Durham",
+       "city": "Raleigh/Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768054800,
+       "live": true
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "schedule only: no live times, no gate, no address",
+   "upstream": "adb-find-schedule-only.json",
+   "ask": {
+    "ask": "find",
+    "number": "XX55",
+    "date": "2026-01-10",
+    "by": "number"
+   },
+   "expect": {
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    },
+    "ask": "find",
+    "fetched": 1768023000,
+    "stale": false,
+    "legs": [
+     {
+      "number": "XX 55",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "unknown",
+      "status": "unknown",
+      "from": {
+       "iata": "QQA",
+       "icao": "KQQA",
+       "name": "Example Field",
+       "city": "Exampleton",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768064400,
+       "live": false
+      },
+      "to": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh–Durham",
+       "city": "Raleigh/Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768068900,
+       "live": false
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a board's morning: only the flights to RDU, in time order, no address, with the window",
+   "upstream": "adb-board-early.json",
+   "ask": {
+    "ask": "route",
+    "from": "QQA",
+    "to": "RDU",
+    "date": "2026-01-10",
+    "part": "early"
+   },
+   "expect": {
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    },
+    "ask": "route",
+    "fetched": 1768023000,
+    "stale": false,
+    "part": "early",
+    "window": {
+     "from": 1768021200,
+     "to": 1768064340
+    },
+    "flights": [
+     {
+      "number": "XX 123",
+      "callsign": "XXX123",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "operator",
+      "status": "delayed",
+      "from": {
+       "iata": "QQA",
+       "name": "Exampleton Example Field",
+       "offset": -300,
+       "sched": 1768050300,
+       "gate": "C19",
+       "live": false
+      },
+      "to": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh/Durham Raleigh–Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768054800,
+       "live": false
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     },
+     {
+      "number": "XX 300",
+      "callsign": "XXX300",
+      "airline": {
+       "name": "Example Air",
+       "iata": "XX",
+       "icao": "XXX"
+      },
+      "codeshare": "operator",
+      "status": "scheduled",
+      "from": {
+       "iata": "QQA",
+       "name": "Exampleton Example Field",
+       "offset": -300,
+       "sched": 1768059900,
+       "live": false
+      },
+      "to": {
+       "iata": "RDU",
+       "icao": "KRDU",
+       "name": "Raleigh/Durham Raleigh–Durham",
+       "tz": "America/New_York",
+       "offset": -300,
+       "sched": 1768064400,
+       "live": false
+      },
+      "aircraft": {
+       "model": "Example 320"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "the days a number flies near a day",
+   "upstream": "adb-days.json",
+   "ask": {
+    "ask": "days",
+    "number": "XX123",
+    "date": "2026-01-10"
+   },
+   "expect": {
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    },
+    "ask": "days",
+    "fetched": 1768023000,
+    "stale": false,
+    "days": [
+     "2026-01-09",
+     "2026-01-11",
+     "2026-01-13"
+    ]
+   }
+  },
+  {
+   "name": "nothing that day: an empty list is an answer",
+   "upstream": null,
+   "ask": {
+    "ask": "find",
+    "number": "XX123",
+    "date": "2026-01-12",
+    "by": "number"
+   },
+   "expect": {
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    },
+    "ask": "find",
+    "fetched": 1768023000,
+    "stale": false,
+    "legs": []
+   }
+  }
+ ],
+ "status": [
+  {
+   "name": "on",
+   "expect": {
+    "ask": "status",
+    "enabled": true,
+    "route": true,
+    "near_only": false,
+    "daysAhead": 180,
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    }
+   }
+  },
+  {
+   "name": "route search paused",
+   "expect": {
+    "ask": "status",
+    "enabled": true,
+    "route": false,
+    "near_only": false,
+    "daysAhead": 180,
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    }
+   }
+  },
+  {
+   "name": "near flights only",
+   "expect": {
+    "ask": "status",
+    "enabled": true,
+    "route": false,
+    "near_only": true,
+    "daysAhead": 180,
+    "source": {
+     "id": "aerodatabox",
+     "name": "AeroDataBox",
+     "url": "https://aerodatabox.com",
+     "credit": "Flight times: AeroDataBox",
+     "required": true
+    }
+   }
+  }
+ ],
+ "refusals": [
+  {
+   "name": "not switched on",
+   "status": 403,
+   "expect": {
+    "error": "Flight times aren't available for this phone.",
+    "reason": "not_enabled"
+   }
+  },
+  {
+   "name": "no key",
+   "status": 503,
+   "retryAfter": 3600,
+   "expect": {
+    "error": "Flight times aren't set up on this relay.",
+    "reason": "unconfigured"
+   }
+  },
+  {
+   "name": "too far ahead",
+   "status": 400,
+   "expect": {
+    "error": "That day is further ahead than flight times reach.",
+    "reason": "out_of_range",
+    "daysAhead": 180
+   }
+  },
+  {
+   "name": "the phone's day",
+   "status": 429,
+   "retryAfter": 18000,
+   "expect": {
+    "error": "You've looked up a lot of flights today.",
+    "reason": "phone_day",
+    "resets": 1768089600
+   }
+  },
+  {
+   "name": "paused",
+   "status": 503,
+   "retryAfter": 3600,
+   "expect": {
+    "error": "Flight lookups are paused for now.",
+    "reason": "quota",
+    "resumes": "2026-01-18"
+   }
+  }
+ ],
+ "fresh": [
+  {
+   "name": "a week ahead",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1767445500,
+   "expect": 345600
+  },
+  {
+   "name": "just over 72 h before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1767791099,
+   "expect": 1
+  },
+  {
+   "name": "exactly 72 h before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1767791100,
+   "expect": 86400
+  },
+  {
+   "name": "two days before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1767877500,
+   "expect": 86400
+  },
+  {
+   "name": "just over 24 h before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1767963899,
+   "expect": 86400
+  },
+  {
+   "name": "exactly 24 h before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1767963900,
+   "expect": 21600
+  },
+  {
+   "name": "the evening before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768007100,
+   "expect": 21600
+  },
+  {
+   "name": "exactly 6 h before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768028700,
+   "expect": 7200
+  },
+  {
+   "name": "the morning of",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768039500,
+   "expect": 7200
+  },
+  {
+   "name": "just over 2 h before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768043099,
+   "expect": 7200
+  },
+  {
+   "name": "exactly 2 h before",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768043100,
+   "expect": 3600
+  },
+  {
+   "name": "at the gate",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768049700,
+   "expect": 3600
+  },
+  {
+   "name": "19 min after departure",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768051440,
+   "expect": 3600
+  },
+  {
+   "name": "exactly 20 min after departure",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768051500,
+   "expect": 1800
+  },
+  {
+   "name": "just before 40 min out",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768052399,
+   "expect": 1800
+  },
+  {
+   "name": "exactly 40 min out",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768052400,
+   "expect": 1800
+  },
+  {
+   "name": "landing",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768054800,
+   "expect": 1800
+  },
+  {
+   "name": "just before 20 min after landing",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768055999,
+   "expect": 1800
+  },
+  {
+   "name": "exactly 20 min after landing",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768056000,
+   "expect": null
+  },
+  {
+   "name": "a long flight, in the air: next asked 40 min before landing",
+   "dep": 1768050300,
+   "arr": 1768086300,
+   "status": "en_route",
+   "empty": false,
+   "now": 1768068300,
+   "expect": 15600
+  },
+  {
+   "name": "arrived is final",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "arrived",
+   "empty": false,
+   "now": 1768051800,
+   "expect": null
+  },
+  {
+   "name": "cancelled is final",
+   "dep": 1768050300,
+   "arr": 1768054800,
+   "status": "cancelled",
+   "empty": false,
+   "now": 1767618300,
+   "expect": null
+  },
+  {
+   "name": "no arrival time: in the air, hourly",
+   "dep": 1768050300,
+   "arr": null,
+   "status": "departed",
+   "empty": false,
+   "now": 1768061100,
+   "expect": 3600
+  },
+  {
+   "name": "no times at all",
+   "dep": null,
+   "arr": null,
+   "status": "unknown",
+   "empty": false,
+   "now": 1768050300,
+   "expect": 21600
+  },
+  {
+   "name": "nothing that day, more than 2 days away (dep is the day's 00:00 UTC)",
+   "dep": 1768176000,
+   "arr": null,
+   "status": "unknown",
+   "empty": true,
+   "now": 1768003199,
+   "expect": 86400
+  },
+  {
+   "name": "nothing that day, exactly 2 days away",
+   "dep": 1768176000,
+   "arr": null,
+   "status": "unknown",
+   "empty": true,
+   "now": 1768003200,
+   "expect": 21600
+  },
+  {
+   "name": "nothing that day, tomorrow",
+   "dep": 1768176000,
+   "arr": null,
+   "status": "unknown",
+   "empty": true,
+   "now": 1768132800,
+   "expect": 21600
+  }
+ ],
+ "queries": [
+  {
+   "typed": "XX 123",
+   "expect": {
+    "kind": "number",
+    "code": "XX",
+    "number": "123",
+    "airline": "Example Air"
+   },
+   "line": "Example Air 123"
+  },
+  {
+   "typed": "xx123",
+   "expect": {
+    "kind": "number",
+    "code": "XX",
+    "number": "123",
+    "airline": "Example Air"
+   },
+   "line": "Example Air 123"
+  },
+  {
+   "typed": "XX0123",
+   "expect": {
+    "kind": "number",
+    "code": "XX",
+    "number": "123",
+    "airline": "Example Air"
+   },
+   "line": "Example Air 123"
+  },
+  {
+   "typed": "XX-123",
+   "expect": {
+    "kind": "number",
+    "code": "XX",
+    "number": "123",
+    "airline": "Example Air"
+   },
+   "line": "Example Air 123"
+  },
+  {
+   "typed": "XXX123",
+   "expect": {
+    "kind": "callsign",
+    "callsign": "XXX123"
+   },
+   "line": "Callsign XXX123"
+  },
+  {
+   "typed": "xxx 0123",
+   "expect": {
+    "kind": "callsign",
+    "callsign": "XXX123"
+   },
+   "line": "Callsign XXX123"
+  },
+  {
+   "typed": "Example Air 123",
+   "expect": {
+    "kind": "number",
+    "code": "XX",
+    "number": "123",
+    "airline": "Example Air"
+   },
+   "line": "Example Air 123"
+  },
+  {
+   "typed": "example 123",
+   "expect": {
+    "kind": "number",
+    "code": "XX",
+    "number": "123",
+    "airline": "Example Air"
+   },
+   "line": "Example Air 123"
+  },
+  {
+   "typed": "X0 45",
+   "expect": {
+    "kind": "number",
+    "code": "X0",
+    "number": "45",
+    "airline": null
+   },
+   "line": "X0 45"
+  },
+  {
+   "typed": "123",
+   "expect": {
+    "kind": "bare",
+    "number": "123"
+   },
+   "line": "Flight 123 on which airline?"
+  },
+  {
+   "typed": "RDU QQA",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "RDU"
+    ],
+    "to": [
+     "QQA"
+    ]
+   },
+   "line": "Raleigh/Durham (RDU) to Exampleton (QQA)"
+  },
+  {
+   "typed": "RDU-QQA",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "RDU"
+    ],
+    "to": [
+     "QQA"
+    ]
+   },
+   "line": "Raleigh/Durham (RDU) to Exampleton (QQA)"
+  },
+  {
+   "typed": "rdu to qqa",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "RDU"
+    ],
+    "to": [
+     "QQA"
+    ]
+   },
+   "line": "Raleigh/Durham (RDU) to Exampleton (QQA)"
+  },
+  {
+   "typed": "RDU > QQA",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "RDU"
+    ],
+    "to": [
+     "QQA"
+    ]
+   },
+   "line": "Raleigh/Durham (RDU) to Exampleton (QQA)"
+  },
+  {
+   "typed": "RDU → QQA",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "RDU"
+    ],
+    "to": [
+     "QQA"
+    ]
+   },
+   "line": "Raleigh/Durham (RDU) to Exampleton (QQA)"
+  },
+  {
+   "typed": "QQA from RDU",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "RDU"
+    ],
+    "to": [
+     "QQA"
+    ]
+   },
+   "line": "Raleigh/Durham (RDU) to Exampleton (QQA)"
+  },
+  {
+   "typed": "Raleigh to Exampleton",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "RDU"
+    ],
+    "to": [
+     "QQA"
+    ]
+   },
+   "line": "Raleigh/Durham (RDU) to Exampleton (QQA)"
+  },
+  {
+   "typed": "RDU to Otherton",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "RDU"
+    ],
+    "to": [
+     "QQB",
+     "QQC"
+    ]
+   },
+   "line": "To which Otherton airport?"
+  },
+  {
+   "typed": "Otherton to RDU",
+   "expect": {
+    "kind": "route",
+    "from": [
+     "QQB",
+     "QQC"
+    ],
+    "to": [
+     "RDU"
+    ]
+   },
+   "line": "From which Otherton airport?"
+  },
+  {
+   "typed": "RDU to",
+   "expect": {
+    "kind": "from",
+    "codes": [
+     "RDU"
+    ]
+   },
+   "line": "From Raleigh/Durham (RDU). Where to?"
+  },
+  {
+   "typed": "RDU →",
+   "expect": {
+    "kind": "from",
+    "codes": [
+     "RDU"
+    ]
+   },
+   "line": "From Raleigh/Durham (RDU). Where to?"
+  },
+  {
+   "typed": "from RDU",
+   "expect": {
+    "kind": "from",
+    "codes": [
+     "RDU"
+    ]
+   },
+   "line": "From Raleigh/Durham (RDU). Where to?"
+  },
+  {
+   "typed": "to RDU",
+   "expect": {
+    "kind": "to",
+    "codes": [
+     "RDU"
+    ]
+   },
+   "line": "To Raleigh/Durham (RDU). From where?"
+  },
+  {
+   "typed": "→ RDU",
+   "expect": {
+    "kind": "to",
+    "codes": [
+     "RDU"
+    ]
+   },
+   "line": "To Raleigh/Durham (RDU). From where?"
+  },
+  {
+   "typed": "RDU from",
+   "expect": {
+    "kind": "to",
+    "codes": [
+     "RDU"
+    ]
+   },
+   "line": "To Raleigh/Durham (RDU). From where?"
+  },
+  {
+   "typed": "RDU",
+   "expect": {
+    "kind": "airportOnly",
+    "codes": [
+     "RDU"
+    ]
+   },
+   "line": "Leaving from or arriving at RDU?"
+  },
+  {
+   "typed": "",
+   "expect": {
+    "kind": "empty"
+   },
+   "line": ""
+  },
+  {
+   "typed": "   ",
+   "expect": {
+    "kind": "empty"
+   },
+   "line": ""
+  },
+  {
+   "typed": "XX 12345",
+   "expect": {
+    "kind": "unreadable"
+   },
+   "line": "Type a flight number, such as XX 123, or two airports, such as RDU to QQA."
+  },
+  {
+   "typed": "hello there",
+   "expect": {
+    "kind": "unreadable"
+   },
+   "line": "Type a flight number, such as XX 123, or two airports, such as RDU to QQA."
+  }
+ ],
+ "pastes": [
+  {
+   "text": "Your flight XX 123 on Sat 10 Jan leaves at 8:05 am.",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": "2026-01-10"
+   }
+  },
+  {
+   "text": "Confirmation: Example Air 456, 2026-01-12, seat 14C",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 456",
+    "date": "2026-01-12"
+   }
+  },
+  {
+   "text": "Flight XX0123 departing 10 Jan 2026",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": "2026-01-10"
+   }
+  },
+  {
+   "text": "XX 123 on 1/10",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": "2026-01-10"
+   }
+  },
+  {
+   "text": "XX 123 on 10/1",
+   "today": "2026-01-05",
+   "locale": "en_GB",
+   "expect": {
+    "number": "XX 123",
+    "date": "2026-01-10"
+   }
+  },
+  {
+   "text": "Home on XX 123, Sat 2 Jan",
+   "today": "2026-12-28",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": "2027-01-02"
+   }
+  },
+  {
+   "text": "Booked XX 123",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": null
+   }
+  },
+  {
+   "text": "See you soon!",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": null
+  },
+  {
+   "text": "Terminal 2, Gate C19 - XX 123 on Jan 10",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": "2026-01-10"
+   }
+  },
+  {
+   "text": "Departs Gate B12 at 8:05 am. Flight XX 123",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": null
+   }
+  },
+  {
+   "text": "Aircraft A320, XX 123, 10 Jan",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": "2026-01-10"
+   }
+  },
+  {
+   "text": "E175 operated by Other Air as YY 45",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "YY 45",
+    "date": null
+   }
+  },
+  {
+   "text": "Gate C19",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": null
+  },
+  {
+   "text": "Flight QZ 77 on 10 Jan",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "QZ 77",
+    "date": "2026-01-10"
+   }
+  },
+  {
+   "text": "Booked 2 Dec. XX 123, Sat 10 Jan",
+   "today": "2026-12-18",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": "2027-01-10"
+   }
+  },
+  {
+   "text": "Flight XX 123",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": null
+   }
+  },
+  {
+   "text": "XX 123 Jan 10",
+   "today": "2026-01-05",
+   "locale": "en_US",
+   "expect": {
+    "number": "XX 123",
+    "date": "2026-01-10"
+   }
+  }
+ ],
+ "words": [
+  {
+   "name": "cancelled",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "cancelled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052100
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Cancelled",
+    "symbol": "xmark.circle"
+   }
+  },
+  {
+   "name": "diverted",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "diverted",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768057200
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Diverted",
+    "symbol": "arrow.triangle.branch"
+   }
+  },
+  {
+   "name": "landed late",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "arrived",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768050600
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768055340
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Landed · 9 min late",
+    "symbol": "airplane.arrival"
+   }
+  },
+  {
+   "name": "landed early",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "arrived",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768054440
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Landed · 6 min early",
+    "symbol": "airplane.arrival"
+   }
+  },
+  {
+   "name": "landed on time",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "arrived",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768054920
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Landed · On time",
+    "symbol": "airplane.arrival"
+   }
+  },
+  {
+   "name": "may be cancelled",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "maybe_cancelled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "May be cancelled",
+    "symbol": "questionmark.circle"
+   }
+  },
+  {
+   "name": "check-in, on time",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "check_in",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768050300
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Check-in open · On time",
+    "symbol": "person.badge.clock"
+   }
+  },
+  {
+   "name": "boarding, delayed",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "boarding",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768051260
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768055460
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Boarding · Delayed 16 min",
+    "symbol": "figure.walk"
+   }
+  },
+  {
+   "name": "gate closed, schedule only",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "gate_closed",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": false
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": false
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Gate closed",
+    "symbol": "door.left.hand.closed"
+   }
+  },
+  {
+   "name": "in the air, landing early",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "departed",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768050900
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768054260
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "In the air · Landing 9 min early",
+    "symbol": "airplane"
+   }
+  },
+  {
+   "name": "in the air, landing late",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "en_route",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768050120
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768055520
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "In the air · Landing 12 min late",
+    "symbol": "airplane"
+   }
+  },
+  {
+   "name": "landing soon, on time",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "approaching",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768054860
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Landing soon · On time",
+    "symbol": "airplane.arrival"
+   }
+  },
+  {
+   "name": "scheduled, delayed 30",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052100
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Delayed 30 min",
+    "symbol": "clock"
+   }
+  },
+  {
+   "name": "delayed with no new time",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "delayed",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Delayed",
+    "symbol": "clock"
+   }
+  },
+  {
+   "name": "scheduled, nothing known",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": false
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": false
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Scheduled",
+    "symbol": "clock"
+   }
+  },
+  {
+   "name": "unknown, 4 min late, live",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "unknown",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768050540
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "On time",
+    "symbol": "clock"
+   }
+  },
+  {
+   "name": "scheduled, 7 min early",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768049880
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "7 min early",
+    "symbol": "clock"
+   }
+  },
+  {
+   "name": "a word from a later relay",
+   "schedule": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "towed_away",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "now": 1768048500,
+   "expect": {
+    "words": "Scheduled",
+    "symbol": "clock"
+   }
+  }
+ ],
+ "times": [
+  {
+   "t": 1768055460,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "expect": "9:31 am"
+  },
+  {
+   "t": 1768046700,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "expect": "7:05 am"
+  },
+  {
+   "t": 1768021800,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "expect": "12:10 am"
+  },
+  {
+   "t": 1768064400,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "expect": "12:00 pm"
+  },
+  {
+   "t": 1768055460,
+   "end": {
+    "code": "QQZ",
+    "offset": -300
+   },
+   "expect": "9:31 am"
+  },
+  {
+   "t": 1768055460,
+   "end": {
+    "code": "QQY",
+    "tz": "Asia/Kolkata"
+   },
+   "expect": "8:01 pm"
+  }
+ ],
+ "yourTime": [
+  {
+   "t": 1768055460,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "phone": "Europe/London",
+   "expect": "2:31 pm your time"
+  },
+  {
+   "t": 1768055460,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "phone": "Pacific/Auckland",
+   "expect": "Sun 3:31 am your time"
+  },
+  {
+   "t": 1768055460,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "phone": "America/New_York",
+   "expect": null
+  },
+  {
+   "t": 1768055460,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "phone": "America/Detroit",
+   "expect": null
+  },
+  {
+   "t": 1768055460,
+   "end": {
+    "code": "QQZ",
+    "offset": -300
+   },
+   "phone": "UTC",
+   "expect": "2:31 pm your time"
+  },
+  {
+   "t": 1768021800,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "phone": "America/Los_Angeles",
+   "expect": "Fri 9:10 pm your time"
+  }
+ ],
+ "shifts": [
+  {
+   "t": 1768055460,
+   "from": 1768050300,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "start": {
+    "code": "QQA",
+    "tz": "America/New_York"
+   },
+   "expect": 0
+  },
+  {
+   "t": 1768109400,
+   "from": 1768104000,
+   "end": {
+    "code": "QQB",
+    "tz": "America/New_York"
+   },
+   "start": {
+    "code": "QQA",
+    "tz": "America/New_York"
+   },
+   "expect": 1
+  },
+  {
+   "t": 1768028400,
+   "from": 1768014000,
+   "end": {
+    "code": "QQH",
+    "city": "Islandton",
+    "tz": "Pacific/Honolulu"
+   },
+   "start": {
+    "code": "QQN",
+    "city": "Northton",
+    "tz": "Pacific/Auckland"
+   },
+   "expect": -1
+  }
+ ],
+ "rowDays": [
+  {
+   "t": 1768050300,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "now": 1768039500,
+   "expect": null
+  },
+  {
+   "t": 1768136700,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "now": 1768039500,
+   "expect": "Tomorrow"
+  },
+  {
+   "t": 1768655100,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "now": 1768039500,
+   "expect": "Sat 17 Jan"
+  },
+  {
+   "t": 1768021800,
+   "end": {
+    "code": "RDU",
+    "city": "Raleigh/Durham",
+    "tz": "America/New_York"
+   },
+   "now": 1768019400,
+   "expect": "Tomorrow"
+  }
+ ],
+ "groups": [
+  {
+   "name": "two legs that chain: one card each, in time order",
+   "legs": [
+    {
+     "number": "XX 123",
+     "callsign": "XXX123",
+     "codeshare": "operator",
+     "status": "scheduled",
+     "from": {
+      "iata": "RDU",
+      "tz": "America/New_York",
+      "sched": 1768057800,
+      "live": false
+     },
+     "to": {
+      "iata": "QQB",
+      "tz": "America/New_York",
+      "sched": 1768062600,
+      "live": false
+     }
+    },
+    {
+     "number": "XX 123",
+     "callsign": "XXX123",
+     "codeshare": "operator",
+     "status": "scheduled",
+     "from": {
+      "iata": "QQA",
+      "tz": "America/New_York",
+      "sched": 1768050300,
+      "live": false
+     },
+     "to": {
+      "iata": "RDU",
+      "tz": "America/New_York",
+      "sched": 1768054800,
+      "live": false
+     }
+    }
+   ],
+   "chosenDate": "2026-01-10",
+   "expect": {
+    "legs": [
+     1,
+     0
+    ],
+    "alsoLands": [],
+    "others": []
+   }
+  },
+  {
+   "name": "a daily red-eye: the one that left the night before lands on the day",
+   "legs": [
+    {
+     "number": "XX 789",
+     "callsign": "XXX789",
+     "codeshare": "operator",
+     "status": "scheduled",
+     "from": {
+      "iata": "QQA",
+      "tz": "America/New_York",
+      "sched": 1768019400,
+      "live": false
+     },
+     "to": {
+      "iata": "RDU",
+      "tz": "America/New_York",
+      "sched": 1768045200,
+      "live": false
+     }
+    },
+    {
+     "number": "XX 789",
+     "callsign": "XXX789",
+     "codeshare": "operator",
+     "status": "scheduled",
+     "from": {
+      "iata": "QQA",
+      "tz": "America/New_York",
+      "sched": 1768105800,
+      "live": false
+     },
+     "to": {
+      "iata": "RDU",
+      "tz": "America/New_York",
+      "sched": 1768131600,
+      "live": false
+     }
+    }
+   ],
+   "chosenDate": "2026-01-10",
+   "expect": {
+    "legs": [
+     1
+    ],
+    "alsoLands": [
+     0
+    ],
+    "others": []
+   }
+  },
+  {
+   "name": "a duplicate: one card, the fuller",
+   "legs": [
+    {
+     "number": "XX 123",
+     "callsign": "XXX123",
+     "codeshare": "operator",
+     "status": "scheduled",
+     "from": {
+      "iata": "QQA",
+      "tz": "America/New_York",
+      "sched": 1768050300,
+      "live": false
+     },
+     "to": {
+      "iata": "RDU",
+      "tz": "America/New_York",
+      "sched": 1768054800,
+      "live": false
+     }
+    },
+    {
+     "number": "XX 123",
+     "callsign": "XXX123",
+     "codeshare": "operator",
+     "status": "scheduled",
+     "from": {
+      "iata": "QQA",
+      "tz": "America/New_York",
+      "sched": 1768050300,
+      "live": false,
+      "gate": "C19",
+      "terminal": "2"
+     },
+     "to": {
+      "iata": "RDU",
+      "tz": "America/New_York",
+      "sched": 1768054800,
+      "live": false
+     }
+    }
+   ],
+   "chosenDate": "2026-01-10",
+   "expect": {
+    "legs": [
+     1
+    ],
+    "alsoLands": [],
+    "others": []
+   }
+  },
+  {
+   "name": "a leg that does not chain: its own card",
+   "legs": [
+    {
+     "number": "XX 123",
+     "callsign": "XXX123",
+     "codeshare": "operator",
+     "status": "scheduled",
+     "from": {
+      "iata": "QQA",
+      "tz": "America/New_York",
+      "sched": 1768050300,
+      "live": false
+     },
+     "to": {
+      "iata": "RDU",
+      "tz": "America/New_York",
+      "sched": 1768054800,
+      "live": false
+     }
+    },
+    {
+     "number": "XX 123",
+     "callsign": "XXX123",
+     "codeshare": "operator",
+     "status": "scheduled",
+     "from": {
+      "iata": "QQB",
+      "tz": "America/New_York",
+      "sched": 1768080000,
+      "live": false
+     },
+     "to": {
+      "iata": "QQA",
+      "tz": "America/New_York",
+      "sched": 1768084000,
+      "live": false
+     }
+    }
+   ],
+   "chosenDate": "2026-01-10",
+   "expect": {
+    "legs": [
+     0
+    ],
+    "alsoLands": [],
+    "others": [
+     1
+    ]
+   }
+  }
+ ],
+ "changes": [
+  {
+   "name": "on it: 31 min late, nothing told",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": false,
+   "old": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "delayMin": 0
+    }
+   },
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052160
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "delayMin": 0
+    }
+   },
+   "expect": [
+    {
+     "kind": "delayed",
+     "min": 31
+    }
+   ],
+   "told": {
+    "delayMin": 31
+   }
+  },
+  {
+   "name": "on it: 14 min late is not told",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768051140
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "delayMin": 0
+    }
+   },
+   "expect": [],
+   "told": {
+    "delayMin": 0
+   }
+  },
+  {
+   "name": "already 20 min late when added: 34 is not told",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052340
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "delayMin": 20
+    }
+   },
+   "expect": [],
+   "told": {
+    "delayMin": 20
+   }
+  },
+  {
+   "name": "already 20 min late when added: 35 is told",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052400
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "delayMin": 20
+    }
+   },
+   "expect": [
+    {
+     "kind": "delayed",
+     "min": 35
+    }
+   ],
+   "told": {
+    "delayMin": 35
+   }
+  },
+  {
+   "name": "following, switched on: told",
+   "role": "following",
+   "alerts": true,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052700
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "expect": [
+    {
+     "kind": "delayed",
+     "min": 40
+    }
+   ],
+   "told": {
+    "delayMin": 40
+   }
+  },
+  {
+   "name": "following, by default: nothing",
+   "role": "following",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052700
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "expect": [],
+   "told": null
+  },
+  {
+   "name": "switched off: nothing",
+   "role": "on_it",
+   "alerts": false,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "cancelled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052700
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "expect": [],
+   "told": null
+  },
+  {
+   "name": "in the air, a later departure is not told",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": true,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052700
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "delayMin": 0
+    }
+   },
+   "expect": [],
+   "told": {
+    "delayMin": 0
+   }
+  },
+  {
+   "name": "meeting: the landing time, not the departure's",
+   "role": "meeting",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768052160
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768055760
+    },
+    "model": "Example 320",
+    "told": {
+     "delayMin": 0,
+     "arrDelayMin": 0
+    }
+   },
+   "expect": [
+    {
+     "kind": "landsLate",
+     "min": 16
+    }
+   ],
+   "told": {
+    "delayMin": 0,
+    "arrDelayMin": 16
+   }
+  },
+  {
+   "name": "meeting, in the air: still told",
+   "role": "meeting",
+   "alerts": null,
+   "airborne": true,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "en_route",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768056000
+    },
+    "model": "Example 320"
+   },
+   "expect": [
+    {
+     "kind": "landsLate",
+     "min": 20
+    }
+   ],
+   "told": {
+    "arrDelayMin": 20
+   }
+  },
+  {
+   "name": "gate change before departure",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "gate": "C21"
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "gate": "C19"
+    }
+   },
+   "expect": [
+    {
+     "kind": "gateChange",
+     "from": "C19",
+     "to": "C21"
+    }
+   ],
+   "told": {
+    "gate": "C21"
+   }
+  },
+  {
+   "name": "the first gate known is not a change",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "gate": "C21"
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320"
+   },
+   "expect": [],
+   "told": {
+    "gate": "C21"
+   }
+  },
+  {
+   "name": "a gate change in the air is not told",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": true,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "departed",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "gate": "C21"
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "gate": "C19"
+    }
+   },
+   "expect": [],
+   "told": {
+    "gate": "C19"
+   }
+  },
+  {
+   "name": "cancelled, once",
+   "role": "meeting",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "cancelled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "gate": "C21"
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true,
+     "revised": 1768056600
+    },
+    "model": "Example 320",
+    "told": {
+     "gate": "C19"
+    }
+   },
+   "expect": [
+    {
+     "kind": "cancelled"
+    }
+   ],
+   "told": {
+    "gate": "C19",
+    "cancelled": true
+   }
+  },
+  {
+   "name": "cancelled, already told",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "cancelled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "cancelled": true
+    }
+   },
+   "expect": [],
+   "told": {
+    "cancelled": true
+   }
+  },
+  {
+   "name": "late and a new gate: both, delay first",
+   "role": "on_it",
+   "alerts": null,
+   "airborne": false,
+   "old": null,
+   "new": {
+    "fetchedAt": 1768046700,
+    "number": "XX 123",
+    "callsign": "XXX123",
+    "airline": "Example Air",
+    "status": "scheduled",
+    "codeshare": "operator",
+    "from": {
+     "code": "QQA",
+     "city": "Exampleton",
+     "tz": "America/New_York",
+     "sched": 1768050300,
+     "live": true,
+     "revised": 1768051800,
+     "gate": "C21"
+    },
+    "to": {
+     "code": "RDU",
+     "city": "Raleigh/Durham",
+     "tz": "America/New_York",
+     "sched": 1768054800,
+     "live": true
+    },
+    "model": "Example 320",
+    "told": {
+     "delayMin": 0,
+     "gate": "C19"
+    }
+   },
+   "expect": [
+    {
+     "kind": "delayed",
+     "min": 25
+    },
+    {
+     "kind": "gateChange",
+     "from": "C19",
+     "to": "C21"
+    }
+   ],
+   "told": {
+    "delayMin": 25,
+    "gate": "C21"
+   }
+  }
+ ],
+ "keep": [
+  {
+   "name": "following: kept six days from the relay's fetch",
+   "role": "following",
+   "fetchedAt": 1767877500,
+   "now": 1768395900,
+   "expect": true
+  },
+  {
+   "name": "following: gone a second later",
+   "role": "following",
+   "fetchedAt": 1767877500,
+   "now": 1768395901,
+   "expect": false
+  },
+  {
+   "name": "a relay copy five days old when it came is dropped a day later",
+   "role": "following",
+   "fetchedAt": 1767877500,
+   "now": 1768395901,
+   "expect": false
+  },
+  {
+   "name": "on it: kept six days, as every role",
+   "role": "on_it",
+   "fetchedAt": 1767877500,
+   "now": 1768395900,
+   "expect": true
+  },
+  {
+   "name": "on it: gone a second later, no own-record exception",
+   "role": "on_it",
+   "fetchedAt": 1767877500,
+   "now": 1768395901,
+   "expect": false
+  },
+  {
+   "name": "on it: long gone a month on",
+   "role": "on_it",
+   "fetchedAt": 1767877500,
+   "now": 1770469500,
+   "expect": false
+  },
+  {
+   "name": "meeting: gone a second past six days",
+   "role": "meeting",
+   "fetchedAt": 1767877500,
+   "now": 1768395901,
+   "expect": false
+  },
+  {
+   "name": "no role (an older watch): six days too",
+   "role": null,
+   "fetchedAt": 1767877500,
+   "now": 1768395901,
+   "expect": false
+  }
+ ]
+}

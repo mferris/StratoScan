@@ -553,7 +553,8 @@ def well_formed(w):
         secret = base64.b64decode(w["secret"], validate=True)
     except (KeyError, ValueError):
         return False
-    return (set(w) <= {"id", "created", "target", "role", "place", "moments", "showOnRadar", "secret", "note", "matched"}
+    return (set(w) <= {"id", "created", "target", "role", "place", "moments", "showOnRadar", "secret", "note", "matched",
+                          "schedule", "scheduleAlerts", "lookup"}
             and {"id", "created", "target", "place", "moments", "showOnRadar", "secret"} <= set(w)
             and re.fullmatch(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}", w["id"]) is not None
             and isinstance(w["created"], int) and len(secret) == 32
@@ -585,6 +586,9 @@ def expires_at(w):
     m = w.get("matched") or {}
     if m.get("landedAt") is not None:
         return m["landedAt"] + K["FLIGHT_LANDED_KEEP_S"]
+    s = w.get("schedule") or {}
+    if s.get("status") == "cancelled" and (s.get("from") or {}).get("sched") is not None:
+        return s["from"]["sched"] + K["FLIGHT_LANDED_KEEP_S"]
     seen = m.get("lastSeenAt", m.get("firstMatchedAt"))
     if seen is not None:
         return seen + K["FLIGHT_LOST_KEEP_S"]

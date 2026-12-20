@@ -1,0 +1,13 @@
+{
+ "madeUp": true,
+ "about": "GET /flights/number/XX123/dates/2026-01-07/2026-01-13: the days XX 123 flies near Sat 10 Jan (not the 10th itself). Made up.",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": [
+  "2026-01-13",
+  "2026-01-09",
+  "2026-01-11"
+ ]
+}

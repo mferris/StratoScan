@@ -125,6 +125,28 @@ struct RelayClient {
         return (http.statusCode, data, http.value(forHTTPHeaderField: "Retry-After"))
     }
 
+    /// Flight times and flight search (docs/flight-lookups.md): one of the
+    /// relay's four questions, signed by this phone. The relay asks the
+    /// flight service itself, only for its maintainer's own phones. The
+    /// body holds only the question's own keys (FlightLookupClient), never a
+    /// position. The status is 0 when the relay never answered;
+    /// `retryAfter` is the relay's Retry-After header, if any.
+    func flights(_ body: [String: Any]) async -> (status: Int, data: Data, retryAfter: String?) {
+        let path = "/v1/flights"
+        guard let data = try? JSONSerialization.data(withJSONObject: body),
+              let headers = try? RelayIdentity.headers(method: "POST", path: path, body: data) else { return (0, Data(), nil) }
+        var req = URLRequest(url: Self.baseURL.appendingPathComponent(String(path.dropFirst())))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 12      // the relay gives the flight service 5 s
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.httpBody = data
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        guard let (answer, resp) = try? await URLSession.bounded.data(for: req),
+              let http = resp as? HTTPURLResponse else { return (0, Data(), nil) }
+        return (http.statusCode, answer, http.value(forHTTPHeaderField: "Retry-After"))
+    }
+
     private func send(_ method: String, _ path: String, _ payload: [String: Any]?) async throws -> Data {
         let body = try payload.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
         var req = URLRequest(url: Self.baseURL.appendingPathComponent(String(path.dropFirst())))

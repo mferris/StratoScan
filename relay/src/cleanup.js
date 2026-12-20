@@ -17,11 +17,14 @@
 // in pairs no longer keep each other forever (the 2026-11-04 re-review).
 // A box key is forgotten once its radar has neither a report nor a pairing
 // and hasn't republished it in a month (a radar republishes it daily).
+// The flight counters (src/flights.js; no answer is ever stored) go here in
+// a batch of their own: yesterday's day shares, and cycles over a year old.
 import {
   ACTIVE_UNIT_S, HEARTBEAT_RETENTION_S, EVENT_RETENTION_S, LOCATION_TTL_S, PAIRING_IDLE_S,
   TAILNET_WAITING_KEEP_S,
 } from './limits.js';
 import { budgetDay } from './budget.js';
+import { flightCleanupStatements } from './flights.js';
 
 export function cleanupStatements(db, now) {
   return [
@@ -71,6 +74,17 @@ export function cleanupStatements(db, now) {
   ];
 }
 
+// The flight counters are deleted in their own batch, first. A batch is one
+// transaction, so a statement failing in one of the two (the counter tables
+// not made yet, say) cannot roll back the other, and the second still runs
+// when the first fails.
 export async function cleanup(db, now) {
+  let failed = null;
+  try {
+    await db.batch(flightCleanupStatements(db, now));
+  } catch (e) {
+    failed = e;
+  }
   await db.batch(cleanupStatements(db, now));
+  if (failed) throw failed;
 }
