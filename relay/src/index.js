@@ -236,11 +236,17 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
   // A phone near its radar can get both for the same aircraft in one batch
   // (the radar's approach and its own); one countdown per aircraft is
   // enough, so the first that it wants wins.
+  // A phone whose nearby alerts are about where it is alone gets no
+  // countdown for its radar either (2026-12-20): away from home, "Where I
+  // am" brought the radar's countdowns from across the country.
+  const aboutRadar = wants.includes('near_radar') || !wants.includes('near_me');
+  const aboutMe = wants.includes('near_me');
   const seenHex = new Set();
   const approaches = ordered.filter(x => {
     if (x.kind !== 'approach' && x.kind !== 'approach_end') return false;
     if (x.phone && x.phone !== phone.id) return false;
     if (x.kind === 'approach' && !wants.includes(x.phone ? 'approach_me' : 'approach')) return false;
+    if (x.kind === 'approach' && !x.phone && !aboutRadar) return false;
     const k = x.kind + ':' + x.hex;
     if (seenHex.has(k)) return false;
     seenHex.add(k);
@@ -249,8 +255,6 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
   // Nearby alerts by where the owner wants them about (#44): the radar's
   // (no phone named), this phone's own (named), or both -- once each per
   // aircraft. A phone that hasn't chosen gets the radar's, as before.
-  const aboutRadar = wants.includes('near_radar') || !wants.includes('near_me');
-  const aboutMe = wants.includes('near_me');
   const seenNearby = new Set();
   const mine = ordered.filter(e => {
     if (e.kind === 'approach' || e.kind === 'approach_end') return false;
@@ -258,7 +262,11 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
     // one that asked for nothing gets nothing, a test included.
     if (e.kind === 'test') return wants.length > 0;
     if (!wants.includes(e.kind)) return false;
-    if (!NEARBY_KINDS.includes(e.kind)) return !e.phone;          // emergencies: about the aircraft
+    // Emergencies follow the place too (2026-12-20): the radar's go to a
+    // phone that wants alerts about it; one sent to a phone, which the radar
+    // does only while that phone is within its reach, goes to it alone if it
+    // wants alerts about where it is. So "Where I am" is silent far away.
+    if (!NEARBY_KINDS.includes(e.kind) && e.kind !== 'emergency') return !e.phone;
     if (e.phone ? (e.phone !== phone.id || !aboutMe) : !aboutRadar) return false;
     const k = e.kind + ':' + e.hex;
     if (seenNearby.has(k)) return false;
@@ -311,6 +319,7 @@ async function liveActivity(env, phone, unit, e, wants, deadline) {
   const db = env.DB, now = nowS();
   if (e.kind === 'approach') {
     if (!wants.includes(e.phone ? 'approach_me' : 'approach')) return;
+    if (!e.phone && wants.includes('near_me') && !wants.includes('near_radar')) return;
     const la = await db.prepare('SELECT start_token FROM live_activity_phones WHERE phone = ?').bind(phone.id).first();
     if (!la) return;                                    // this phone cannot start one (older iOS, or not allowed)
     const r = await pushTo(env, phone, apns.approachStart(e, unit, la.start_token, now), false, deadline);

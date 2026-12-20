@@ -61,9 +61,15 @@ check(rows.index("Toggle(isOn: $push.alertsOn)") < rows.index("push.permission =
       and 'Text("Alerts from my radar")' in section
       and 'Text("Off: nothing is sent to this phone, including the lock-screen countdown.")' in section,
       "it is the first row of the Alerts section, and says what off means")
-check(section.count(".disabled(!push.alertsOn)") == 2 and ".disabled(!push.registered || push.effectiveKinds.isEmpty)" in section
+check(section.count(".disabled(!push.alertsOn)") == 1 and ".disabled(!push.alertsOn || push.paused(kind))" in section and ".disabled(!push.registered || push.effectiveKinds.isEmpty)" in section
       and "ForEach(PushManager.Kind.allCases)" in section and "if push.alertsOn" not in section,
       "off, the kinds and the place stay in view but can't be changed; the test button is off while nothing is sent")
+push_src = (IOS / "Pairing" / "PushManager.swift").read_text()
+check("func paused(_ kind: Kind) -> Bool { kind == .approach && place == .me }" in push_src
+      and "(sent.contains(Kind.approach.rawValue) && !paused(.approach))" in push_src
+      and '"Not sent while nearby alerts are about where you are."' in push_src and "Text(push.detail(kind))" in section
+      and "nothing when you're farther away" in section,
+      "with nearby alerts about where the phone is, the radar's countdown is shown as not sent and none is started")
 
 # 2. what is actually sent
 eff = body(push, "var effectiveKinds: [String]")
@@ -191,13 +197,13 @@ check(".foregroundColor(.orange)" not in saved and ".font(.callout).foregroundCo
       "the not-saved line is readable: secondary text with a symbol, not orange")
 check(section.count('.accessibilityHint(push.alertsOn ? "" : Self.offHint)') == 2
       and 'static let offHint = "Turn on Alerts from my radar first"' in section
-      and all(section.index(".disabled(!push.alertsOn)", i) < section.index(".accessibilityHint(", i)
+      and all(section.index(".disabled(!push.alertsOn", i) < section.index(".accessibilityHint(", i)
               for i in (section.index("Picker("), section.index("ForEach(PushManager.Kind.allCases)"))),
       "switched off by the master switch, the place and each kind tell VoiceOver what to turn on first")
 
 # 6. the countdown
 check("if !wantsCountdown { endApproachActivities() }" in push
-      and "sent.contains(Kind.approach.rawValue) || sent.contains(Kind.approach_me.rawValue)" in push
+      and "(sent.contains(Kind.approach.rawValue) && !paused(.approach)) || sent.contains(Kind.approach_me.rawValue)" in push
       and "await activity.end(nil, dismissalPolicy: .immediate)" in body(push, "private func endApproachActivities()"),
       "with no countdown wanted, one already on the lock screen comes down at once")
 

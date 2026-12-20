@@ -61,7 +61,7 @@ check({k: d[P + "Linked"] for k, d in declared.items()}
       "what the relay keeps readable against the phone is linked; the sealed location and the rounded one are not")
 header = " ".join(manifest_text[manifest_text.index("<!--"):manifest_text.index("-->")].split())
 check(all(w in header for w in ("APNs device token", "random public key", "phone's name", "alert choices",
-                                "sealed", "at most 6 hours", "within about 30 miles", "to be safe"))
+                                "sealed", "at most 7 days", "within about 30 miles", "to be safe"))
       and "The only thing that leaves the phone" not in header,
       "its comment lists each thing that leaves the phone, and says why the sealed location is declared")
 
@@ -75,8 +75,8 @@ check('var body: [String: Any] = ["token": token, "env": environment, "kinds": k
 check("LocationBox.seal(lat: l.coordinate.latitude, lon: l.coordinate.longitude," in reporter
       and reporter.count("relay.location(unit: unit, blob: blob)") == 1,
       "the location goes only sealed to a radar's own key")
-check("At most 6 hours" in privacy and "your alert choices" in privacy and "sealed for your own radar" in privacy,
-      "the privacy policy says the same: the alert choices, and the sealed location for at most 6 hours")
+check("At most 7 days" in privacy and "your alert choices" in privacy and "sealed for your own radar" in privacy,
+      "the privacy policy says the same: the alert choices, and the sealed location for at most 7 days")
 
 # 2. the "Always" location question covers both uses
 always = info["NSLocationAlwaysAndWhenInUseUsageDescription"]

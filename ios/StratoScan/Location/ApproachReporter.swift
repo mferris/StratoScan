@@ -134,6 +134,17 @@ final class ApproachReporter: NSObject, ObservableObject, CLLocationManagerDeleg
         }
     }
 
+    /// The app came to the front: a position more than an hour old is asked
+    /// for again, so a phone that hasn't moved stays known to its radar.
+    func refreshIfOld() {
+        guard enabled, PushManager.shared.needsLocation, Date().timeIntervalSince(lastSent) > Self.refreshAfterS else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
+        default: break
+        }
+    }
+    static let refreshAfterS: TimeInterval = 3600
+
     private func begin() {
         switch manager.authorizationStatus {
         case .notDetermined:
@@ -149,8 +160,16 @@ final class ApproachReporter: NSObject, ObservableObject, CLLocationManagerDeleg
             needsAlways = false
         }
         manager.startMonitoringSignificantLocationChanges()
-        if let l = manager.location { Task { await report(l) } }
+        // iOS's cached position only if it is recent: an old one would be
+        // sent, block the fresh answer for half a minute, and be dropped by
+        // the radar as stale (2026-12-20). Otherwise ask for a new one.
+        if let l = manager.location, -l.timestamp.timeIntervalSinceNow < Self.cachedFreshS {
+            Task { await report(l) }
+        } else if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
+            manager.requestLocation()
+        }
     }
+    static let cachedFreshS: TimeInterval = 600
 
     nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
         let status = m.authorizationStatus

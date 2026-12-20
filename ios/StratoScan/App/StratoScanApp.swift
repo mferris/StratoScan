@@ -59,6 +59,10 @@ struct StratoScanApp: App {
                     WatchSync.shared.push()
                     // Flights that are over are dropped from the watches.
                     watches.becameActive()
+                    // Where the phone is, sent again if it is old: the radar
+                    // forgets a position after a week, and iOS only says
+                    // when the phone moves (2026-12-20).
+                    ApproachReporter.shared.refreshIfOld()
                     // At home: pick up a rename made on the radar (2.17).
                     Task { await pairing.refreshNames() }
                     // Notifications may have been switched in iOS Settings

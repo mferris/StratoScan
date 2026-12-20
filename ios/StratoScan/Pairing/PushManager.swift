@@ -82,10 +82,24 @@ final class PushManager: ObservableObject {
         return (kinds.map(\.rawValue) + where_).sorted()
     }
 
+    /// A kind that is kept but not sent for now: the radar's countdown while
+    /// nearby alerts are about where the phone is alone. The relay drops it
+    /// too (2026-12-20), so an older build's choice is honoured the same way.
+    func paused(_ kind: Kind) -> Bool { kind == .approach && place == .me }
+
+    /// What a kind's row says under the place chosen. With "Where I am" an
+    /// emergency comes only while the phone is within the radar's reach
+    /// (2026-12-20): the radar sends one to each phone near enough.
+    func detail(_ kind: Kind) -> String {
+        if paused(kind) { return "Not sent while nearby alerts are about where you are." }
+        if kind == .emergency, place == .me { return "Squawk 7500, 7600 or 7700, while you're within about 100 nm of your radar" }
+        return kind.detail
+    }
+
     /// A lock-screen countdown may be started on this phone.
     private var wantsCountdown: Bool {
         let sent = effectiveKinds
-        return sent.contains(Kind.approach.rawValue) || sent.contains(Kind.approach_me.rawValue)
+        return (sent.contains(Kind.approach.rawValue) && !paused(.approach)) || sent.contains(Kind.approach_me.rawValue)
     }
 
     /// The phone's (encrypted) location is wanted by its radar: for

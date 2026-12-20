@@ -23,7 +23,7 @@
   - Only with "Approaching me" on, or nearby alerts about "Where I am" or
     "Both": the phone's precise location, each time it moves about 500 m,
     sealed on the phone so only the paired radar can read it. The relay
-    holds the sealed blob for at most 6 hours and can't open it. Apple's
+    holds the sealed blob for at most 7 days and can't open it. Apple's
     definition of collecting turns on the developer being able to read the
     data and says nothing about end-to-end encryption, so whether this
     counts is unsettled; it is declared, to be safe: Precise Location, not

@@ -114,7 +114,9 @@ export function cleanEvent(e, requestTs) {
   out.hex = e.hex;
   // An approach to one phone's location (roadmap 2.7), or a nearby alert
   // measured from it (#44), names that phone, and goes to it alone.
-  if (['approach', 'approach_end', 'notable', 'low_overhead', 'helicopter'].includes(e.kind) && e.phone !== undefined) {
+  // So does an emergency sent once to each phone within the radar's reach
+  // (2026-12-20).
+  if (['approach', 'approach_end', 'notable', 'low_overhead', 'helicopter', 'emergency'].includes(e.kind) && e.phone !== undefined) {
     if (typeof e.phone !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(e.phone)) return null;
     out.phone = e.phone;
   }
@@ -237,7 +239,10 @@ export const PUSH_KINDS = ['emergency', 'notable', 'low_overhead', 'helicopter',
 export const NEARBY_KINDS = ['notable', 'low_overhead', 'helicopter'];
 
 // Phone locations (roadmap 2.7): encrypted on the phone, for one radar.
-export const LOCATION_TTL_S = 6 * 3600;      // older than this, it no longer says where the phone is
+// iOS says where the phone is only when it moves, so a phone that sits still
+// is still where its last position says (2026-12-20: was 6 hours, which left
+// a phone at home with no alerts after 6 hours of not moving).
+export const LOCATION_TTL_S = 7 * 86400;    // older than this, it no longer says where the phone is
 export const LOCATION_MIN_GAP_S = 20;        // significant-change updates come minutes apart
 export const LOCATION_BLOB_MAX = 400;        // a 32-byte key, 12-byte nonce, ~100 bytes of JSON, 16-byte tag
 export const BOX_KEY_CONTEXT = 'stratoscan-boxkey-v1:';

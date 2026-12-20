@@ -47,7 +47,9 @@ struct AlertsSection: View {
                 .labelsHidden()
                 Text(push.place == .radar
                      ? "Low aircraft, helicopters and notable aircraft near your radar."
-                     : "Near your phone, within your radar's reach. Needs location Always; your location is sent encrypted for your radar only.")
+                     : push.place == .me
+                     ? "Near your phone, while it's within about 100 nm of your radar; nothing when you're farther away. Needs location Always; your location is sent encrypted for your radar only."
+                     : "Near your radar, and near your phone while it's within about 100 nm of it. Needs location Always; your location is sent encrypted for your radar only.")
                     .font(.caption).foregroundColor(.secondary)
             }
             .disabled(!push.alertsOn)
@@ -59,10 +61,11 @@ struct AlertsSection: View {
                     set: { on in if on { push.kinds.insert(kind) } else { push.kinds.remove(kind) } })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(kind.title)
-                        Text(kind.detail).font(.caption).foregroundColor(.secondary)
+                        Text(push.detail(kind))
+                            .font(.caption).foregroundColor(.secondary)
                     }
                 }
-                .disabled(!push.alertsOn)
+                .disabled(!push.alertsOn || push.paused(kind))
                 .accessibilityHint(push.alertsOn ? "" : Self.offHint)
             }
             if push.syncFailed {

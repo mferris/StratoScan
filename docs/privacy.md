@@ -236,7 +236,9 @@ significant-change service: roughly every 500 m or more, which needs the
 "Always" location permission). The location is **end-to-end encrypted to
 your radar**: the app seals it with your radar's own key, which it checks
 against the identity it learned when you paired, so the StratoScan relay
-that carries it only ever stores an unreadable blob, for at most 6 hours.
+that carries it only ever stores an unreadable blob, for at most 7 days (6 hours
+until 2026-12-20; iOS says where the phone is only when it moves, so a phone at
+home all day is still where its last position says). Each move replaces it.
 Only radars this phone paired itself get it: if the relay ever lists a
 radar the phone didn't pair, no radar gets the location until you settle
 it in Settings (since 2026-10-26). The pairing question says so.
@@ -246,6 +248,13 @@ aircraft and when it will pass, not how far or which way from you; but an
 aircraft's track is public, so an alert does hint where you were, to
 anyone who could read it on its way through the relay (it is kept only
 briefly). Turning these off withdraws your location from every radar.
+Your radar uses your location only while you are within about 100 nm of
+it (since 2026-12-20): farther away it measures nothing from where you are
+and sends you nothing about it, so with the nearby alerts set to "Where I
+am" a phone far from home gets no alerts at all, not even an emergency the
+radar hears. The app also sends its position again when you open it, if
+the last one is more than an hour old, because iOS only says when the
+phone moves.
 
 **The public network in the app** (Settings › Public network: one switch,
 on by default, since 2026-10-08). At home it adds the aircraft your radar
@@ -499,7 +508,7 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 |---|---|
 | Which phones are paired with which radar, and the name each phone gives (its model, such as "iPhone 16 Pro", or one typed in the app), which the radar's settings show | Until either side unpairs, or neither has used the relay for 90 days |
 | A phone's push address and alert choices, and the push addresses of its Live Activities | Until it is no longer paired with any radar (a Live Activity's, until it ends) |
-| A phone's location, if it shares one with its radar for approach alerts: sealed so only that radar can read it | At most 6 hours |
+| A phone's location, if it shares one with its radar for approach alerts: sealed so only that radar can read it | At most 7 days, replaced each time the phone moves |
 | Alerts waiting to be delivered | At most 48 hours (500 per radar) |
 | Health reports (only while on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days |
 | A one-time pairing code's fingerprint (never the code itself), and a fingerprint of the network block it came from (its /24 or /48, never the address), used only to limit how many codes one network can have open | Until used, or 10 minutes |

@@ -57,6 +57,18 @@ spec = importlib.util.spec_from_file_location("events", os.path.join(HERE, "..",
 ev = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ev)
 
+
+class _AtHome(ev.Detector):
+    """A detector whose readsb has said where the antenna is: RDU, 18 nm south
+    of the test phone, so every phone below is within reach unless a check
+    says otherwise."""
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.home = (35.8776, -78.7875)
+
+
+ev.Detector = _AtHome
+
 b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 raw = lambda k: k.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
@@ -257,6 +269,47 @@ old = ev.PhoneLocations(call=lambda *a: (404, None))
 d5 = ev.Detector()
 check("an older relay without these endpoints is quietly left alone",
       old.tick(d5, now=NOW) is None and old.next_poll >= NOW + 3600 and d5.points == {})
+
+# ---- only within the radar's reach (2026-12-20) ----------------------------------------
+HOME = (35.8776, -78.7875)                     # the antenna, at RDU
+SFO = (37.6213, -122.3790)
+dr = ev.Detector(); dr.home = HOME
+dr.set_points({PHONE: (plat, plon, NOW), "far-phone": (SFO[0], SFO[1], NOW)}, NOW)
+check("a phone 20 nm from the antenna is within reach; one across the country is not",
+      set(dr.points) == {PHONE} and ev.PHONE_IN_RANGE_NM == 100)
+edge = ev.Detector(); edge.home = HOME
+edge.set_points({"in": (HOME[0] + 99 / 60, HOME[1], NOW), "out": (HOME[0] + 101 / 60, HOME[1], NOW)}, NOW)
+check("the reach is 100 nm, measured on the globe", set(edge.points) == {"in"})
+blind = ev.Detector(); blind.home = None
+blind.set_points({"far-phone": (SFO[0], SFO[1], NOW), PHONE: (plat, plon, NOW)}, NOW)
+check("while readsb says nothing of where the antenna is, no phone counts as within reach", blind.points == {})
+check("the distance is a great circle", abs(ev.distance_nm(HOME[0], HOME[1], SFO[0], SFO[1]) - 2060) < 40)
+
+squawk = heli(hex="a90007", squawk="7700", r_dst=40.0)
+de = ev.Detector(); de.home = HOME
+de.set_points({PHONE: (plat, plon, NOW), "far-phone": (SFO[0], SFO[1], NOW)}, NOW)
+out = [e for e in de.scan({"aircraft": [squawk]}, now=NOW) if e["kind"] == "emergency"]
+check("an emergency goes out once for the radar and once to each phone within reach",
+      sorted(e.get("phone", "radar") for e in out) == sorted(["radar", PHONE]))
+mine = [e for e in out if e.get("phone") == PHONE]
+check("the phone's copy carries no distance or direction from the antenna",
+      mine and "dist_nm" not in mine[0] and "dir" not in mine[0] and mine[0]["squawk"] == "7700")
+again = [e for e in de.scan({"aircraft": [squawk]}, now=NOW + 60) if e["kind"] == "emergency"]
+check("and neither again within its cooldown", again == [])
+far_only = ev.Detector(); far_only.home = HOME
+far_only.set_points({"far-phone": (SFO[0], SFO[1], NOW)}, NOW)
+check("a phone out of reach gets nothing about where it is, from any aircraft",
+      not [e for e in far_only.scan({"aircraft": [heli(lat=SFO[0], lon=SFO[1]), squawk]}, now=NOW) if e.get("phone")])
+
+rj = os.path.join(tmp, "receiver.json")
+with open(rj, "w") as f:
+    json.dump({"lat": HOME[0], "lon": HOME[1], "version": "x"}, f)
+check("receiver.json gives the antenna", ev.read_home(rj) == HOME)
+for bad in ({"lat": 0, "lon": 0}, {"lat": "35", "lon": -78}, {"lat": 95, "lon": 0}, []):
+    with open(rj, "w") as f:
+        json.dump(bad, f)
+    check("a receiver.json that says nothing usable gives none: %r" % (bad,), ev.read_home(rj) is None)
+check("nor does a missing one", ev.read_home(os.path.join(tmp, "nope.json")) is None)
 
 print(f"{checks - len(failures)}/{checks} phone approach checks passed")
 for f in failures:

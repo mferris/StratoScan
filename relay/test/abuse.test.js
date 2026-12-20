@@ -456,7 +456,10 @@ test('the daily cleanup keeps every promise and every real radar', async () => {
   assert.deepEqual(ids('event_senders').map(x => x.unit), ['paired']);
   assert.deepEqual(ids('phones').map(x => x.id), ['phone-a'], 'a phone paired with nothing is forgotten');
   assert.deepEqual(ids('pairings').map(x => x.unit), ['paired'], 'pairings are never touched');
-  assert.equal(ids('phone_locations').length, 0);
+  assert.equal(ids('phone_locations').length, 1, 'a phone that has not moved for 7 hours is still where it was');
+  db.prepare('UPDATE phone_locations SET updated = ?').run(now - 8 * 86400);
+  await worker.scheduled({ cron: '17 4 * * *' }, e, { waitUntil() {} });
+  assert.equal(ids('phone_locations').length, 0, 'after a week it is gone');
   assert.equal(ids('live_activities').length, 0);
   assert.equal(ids('unit_box_keys').length, 1, 'box keys are kept');
 });

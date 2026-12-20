@@ -79,6 +79,17 @@ spec = importlib.util.spec_from_file_location("events", os.path.join(HERE, "..",
 ev = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ev)
 
+
+class _AtHome(ev.Detector):
+    """A detector whose readsb has said where the antenna is (RDU), so the test
+    phones, all within 100 nm of it, count as within reach (2026-12-20)."""
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.home = (35.8776, -78.7875)
+
+
+ev.Detector = _AtHome
+
 # ---- the same rules as the kiosk --------------------------------------------------
 page = open(os.path.join(HERE, "..", "index.html"), encoding="utf-8").read()
 

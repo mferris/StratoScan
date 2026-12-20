@@ -3,7 +3,7 @@
 Unit events: the moments worth telling a paired phone about, decided here on
 the unit and sent to the StratoScan relay (relay/), which fans them out to phones.
 
-  emergency       squawk 7500 / 7600 / 7700, at any range
+  emergency       squawk 7500 / 7600 / 7700, at any range; also to each phone within reach
   notable         a listed aircraft (plane-alert-db), a military address or a
                   notable type, within NOTABLE_RADIUS_NM
   low_overhead    within LOW_RADIUS_NM and below LOW_MAX_ALT_FT
@@ -277,7 +277,41 @@ LOCATION_POLL_S = 60
 # 60 s was ~1,440 relay requests a day per radar for nothing, most of the
 # relay's load. A phone that turns sharing on is picked up within this.
 LOCATION_IDLE_POLL_S = 600
-LOCATION_MAX_AGE_S = 6 * 3600          # older than this, it no longer says where the phone is
+# iOS says where the phone is only when it moves, so a still phone is where
+# its last position says: kept a week, the relay's limit (2026-12-20; was 6 h).
+LOCATION_MAX_AGE_S = 7 * 86400         # older than this, it no longer says where the phone is
+# A phone farther than this from the antenna is out of the radar's reach
+# (2026-12-20): it gets nothing about where it is, not even an emergency, so
+# "Where I am" is silent away from home. readsb's receiver.json says where
+# the antenna is; while it says nothing (no location set, or readsb not yet
+# up), no phone counts as within reach: silence rather than an alert to a
+# phone across the country. Read every five minutes, so a radar set up in a
+# new place measures from there soon after.
+PHONE_IN_RANGE_NM = 100
+RECEIVER_JSON = os.environ.get("STRATOSCAN_RECEIVER_JSON", "/run/readsb/receiver.json")
+HOME_EVERY_S = 300
+
+
+def read_home(path=RECEIVER_JSON):
+    """(lat, lon) of the antenna from readsb's receiver.json, or None."""
+    try:
+        with open(path) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    lat, lon = d.get("lat") if isinstance(d, dict) else None, d.get("lon") if isinstance(d, dict) else None
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180 \
+            and not (lat == 0 and lon == 0):
+        return float(lat), float(lon)
+    return None
+
+
+def distance_nm(lat1, lon1, lat2, lon2):
+    """Great-circle distance in nautical miles."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 3440.065 * math.asin(min(1.0, math.sqrt(h)))
 BOX_PUBLISH_EVERY_S = 24 * 3600
 
 
@@ -345,7 +379,8 @@ class Detector:
         self.flag_source = None                # labels.flag_source, as of the last scan
         self.fired = {}                        # (hex, kind[, detail]) -> ts
         self.approaching = {}                  # hex -> expected time of the pass
-        self.points = {}                       # phone id -> (lat, lon, ts): where opted-in phones are
+        self.points = {}                       # phone id -> (lat, lon, ts): opted-in phones within reach
+        self.home = None                       # (lat, lon) of the antenna, from receiver.json
         self.approaching_me = {}               # (hex, phone) -> expected time of the pass
         self.sent_times = collections.deque()  # non-emergency events in the last hour
 
@@ -519,9 +554,17 @@ class Detector:
                     self._emit(out, key, "low_overhead", event(), now)
 
     def set_points(self, points, now=None):
-        """Phone positions from the relay, newest wins; stale ones dropped."""
+        """Phone positions from the relay, newest wins; stale ones dropped,
+        and so are phones beyond the radar's reach: nothing is measured from
+        where they are."""
         now = now if now is not None else time.time()
-        self.points = {p: v for p, v in points.items() if now - v[2] <= LOCATION_MAX_AGE_S}
+        self.points = {p: v for p, v in points.items()
+                       if now - v[2] <= LOCATION_MAX_AGE_S and self.within_reach(v[0], v[1])}
+
+    def within_reach(self, lat, lon):
+        if self.home is None:
+            return False
+        return distance_nm(self.home[0], self.home[1], lat, lon) <= PHONE_IN_RANGE_NM
 
     def scan(self, doc, now=None):
         """New events for one aircraft.json snapshot."""
@@ -556,6 +599,20 @@ class Detector:
                     if squawk in EMERGENCY_SQUAWKS:
                         ev["squawk"] = squawk
                     self._emit(out, key, "emergency", ev, now)
+                # The same, once to each phone within reach: a phone whose
+                # alerts are about where it is gets the radar's emergencies
+                # only while it is near enough to share its sky (2026-12-20).
+                for phone in self.points:
+                    pkey = key + (phone,)
+                    if self._due(pkey, "emergency", now):
+                        pev = describe(a, known, now)
+                        pev.pop("dist_nm", None)    # from the antenna, and from the phone they'd say where it is
+                        pev.pop("dir", None)
+                        pev["label"] = what
+                        if squawk in EMERGENCY_SQUAWKS:
+                            pev["squawk"] = squawk
+                        pev["phone"] = phone
+                        self._emit(out, pkey, "emergency", pev, now)
 
             if dist is None:
                 continue
@@ -808,6 +865,21 @@ class Service:
         self.locations = locations or PhoneLocations()
         self.last_mtime = None
         self.paused_at = False      # config mtime when paused; False = not paused
+        self.home_at = None         # when receiver.json was last read
+
+    def refresh_home(self, now=None):
+        now = now if now is not None else time.time()
+        # Every five minutes; each minute while readsb has not said where it
+        # is. A location taken away is forgotten here too.
+        every = HOME_EVERY_S if self.detector.home is not None else 60
+        if self.home_at is None or now - self.home_at >= every:
+            self.home_at = now
+            home = read_home()
+            if home != self.detector.home:
+                self.detector.home = home
+                # Measured again from the new place at once, not at the next poll.
+                self.detector.points = {p: v for p, v in self.detector.points.items()
+                                        if self.detector.within_reach(v[0], v[1])}
 
     def tick(self):
         on = enabled()
@@ -815,6 +887,7 @@ class Service:
             self.paused_at = False  # the setting was rewritten: a phone paired again
         active = on and self.paused_at is False
         if active:
+            self.refresh_home()
             try:
                 m = os.path.getmtime(AIRCRAFT_JSON)
                 if m != self.last_mtime:

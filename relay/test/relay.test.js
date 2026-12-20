@@ -867,7 +867,9 @@ test('a location expires, and goes with the pairing', async () => {
   clock += 1;
   await asPhone(e, phone, '/v1/phone/location', { unit: u.id, blob: BLOB });
   clock += 6 * 3600 + 1;
-  assert.equal((await getAs(e, u, '/v1/unit/locations')).locations.length, 0, 'stale: gone');
+  assert.equal((await getAs(e, u, '/v1/unit/locations')).locations.length, 1, 'a phone that has not moved for 6 hours is still where it was');
+  clock += 7 * 86400;
+  assert.equal((await getAs(e, u, '/v1/unit/locations')).locations.length, 0, 'stale after a week: gone');
   await asPhone(e, phone, '/v1/phone/location', { unit: u.id, blob: BLOB });
   clock += 1;
   await worker.fetch(await signed(u, JSON.stringify({ phone: phone.id }), { path: '/v1/unit/unpair' }), e);
@@ -936,6 +938,56 @@ test('nearby alerts follow where the phone wants them about', async () => {
                           evt({ kind: 'helicopter', hex: 'a44444', phone: both.id })]);
   assert.equal(a.sent.filter(x => x.body.aps.alert.title.startsWith('Helicopter')).length, 3,
     'legacy + radar get one each, both gets one, me gets none');
+});
+
+test('a phone whose alerts are about where it is gets nothing of its radar\'s, only what is sent to it', async () => {
+  const { e, a } = await pushEnv();
+  const u = await newUnit();
+  clock += 1000;
+  const me = await pairedPhone(e, u, { kinds: ['approach', 'approach_me', 'emergency', 'near_me'] });
+  clock += 1;
+  await register(e, me, { token: TOKEN, env: 'sandbox', kinds: ['approach', 'approach_me', 'emergency', 'near_me'], la_start_token: LA_TOKEN });
+  const both = await pairedPhone(e, u, { kinds: ['approach', 'near_radar', 'near_me'] });
+  clock += 1;
+  await register(e, both, { token: TOKEN, env: 'sandbox', kinds: ['approach', 'near_radar', 'near_me'], la_start_token: LA_TOKEN });
+  clock += 1;
+  a.sent.length = 0;
+  await postEvents(e, u, [evt({ kind: 'approach', hex: 'a90002', eta_s: 120 })]);           // over the radar
+  assert.equal(a.sent.length, 1, 'only the phone that wants alerts about its radar gets the countdown');
+  a.sent.length = 0;
+  clock += 1;
+  await postEvents(e, u, [evt({ kind: 'approach', hex: 'a90003', eta_s: 120, phone: me.id })]);
+  assert.equal(a.sent.length, 1, 'its own countdown still comes');
+  a.sent.length = 0;
+  clock += 1;
+  await postEvents(e, u, [evt({ kind: 'emergency', hex: 'a90004', squawk: '7700' })]);
+  assert.equal(a.sent.length, 0, 'nor the radar\'s emergency: the radar sends one to it while it is within reach');
+  a.sent.length = 0;
+  clock += 1;
+  await postEvents(e, u, [evt({ kind: 'emergency', hex: 'a90005', squawk: '7700', phone: me.id, dist_nm: undefined, dir: undefined })]);
+  assert.equal(a.sent.length, 1, 'an emergency sent to it reaches it');
+  assert.ok(a.sent[0].body.aps.alert.title.startsWith('Emergency'));
+});
+
+test('emergencies follow where each phone wants alerts about, once each', async () => {
+  const { e, a } = await pushEnv();
+  const u = await newUnit();
+  clock += 1000;
+  const legacy = await pairedPhone(e, u, { kinds: ['emergency'] });
+  const radar = await pairedPhone(e, u, { kinds: ['emergency', 'near_radar'] });
+  const me = await pairedPhone(e, u, { kinds: ['emergency', 'near_me'] });
+  const both = await pairedPhone(e, u, { kinds: ['emergency', 'near_radar', 'near_me'] });
+  clock += 1;
+  await postEvents(e, u, [evt({ kind: 'emergency', hex: 'a91111', squawk: '7700' })]);
+  assert.equal(a.sent.length, 3, 'the radar\'s emergency: legacy, radar and both');
+  a.sent.length = 0;
+  clock += 1;
+  await postEvents(e, u, [evt({ kind: 'emergency', hex: 'a92222', squawk: '7600' }),
+                          evt({ kind: 'emergency', hex: 'a92222', squawk: '7600', phone: me.id }),
+                          evt({ kind: 'emergency', hex: 'a92222', squawk: '7600', phone: both.id }),
+                          evt({ kind: 'emergency', hex: 'a92222', squawk: '7600', phone: radar.id })]);
+  assert.equal(a.sent.length, 4, 'legacy, radar and both once each, me once by its own; radar ignores one sent to it');
+  assert.equal((await postEvents(e, u, [evt({ kind: 'emergency', hex: 'a93333', squawk: '7700', phone: 'not-an-id' })])).status, 400);
 });
 
 test('every response carries HSTS and refuses framing', async () => {
