@@ -59,6 +59,18 @@ struct ContentView: View {
     /// (seen 2026-10-12: only a faint way out, top right, easy to miss).
     private var canWallMode: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private var inWallMode: Bool { wallMode && canWallMode }
+    /// A tap in wall mode names the way out again, unless it left an aircraft
+    /// chosen (#213): tapping an aircraft, or its details, opens them and the
+    /// button stays as it was; a tap on the empty map clears the choice and
+    /// names it. The radar settles what a single tap chose only once a double
+    /// tap is ruled out, so this looks a moment later.
+    private func wallTapped() {
+        guard inWallMode else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + ContentView.wallTapSettle) {
+            if inWallMode && viewModel.selectedHex == nil { wallHintTick += 1 }
+        }
+    }
+    static let wallTapSettle = 0.5
     /// Its button, where the top bar has room: with Go to a place there are
     /// seven buttons, and a narrow Split View window (320 pt) cut the outer
     /// two in half (#211 review, 2026-12-17). Such a window is no wall screen.
@@ -132,9 +144,10 @@ struct ContentView: View {
                 if inWallMode {
                     // Wall mode: one quiet way out, top right. It says what
                     // it is when wall mode starts, when the app opens in it,
-                    // and after any tap (#123: a tester stuck in wall mode
-                    // saw no Settings and took the old faint icon for map
-                    // furniture).
+                    // and after a tap on the empty map (#123: a tester stuck
+                    // in wall mode saw no Settings and took the old faint icon
+                    // for map furniture). A tap that picks an aircraft leaves
+                    // it alone (#213).
                     VStack {
                         HStack {
                             Spacer()
@@ -373,9 +386,9 @@ struct ContentView: View {
             UIApplication.shared.isIdleTimerDisabled = on && canWallMode
             if on { wallHintTick += 1 }
         }
-        // In wall mode any tap also names the way out again; it doesn't
-        // take the tap from the radar (an aircraft still opens).
-        .simultaneousGesture(TapGesture().onEnded { wallHintTick += 1 },
+        // In wall mode a tap on the empty map also names the way out again;
+        // it doesn't take the tap from the radar (an aircraft still opens).
+        .simultaneousGesture(TapGesture().onEnded { wallTapped() },
                              including: inWallMode ? .all : .subviews)
         .task(id: wallHintTick) {
             // tick 0 runs at launch: an app that opens in wall mode says so
