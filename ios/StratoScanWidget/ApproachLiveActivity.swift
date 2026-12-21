@@ -7,6 +7,10 @@ import WidgetKit
 /// to start and end it.
 struct ApproachLiveActivity: Widget {
     private let teal = Color(red: 0.31, green: 0.84, blue: 0.78)
+    // The card is always drawn on its own dark tint, so its quieter text is
+    // a fixed light color: .secondary follows the system appearance and goes
+    // dark gray on this card in light mode, too faint to read.
+    private let dim = Color.white.opacity(0.75)
 
     var body: some WidgetConfiguration {
         // On iOS 18, the small family also puts it in the Apple Watch's Smart
@@ -35,7 +39,7 @@ struct ApproachLiveActivity: Widget {
                     countdown(context).font(.title3.monospacedDigit()).foregroundColor(teal)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(detail(context)).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    Text(detail(context)).font(.caption).foregroundColor(dim).lineLimit(1)
                 }
             } compactLeading: {
                 Image(systemName: icon(context.attributes)).foregroundColor(teal)
@@ -115,7 +119,7 @@ struct ApproachLiveActivity: Widget {
             HStack(spacing: 5) {
                 StratoScanMark(small: true).frame(width: 13, height: 13)
                 Text("STRATOSCAN").font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(dim)
             }
             approachRow(context)
         }
@@ -132,12 +136,12 @@ struct ApproachLiveActivity: Widget {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(context.attributes.callsign).font(.headline)
-                Text(detail(context)).font(.caption).foregroundColor(.secondary).lineLimit(2)
+                Text(detail(context)).font(.caption).foregroundColor(dim).lineLimit(2)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 countdown(context).font(.title2.monospacedDigit()).foregroundColor(teal)
-                Text(context.state.passed ? "passed" : "to overhead").font(.caption2).foregroundColor(.secondary)
+                Text(context.state.passed ? "passed" : "to overhead").font(.caption2).foregroundColor(dim)
             }
         }
     }
