@@ -310,6 +310,55 @@ final class RadarViewModel: ObservableObject {
         followHex = hex
         followCentred = true
     }
+    /// An aircraft found by its tail number or address (#219), anywhere the
+    /// network sees it, far from the radar and the person too: put on the
+    /// map as one of the network's aircraft, followed with the view on it,
+    /// and its details opened. From there the follow keeps it fresh as it
+    /// moves, with or without a radar (pollNetworkAroundFollow), and lets
+    /// it go as any other. False for a hidden one, or one with no position.
+    @discardableResult
+    func showFound(_ item: NetworkFeed.Item) -> Bool {
+        let raw = item.raw
+        guard !WatchRules.isHidden(dbFlags: raw.dbFlags), !isHidden(raw.hex), let lat = raw.lat, let lon = raw.lon,
+              let n = NormalizedAircraft.normalize(raw, home: radarPlace ?? me ?? Coordinate(lat: lat, lon: lon),
+                                                   trustPrecomputed: false) else { return false }
+        if planes[raw.hex] == nil {
+            let every = Self.networkInterval
+            let p = viewNetwork[raw.hex] ?? {
+                let q = PlaneState(hex: raw.hex, from: n, reportedAt: item.reportedAt, every: every)
+                applyRadarTrail(to: q)
+                return q
+            }()
+            p.apply(n, reportedAt: item.reportedAt, every: every)
+            p.fromView = true
+            if let r = item.extra.r { p.reg = r }
+            if p.typeLabel == nil, let t = item.extra.t { p.typeLabel = t }
+            viewNetwork[raw.hex] = p
+            countRing()
+        }
+        follow(raw.hex)
+        guard followHex == raw.hex else { return false }
+        selectedHex = raw.hex
+        return true
+    }
+
+    /// One aircraft by its tail number or address, asked of the relay
+    /// (#219): any signed phone may ask, paired with a radar or not.
+    func findAircraft(tail: String?, hex: String?) async -> RelayClient.Find {
+        if let hex { return await RelayClient().find(hex: hex) }
+        return await RelayClient().find(reg: tail ?? "")
+    }
+
+    /// This phone's own answers already say the aircraft is hidden (#152):
+    /// by its address, or by an aircraft on hand showing that tail number.
+    func knowsHidden(tail: String?, hex: String?) -> Bool {
+        if let hex, isHidden(hex) { return true }
+        guard let t = tail.map(WatchTracker.tailKey), !t.isEmpty else { return false }
+        return [planes, viewNetwork, nearMe].contains { list in
+            list.values.contains { $0.reg.map(WatchTracker.tailKey) == t && isHidden($0.hex) }
+        }
+    }
+
     /// The aircraft database flags this aircraft as one not to track (the
     /// FAA's LADD list or a privacy address), by the radar's word or, for
     /// the network's aircraft, the relay's. False where nobody has said: a

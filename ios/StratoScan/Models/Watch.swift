@@ -41,6 +41,13 @@ struct Watch: Codable, Identifiable, Equatable {
     /// nothing to show does not ask on every tick. Deleted six days after it
     /// came, as the schedule is.
     var lookup: Lookup? = nil
+    /// Aircraft only: made by "Keep an eye on" after a search that did not
+    /// see it (#219), so nothing was known of it then. Such a watch is never
+    /// removed, and nothing is said, because its aircraft turns out hidden or
+    /// private: that would tell the person the aircraft exists and is near.
+    /// It is treated as never seen instead. Missing in older files: no.
+    /// The phone's own, never read by the rules.
+    var fromSearch: Bool? = nil
 
     struct Target: Codable, Equatable {
         enum Kind: String, Codable, CaseIterable { case flight, aircraft, type, group }

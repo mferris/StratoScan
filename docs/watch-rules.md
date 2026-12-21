@@ -142,6 +142,7 @@ The rules are pure: everything they use is passed in, the time included.
 | `matched` | what the rules have filled in (below) |
 | `schedule` | a flight: the airline's schedule, from the relay's flight lookup, when the phone has one (section 14). Only `status`, `from.sched`, `from.revised`, `to.sched` and `to.revised` are read by the rules |
 | `scheduleAlerts`, `lookup` | the phone's own: never read by the rules |
+| `fromSearch` | an aircraft made by "Keep an eye on" after a search that did not see it (#219; missing means no). The phone's own: never read by the rules. On the phone a hidden or private aircraft is never seen for it, and the watch is never removed for that (docs/flight-lookups.md) |
 
 `matched`, every key optional:
 

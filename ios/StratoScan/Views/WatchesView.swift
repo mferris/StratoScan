@@ -832,6 +832,8 @@ private enum WatchRoute: Hashable {
     case addPrefilled
     /// The search (FlightSearchView), with what to search for first.
     case search(String, String?)
+    /// "Find an aircraft" (#219): the same search, titled for an aircraft.
+    case findAircraft
     case page(UUID)
     case edit(UUID)
     case pick(UUID)
@@ -927,6 +929,11 @@ private struct WatchesSheet: View {
                 Section {
                     Button { openAdd() } label: { Label(WatchWords.addFlight, systemImage: "plus") }
                         .disabled(list.readOnly)
+                    // a tail number or address, on every phone, radar or not (#219)
+                    Button { endToast(); path.append(.findAircraft) } label: {
+                        Label(FlightScreens.findAircraft, systemImage: "magnifyingglass")
+                    }
+                    .accessibilityHint("Searches by tail number, anywhere the network sees it")
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if list.readOnly { Text(WatchWords.newerFile) }
@@ -960,14 +967,9 @@ private struct WatchesSheet: View {
                         Text("This is no longer in your list.").foregroundColor(.secondary)
                     }
                 case .search(let typed, let day):
-                    FlightSearchView(viewModel: viewModel, initial: typed, initialDay: day,
-                                     withoutChecking: { typed, day in path.append(.addTyped(typed, day)) },
-                                     changeAndAdd: { leg, answer, role in
-                                         prefill = .init(leg: leg, answer: answer, role: role)
-                                         path.append(.addPrefilled)
-                                     },
-                                     added: took,
-                                     open: { id in path = [.page(id)] })
+                    searchScreen(typed, day, findsAircraft: false)
+                case .findAircraft:
+                    searchScreen("", nil, findsAircraft: true)
                 case .edit(let id):
                     if let w = list.watches.first(where: { $0.id == id }) {
                         WatchFlightForm(viewModel: viewModel, editing: w, done: { if !path.isEmpty { path.removeLast() } })
@@ -986,6 +988,25 @@ private struct WatchesSheet: View {
             // whether this phone may look up flight times (at most every 10 minutes)
             .task { await viewModel.flightClient.refreshStatus() }
         }
+    }
+
+    /// The search, with what to search for first; titled "Find an aircraft"
+    /// when opened from that row (#219).
+    private func searchScreen(_ typed: String, _ day: String?, findsAircraft: Bool) -> some View {
+        FlightSearchView(viewModel: viewModel, initial: typed, initialDay: day,
+                         withoutChecking: { typed, day in path.append(.addTyped(typed, day)) },
+                         changeAndAdd: { leg, answer, role in
+                             prefill = .init(leg: leg, answer: answer, role: role)
+                             path.append(.addPrefilled)
+                         },
+                         added: took,
+                         open: { id in path = [.page(id)] },
+                         showAircraft: { item in
+                             close()
+                             // after this sheet has gone: one presentation at a time
+                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { viewModel.showFound(item) }
+                         },
+                         findsAircraft: findsAircraft)
     }
 
     /// "Add a flight": the search when flight times can be looked up, else

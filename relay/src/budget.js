@@ -90,6 +90,32 @@ export const countFetch = (env, { day, tags }) => env.DB.batch(tags.map(tag => e
   'INSERT INTO write_budget (tag, day, n) VALUES (?1, ?2, 1) ON CONFLICT(tag) DO UPDATE SET n = n + 1'
 ).bind(tag, day)));
 
+// Searches for one aircraft (GET /v1/net/find, aircraft.js; #219) that cause
+// an upstream fetch, on top of the budgets above: `key` an hour for one
+// signing key, `addr` a UTC day for one IPv4 address or IPv6 /64, and
+// `member` times both for members. Keys are free to mint, so the address's
+// day is the bound that holds. A search answered from the 20 s copy is free
+// and not counted. This bounds only fetching searches: following an aircraft
+// once found uses the shared area copies (/v1/net/aircraft), which these
+// budgets do not count. Counted in the same table with the same kind of
+// fingerprints, never what was searched. Tests lower them.
+export const FIND_BUDGET = { key: 60, addr: 300, member: 2 };
+
+// The counters for one more fetching search, to hand to countFetch, or
+// { full: 'hour' | 'day' } when one is used up. Writes nothing.
+export async function findBudgetLeft(env, request, id, member, now) {
+  const ip = clientIp(request), addr = addressKey(ip) || ip, day = budgetDay(now);
+  const times = member ? FIND_BUDGET.member : 1;
+  const rows = [[await fingerprint('find-k', id, `${day}:${Math.floor(now / 3600)}`), FIND_BUDGET.key * times, 'hour']];
+  if (addr) rows.push([await fingerprint('find-a', addr, day), FIND_BUDGET.addr * times, 'day']);
+  const { results } = await env.DB.prepare(
+    `SELECT tag, n FROM write_budget WHERE tag IN (${rows.map(() => '?').join(', ')})`
+  ).bind(...rows.map(([tag]) => tag)).all();
+  const used = new Map(results.map(r => [r.tag, r.n]));
+  const over = rows.find(([tag, most]) => (used.get(tag) || 0) + 1 > most);
+  return over ? { full: over[2] } : { day, tags: rows.map(([tag]) => tag) };
+}
+
 // Members' fetches per UTC day, a radar and its phones counted together
 // (2026-12-11: one settled key asking for new places all day could use up
 // everyone's month). A radar's ring is about 1,400 a day, and a wide view (9

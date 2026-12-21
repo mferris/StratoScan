@@ -2,10 +2,10 @@
  "v": 1,
  "madeUp": true,
  "about": [
-  "Flight lookups (docs/flight-lookups.md): cases the relay (relay/src/flights.js) and the app (FlightSearch.swift, FlightLookupClient.swift) are both held to. Every flight, airline, airport and address here is made up: XX 123 of Example Air, YY of Other Air, QQA, QQB and QQC, a00001. RDU is the fixture airport.",
+  "Flight lookups (docs/flight-lookups.md): cases the relay (relay/src/flights.js) and the app (FlightSearch.swift, FlightLookupClient.swift) are both held to. Every flight, airline, airport and address here is made up: XX 123 of Example Air, YY of Other Air, AA 1234 of Alpha Example Air (a made-up airline given the code AA, because a code of two hex letters is what #219's flight-or-address reading has to tell apart), QQA, QQB and QQC, a00001. RDU is the fixture airport.",
   "answers: the relay's 200 answers, made by trimming relay/test/fixtures/<upstream> as docs/flight-lookups.md says, at fetched = 1768023000 with ADB_FREE_PLAN 1. The relay's answer must equal expect after sorting keys; the app must decode expect. status and refusals are the other answers the app decodes; refusals give the HTTP status and Retry-After.",
   "fresh: {dep, arr, status, empty, now, expect}: seconds a copy of a find answer stays fresh, or null for final, by the freshness table (the app's: the relay keeps no copy). For an empty answer dep is 00:00 UTC of the day asked for.",
-  "queries: FlightSearch.read with this file's airlines and airports (airports: the typed word in upper case to its codes) and understood with names (code to city). expect.kind is empty, number, callsign, bare, route, from, to, airportOnly or unreadable.",
+  "queries: FlightSearch.read with this file's airlines and airports (airports: the typed word in upper case to its codes) and understood with names (code to city). expect.kind is empty, number, callsign, bare, route, from, to, airportOnly, tail, hex, either (a flight and an aircraft, both offered) or unreadable. A known airline's code and a number is a flight alone, never an address too; a tail without its dash is read only when typed in capitals.",
   "pastes: FlightSearch.fromPaste; expect null is nothing found. number is the airline's code, a space and the digits without leading zeros. A day without a year is the first such day from yesterday on.",
   "words: FlightSearch.Words.status; times: Words.time ('9:31 am'); yourTime: Words.yourTime (null when the phone's offset is the airport's at that time; the weekday when the day differs); shifts: Words.dayShift; rowDays: Words.rowDay (null today, 'Tomorrow', else 'Sat 17 Jan'), all in the end's zone, else its offset.",
   "groups: FlightSearch.group; legs, alsoLands and others are indexes into the case's legs. A leg's day is its departure's local day. legs is the chain that starts with the earliest leg leaving on the chosen day: each next leg leaves from the last one's arrival airport within 24 h of the first departure. alsoLands left on another day and lands on the chosen day. others is the rest. Duplicates (number, origin, scheduled departure) are one: the fuller is kept.",
@@ -22,6 +22,11 @@
    "iata": "YY",
    "icao": "YYY",
    "name": "Other Air"
+  },
+  {
+   "iata": "AA",
+   "icao": "AAQ",
+   "name": "Alpha Example Air"
   }
  ],
  "airports": {
@@ -1215,14 +1220,233 @@
    "expect": {
     "kind": "unreadable"
    },
-   "line": "Type a flight number, such as XX 123, or two airports, such as RDU to QQA."
+   "line": "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
   },
   {
    "typed": "hello there",
    "expect": {
     "kind": "unreadable"
    },
-   "line": "Type a flight number, such as XX 123, or two airports, such as RDU to QQA."
+   "line": "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
+  },
+  {
+   "typed": "N12345",
+   "expect": {
+    "kind": "either",
+    "flight": {
+     "kind": "number",
+     "code": "N1",
+     "number": "2345",
+     "airline": null
+    },
+    "aircraft": {
+     "kind": "tail",
+     "tail": "N12345"
+    }
+   },
+   "line": "Flight N1 2345, or aircraft N12345?"
+  },
+  {
+   "typed": "n 12345",
+   "expect": {
+    "kind": "either",
+    "flight": {
+     "kind": "number",
+     "code": "N1",
+     "number": "2345",
+     "airline": null
+    },
+    "aircraft": {
+     "kind": "tail",
+     "tail": "N12345"
+    }
+   },
+   "line": "Flight N1 2345, or aircraft N12345?"
+  },
+  {
+   "typed": "N123AB",
+   "expect": {
+    "kind": "tail",
+    "tail": "N123AB"
+   },
+   "line": "Aircraft N123AB"
+  },
+  {
+   "typed": "n123ab",
+   "expect": {
+    "kind": "tail",
+    "tail": "N123AB"
+   },
+   "line": "Aircraft N123AB"
+  },
+  {
+   "typed": "N123IO",
+   "expect": {
+    "kind": "unreadable"
+   },
+   "line": "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
+  },
+  {
+   "typed": "N012345",
+   "expect": {
+    "kind": "unreadable"
+   },
+   "line": "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
+  },
+  {
+   "typed": "G-ABCD",
+   "expect": {
+    "kind": "tail",
+    "tail": "GABCD"
+   },
+   "line": "Aircraft GABCD"
+  },
+  {
+   "typed": "g-abcd",
+   "expect": {
+    "kind": "tail",
+    "tail": "GABCD"
+   },
+   "line": "Aircraft GABCD"
+  },
+  {
+   "typed": "VH-ABC",
+   "expect": {
+    "kind": "tail",
+    "tail": "VHABC"
+   },
+   "line": "Aircraft VHABC"
+  },
+  {
+   "typed": "GABCD",
+   "expect": {
+    "kind": "tail",
+    "tail": "GABCD"
+   },
+   "line": "Aircraft GABCD"
+  },
+  {
+   "typed": "JA-123A",
+   "expect": {
+    "kind": "either",
+    "flight": {
+     "kind": "number",
+     "code": "JA",
+     "number": "123A",
+     "airline": null
+    },
+    "aircraft": {
+     "kind": "tail",
+     "tail": "JA123A"
+    }
+   },
+   "line": "Flight JA 123A, or aircraft JA123A?"
+  },
+  {
+   "typed": "123abc",
+   "expect": {
+    "kind": "hex",
+    "hex": "123abc"
+   },
+   "line": "Aircraft address 123ABC"
+  },
+  {
+   "typed": "abc123",
+   "expect": {
+    "kind": "either",
+    "flight": {
+     "kind": "callsign",
+     "callsign": "ABC123"
+    },
+    "aircraft": {
+     "kind": "hex",
+     "hex": "abc123"
+    }
+   },
+   "line": "Callsign ABC123, or aircraft address ABC123?"
+  },
+  {
+   "typed": "abcdef",
+   "expect": {
+    "kind": "unreadable"
+   },
+   "line": "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
+  },
+  {
+   "typed": "AA 1234",
+   "expect": {
+    "kind": "number",
+    "code": "AA",
+    "number": "1234",
+    "airline": "Alpha Example Air"
+   },
+   "line": "Alpha Example Air 1234"
+  },
+  {
+   "typed": "AA1234",
+   "expect": {
+    "kind": "number",
+    "code": "AA",
+    "number": "1234",
+    "airline": "Alpha Example Air"
+   },
+   "line": "Alpha Example Air 1234"
+  },
+  {
+   "typed": "aa 1234",
+   "expect": {
+    "kind": "number",
+    "code": "AA",
+    "number": "1234",
+    "airline": "Alpha Example Air"
+   },
+   "line": "Alpha Example Air 1234"
+  },
+  {
+   "typed": "AB 1234",
+   "expect": {
+    "kind": "either",
+    "flight": {
+     "kind": "number",
+     "code": "AB",
+     "number": "1234",
+     "airline": null
+    },
+    "aircraft": {
+     "kind": "hex",
+     "hex": "ab1234"
+    }
+   },
+   "line": "Flight AB 1234, or aircraft address AB1234?"
+  },
+  {
+   "typed": "VHABC",
+   "expect": {
+    "kind": "tail",
+    "tail": "VHABC"
+   },
+   "line": "Aircraft VHABC"
+  },
+  {
+   "typed": "gabcd",
+   "expect": {
+    "kind": "unreadable"
+   },
+   "line": "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
+  },
+  {
+   "typed": "Dover",
+   "expect": {
+    "kind": "unreadable"
+   },
+   "line": "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
+  },
+  {
+   "typed": "dover",
+   "expect": {
+    "kind": "unreadable"
+   },
+   "line": "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
   }
  ],
  "pastes": [

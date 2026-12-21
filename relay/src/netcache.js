@@ -89,7 +89,8 @@ export const OWNER_TTL_S = 7 * 86400;
 // routes: POST /v1/routes (routes.js, #118); a radar or phone asks at most
 // once every 5 s, so 30 leaves room for a retry or two.
 // aircraft: GET /v1/net/aircraft (aircraft.js); a wide view is at most 9 discs.
-export const LIMITS = { disc: 120, owner: 90, routes: 30, aircraft: 60 };   // per asker, per minute
+// find: GET /v1/net/find (aircraft.js, #219); one search is one ask.
+export const LIMITS = { disc: 120, owner: 90, routes: 30, aircraft: 60, find: 30 };   // per asker, per minute
 export const MEMBER_TTL_MS = 60_000;               // how long "is a member" is remembered
 // How long adsbdb is waited on (#86, 2026-10-26): less than a radar waits
 // for the relay (8 s for owners), so a slow answer still reaches the asker

@@ -105,6 +105,53 @@ struct RelayClient {
         return (http.statusCode, data, http.value(forHTTPHeaderField: "Retry-After"))
     }
 
+    /// What a search for one aircraft came to (#219).
+    enum Find {
+        /// Seen: the aircraft as the network's aircraft are read, and when
+        /// the relay's copy of it was made.
+        case found(NetworkFeed.Item, at: Date)
+        /// Not in the air, not seen right now, or not to be shown: the relay
+        /// answers all three the same way.
+        case notSeen
+        /// Nothing may be asked just now (busy, the allowance used, not set
+        /// up) or no answer came: the relay's Retry-After, if any, in seconds.
+        case unavailable(retryAfter: Double?)
+    }
+
+    /// One aircraft anywhere the network sees it, by its tail number (`reg`,
+    /// upper case, no dash) or its address (`hex`), exactly one of them
+    /// (#219). Signed as the network's aircraft are (`aircraft(around:)`), so
+    /// any signed phone may ask, paired with a radar or not. The signature
+    /// covers the path, not the query. Asked once for each search: nothing
+    /// here asks again.
+    func find(reg: String) async -> Find { await find(["reg": reg]) }
+    func find(hex: String) async -> Find { await find(["hex": hex]) }
+
+    private func find(_ by: [String: String]) async -> Find {
+        let path = "/v1/net/find"
+        guard by.count == 1, var parts = URLComponents(url: Self.baseURL, resolvingAgainstBaseURL: false) else { return .unavailable(retryAfter: nil) }
+        parts.path = path
+        parts.queryItems = by.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = parts.url,
+              let headers = try? RelayIdentity.headers(method: "GET", path: path, body: Data()) else { return .unavailable(retryAfter: nil) }
+        // the relay gives FlyItalyADSB 5 s, as for the network's aircraft
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        guard let (data, resp) = try? await URLSession.bounded.data(for: req),
+              let http = resp as? HTTPURLResponse else { return .unavailable(retryAfter: nil) }
+        switch http.statusCode {
+        case 200:
+            guard let f = NetworkFeed.found(data) else { return .notSeen }
+            return .found(f.item, at: f.at)
+        case 400:
+            // not a tail number or an address the relay can read: nothing seen
+            return .notSeen
+        default:
+            return .unavailable(retryAfter: NetworkFeed.retryAfterSeconds(http.value(forHTTPHeaderField: "Retry-After")))
+        }
+    }
+
     /// Routes for up to 100 callsigns (#118): the relay looks them up in
     /// Virtual Radar Server's standing data, which only the relay fetches.
     /// Callsigns only, never a position. Any signed phone may ask, paired
