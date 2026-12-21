@@ -43,6 +43,10 @@ KNOWN = {
     "tiles.openfreemap.org", "api.open-meteo.com",
     "mapservices.weather.noaa.gov", "mesonet.agron.iastate.edu",
     "fonts.googleapis.com", "api.planespotters.net",
+    # the type photos' table (#216): the pictures on Commons' image server, and
+    # each one's file page and licence, linked from its credit
+    "thumb.wikimedia.org", "commons.wikimedia.org",
+    "creativecommons.org", "nationalarchives.gov.uk",
     # credited and linked to
     "openfreemap.org", "www.openmaptiles.org", "www.openstreetmap.org", "protomaps.com",
     "www.weather.gov",

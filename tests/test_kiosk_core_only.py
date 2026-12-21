@@ -42,7 +42,16 @@ check("setPointerCapture(" not in code, "the stage never captures the pointer (t
 # through the unit, shows a QR code of the photo's page beside the credit.
 check("https://api.planespotters.net/pub/photos/hex/" in code, "a browser asks planespotters' API directly")
 check("dp-photo-qr" in code and "SCAN FOR THE PHOTO" in code, "the kiosk shows a QR code of the photo's page")
-check("if (!ON_DEVICE) return null;" in code, "the unit's Commons lookup is the kiosk's own")
+# Type photos (#216) come from the table the page carries, by type code: the
+# kiosk and browsers at home load the picture through the unit, which fetches
+# it from Wikimedia once; only the public page, which cannot reach /photo,
+# loads it from Wikimedia itself. Nothing searches Wikipedia any more.
+check("const viaUnit = !networkPublic;" in code and "`/photo/type?code=${code}`" in code
+      and "viaUnit ? `/photo/type?code=${code}` : tp.thumb" in code,
+      "a type photo comes through the unit, except on the public page")
+check("/photo/type?q=" not in code and "wikipedia.org/w" not in code and "api/rest_v1" not in code,
+      "the page never searches Wikipedia for a type's picture")
+check("/photo/type-qr?code=" in code, "the kiosk shows a QR code of a type photo's Commons page too")
 check("Mictronics aircraft database via tar1090-db, ODC-By 1.0" in page, "the aircraft database is credited with its license")
 # The LADD and PIA flags (#151) come from somewhere else, and say so where the
 # database is credited: on the statistics screen.

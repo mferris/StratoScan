@@ -91,7 +91,9 @@ check("NOAA" in row and "quality-controlled" in row and "rain and snow only" in 
       "the setting says it is NOAA's quality-controlled radar, rain and snow only, IEM only while NOAA is down")
 check( "available: () => stormsCover(home)" in row and "unavailableNote: 'Weather radar covers the US'" in row
       and "RainViewer" not in row, "outside the US the setting is grayed and says the weather radar covers the US")
-check(not re.search(r"lightning", script.replace("delete saved.lightning", "").replace("lightning probe (removed since, #132)", "")
+# The type photos' table (#216) is aircraft names, one of them the F-35 Lightning II.
+no_art = re.sub(r"// >>> aircraft-art.*?// <<< aircraft-art", "", script, flags=re.S)
+check(not re.search(r"lightning", no_art.replace("delete saved.lightning", "").replace("lightning probe (removed since, #132)", "")
                     .replace("The lightning overlay and alert are gone (#132)", ""), re.I),
       "nothing else in the page speaks of lightning")
 low = html.lower()

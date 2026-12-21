@@ -313,7 +313,8 @@ def attacks():
                "/%" + "%02x" % ord(prefix[1]) + prefix[2:] + query,
                "/%25" + "%02x" % ord(prefix[1]) + prefix[2:] + query,
                "http://127.0.0.1" + prefix + query]
-    out["photo"] += ["/x?/photo/abcdef", "/x/?/photo/abcdef", "/photo/abcdef", "/photo/type?q=Cessna"]
+    out["photo"] += ["/x?/photo/abcdef", "/x/?/photo/abcdef", "/photo/abcdef", "/photo/type?code=C172",
+                     "/photo/type-qr?code=C172"]
     return out
 
 
@@ -458,12 +459,14 @@ check(all('"%s"' % f in ota for f in ("funnel-gateway.py", "photo-proxy.py", "tt
 # ---- the house-only backends refuse the marker themselves -----------------------------
 pp = load("pp_decode_once", D / "photo-proxy.py")
 pp.Handler._fetch = lambda self, hexcode: {"found": True, "thumb": "https://x.example/t.jpg"}
-pp.representative_photo = lambda label, *a, **k: {"found": True}
+pp.type_image = lambda code, *a, **k: (b"\xff\xd8\xff", "image/jpeg")
 srv = serve(pp.Handler)
 port = srv.server_address[1]
 check(ask(port, "/photo/a1b2c3")[0] == 200, "photo-proxy: the house still gets a photo")
+check(ask(port, "/photo/type?code=C172")[0] == 200, "photo-proxy: and a type photo")
 check(ask(port, "/photo/a1b2c3", headers={"X-FR-Public": "1"})[0] == 404
-      and ask(port, "/photo/type?q=Cessna", headers={"X-FR-Public": "1"})[0] == 404,
+      and ask(port, "/photo/type?code=C172", headers={"X-FR-Public": "1"})[0] == 404
+      and ask(port, "/photo/type-qr?code=C172", headers={"X-FR-Public": "1"})[0] == 404,
       "photo-proxy: a request marked public is refused")
 check(ask(port, "/x?/photo/abcdef")[0] == 404 and ask(port, "/photo/%2e%2e/x?/photo/abcdef")[0] == 404
       and ask(port, "/x/photo/abcdef")[0] == 404, "photo-proxy: the hex is read from the whole path, never the query")

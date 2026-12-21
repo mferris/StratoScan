@@ -9,9 +9,16 @@ import Foundation
 /// files, mirroring the web version's lookupType()).
 actor AircraftTypeClient {
     private var databaseFolder: String?
-    private var typeCodeTable: [String: String] = [:]
+    /// What the radar's types table says of each type code: its name, its
+    /// ICAO Doc 8643 description (L2J) and its wake class (L, M, H, J).
+    private struct TypeRow { let label: String?; let desc: String?; let wtc: String? }
+    private var typeCodeTable: [String: TypeRow] = [:]
     private var shardCache: [String: Task<[String: JSONValue]?, Never>] = [:]
-    private var hexTypeCache: [String: String?] = [:]
+    private var hexTypeCache: [String: TypeInfo?] = [:]
+
+    /// One aircraft's type: the label shown, and what its picture is chosen
+    /// by when there is no photo of it (#216). Any of them may be missing.
+    struct TypeInfo: Equatable { let label: String?; let code: String?; let desc: String?; let wtc: String? }
     private var warmedAt = Date.distantPast
 
     func warmUp() async {
@@ -52,8 +59,11 @@ actor AircraftTypeClient {
             let data = try await Self.get("/tar1090/\(databaseFolder)/icao_aircraft_types2.js")
             guard let dict = try JSONSerialization.jsonObject(with: data) as? [String: [Any]] else { return }
             for (code, entry) in dict {
-                if let typeLong = entry.first as? String {
-                    typeCodeTable[code] = Self.humanize(typeLong)
+                let typeLong = entry.first as? String
+                let desc = entry.count > 1 ? (entry[1] as? String).flatMap { $0.count == 3 ? $0 : nil } : nil
+                let wtc = entry.count > 2 ? (entry[2] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil
+                if typeLong != nil || desc != nil {
+                    typeCodeTable[code.uppercased()] = TypeRow(label: typeLong.map(Self.humanize), desc: desc, wtc: wtc)
                 }
             }
         } catch {
@@ -91,7 +101,9 @@ actor AircraftTypeClient {
     /// Walks the same prefix-trie structure tar1090 stores its hex database
     /// in: each shard either has the remaining hex suffix as a direct key,
     /// or a "children" list naming deeper shards to descend into.
-    func lookupType(hex: String) async -> String? {
+    func lookupType(hex: String) async -> String? { await lookupTypeInfo(hex: hex)?.label }
+
+    func lookupTypeInfo(hex: String) async -> TypeInfo? {
         if let cached = hexTypeCache[hex] { return cached }
         // Not found at launch (the radar out of reach then): looked for again
         // a minute later, not left off for the rest of the session.
@@ -119,17 +131,22 @@ actor AircraftTypeClient {
             break
         }
 
-        var label: String?
-        if case .array(let arr)? = entry, arr.count >= 4 {
-            if case .string(let typeLong) = arr[3], !typeLong.isEmpty {
-                label = Self.humanize(typeLong)
-            } else if case .string(let typeCode) = arr[1] {
-                label = typeCodeTable[typeCode.uppercased()]
+        // [registration, type code, flags, long name]: a row cut short after
+        // the code still gives the code.
+        var info: TypeInfo?
+        if case .array(let arr)? = entry, arr.count >= 2 {
+            var code: String?
+            if case .string(let c) = arr[1] { code = AircraftArt.typeCode(c) }
+            let row = code.flatMap { typeCodeTable[$0] }
+            var label = row?.label
+            if arr.count >= 4, case .string(let typeLong) = arr[3], !typeLong.isEmpty { label = Self.humanize(typeLong) }
+            if label != nil || code != nil {
+                info = TypeInfo(label: label, code: code, desc: row?.desc, wtc: row?.wtc)
             }
         }
 
-        hexTypeCache[hex] = label
-        return label
+        hexTypeCache[hex] = info
+        return info
     }
 }
 

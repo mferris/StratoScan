@@ -167,6 +167,18 @@ turn on:
   which asks planespotters.net; a browser looking at the radar's page, and the
   app, ask planespotters.net directly, so planespotters sees that browser's
   address, as with any site that shows their photos. Nothing else is sent.
+- **Type photos** (since #216). With no photo of the aircraft itself, the
+  page shows a picture of its type, chosen beforehand from Wikimedia Commons
+  and listed in the page by ICAO type code: nothing searches for one. The
+  radar's own screen and browsers at home get it through the radar, which
+  fetches each type's picture from Wikimedia once and keeps it, so Wikimedia
+  sees the radar's IP address and which types it has shown, once each (a
+  browser at home whose radar can't give it asks Wikimedia itself). The
+  public page cannot reach the radar's photo service, so a visitor's browser
+  loads the picture from Wikimedia itself, which sees that browser's address
+  and the picture asked for, as with any site that shows Commons pictures; the
+  page tells it nothing about the page that asked (no referrer). A type with
+  no picture gets a drawing made by the project, which loads nothing.
 - **The radar's own screen, looked beyond its ring.** Zoom the panel out past
   the ring, or pan it elsewhere, and the radar asks the relay for the
   network's aircraft round the middle of the view (with health reports and
@@ -226,6 +238,16 @@ round that place exactly as for anywhere else you move the map to (below).
 **Go to a place.** The search for an airport or a city runs on your phone, in a
 list that is part of the app. What you type is not kept or sent anywhere. Once
 the map is there, the app asks for the aircraft in that area, as below.
+
+**Type photos** (since #216). With no photo of the aircraft itself, the app
+shows a picture of its type from the list built into the app, loaded straight
+from Wikimedia (thumb.wikimedia.org or upload.wikimedia.org), with or without
+a radar. Wikimedia sees the phone's IP address and which type's picture was
+asked for, about once per type: the app keeps each picture in memory and in
+its URL cache, so seeing the type again asks nothing. The request carries
+the app's User-Agent (StratoScan and its project page) and nothing else: no
+key, account, location or aircraft address. A type with no picture gets a
+drawing that is part of the app, which loads nothing.
 
 **Alerts for aircraft approaching you** (off unless you turn on
 "Approaching me" in the app's alert settings, or set the nearby alerts to

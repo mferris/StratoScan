@@ -546,8 +546,9 @@ struct N { let c: Coordinate }
 enum NormalizedAircraft {
     static func normalize(_ r: RawAircraft, home: Coordinate, trustPrecomputed: Bool) -> N? { N(c: Coordinate(lat: r.lat, lon: r.lon)) }
 }
+enum AircraftArt { static func typeCode(_ s: String?) -> String? { s?.uppercased() } }
 final class PlaneState {
-    let hex: String; var coordinate: Coordinate?; var fromView = false; var reg: String?; var typeLabel: String?
+    let hex: String; var coordinate: Coordinate?; var fromView = false; var reg: String?; var typeLabel: String?; var typeCode: String?
     init(hex: String, from n: N, reportedAt: Date, every: TimeInterval) { self.hex = hex; coordinate = n.c }
     func apply(_ n: N, reportedAt: Date, every: TimeInterval) { coordinate = n.c }
 }

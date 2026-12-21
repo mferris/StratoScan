@@ -42,6 +42,11 @@ struct CreditsView: View {
             Section("Aircraft") {
                 credit("Photos from planespotters.net",
                        "Each photo is credited to its photographer where it is shown.", "https://www.planespotters.net/")
+                // When planespotters has no photo of the aircraft: a picture of
+                // its type, each under its own free licence (#216).
+                credit("Type photos from Wikimedia Commons",
+                       "Pictures of the type, not of the aircraft itself, each under its own licence; each is credited where it is shown.",
+                       "https://commons.wikimedia.org/")
                 credit("Route data: Virtual Radar Server standing data (CC0), contributed by VRS users",
                        nil, "https://github.com/vradarserver/standing-data")
                 credit("Flight times and schedules: AeroDataBox",

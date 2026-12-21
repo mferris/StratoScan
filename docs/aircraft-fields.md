@@ -28,7 +28,7 @@ DuckDuckGo for icons.
 
 | Field | Example |
 |---|---|
-| Photo | planespotters.net, with its credit; the kiosk falls back to a stock photo of the type (its own lookup), every other viewer to a "No photo available" picture |
+| Photo | planespotters.net, with its credit. With no photo of this aircraft: a picture of its type, by ICAO type code, from `shared/type-photos.json` (Wikimedia Commons, each under its own free licence), badged "Type photo" and credited "<type> · type photo, not this aircraft · Photo: <author> · <licence> · Wikimedia Commons" (a QR code of its Commons page on the kiosk). With none of its type either: a drawn outline of its kind (`shared/aircraft-outlines.json`), captioned "<type or kind> · drawing (no photo)" and named for a screen reader. The same on the radar's screen, the public page and the app (#216) |
 | Callsign | in its altitude color |
 | Operator badge | as on the tag |
 | Type · registration | `Airbus A330-200 · N851NW` (`Unknown type` when not known) |

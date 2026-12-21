@@ -11,22 +11,29 @@ Pi instead, listening on 127.0.0.1 only; lighttpd proxies /photo/<hex>
 requests to it (see 89-stratoscan-photo-proxy.conf), keeping the browser's
 fetch same-origin exactly like aircraft.json/receiver.json already are.
 
-It also answers /photo/type?q=<aircraft type> with a representative photo of
-that type from Wikipedia's lead image, credited from Wikimedia Commons (#33):
-the page used to ask Wikipedia and Commons itself, so every public visitor's
-browser called them. Now the unit does, once per type, with a descriptive
-User-Agent as Wikimedia's policy asks.
+It also serves the pictures of aircraft TYPES (#216): /photo/type?code=C172
+answers with the picture itself, for the type codes in the table the page
+carries (AIRCRAFT_ART in index.html, copied there from shared/type-photos.json
+by scripts/aircraft-art.py). Each picture was chosen once, with its Wikimedia
+Commons licence and credit, and is fetched from Wikimedia once, with a
+descriptive User-Agent as their policy asks, and then kept on disk, so a panel
+opening on the kiosk or a browser at home is never a request to Wikimedia.
+/photo/type-qr?code=C172 is a QR code of that picture's Commons page, for the
+kiosk, whose screen has no link to tap. Before #216 this searched Wikipedia
+for the type's name each time (#33), which could land on the wrong article.
 
 Attribution requirement per planespotters.net's terms of use (photographer
 credit + link back to the original photo) is enforced by the *caller*
 (index.html), not here -- this just relays photographer/link through
 unchanged so the caller has what it needs to comply.
 """
-import html.parser
+import hashlib
 import http.server
 import json
 import os
 import re
+import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -48,11 +55,9 @@ HEX_RE = re.compile(r"^/photo/([0-9a-fA-F]{6})$")
 PUBLIC_MARKER = "X-FR-Public"
 # planespotters not answering is remembered this long, not as "no photo" for
 # a day: one slow answer hid an aircraft's photo until the next day (#86,
-# 2026-10-26).
+# 2026-10-26). A type's picture that could not be fetched waits as long.
 FAILED_TTL = 60
 MAX_BODY = 1_000_000        # an answer is a few KB; never read more than this
-# The three questions behind a type's photo, in all, at most this long (#86).
-TYPE_BUDGET_S = 8
 
 cache = {}  # hex -> (timestamp, ttl, response_body_bytes)
 
@@ -64,90 +69,206 @@ cache = {}  # hex -> (timestamp, ttl, response_body_bytes)
 # the keyspace grew this dict without limit. Bounded, oldest-first.
 CACHE_MAX = 4096
 
-# Representative photos, keyed by the type's label. A type with no photo is
-# remembered for an hour, not a day, in case the miss was a hiccup.
+# Pictures of aircraft types (#216), by ICAO type code. The table is the one
+# the page carries, read from the installed page and read again whenever an
+# update replaces it, so the page and this service always agree on which
+# types have a picture and which picture it is.
 TYPE_PATH = "/photo/type"
-TYPE_MAX_LEN = 80
-TYPE_MISS_TTL = 3600
-type_cache = {}  # label -> (timestamp, ttl, body)
-WIKI_SEARCH = "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=1&format=json&srsearch="
-WIKI_SUMMARY = "https://en.wikipedia.org/api/rest_v1/page/summary/"
-COMMONS_INFO = ("https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo"
-                "&iiprop=extmetadata&format=json&titles=")
-# Only files on Commons are freely licensed; a file on English Wikipedia
-# itself may be non-free "fair use", which doesn't extend to this app.
-COMMONS_FILE_RE = re.compile(r"/wikipedia/commons/(?:thumb/)?[0-9a-f]/[0-9a-f]{2}/([^/]+)")
+TYPE_QR_PATH = "/photo/type-qr"
+CODE_RE = re.compile(r"[A-Z0-9]{2,4}")     # always fullmatch: "$" would let a newline through
+WEB_ROOT = os.environ.get("STRATOSCAN_WEB_ROOT", "/var/www/html")
+PAGE = os.path.join(WEB_ROOT, "index.html")
+ART_START = "// >>> aircraft-art"
+ART_END = "// <<< aircraft-art"
+ART_CONST = "const AIRCRAFT_ART = "
+# Only Commons' own image servers: the table is checked when it is built, and
+# this is checked again before anything is fetched.
+THUMB_RE = re.compile(r"^https://(?:thumb|upload)\.wikimedia\.org/wikipedia/commons/[^?#\s]+")
+# What a picture may be, by the type its server gives and by its first bytes:
+# never anything a browser would run, whatever the server said.
+IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+MAX_IMAGE = 1_000_000       # a 330 px thumbnail is 20 to 60 KB
+# The pictures kept on disk, in all. About 300 types at ~35 KB is ~10 MB, so
+# this is room for all of them with some to spare; past it the oldest go.
+DISK_CAP = 32 * 1024 * 1024
+# systemd's CacheDirectory= when the service has one; a unit whose service
+# file predates it (an update cannot change service files) keeps them in its
+# private /tmp instead, which is still kept between panel openings.
+CACHE_DIR = ((os.environ.get("CACHE_DIRECTORY") or "").split(":")[0]
+             or os.path.join(tempfile.gettempdir(), "stratoscan-type-photos"))
+_table = {"key": None, "types": {}}
+_table_lock = threading.Lock()
+type_failed = {}            # code -> when a fetch last failed (kept FAILED_TTL)
+type_memory = {}            # code -> (time, ttl, (bytes, type)) when the disk would not take it
+_fetch_locks = {}
+_fetch_locks_lock = threading.Lock()
 
 
-class _Text(html.parser.HTMLParser):
-    """The text of Commons' Artist field, which is HTML (often a user link)."""
-    def __init__(self):
-        super().__init__()
-        self.parts = []
-
-    def handle_data(self, data):
-        self.parts.append(data)
-
-
-def html_text(s):
-    t = _Text()
-    t.feed(s or "")
-    return " ".join("".join(t.parts).split())
-
-
-def get_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=4) as upstream:
-        return json.loads(upstream.read(MAX_BODY))
-
-
-def type_label(path):
-    """The aircraft type asked for, or None if the request isn't a fair one."""
-    parts = urllib.parse.urlsplit(path)
-    if parts.path != TYPE_PATH:
-        return None
-    q = (urllib.parse.parse_qs(parts.query).get("q") or [""])[0].strip()
-    if not q or len(q) > TYPE_MAX_LEN or not q.isprintable():
-        return None
-    return q
-
-
-def representative_photo(label, fetch=get_json):
-    """Wikipedia's lead image for the type, with its Commons credit; found
-    False if there's none, it isn't on Commons, or it has no license; None
-    if it couldn't ask, the three questions within TYPE_BUDGET_S in all."""
-    deadline = time.monotonic() + TYPE_BUDGET_S
-
-    def ask(url):
-        if time.monotonic() > deadline:
-            raise TimeoutError("out of time for this type")
-        return fetch(url)
-
+def read_table(text):
+    """{code: entry} from a page's AIRCRAFT_ART block, or {} if it has none.
+    scripts/aircraft-art.py writes one JSON value per line with a comma after
+    each, so dropping the commas that close an object makes it JSON."""
     try:
-        hits = (ask(WIKI_SEARCH + urllib.parse.quote(label)).get("query") or {}).get("search") or []
-        if not hits:
-            return {"found": False}
-        summary = ask(WIKI_SUMMARY + urllib.parse.quote(hits[0]["title"].replace(" ", "_"), safe=""))
-        thumb = (summary.get("thumbnail") or {}).get("source") or ""
-        m = COMMONS_FILE_RE.search(thumb)
-        if not thumb.startswith("https://") or not m:
-            return {"found": False}
-        file = urllib.parse.unquote(m.group(1))
-        pages = (ask(COMMONS_INFO + urllib.parse.quote("File:" + file)).get("query") or {}).get("pages") or {}
-        info = (next(iter(pages.values()), {}).get("imageinfo") or [{}])[0]
-        meta = info.get("extmetadata") or {}
-        licence = html_text((meta.get("LicenseShortName") or {}).get("value"))
-        if not licence:
-            return {"found": False}
-        return {
-            "found": True,
-            "thumb": thumb,
-            "artist": (html_text((meta.get("Artist") or {}).get("value")) or "Unknown")[:80],
-            "license": licence[:40],
-            "page": "https://commons.wikimedia.org/wiki/File:" + urllib.parse.quote(file),
-        }
-    except Exception:
-        return None  # couldn't ask: not remembered as a miss for long
+        a = text.index(ART_START)
+        b = text.index(ART_END, a)
+    except ValueError:
+        return {}
+    block = text[a:b]
+    i = block.find(ART_CONST)
+    j = block.rfind("};")
+    if i < 0 or j < i:
+        return {}
+    src = re.sub(r",(\s*\n\s*\})", r"\1", block[i + len(ART_CONST):j + 1])
+    try:
+        doc = json.loads(src)
+    except ValueError:
+        return {}
+    types = ((doc.get("typePhotos") or {}).get("types")) if isinstance(doc, dict) else None
+    if not isinstance(types, dict):
+        return {}
+    return {c: e for c, e in types.items()
+            if isinstance(c, str) and CODE_RE.fullmatch(c) and isinstance(e, dict)
+            and isinstance(e.get("thumb"), str) and THUMB_RE.fullmatch(e["thumb"])
+            and isinstance(e.get("page"), str) and e["page"].startswith("https://commons.wikimedia.org/")}
+
+
+def type_table(page=None):
+    """The table from the installed page, read again only when the page changes."""
+    path = page or PAGE
+    try:
+        st = os.stat(path)
+    except OSError:
+        return {}
+    key = (path, st.st_mtime_ns, st.st_size)
+    with _table_lock:
+        if _table["key"] != key:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    types = read_table(f.read())
+            except (OSError, ValueError):
+                types = {}
+            _table.update(key=key, types=types)
+        return _table["types"]
+
+
+def type_code(path, want=TYPE_PATH):
+    """The type code asked for at `want`, or None if the request isn't a fair one."""
+    parts = urllib.parse.urlsplit(path)
+    if parts.path != want:
+        return None
+    code = (urllib.parse.parse_qs(parts.query).get("code") or [""])[0].upper()
+    return code if CODE_RE.fullmatch(code) else None
+
+
+def image_kind(body, ctype):
+    """The picture's content type, if its server's word and its own first bytes
+    agree that it is a JPEG, PNG or WebP; None for anything else."""
+    ctype = (ctype or "").split(";")[0].strip().lower()
+    if ctype not in IMAGE_TYPES or not body:
+        return None
+    if ctype == "image/jpeg" and body[:3] == b"\xff\xd8\xff":
+        return ctype
+    if ctype == "image/png" and body[:8] == b"\x89PNG\r\n\x1a\n":
+        return ctype
+    if ctype == "image/webp" and body[:4] == b"RIFF" and body[8:12] == b"WEBP":
+        return ctype
+    return None
+
+
+def get_image(url):
+    """(bytes, content type) from Wikimedia, or an exception."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=5) as upstream:
+        body = upstream.read(MAX_IMAGE + 1)
+        return body, upstream.headers.get("Content-Type")
+
+
+def _cache_name(code, url):
+    # The picture's address is in the name: a table that changes a type's
+    # picture gets the new one, and the old file ages out.
+    return "%s-%s" % (code, hashlib.sha256(url.encode()).hexdigest()[:16])
+
+
+def _from_disk(name, cache_dir):
+    for ctype, ext in IMAGE_TYPES.items():
+        path = os.path.join(cache_dir, name + ext)
+        try:
+            with open(path, "rb") as f:
+                body = f.read(MAX_IMAGE + 1)
+        except OSError:
+            continue
+        if len(body) <= MAX_IMAGE and image_kind(body, ctype):
+            return body, ctype
+    return None
+
+
+def _to_disk(name, body, ctype, cache_dir):
+    """Keep a picture; False if the disk would not take it. Past DISK_CAP the
+    least recently written pictures go first."""
+    try:
+        os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+        path = os.path.join(cache_dir, name + IMAGE_TYPES[ctype])
+        tmp = path + ".part"
+        with open(tmp, "wb") as f:
+            f.write(body)
+        os.replace(tmp, path)
+        files = []
+        for n in os.listdir(cache_dir):
+            fp = os.path.join(cache_dir, n)
+            try:
+                st = os.stat(fp)
+            except OSError:
+                continue
+            files.append((st.st_mtime, st.st_size, fp))
+        total = sum(s for _, s, _ in files)
+        for _, size, fp in sorted(files):
+            if total <= DISK_CAP:
+                break
+            if fp == path:
+                continue
+            try:
+                os.remove(fp)
+                total -= size
+            except OSError:
+                pass
+        return True
+    except OSError:
+        return False
+
+
+def type_image(code, fetch=get_image, table=None, cache_dir=None):
+    """(bytes, content type) of the type's picture; False if the table has no
+    picture for it; None if it could not be fetched just now."""
+    entry = (type_table() if table is None else table).get(code)
+    if not entry:
+        return False
+    cache_dir = cache_dir or CACHE_DIR
+    url = entry["thumb"]
+    name = _cache_name(code, url)
+    with _fetch_locks_lock:
+        lock = _fetch_locks.setdefault(code, threading.Lock())
+    with lock:                  # two panels at once still make one fetch
+        kept = _from_disk(name, cache_dir)
+        if kept:
+            return kept
+        now = time.time()
+        mem = type_memory.get(code)
+        if mem and mem[2][2] == url:
+            return mem[2][:2]
+        if now - type_failed.get(code, 0) < FAILED_TTL:
+            return None
+        try:
+            body, ctype = fetch(url)
+        except Exception:
+            body, ctype = None, None
+        kind = image_kind(body, ctype) if body and len(body) <= MAX_IMAGE else None
+        if not kind:
+            type_failed[code] = now
+            return None
+        type_failed.pop(code, None)
+        if not _to_disk(name, body, kind, cache_dir):
+            bounded_put(type_memory, code, (now, 0, (body, kind, url)))
+        return body, kind
 
 
 def bounded_put(store, key, value):
@@ -204,9 +325,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        label = type_label(self.path)
-        if label is not None:
-            return self._type_photo(label)
+        code = type_code(self.path)
+        if code is not None:
+            return self._type_photo(code)
+        code = type_code(self.path, TYPE_QR_PATH)
+        if code is not None:
+            return self._type_qr(code)
         m = HEX_RE.search(urllib.parse.urlsplit(self.path).path)
         if not m:
             self.send_response(404)
@@ -227,33 +351,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # way to force repeated upstream fetches.
             bounded_put(cache, hexcode, (now, CACHE_TTL if result else FAILED_TTL, body))
 
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        # Its body is built from a third party's answer and served on the
-        # kiosk's own origin: never to be read as anything but JSON (#112).
+        self._send(200, "application/json", body)
+
+    def _send(self, status, ctype, body, cache="no-store"):
+        """Every answer this service gives. Its body is built from a third
+        party's answer and served on the kiosk's own origin: never to be read
+        as anything but what it says it is (#112), and never run as a page."""
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body)
 
-    def _type_photo(self, label):
-        now = time.time()
-        cached = type_cache.get(label)
-        if cached and now - cached[0] < cached[1]:
-            body = cached[2]
-        else:
-            result = representative_photo(label)
-            body = json.dumps(result or {"found": False}).encode()
-            ttl = CACHE_TTL if result and result["found"] else TYPE_MISS_TTL if result else 60
-            bounded_put(type_cache, label, (now, ttl, body))
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        # Its body is built from a third party's answer and served on the
-        # kiosk's own origin: never to be read as anything but JSON (#112).
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+    def _type_photo(self, code):
+        got = type_image(code)
+        if got is False:
+            return self._send(404, "application/json", b'{"found": false}')
+        if got is None:     # Wikimedia not answering: the page draws the outline
+            return self._send(503, "application/json", b'{"found": false}')
+        body, ctype = got
+        # A type's picture changes only with the table, so a browser may keep it a day.
+        self._send(200, ctype, body, cache="max-age=86400")
+
+    def _type_qr(self, code):
+        entry = type_table().get(code)
+        svg = qr_svg(entry["page"]) if entry else None
+        if not svg:
+            return self._send(404, "application/json", b'{"found": false}')
+        self._send(200, "image/svg+xml", svg.encode(), cache="max-age=86400")
 
     def _fetch(self, hexcode):
         """planespotters' answer for a hex, shaped for the page (shape_photo),

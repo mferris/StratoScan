@@ -11,6 +11,10 @@ struct AircraftDetailView: View {
     var findInSky: (() -> Void)? = nil
     @State private var photo: Photo?
     @State private var photoImage: UIImage?
+    /// The type photo's picture once asked for: `image` nil when it did not
+    /// come, and the outline is drawn instead (#216).
+    @State private var typeShot: TypeShot?
+    struct TypeShot { let url: String; let image: UIImage? }
     /// Where these details are shown, on the radar's screen: the side panel
     /// (true) or a sheet (false); nil elsewhere (Sky view). See
     /// RadarViewModel.detailsInPanel.
@@ -35,7 +39,7 @@ struct AircraftDetailView: View {
                 // type · registration, owner, route, then the figures. The
                 // buttons are the phone's own.
                 VStack(alignment: .leading, spacing: 16) {
-                    photoView
+                    photoView(p)
                     header(p)
                     actions(p)
                     // "This is my flight" and "Keep an eye on this" (#163,
@@ -149,38 +153,123 @@ struct AircraftDetailView: View {
         }
     }
 
-    @ViewBuilder private var photoView: some View {
-        if let photo, photo.found {
-            VStack(alignment: .leading, spacing: 4) {
-                Group {
-                    if let photoImage {
-                        Image(uiImage: photoImage).resizable().scaledToFit()
-                    } else {
-                        Color.gray.opacity(0.15).frame(height: 180)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                // planespotters.net requires the credit and a link back.
-                if let link = photo.link.flatMap(URL.init(string:)) {
-                    Link("© \(photo.photographer ?? "Unknown") · planespotters.net", destination: link)
-                        .font(.caption)
+    /// The photo of this aircraft from planespotters.net; else, when there is
+    /// none, a picture of its type from the shared table, marked as the type
+    /// and never this aircraft, with its credit; else an outline drawn for its
+    /// kind (#216). The same rules, pictures and credit as on the radar's
+    /// screen, with or without a paired radar: an aircraft from the network
+    /// has its type code and category, which is enough for both.
+    @ViewBuilder private func photoView(_ p: PlaneState?) -> some View {
+        let entry = AircraftArt.shared.typePhoto(code: p?.typeCode)
+        // asked for only once planespotters has none
+        let wanted = photo.map { !$0.found } == true ? entry : nil
+        Group {
+            if let photo, photo.found {
+                spottersPhoto(photo)
+            } else if photo != nil {
+                if let entry, !(typeShot?.url == entry.thumb && typeShot?.image == nil) {
+                    typePhotoView(entry, image: typeShot?.url == entry.thumb ? typeShot?.image : nil)
                 } else {
-                    Text("© \(photo.photographer ?? "Unknown") · planespotters.net").font(.caption)
+                    outlineView(p)
                 }
             }
-        } else if photo != nil {
-            // None to be had: the kiosk's stand-in for a viewer that isn't the
-            // kiosk itself (its stock photo by type is the unit's own lookup).
-            ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.07))
-                ForEach([90.0, 55.0, 20.0], id: \.self) { r in
-                    Circle().stroke(Palette.current.ring, lineWidth: 1).frame(width: r * 2 * 0.8, height: r * 2 * 0.8)
-                }
-                Image(systemName: "airplane").font(.system(size: 40)).foregroundColor(Palette.current.textDim)
-                VStack { Spacer(); Text("No photo available").font(.caption).foregroundColor(.secondary).padding(6) }
-            }
-            .frame(height: 180)
         }
+        .task(id: wanted?.thumb) { await loadTypePhoto(wanted) }
+    }
+
+    private func spottersPhoto(_ photo: Photo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Group {
+                if let photoImage {
+                    Image(uiImage: photoImage).resizable().scaledToFit()
+                } else {
+                    Color.gray.opacity(0.15).frame(height: 180)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Photo of this aircraft by \(photo.photographer ?? "an unknown photographer"), from planespotters.net.")
+            .accessibilityAddTraits(.isImage)
+            // planespotters.net requires the credit and a link back.
+            if let link = photo.link.flatMap(URL.init(string:)) {
+                Link("© \(photo.photographer ?? "Unknown") · planespotters.net", destination: link)
+                    .font(.caption)
+            } else {
+                Text("© \(photo.photographer ?? "Unknown") · planespotters.net").font(.caption)
+            }
+        }
+    }
+
+    /// A Wikimedia Commons picture of the type, shown whole (never cropped),
+    /// badged and credited as the type, not this aircraft. The credit links
+    /// to the file's page, which carries the full licence and author; the
+    /// licence is a second link, to the licence's own page.
+    private func typePhotoView(_ e: AircraftArt.TypePhoto, image: UIImage?) -> some View {
+        let credit = "\(e.title) · type photo, not this aircraft · Photo: \(e.artist) · Wikimedia Commons"
+        return VStack(alignment: .leading, spacing: 4) {
+            ZStack(alignment: .topLeading) {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else {
+                    Color.gray.opacity(0.15).frame(height: 180)
+                }
+                Text("Type photo")
+                    .font(.caption2.weight(.semibold)).foregroundColor(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+                    .padding(6)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Type photo of \(Self.article(e.title)) \(e.title), not this aircraft. Photo by \(e.artist), \(e.licenceWords).")
+            .accessibilityAddTraits(.isImage)
+            if let page = URL(string: e.page) {
+                Link(credit, destination: page).font(.caption)
+            } else {
+                Text(credit).font(.caption)
+            }
+            if let licence = e.licenceLink {
+                Link(e.licenceWords, destination: licence).font(.caption)
+            } else {
+                Text(e.licenceWords).font(.caption)
+            }
+        }
+    }
+
+    /// No photo of it or of its type: the outline of its kind, the
+    /// project's own drawing, on the radar's rings, said to be a drawing.
+    private func outlineView(_ p: PlaneState?) -> some View {
+        let kind = p?.kind ?? .unknown
+        let outline = AircraftArt.shared.outline(kind)
+        let kindLabel = outline?.label ?? "Aircraft of unknown kind"
+        let steps = outline.flatMap { AircraftArt.steps($0.path) }
+        let said = kindLabel.prefix(1).lowercased() + kindLabel.dropFirst()
+        return ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.07))
+            ForEach([90.0, 55.0, 20.0], id: \.self) { r in
+                Circle().stroke(Palette.current.ring, lineWidth: 1).frame(width: r * 2 * 0.8, height: r * 2 * 0.8)
+            }
+            if let steps {
+                // nonzero fill: overlapping parts of one outline go the same way round
+                OutlineShape(steps: steps).fill(Palette.current.textDim).frame(width: 104, height: 104)
+            } else {
+                Image(systemName: "airplane").font(.system(size: 40)).foregroundColor(Palette.current.textDim)
+            }
+            VStack {
+                Spacer()
+                Text("\(p?.typeLabel ?? kindLabel) · drawing (no photo)").font(.caption).foregroundColor(.secondary).padding(6)
+            }
+        }
+        .frame(height: 180)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Drawing of \(Self.article(said)) \(said). No photo of this aircraft or its type.")
+        .accessibilityAddTraits(.isImage)
+    }
+
+    /// "a" or "an", by the word's first letter, for the spoken labels.
+    static func article(_ s: String) -> String {
+        guard let c = s.first.map({ Character($0.lowercased()) }) else { return "a" }
+        return "aeiou".contains(c) ? "an" : "a"
     }
 
     /// The kiosk's figures, in its order and with its labels and formats.
@@ -259,10 +348,15 @@ struct AircraftDetailView: View {
         } else {
             guard let url = URL(string: "https://api.planespotters.net/pub/photos/hex/\(hex)") else { return }
             var req = URLRequest(url: url, timeoutInterval: 8)
-            req.setValue("StratoScan/1.0 (iOS app; +https://github.com/mferris/StratoScan)", forHTTPHeaderField: "User-Agent")
+            req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
             guard let (data, resp) = try? await URLSession.bounded.data(for: req),
                   (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let answer = try? JSONDecoder().decode(Answer.self, from: data) else { return }
+                  let answer = try? JSONDecoder().decode(Answer.self, from: data) else {
+                // No answer: the type photo or the outline, as when it has
+                // none, but not kept, so the next look asks again.
+                if !Task.isCancelled { photo = Photo(found: false, thumb: nil, thumbLarge: nil, photographer: nil, link: nil) }
+                return
+            }
             let p = answer.photos?.first
             let got = Photo(found: p != nil, thumb: p?.thumbnail?.src, thumbLarge: p?.thumbnail_large?.src,
                             photographer: p?.photographer, link: p?.link)
@@ -281,6 +375,27 @@ struct AircraftDetailView: View {
             photo = Photo(found: false, thumb: nil, thumbLarge: nil, photographer: nil, link: nil)
         }
     }
+    /// A type photo's picture, from Wikimedia's servers with the descriptive
+    /// User-Agent their policy asks for: kept in memory while the app runs,
+    /// and in the shared URL cache, so each picture is fetched about once
+    /// (Commons allows hotlinking, not repeated fetching).
+    private static var typeImages: [String: UIImage] = [:]
+    private static let userAgent = "StratoScan/1.0 (iOS app; +https://github.com/mferris/StratoScan)"
+    private func loadTypePhoto(_ e: AircraftArt.TypePhoto?) async {
+        guard let e, let url = URL(string: e.thumb), typeShot?.url != e.thumb else { return }
+        if let img = Self.typeImages[e.thumb] { typeShot = TypeShot(url: e.thumb, image: img); return }
+        var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 10)
+        req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        if let (data, resp) = try? await URLSession.bounded.data(for: req),
+           (resp as? HTTPURLResponse)?.statusCode == 200, let img = UIImage(data: data) {
+            if Self.typeImages.count >= 64 { Self.typeImages.removeAll() }
+            Self.typeImages[e.thumb] = img
+            typeShot = TypeShot(url: e.thumb, image: img)
+        } else if !Task.isCancelled {
+            typeShot = TypeShot(url: e.thumb, image: nil)
+        }
+    }
+
     private struct Answer: Decodable {
         struct Src: Decodable { let src: String? }
         struct Item: Decodable { let thumbnail: Src?; let thumbnail_large: Src?; let link: String?; let photographer: String? }
@@ -313,4 +428,33 @@ final class NotablePeople {
               let doc = try? JSONDecoder().decode(Doc.self, from: data) else { return }
         names = (doc.names ?? [:]).reduce(into: [:]) { $0[$1.key.lowercased()] = $1.value }
     }
+}
+
+/// An outline from the shared table drawn as a shape, its 64 x 64 box fitted
+/// to the space given and centred.
+struct OutlineShape: Shape {
+    let steps: [AircraftArt.Step]
+
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 64
+        let ox = rect.midX - 32 * k, oy = rect.midY - 32 * k
+        func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: ox + x * k, y: oy + y * k) }
+        var path = Path()
+        for s in steps {
+            switch s {
+            case .move(let x, let y): path.move(to: pt(x, y))
+            case .line(let x, let y): path.addLine(to: pt(x, y))
+            case .quad(let cx, let cy, let x, let y): path.addQuadCurve(to: pt(x, y), control: pt(cx, cy))
+            case .curve(let ax, let ay, let bx, let by, let x, let y):
+                path.addCurve(to: pt(x, y), control1: pt(ax, ay), control2: pt(bx, by))
+            case .close: path.closeSubpath()
+            }
+        }
+        return path
+    }
+}
+
+extension AircraftArt {
+    /// The copy built into the app, read once.
+    static let shared: AircraftArt = NSDataAsset(name: "AircraftArt").flatMap { parse($0.data) } ?? .empty
 }

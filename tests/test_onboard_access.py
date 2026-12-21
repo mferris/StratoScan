@@ -474,9 +474,18 @@ check(not re.search(r"^\s*(import|from)\s+(urllib\.request|http\.client|socket|r
       and "urlopen" not in wake and "HTTPConnection" not in wake and "create_connection" not in wake,
       "wake-listener, which the LAN reaches and which runs as the kiosk user, has no HTTP client to pass a request on")
 pp = (DEPLOY / "photo-proxy.py").read_text()
-ctypes = re.findall(r'send_header\("Content-Type", "([^"]+)"\)', pp)
-check(ctypes and set(ctypes) == {"application/json"} and pp.count('"X-Content-Type-Options", "nosniff"') == len(ctypes),
-      "the photo proxy, which passes a third party's answer onto the kiosk's origin, sends it as JSON with nosniff, never as a page")
+# Every answer goes through one _send, which always adds nosniff and a policy
+# that runs nothing. What it sends is JSON, the QR code the service drew
+# itself, or a type's picture (#216) whose type and first bytes both say it is
+# a JPEG, PNG or WebP (image_kind): never a page.
+send = pp.split("    def _send(", 1)[1].split("\n    def ", 1)[0] if "    def _send(" in pp else ""
+sent = re.findall(r'self\._send\(\d+, "([^"]+)"', pp)
+check(pp.count('send_header("Content-Type"') == 1 and 'self.send_header("Content-Type", ctype)' in send
+      and '"X-Content-Type-Options", "nosniff"' in send and "sandbox" in send
+      and set(sent) == {"application/json", "image/svg+xml"}
+      and re.search(r'IMAGE_TYPES = \{"image/jpeg": "\.jpg", "image/png": "\.png", "image/webp": "\.webp"\}', pp)
+      and "self._send(200, ctype, body" in pp and "image_kind(" in pp,
+      "the photo proxy, which passes a third party's answer onto the kiosk's origin, sends JSON or a checked image, always with nosniff, never as a page")
 check("connect-src 'self'" in ss.SECURITY_HEADERS.get("Content-Security-Policy", ""),
       "the setup page, also served on the kiosk's origin, may fetch only from its own origin, never :8090")
 

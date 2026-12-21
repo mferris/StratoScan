@@ -1,5 +1,5 @@
 [Unit]
-Description=StratoScan aircraft photo proxy (planespotters.net)
+Description=StratoScan aircraft photo proxy (planespotters.net, and type pictures from Wikimedia Commons)
 After=network-online.target
 
 [Service]
@@ -9,6 +9,9 @@ RestartSec=5
 # 127.0.0.1-only listener; no elevated privileges needed
 DynamicUser=yes
 NoNewPrivileges=yes
+# The type pictures, fetched once each and kept here (#216), at most 32 MB:
+# /var/cache/stratoscan-photo-proxy, the service's own.
+CacheDirectory=stratoscan-photo-proxy
 
 [Install]
 WantedBy=default.target
