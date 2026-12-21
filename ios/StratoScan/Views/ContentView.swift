@@ -126,12 +126,9 @@ struct ContentView: View {
                 .padding(.top, 8)
                 .clearOfScreenCorners()
 
-                if inWallMode && nightNow {
-                    // After dark the wall radar dims, as the kiosk does (its
-                    // --night-dim, 55%): an overlay, not the iPad's brightness,
-                    // which would stay changed after leaving the app.
-                    Color.black.opacity(0.55).ignoresSafeArea().allowsHitTesting(false)
-                }
+                // No night dimming of our own, in wall mode or out of it (#214):
+                // the iPhone's or iPad's own Auto-Brightness, Dark Mode and
+                // Night Shift decide, as for any other app.
                 if inWallMode {
                     // Wall mode: one quiet way out, top right. It says what
                     // it is when wall mode starts, when the app opens in it,
@@ -387,12 +384,6 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { withAnimation { wallHintShown = false } }
         }
-        .task(id: wallMode) {
-            while inWallMode && !Task.isCancelled {
-                checkNight()
-                try? await Task.sleep(for: .seconds(60))
-            }
-        }
         .sheet(item: Binding(
             // the iPad shows details in its side panel instead
             // (and not under Sky view: folding there waits till it closes)
@@ -629,14 +620,6 @@ struct ContentView: View {
         .background(pal.bg.opacity(0.9), in: Capsule())
         .overlay(Capsule().stroke(pal.mid.opacity(0.5), lineWidth: 1))
         .padding(.horizontal, 16).padding(.bottom, 8)
-    }
-
-    /// Between sunset and sunrise at the radar (Sun), checked once a minute
-    /// while in wall mode.
-    @State private var nightNow = false
-    private func checkNight() {
-        guard let h = viewModel.home else { nightNow = false; return }
-        nightNow = Sun.isNight(lat: h.lat, lon: h.lon)
     }
 
     /// From an aircraft's details to Sky view, looking for it.

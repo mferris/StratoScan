@@ -233,8 +233,8 @@ scanning a QR code on its screen:
   encrypted to your own radar
 - **Weather and themes** — NOAA's rain and snow radar on the map in the US, and the
   radar's four color themes (Daylight by default)
-- **iPad** — a big radar with details alongside, and a wall mode that dims
-  at night
+- **iPad** — a big radar with details alongside, and a wall mode that
+  keeps the screen on, at the iPad's own brightness
 - **No radar yet?** — see live aircraft around you from the public
   network, on the map and in Sky view, or play the demo; the app
   says what a radar adds (its own antenna, alerts, the logbook, widgets)

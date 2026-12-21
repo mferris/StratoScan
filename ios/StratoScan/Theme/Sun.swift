@@ -1,7 +1,8 @@
 import Foundation
 
-/// Where the sun is, for wall mode's night dimming (#39): the kiosk dims
-/// between sunset and sunrise at the radar, and so does an iPad on the wall.
+/// Where the sun is. Written for wall mode's night dimming (#39), which the
+/// app no longer does (#214: the device's own brightness rules decide); kept
+/// for anything that needs sunset at the radar.
 enum Sun {
     /// The sun's elevation above the horizon, in degrees, at a place and time
     /// (the low-precision formula from the Astronomical Almanac; well within
