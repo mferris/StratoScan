@@ -737,6 +737,24 @@ final class RadarViewModel: ObservableObject {
     /// not published: the canvas reads it every frame. Written by the
     /// watches' tracker.
     var watchMarks: [WatchMark] = []
+    /// What the color key names that only RadarView knows is on the screen
+    /// (#222): a watched one's ring, an estimate, a watched flight's path, an
+    /// airline badge. Published, so the key changes with the map, but only
+    /// when it changes, and after the frame that found it (never from
+    /// inside a view update).
+    struct KeyMarks: Equatable {
+        var watched = false
+        var estimate = false
+        var path = false
+        var badge = false
+    }
+    @Published private(set) var keyMarks = KeyMarks()
+    func mapDrew(_ marks: KeyMarks) {
+        guard marks != keyMarks else { return }
+        DispatchQueue.main.async { [weak self] in
+            if let self, self.keyMarks != marks { self.keyMarks = marks }
+        }
+    }
     /// Called at the end of every poll, for the watches' tracker.
     var onTick: (() -> Void)?
 

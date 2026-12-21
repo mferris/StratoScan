@@ -37,6 +37,10 @@
     --warn: #ffb020;
     --ghost: #86c5ff;
     --airport-highlight: #39ff6a;
+    /* The followed aircraft's ring and tag outline: no altitude's color, as
+       the app's Palette.follow (one per theme, held together by
+       tests/test_page_colour_key.py). */
+    --follow: #ff4fd8;
     --panel-bg: rgba(5, 8, 10, 0.78);
     --panel-bg-strong: rgba(8, 12, 14, 0.96);
     --panel-border: rgba(255, 255, 255, 0.1);
@@ -71,6 +75,7 @@
     --warn: #8a5a00;
     --ghost: #1d4e6b;
     --airport-highlight: #0f9d4a;
+    --follow: #d4127a;
     --panel-bg: rgba(255, 255, 255, 0.82);
     --panel-bg-strong: rgba(255, 255, 255, 0.95);
     --panel-border: rgba(16, 24, 26, 0.14);
@@ -113,6 +118,7 @@
     --warn: #e69f00;
     --ghost: #ffffff;
     --airport-highlight: #00e5ff;
+    --follow: #f0e442;   /* Okabe-Ito yellow, as the app's */
     --panel-bg: rgba(0, 0, 0, 0.92);
     --panel-bg-strong: rgba(0, 0, 0, 0.97);
     --panel-border: rgba(255, 255, 255, 0.35);
@@ -191,6 +197,7 @@
     --warn: #ffcc00;
     --ghost: #3a5f3a;
     --airport-highlight: #aaff00;
+    --follow: #ffffff;   /* the one thing not green */
     --panel-bg: rgba(0, 12, 0, 0.80);
     --panel-bg-strong: rgba(0, 8, 0, 0.96);
     --panel-border: rgba(57, 255, 20, 0.28);
@@ -404,8 +411,8 @@
 
   /* The followed aircraft's tag: bright, on top, beside its blip. */
   .tag.followed {
-    border: 1px solid var(--text);
-    box-shadow: 0 0 14px 2px color-mix(in srgb, var(--mid) 60%, transparent);
+    border: 1px solid var(--follow);
+    box-shadow: 0 0 14px 2px color-mix(in srgb, var(--follow) 60%, transparent);
     z-index: 3;
   }
   .tag.followed .cs { color: var(--text); }
@@ -814,6 +821,120 @@
   #lockBtn .closed, #lockBtn.on .open { display: none; }
   #lockBtn.on .closed { display: block; }
   #zoomInBtn:active, #zoomOutBtn:active, #homeBtn:active, #lockBtn:active { color: var(--text); }
+  /* The map key (#222): what the colors and marks on the map mean. Inside
+     the circle at the lower-left diagonal, the one stretch of the dial no
+     control or text uses: the gear and zoom sit at mid-height on the left,
+     home and the lock beside them, the credits, pill and status at the
+     bottom middle. Its left edge is placed from the controls' own pixel
+     sizes (home and the lock end 114px past 5%), so it never covers them
+     on a small stage, and it is sized by the stage (the stage is 100vmin,
+     up to 1080px). Anchored by its bottom: the button is first in the
+     markup (read first), the open card is drawn above it (column-reverse)
+     and grows up and to the right, toward the middle. Folded by default to
+     a small chip; a tap (the panel is touch-only) or a click opens and
+     folds it, and the page remembers which. The rows are drawn by
+     renderMapKey from the same bands altColor uses. Tags keep off it
+     (tagClearOf in drawPlanes). */
+  #mapKey {
+    position: absolute;
+    left: max(18%, calc(5% + 124px));
+    bottom: 18%;
+    z-index: 5;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 6px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text);
+    /* only the chip and the open card take a tap: one in the box's empty
+       space beside them reaches the aircraft there */
+    pointer-events: none;
+  }
+  #mapKeyBtn, #mapKeyCard { pointer-events: auto; }
+  #mapKeyBtn {
+    -webkit-appearance: none;
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 48px;                  /* a finger's place, as zoom and home are */
+    padding: 0 12px;
+    border-radius: 999px;
+    /* slim to the eye inside its 48px: the pill is drawn inset (::before) */
+    background: transparent;
+    border: none;
+    isolation: isolate;
+    font: inherit;
+    font-size: 0.6rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text);
+    cursor: pointer;
+    position: relative;
+  }
+  #mapKeyBtn::before {
+    content: '';
+    position: absolute;
+    inset: 7px 0;
+    border-radius: 999px;
+    background: var(--panel-bg-strong);
+    border: 1px solid color-mix(in srgb, var(--mid) 40%, transparent);
+    z-index: -1;
+  }
+  #mapKeyBtn[aria-expanded="true"]::before { border-color: var(--mid); }
+  #mapKeyBtn:focus:not(:focus-visible) { outline: none; }   /* a finger on the panel leaves no ring */
+  #mapKeyBtn .mk-dots { display: flex; gap: 3px; }
+  #mapKeyBtn .mk-dots span { width: 8px; height: 8px; border-radius: 50%;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 40%, transparent); }
+  #mapKeyCard {
+    padding: 9px 12px;
+    max-width: min(250px, 28vmin);       /* its right edge stays left of the middle on a stage of 760px and up */
+    box-sizing: border-box;
+    background: var(--panel-bg-strong);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    font-size: clamp(0.5rem, 1.25vmin, 0.66rem);
+    line-height: 1.35;
+    color: var(--text);
+    cursor: pointer;
+  }
+  #mapKeyCard[hidden] { display: none; }
+  /* Open, but folded back to the chip while there is no room for the card
+     beside the followed aircraft (mapKeyCardRaise): it keeps its size, so
+     it comes back by itself once there is room, and looks folded. */
+  #mapKey.squeezed #mapKeyCard { visibility: hidden; pointer-events: none; }
+  #mapKey.squeezed #mapKeyBtn::before { border-color: color-mix(in srgb, var(--mid) 40%, transparent); }
+  #mapKeyCard .mk-head { margin: 0 0 4px; font: inherit; font-weight: 600; letter-spacing: 0.1em;
+    text-transform: uppercase; font-size: 0.88em; }
+  #mapKeyCard .mk-note { margin: 4px 0 0; }
+  #mapKeyList { list-style: none; margin: 0; padding: 0; }
+  #mapKeyList li { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  #mapKeyList .mk-sw { flex: none; width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box; }
+  /* every dot ringed in the text color, so a dim one (an unknown altitude,
+     the Retro Radar's ground) still shows on the card */
+  #mapKeyList .mk-sw.dot { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 45%, transparent); }
+  #mapKeyList .mk-sw.ring { border: 2.5px solid; }
+  #mapKeyList .mk-sw.dashed { border: 2.5px dashed; }
+  #mapKeyList .mk-sw.badge { width: 18px; height: 10px; border-radius: 2px; }
+  #mapKeyList .mk-sw:not(.badge) { margin: 0 3px; }   /* the words line up after the wider badge */
+  /* The Retro Radar's network green is meant to be dim on the map; on the
+     card's swatch it is lightened, the map keeps its own. */
+  html[data-theme="radar"] #mapKeyList .mk-sw.dashed { border-color: color-mix(in srgb, var(--ghost), var(--text) 55%) !important; }
+  /* A stage under 760px (the 480px panel, a phone): above the chip the open
+     card would reach the middle of the radar, so it opens beside the chip,
+     to its right, below the middle, and says less. */
+  @media (max-width: 760px), (max-height: 760px) {
+    #mapKey.open { flex-direction: row; align-items: flex-end; }
+    #mapKeyCard { padding: 6px 9px; line-height: 1.25; }
+    #mapKeyList li { gap: 6px; margin: 2px 0; }
+    #mapKeyCard .mk-note { display: none; }
+  }
+  /* Out of the way, not lifted over them: Settings (and 'What was that?' in
+     it), an aircraft's details, the empty-sky clock, setup, the keyboard and
+     night dimming. */
+  .stage:has(> #settingsPanel.show, > #detailPanel.show, > #emptySky.show, > #nightDim.on, > #onboard.show, > #obWifi.show, > #kbd.show) > #mapKey {
+    display: none;
+  }
   /* Follow this aircraft: the view stays centered on it, zoomed, until home. */
   #detailPanel .dp-follow {
     position: absolute;
@@ -1537,6 +1658,7 @@
   <div id="zoomOutBtn" title="Zoom out" aria-label="Zoom out">−</div>
   <div id="homeBtn" title="Back to the radar" aria-label="Back to the radar">⌂</div>
   <div id="lockBtn" title="Keep this view" aria-label="Keep this view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="closed" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="open" d="M8 11V7a4 4 0 0 1 8 0v1"/></svg></div>
+  <div id="mapKey"><button type="button" id="mapKeyBtn" aria-label="Color key" aria-expanded="false" aria-controls="mapKeyCard"><span class="mk-dots" aria-hidden="true"></span>Key</button><div id="mapKeyCard" role="region" aria-labelledby="mapKeyHead" hidden><h2 class="mk-head" id="mapKeyHead">What the colors and marks mean</h2><ul id="mapKeyList"></ul><p class="mk-note">Bigger marks fly higher; the shape shows the kind of aircraft.</p></div></div>
   <div id="settingsBackdrop"></div>
   <div id="settingsPanel"></div>
   <div id="splash" aria-hidden="true"><!--brand:logo--><svg class="ss-logo" viewBox="0 0 473 100" role="img" aria-label="StratoScan"><rect width="100" height="100" rx="22" fill="#0a1a3a"/><g transform="translate(10 10) scale(0.8)"><circle cx="50" cy="50" r="36" fill="none" stroke="#274a86" stroke-width="4"/><path d="M50 50 L50 14 A36 36 0 0 1 81.2 32 Z" fill="#5ee7ff" opacity="0.32"/><line x1="50" y1="50" x2="81.2" y2="32" stroke="#5ee7ff" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="50" r="3.4" fill="#5ee7ff"/><circle cx="27" cy="67" r="3.4" fill="#3ddc97"/><circle cx="35" cy="53" r="4.2" fill="#5ee7ff"/><circle cx="46" cy="36" r="5" fill="#ffffff"/></g><g transform="translate(116 71)"><path class="ss-strato" d="M3.3 -6.18V-11.459999999999999H10.139999999999999V-8.28L12.42 -6.0H25.5L27.9 -8.4V-16.14L25.56 -18.48H9.6L3.42 -24.599999999999998V-35.82L9.6 -42.0H28.08L34.26 -35.82V-30.48H27.419999999999998V-33.72L25.08 -36.0H12.6L10.26 -33.72V-26.759999999999998L12.6 -24.48H28.56L34.74 -18.3V-6.3L28.439999999999998 0.0H9.48ZM44.34 -5.9399999999999995V-24.119999999999997H38.940000000000005V-29.88H44.46V-39.6H51.120000000000005V-29.88H60.3V-24.119999999999997H51.120000000000005V-8.1L53.46 -5.76H60.3V0.0H50.28ZM66.0 -29.88H72.3V-24.779999999999998L77.28 -29.88H85.56V-24.06H78.78L72.78 -17.939999999999998V0.0H66.0ZM89.16 -5.34V-12.42L94.5 -17.7H109.91999999999999V-22.14L107.69999999999999 -24.36H98.28L96.06 -22.14V-20.22H89.39999999999999V-23.7L95.52 -29.88H110.46L116.58 -23.7V0.0H110.39999999999999V-4.62L105.6 0.0H94.5ZM104.94 -5.34 109.91999999999999 -10.139999999999999V-12.66H97.74L95.82 -10.799999999999999V-7.14L97.61999999999999 -5.34ZM126.77999999999999 -5.9399999999999995V-24.119999999999997H121.38V-29.88H126.89999999999999V-39.6H133.56V-29.88H142.73999999999998V-24.119999999999997H133.56V-8.1L135.89999999999998 -5.76H142.73999999999998V0.0H132.72ZM147.84 -6.0V-23.88L153.78 -29.88H170.34L176.33999999999997 -23.88V-6.0L170.34 0.0H153.78ZM167.16 -5.7 169.56 -8.1V-21.779999999999998L167.16 -24.18H157.01999999999998L154.62 -21.779999999999998V-8.1L157.01999999999998 -5.7Z"/><path class="ss-scan" d="M182.94 -6.18V-11.459999999999999H189.77999999999997V-8.28L192.05999999999997 -6.0H205.14L207.54 -8.4V-16.14L205.2 -18.48H189.23999999999998L183.05999999999997 -24.599999999999998V-35.82L189.23999999999998 -42.0H207.71999999999997L213.89999999999998 -35.82V-30.48H207.05999999999997V-33.72L204.71999999999997 -36.0H192.23999999999998L189.89999999999998 -33.72V-26.759999999999998L192.23999999999998 -24.48H208.2L214.38 -18.3V-6.3L208.07999999999998 0.0H189.11999999999998ZM220.68 -5.9399999999999995V-23.939999999999998L226.56 -29.88H242.34L248.28 -23.88V-18.96H241.5V-21.72L239.1 -24.06H229.85999999999999L227.46 -21.72V-8.16L229.85999999999999 -5.819999999999999H239.1L241.5 -8.16V-10.92H248.28V-6.0L242.34 0.0H226.56ZM253.38 -5.34V-12.42L258.71999999999997 -17.7H274.14V-22.14L271.92 -24.36H262.5L260.28 -22.14V-20.22H253.62V-23.7L259.74 -29.88H274.68L280.8 -23.7V0.0H274.62V-4.62L269.82 0.0H258.71999999999997ZM269.15999999999997 -5.34 274.14 -10.139999999999999V-12.66H261.96L260.04 -10.799999999999999V-7.14L261.84 -5.34ZM288.29999999999995 -29.88H294.59999999999997V-24.419999999999998L300.06 -29.88H309.53999999999996L315.84 -23.58V0.0H309.06V-21.72L306.71999999999997 -24.06H301.32L295.08 -17.759999999999998V0.0H288.29999999999995Z"/><path class="ss-strato" d="M326.2923782234957 -38.230830945558736H321.96V-42.0H335.08710601719196V-38.230830945558736H330.7114040114613V-26.880000000000003H326.2923782234957ZM336.6900859598854 -42.0H341.02246418338103L344.87828080229224 -34.375014326647566H344.9216045845272L348.82074498567334 -42.0H353.153123209169V-26.880000000000003H348.90739255014324V-35.11151862464183H348.82074498567334L345.78808022922635 -29.436103151862465H344.0118051575931L341.02246418338103 -35.11151862464183H340.93581661891113V-26.880000000000003H336.6900859598854Z"/></g></svg><!--/brand:logo--></div>
@@ -1965,6 +2087,13 @@ function airlineFor(cs, hasCallsign, hex) {
   };
 }
 
+// A real airline's badge, not the private-aircraft, identifying or military
+// label (those carry no airline code): what the map key's badge row counts
+// (#222).
+function hasAirlineBadge(p) {
+  return !!p.airlineIcao && p.airlineLabel !== PRIVATE_LABEL && p.airlineLabel !== ACQUIRING_LABEL;
+}
+
 // ---- State -----------------------------------------------------
 let home = null;                 // { lat, lon } of the receiver
 // Where the radar is, as a third party is told it (2026-10-26): `home` rounded
@@ -2257,18 +2386,37 @@ function refreshCanvasColors() {
   COLORS.compass = read('--compass');
   COLORS.airportHighlight = read('--airport-highlight');
   COLORS.ghost = read('--ghost');
+  COLORS.follow = read('--follow');
   COLORS.text = read('--text');
   COLORS.bg = read('--bg');
 }
 refreshCanvasColors();
 
-function altColor(alt) {
-  if (alt === 'ground') return COLORS.taxi;   // confirmed on the ground
-  if (alt === null) return COLORS.ground;     // unknown altitude, not the same thing
-  if (alt < 10000) return COLORS.low;
-  if (alt < 25000) return COLORS.mid;
-  return COLORS.high;
+// The altitude bands, in one place: altColor colors the map with them and
+// the map key (#222) lists them, so the two cannot drift apart. The app
+// (Palette.swift) changes color at the same heights, in the same colors
+// (tests/test_page_colour_key.py holds them together), except that it has
+// no color of its own for an aircraft on the ground: there it is gray, like
+// an unknown altitude. `color` names the COLORS entry.
+const ALT_LOW_TOP_FT = 10000;
+const ALT_MID_TOP_FT = 25000;
+function feetText(ft) { return ft.toLocaleString('en-US'); }
+const ALT_BANDS = [
+  { color: 'taxi', label: 'Ground' },                     // confirmed on the ground
+  { color: 'low', label: `Under ${feetText(ALT_LOW_TOP_FT)} ft`, below: ALT_LOW_TOP_FT },
+  { color: 'mid', label: `${feetText(ALT_LOW_TOP_FT)}–${feetText(ALT_MID_TOP_FT)} ft`, below: ALT_MID_TOP_FT },
+  { color: 'high', label: `${feetText(ALT_MID_TOP_FT)} ft and up`, below: Infinity },
+];
+const ALT_UNKNOWN = { color: 'ground', label: 'Altitude unknown' };   // not the same thing as on the ground
+
+function altBand(alt) {
+  if (alt === 'ground') return ALT_BANDS[0];
+  if (alt === null) return ALT_UNKNOWN;
+  // A loop rather than find(): this runs for every aircraft on every frame.
+  for (let i = 1; i < ALT_BANDS.length; i++) if (alt < ALT_BANDS[i].below) return ALT_BANDS[i];
+  return ALT_BANDS[ALT_BANDS.length - 1];
 }
+function altColor(alt) { return COLORS[altBand(alt).color]; }
 
 // Blip size as a second altitude cue, alongside altColor's hue: small and
 // tight near the ground, larger at cruise. Deliberately not a perspective
@@ -7115,6 +7263,115 @@ function placeLeader(p, lx, ly) {
   setStyle(line, line, 'opacity', String(LEADER_BASE_OPACITY * p.opacity), false); // CSS base opacity, scaled by coast fade
 }
 
+// Whether a tag with an airline badge was shown in the last frame, for the
+// map key's badge row (#222).
+let mapKeyBadges = false;
+// A badge's color in the key: a sample, as each airline's is its own.
+const MAP_KEY_BADGE_SAMPLE = '#1f5fbf';
+const mapKeyBtnBoxEl = document.getElementById('mapKeyBtn');
+const mapKeyCardBoxEl = document.getElementById('mapKeyCard');
+// How far the open card is raised off the followed tag now (mapKeyCardRaise).
+let mapKeyCardRaised = 0;
+// The open card's width cap beside the followed aircraft now, in px
+// (mapKeyCardFitWidth), or null for none: its stylesheet width alone.
+let mapKeyCardFit = null;
+// The narrowest the card is made to fit beside the followed aircraft: any
+// narrower and its rows wrap too much to read, so it is raised or folds.
+const MAP_KEY_CARD_MIN_W = 170;
+// The stylesheet's cap (min(250px, 28vmin)), as written there (it follows
+// the stage's size), so a fitted card is never wider than it would be anyway.
+const MAP_KEY_CARD_CSS_MAX = (() => {
+  try {
+    for (const sheet of document.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        if (rule.selectorText === '#mapKeyCard' && rule.style.maxWidth) return rule.style.maxWidth;
+      }
+    }
+  } catch (e) { /* a sheet that cannot be read: the px cap alone */ }
+  return '';
+})();
+
+// A tag's top left moved off the map key (#222), as the app's tags keep
+// out of its key: `boxes` are the key's parts that show (the chip, and the
+// card while open), {x, y, w, h} in stage pixels. Up above them or out to
+// their right, whichever is the shorter move that stays on the stage, clear
+// of every part, of the tags `placed` already this frame and inside the
+// `dial` ({cx, cy, r}: every corner within it); down or left only when
+// neither will do (left of the key are the zoom and home buttons, below it
+// the dial's edge). A part of no size (the key hidden) is no obstacle. With
+// no clear place the tag stays at its own spot, rather than land in another
+// cluster of tags or off the dial.
+function tagClearOf(lx, ly, w, h, boxes, margin, stageW, stageH, placed, dial) {
+  const solid = b => b && b.w > 0 && b.h > 0;
+  const parts = (boxes || []).filter(solid)
+    .map(b => ({ l: b.x - margin, t: b.y - margin, r: b.x + b.w + margin, b: b.y + b.h + margin }));
+  const tags = (placed || []).filter(solid).map(b => ({ l: b.x, t: b.y, r: b.x + b.w, b: b.y + b.h }));
+  const hitsAny = (list, x, y) => list.some(q => x < q.r && x + w > q.l && y < q.b && y + h > q.t);
+  if (!hitsAny(parts, lx, ly)) return { x: lx, y: ly };
+  const inDial = (x, y) => !dial || [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]
+    .every(([px, py]) => Math.hypot(px - dial.cx, py - dial.cy) <= dial.r);
+  const clamp = (x, y) => ({ x: Math.max(2, Math.min(stageW - w - 2, x)), y: Math.max(2, Math.min(stageH - h - 2, y)) });
+  const tries = [];
+  for (const q of parts) {
+    tries.push({ x: lx, y: q.t - h, cost: ly + h - q.t });            // up
+    tries.push({ x: q.r, y: ly, cost: q.r - lx });                    // right
+    tries.push({ x: lx, y: q.b, cost: 1e4 + q.b - ly });              // down
+    tries.push({ x: q.l - w, y: ly, cost: 1e4 + lx + w - q.l });      // left
+  }
+  tries.sort((a, b) => a.cost - b.cost);
+  for (const t of tries) {
+    const c = clamp(t.x, t.y);
+    if (!hitsAny(parts, c.x, c.y) && !hitsAny(tags, c.x, c.y) && inDial(c.x, c.y)) return c;
+  }
+  return { x: lx, y: ly };
+}
+
+// How far up the open key's card goes so the followed aircraft's tag, its
+// blip and the reticle round it, which keep their places, are never under
+// it (#222): 0 when they are apart, else the least raise that puts the card
+// clear of them all, its bottom just above one of them. It may rise only
+// while its top stays below `minTop` (the dial's centre), so it never lifts
+// into the upper middle, away from its chip and over other tags; with no
+// such raise it is null: the card folds back to the chip while that lasts.
+// `card` is where the card is drawn when not moved, each of `avoid` a box,
+// all {x, y, w, h}; a box of no size, or none, is no obstacle.
+function mapKeyCardRaise(card, avoid, margin, minTop) {
+  if (!card || !(card.w > 0 && card.h > 0)) return 0;
+  const boxes = (Array.isArray(avoid) ? avoid : [avoid]).filter(b => b && b.w > 0 && b.h > 0);
+  const clearAt = (r) => boxes.every(b => b.x >= card.x + card.w + margin || b.x + b.w <= card.x - margin
+                                       || b.y >= card.y - r + card.h + margin || b.y + b.h <= card.y - r - margin);
+  if (clearAt(0)) return 0;
+  const raises = boxes.map(b => card.y + card.h - (b.y - margin)).filter(r => r > 0).sort((a, b) => a - b);
+  for (const r of raises) {
+    if (minTop != null && card.y - r < minTop) break;
+    if (clearAt(r)) return r;
+  }
+  return null;
+}
+
+// How wide the open key's card may be so it ends left of the followed
+// aircraft's tag and the reticle round its blip (#222): the view keeps that
+// aircraft in the middle, just right of the card, so a card narrowed to end
+// short of them, its rows wrapping, stays open beside them, not raised or
+// folded. `cardX` is the card's left edge, which does not move with its
+// width; each of `avoid` a box {x, y, w, h} (one of no size is no obstacle).
+// The width in whole px, or null when it would be under `minW`, too narrow
+// to read: then the card is raised or folds (mapKeyCardRaise) instead.
+function mapKeyCardFitWidth(cardX, avoid, margin, minW) {
+  const boxes = (Array.isArray(avoid) ? avoid : [avoid]).filter(b => b && b.w > 0 && b.h > 0);
+  if (!boxes.length) return null;
+  const w = Math.floor(Math.min(...boxes.map(b => b.x)) - margin - cardX);
+  return w >= minW ? w : null;
+}
+
+// Sets or clears (null) the card's width cap, before it is measured.
+function setMapKeyCardFit(w) {
+  if (w === mapKeyCardFit) return;
+  mapKeyCardFit = w;
+  mapKeyCardBoxEl.style.maxWidth = w == null ? ''
+    : (MAP_KEY_CARD_CSS_MAX ? `min(${MAP_KEY_CARD_CSS_MAX}, ${w}px)` : `${w}px`);
+}
+
 function drawPlanes(dt) {
   const stageRect = stage.getBoundingClientRect();
   const scale = stageRect.width / W;
@@ -7207,8 +7464,8 @@ function drawPlanes(dt) {
       ctx.save();
       ctx.globalAlpha = p.opacity * pulse;
       ctx.translate(x, y);
-      ctx.strokeStyle = COLORS.sweep;
-      ctx.shadowColor = COLORS.sweep;
+      ctx.strokeStyle = COLORS.follow;
+      ctx.shadowColor = COLORS.follow;
       ctx.shadowBlur = 10;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
@@ -7356,7 +7613,51 @@ function drawPlanes(dt) {
   const hudRight = hudBox.right - stageRect.left + LABEL_MARGIN;
   const hudBottom = hudBox.bottom - stageRect.top + LABEL_MARGIN;
 
+  // The followed aircraft's tag: beside its blip, which the view keeps in
+  // the middle, lower right, clear of the reticle, clamped to the stage.
+  const followSpot = (p) => ({
+    x: Math.max(2, Math.min(stageRect.width - p.labelW - 2, p.anchorX + 46 * scale)),
+    y: Math.max(2, Math.min(stageRect.height - p.labelH - 2, p.anchorY + 30 * scale)),
+  });
+  // The map key, folded or open, whichever shows: tags keep off it (#222).
+  // The followed tag keeps its spot; the open card goes up off it instead.
+  const keyBox = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left - stageRect.left, y: r.top - stageRect.top, w: r.width, h: r.height };
+  };
+  const followedP = followHex ? inRange.find(p => p.hex === followHex) : null;
+  let raise = 0, fit = null;
+  if (followedP && !mapKeyCardBoxEl.hidden) {
+    const reach = (42 + 6) * scale;                   // the reticle's ticks, and their glow
+    const avoid = [
+      { ...followSpot(followedP), w: followedP.labelW, h: followedP.labelH },
+      { x: followedP.anchorX - reach, y: followedP.anchorY - reach, w: 2 * reach, h: 2 * reach },
+    ];
+    // First narrower, beside them; only if too narrow to read, up or folded.
+    fit = mapKeyCardFitWidth(keyBox(mapKeyCardBoxEl).x, avoid, LABEL_MARGIN, MAP_KEY_CARD_MIN_W);
+    setMapKeyCardFit(fit);
+    if (fit === null) {
+      const card = keyBox(mapKeyCardBoxEl);
+      card.y += mapKeyCardRaised;                     // where it is when not moved
+      raise = mapKeyCardRaise(card, avoid, LABEL_MARGIN, CY * scale);
+    }
+  } else {
+    setMapKeyCardFit(null);                           // nothing followed, or the card closed
+  }
+  const squeezed = raise === null;                  // no room: folded to the chip for now
+  setMapKeyCardSqueezed(squeezed);
+  if (squeezed) raise = 0;
+  if (raise !== mapKeyCardRaised) {
+    mapKeyCardRaised = raise;
+    mapKeyCardBoxEl.style.transform = raise ? `translateY(${-Math.round(raise)}px)` : '';
+  }
+  const keyBoxes = [mapKeyBtnBoxEl, squeezed ? null : mapKeyCardBoxEl].map(el => el ? keyBox(el) : null);
   const cxScaled = CX * scale, cyScaled = CY * scale, boundRadiusScaled = LABEL_BOUND_RADIUS * scale;
+  const dial = { cx: cxScaled, cy: cyScaled, r: boundRadiusScaled };
+  const placed = [];
+  const offKey = (p, lx, ly) => tagClearOf(lx, ly, p.labelW, p.labelH, keyBoxes, LABEL_MARGIN, stageRect.width, stageRect.height, placed, dial);
+  let badges = false;
+
   for (const p of inRange) {
     const hw = p.labelW / 2, hh = p.labelH / 2;
     // Looking beyond the ring, a label for an aircraft whose blip is off the
@@ -7371,10 +7672,10 @@ function drawPlanes(dt) {
       continue;
     }
     if (p.hex === followHex) {
-      // Beside its blip, which the view keeps in the middle: lower right,
-      // clear of the reticle, clamped to the stage.
-      const lx = Math.max(2, Math.min(stageRect.width - p.labelW - 2, p.anchorX + 46 * scale));
-      const ly = Math.max(2, Math.min(stageRect.height - p.labelH - 2, p.anchorY + 30 * scale));
+      // Its own spot, always (followSpot): the key's card moved off it.
+      const { x: lx, y: ly } = followSpot(p);
+      placed.push({ x: lx, y: ly, w: p.labelW, h: p.labelH });
+      if (hasAirlineBadge(p)) badges = true;
       p.labelX = lx;
       p.labelY = ly;
       setStyle(p.node, p.node, 'transform', `translate(${Math.round(lx)}px, ${Math.round(ly)}px)`, false);
@@ -7413,6 +7714,9 @@ function drawPlanes(dt) {
     if (ly < hudBottom && lx < hudRight && lx + p.labelW > hudLeft) {
       ly = Math.max(2, Math.min(stageRect.height - p.labelH - 2, hudBottom));
     }
+    ({ x: lx, y: ly } = offKey(p, lx, ly));
+    placed.push({ x: lx, y: ly, w: p.labelW, h: p.labelH });
+    if (hasAirlineBadge(p)) badges = true;
     p.labelX = lx;
     p.labelY = ly;
     // whole pixels, so the text stays crisp on its own layer
@@ -7420,6 +7724,8 @@ function drawPlanes(dt) {
     setStyle(p.node, p.node, 'opacity', String(p.opacity), false);
     placeLeader(p, lx, ly);
   }
+
+  mapKeyBadges = badges;
 
   // remove tag/leader nodes for aircraft no longer tracked or out of range
   for (const [hex, node] of tagNodes) {
@@ -7456,6 +7762,7 @@ function updateStatus() {
   // actually changes, since this runs inside the render loop.
   const s = netStatusState().text;
   if (s !== lastNetPillState) { lastNetPillState = s; renderNetStatus(); }
+  syncMapKey();
 
   if ((now - lastGoodFetch) > DROP_MS && planes.size > 0) {
     planes.clear();
@@ -10913,6 +11220,91 @@ document.getElementById('netPill').addEventListener('pointerup', (e) => {
   else openNetworkSettings();
 });
 
+// ---- The map key (#222) ---------------------------------------------------
+// A tester asked for a legend to the colors of the aircraft's tags. The key
+// says what this page draws, and only what it draws now: the altitude bands
+// (a tag's left edge and callsign, the mark and its trail all take them),
+// the ring round an aircraft landing or taking off, the network's dashed
+// rings only while some are drawn (never on the public page), the airline
+// badge while a tag with one is shown, and the following ring only while an
+// aircraft is followed. The page has no setting for metres, so heights are
+// in feet. The rows are recomputed with every redraw of the map and written
+// to the page only when they change, so a new theme recolors the key on the
+// next frame.
+const MAP_KEY_OPEN_KEY = 'stratoscan_map_key_open_v1';
+const mapKeyEl = document.getElementById('mapKey');
+const mapKeyBtnEl = document.getElementById('mapKeyBtn');
+const mapKeyCardEl = document.getElementById('mapKeyCard');
+const mapKeyListEl = document.getElementById('mapKeyList');
+let mapKeyOpen = false;     // folded until someone opens it
+try { mapKeyOpen = localStorage.getItem(MAP_KEY_OPEN_KEY) === '1'; } catch (e) { /* storage unavailable: folded */ }
+let mapKeyDrawn = null;     // what was last written, to skip unchanged frames
+// Open, but folded back to the chip for want of room beside the followed
+// aircraft (drawPlanes, mapKeyCardRaise): mapKeyOpen, the reader's choice,
+// is kept, and the card comes back by itself once there is room.
+let mapKeyCardSqueezed = false;
+
+function mapKeyRows() {
+  const rows = ALT_BANDS.concat([ALT_UNKNOWN]).map(b => ({ swatch: 'dot', color: COLORS[b.color], text: b.label }));
+  rows.push({ swatch: 'ring', color: COLORS.airportHighlight, text: 'Ring: landing or taking off' });
+  if (networkDrawn() && ghosts.length > 0) rows.push({ swatch: 'dashed', color: COLORS.ghost, text: 'Dashed ring and trail: seen by the network, not heard by this radar' });
+  if (mapKeyBadges) rows.push({ swatch: 'badge', color: MAP_KEY_BADGE_SAMPLE, text: "Badge: the airline's colors" });
+  if (followHex) rows.push({ swatch: 'ring', color: COLORS.follow, text: 'Pulsing ring: the aircraft you are following' });
+  return rows;
+}
+
+function renderMapKey(rows) {
+  const shown = mapKeyOpen && !mapKeyCardSqueezed;
+  mapKeyBtnEl.setAttribute('aria-expanded', shown ? 'true' : 'false');
+  mapKeyEl.classList.toggle('open', mapKeyOpen);
+  mapKeyEl.classList.toggle('squeezed', mapKeyOpen && mapKeyCardSqueezed);
+  mapKeyBtnEl.querySelector('.mk-dots').innerHTML = rows.slice(0, ALT_BANDS.length)
+    .map(r => `<span style="background:${r.color}"></span>`).join('');
+  mapKeyCardEl.hidden = !mapKeyOpen;
+  mapKeyListEl.innerHTML = rows.map(r => `<li><span class="mk-sw ${r.swatch}" style="${r.swatch === 'dashed' || r.swatch === 'ring' ? 'border-color' : 'background'}:${r.color}"></span>${r.text}</li>`).join('');
+}
+
+function syncMapKey() {
+  const rows = mapKeyRows();
+  const now = JSON.stringify(rows) + mapKeyOpen + mapKeyCardSqueezed;
+  if (now === mapKeyDrawn) return;
+  mapKeyDrawn = now;
+  renderMapKey(rows);
+}
+
+function setMapKeyCardSqueezed(on) {
+  if (on === mapKeyCardSqueezed) return;
+  mapKeyCardSqueezed = on;
+  syncMapKey();
+}
+
+function setMapKeyOpen(open) {
+  mapKeyOpen = open;
+  try { localStorage.setItem(MAP_KEY_OPEN_KEY, open ? '1' : '0'); } catch (e) { /* not remembered, still works */ }
+  syncMapKey();
+}
+
+// A tap while the card is folded back for want of room leaves the choice as
+// it is: closing it then would show nothing, and the card is to come back.
+function toggleMapKey() {
+  if (mapKeyOpen && mapKeyCardSqueezed) return;
+  setMapKeyOpen(!mapKeyOpen);
+}
+
+// Like the pill: a press that began on the key and ends on it, on the chip
+// or on the open card, opens or folds it, and goes no further, so no
+// aircraft under it is picked. Enter or space on the button (a keyboard
+// sends a click with no pointer: detail 0) does the same.
+let mapKeyPress = null;
+mapKeyEl.addEventListener('pointerdown', (e) => { mapKeyPress = e.pointerId; });
+mapKeyEl.addEventListener('pointerup', (e) => {
+  e.stopPropagation();
+  const pressed = mapKeyPress === e.pointerId;
+  mapKeyPress = null;
+  if (pressed) toggleMapKey();
+});
+mapKeyBtnEl.addEventListener('click', (e) => { if (e.detail === 0) toggleMapKey(); });
+
 function findPlaneAtStagePoint(x, y) {
   const HIT_RADIUS = 22; // px, around the blip anchor
   // when two hit targets overlap (close blips, or a blip under a neighbor's
@@ -10946,7 +11338,7 @@ stage.style.touchAction = 'none';
 // The controls drawn over the map. A press on one is never a drag, and a tap
 // on one never reaches the aircraft picking below, whatever label is drawn
 // under it (the lock and the pill were missing, 2026-11-01).
-const OVERLAY_CONTROLS = '#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #netPill';
+const OVERLAY_CONTROLS = '#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #netPill, #mapKey';
 const VIEW_NOT_A_DRAG = OVERLAY_CONTROLS + ', #detailPanel, #detailBackdrop, #settingsPanel, #settingsBackdrop, #onboard, #kbd, #splash';
 const VIEW_STEP = 1.5;              // one tap of + or -
 function syncFingers() {

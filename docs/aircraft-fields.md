@@ -24,6 +24,62 @@ the phone's own. The app also puts the airline's logo in the badge; the radar
 does not, as that would have every public visitor's browser ask Google and
 DuckDuckGo for icons.
 
+## The map's colors
+
+A tag's left edge and callsign, the aircraft's mark and its trail all take
+its altitude color. Both sides change color at the same heights and use the
+same colors in every theme (`tests/test_page_colour_key.py` holds them
+together):
+
+| Band | Color in Daylight |
+|---|---|
+| Ground | blue `#1d5fa8` on the radar's screen; gray in the app |
+| Under 10,000 ft | `#b45f06` |
+| 10,000–25,000 ft (to just under 25,000) | `#0f7a6c` |
+| 25,000 ft and up | `#6b3fa0` |
+| Altitude unknown | gray `#5c6b6e` |
+
+### The key on the radar's screen
+
+The radar's screen, a browser at home and the public page carry a color key
+inside the circle at the lower left (#222). It is folded to a chip, `KEY`
+and the four altitude colors, until a tap or click opens it; the page
+remembers whether it was open. Open, it is headed "What the colors and marks
+mean". Its rows come from `ALT_BANDS`, the same table the map's `altColor`
+reads, in the theme in use. They list only what the page draws:
+
+- the altitude bands above, and altitude unknown;
+- `Ring: landing or taking off`, in the airport color;
+- `Dashed ring and trail: seen by the network, not heard by this radar`, only
+  while some of the network's aircraft are drawn (Settings, never on the
+  public page);
+- `Badge: the airline's colors`, while a tag with a badge is shown;
+- `Pulsing ring: the aircraft you are following`, only while following one,
+  in the follow color: the app's, no altitude's (Classic `#ff4fd8`, Daylight
+  `#d4127a`, High Contrast `#f0e442`, Retro Radar white). The followed
+  aircraft's ring and its tag's outline are drawn in it too;
+- a note that bigger marks fly higher and the shape shows the kind of
+  aircraft (left out on a small screen).
+
+The radar's screen draws no hollow marks and no predicted paths, so the key
+names neither. The page has no metres setting, so heights are in feet. The
+key sits right of the zoom, home and lock buttons, is sized by the screen,
+and tags keep off it. While an aircraft is followed, the open card moves up
+off its tag, blip and ring, but never with its top past the middle of the
+dial; where there is no such room it folds back to the chip, and opens again
+by itself when there is. It steps aside, not over, for Settings, an
+aircraft's details, the empty-sky clock, setup, the keyboard and night
+dimming. A tap on it never picks the aircraft under it.
+
+### The key in the app
+
+The app's key sits at the lower left of the map, folded to the same chip. It
+names the altitude bands (from `Palette.altBands`), the network's
+half-filled marks, the airline badge, the follow ring, and a watched one's
+ring, an estimate's dotted outline and a watched flight's dashed path only
+while one is drawn on the screen. It moves up above the words at the bottom
+of the screen wherever it would be over them.
+
 ## The details
 
 | Field | Example |
