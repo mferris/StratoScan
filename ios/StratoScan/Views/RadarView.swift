@@ -522,6 +522,16 @@ struct RadarView: View {
             }
         }
 
+        // What the color key names, as drawn on the screen this frame (#222):
+        // only marks there, as the watch marks above are drawn.
+        let shownSpots = spots.filter { onScreen.contains($0.at) }
+        let full = viewModel.labelMode == .full
+        viewModel.mapDrew(RadarViewModel.KeyMarks(
+            watched: shownSpots.contains { !($0.mark.hex != nil && $0.mark.hex == viewModel.followHex) },
+            estimate: inView.contains { isEstimate($0) } || shownSpots.contains { $0.mark.estimated },
+            path: shownSpots.contains { $0.mark.pathShown && $0.mark.destination?.count == 2 },
+            badge: visible.contains { chosen[ObjectIdentifier($0)] != nil && (full || $0.hex == viewModel.selectedHex) && $0.hasAirlineBadge }))
+
         // pass 3: draw leader line + label box, kept on the screen (where it
         // is drawn only: the slot itself is never moved by this)
         for p in visible {

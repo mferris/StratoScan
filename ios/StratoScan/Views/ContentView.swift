@@ -21,6 +21,18 @@ struct ContentView: View {
     /// The first launch without a radar says what the app does and why it
     /// asks for location before iOS asks (#119). Once answered, never again.
     @AppStorage("stratoscan.welcomed") private var welcomed = false
+    /// The map's color key (#222), open or folded: folded until opened,
+    /// then as it was left.
+    @AppStorage("stratoscan.colorKeyOpen") private var colorKeyOpen = false
+    /// Where the words at the bottom (and the invite) are, and the color
+    /// key, in global coordinates, and how far the key is raised to stay
+    /// off them (#222): the open card covered the iPad's status line.
+    @State private var footerBox: CGRect = .zero
+    @State private var colorKeyBox: CGRect = .zero
+    @State private var colorKeyLift: CGFloat = 0
+    /// The header and the follow and watch chips under it, in global
+    /// coordinates: the open key's card stops below them (#222).
+    @State private var topBox: CGRect = .zero
     @State private var showWelcome = false
     /// Where the screen's controls and words are, for the tags to keep
     /// clear of (#121): they slid under the header and hid RESET VIEW.
@@ -116,24 +128,38 @@ struct ContentView: View {
                 // fit the room the buttons leave (ClearOfScreenCorners).
                 let corners = ClearOfScreenCorners.extra(geo.safeAreaInsets)
                 VStack {
-                    hud(geo.size.width - corners.leading - corners.trailing, wall: showsWallButton(geo.size.width)).keepsTagsOut()
-                    if viewModel.followHex != nil {
-                        // Clear of the iPad's details panel, which comes
-                        // down over the middle of the top (#147 follow-up).
-                        // Tags keep out of where it is drawn: measured
-                        // before the offset, they kept out of where it was
-                        // not (review, 2026-12-17).
-                        followChip
-                            .keepsTagsOut()
-                            .offset(x: isPad && viewModel.selectedHex != nil ? -(panelW + 16) / 2 : 0)
-                            .padding(.top, 4)
-                            .transition(.opacity)
+                    // Measured as one, so the open color key stops below
+                    // the header and its chips (#222).
+                    VStack {
+                        hud(geo.size.width - corners.leading - corners.trailing, wall: showsWallButton(geo.size.width)).keepsTagsOut()
+                        if viewModel.followHex != nil {
+                            // Clear of the iPad's details panel, which comes
+                            // down over the middle of the top (#147 follow-up).
+                            // Tags keep out of where it is drawn: measured
+                            // before the offset, they kept out of where it was
+                            // not (review, 2026-12-17).
+                            followChip
+                                .keepsTagsOut()
+                                .offset(x: isPad && viewModel.selectedHex != nil ? -(panelW + 16) / 2 : 0)
+                                .padding(.top, 4)
+                                .transition(.opacity)
+                        }
+                        // A watched flight's moment, or the flight in the air (#161, #166).
+                        WatchChip(viewModel: viewModel, showing: $showWatches).keepsTagsOut().padding(.top, 4)
                     }
-                    // A watched flight's moment, or the flight in the air (#161, #166).
-                    WatchChip(viewModel: viewModel, showing: $showWatches).keepsTagsOut().padding(.top, 4)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: TopBoxKey.self, value: g.size == .zero ? .zero : g.frame(in: .global))
+                    })
                     Spacer()
-                    if wantsInvite { invitePill.keepsTagsOut() }
-                    footer(geo).keepsTagsOut()
+                    // Measured as one, so the color key sits above these
+                    // words wherever it would be over them (#222).
+                    VStack {
+                        if wantsInvite { invitePill.keepsTagsOut() }
+                        footer(geo).keepsTagsOut()
+                    }
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: FooterBoxKey.self, value: g.size == .zero ? .zero : g.frame(in: .global))
+                    })
                 }
                 .padding(.top, 8)
                 .clearOfScreenCorners()
@@ -300,7 +326,17 @@ struct ContentView: View {
             // not over the iPad's details panel, which reaches that corner
             if !showWelcome && !(isPad && viewModel.selectedHex != nil) { mapCredit.keepsTagsOut() }
         }
+        .overlay(alignment: .bottomLeading) {
+            // The color key (#222), opposite the credits: the iPad's details
+            // panel is on the right, so it stays while they are open. In
+            // wall mode too, folded and faint as the credits are: a wall
+            // screen is read by people who never open Settings.
+            if !showWelcome { colorKey }
+        }
         .onPreferenceChange(KeepOutKey.self) { rects in keepOut = rects }
+        .onPreferenceChange(FooterBoxKey.self) { box in footerBox = box; liftColorKey() }
+        .onPreferenceChange(ColorKeyBoxKey.self) { box in colorKeyBox = box; liftColorKey() }
+        .onPreferenceChange(TopBoxKey.self) { box in topBox = box }
         .task(id: arrowNote) {
             guard arrowNote != nil else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -596,6 +632,36 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Map credits")
         .padding(.trailing, 6).padding(.bottom, 2)
+    }
+
+    /// The color key (#222), naming only what the map draws now: the
+    /// watched, estimated and badge rows only while RadarView drew them on
+    /// the screen in its last frame (viewModel.keyMarks).
+    private var colorKey: some View {
+        let drawn = viewModel.keyMarks
+        return ColorKey(pal: pal, ui: ui,
+                        network: viewModel.notHeardCount > 0 || viewModel.networkCount > 0,
+                        hasRadar: viewModel.hasRadar && !viewModel.isDemo,
+                        following: viewModel.followHex != nil,
+                        watched: drawn.watched,
+                        estimate: drawn.estimate,
+                        watchPath: drawn.path,
+                        badge: drawn.badge,
+                        wall: inWallMode, open: $colorKeyOpen,
+                        cardCap: ColorKey.cardCap(keyBottom: colorKeyBox.maxY, top: topBox))
+            .keepsTagsOut()
+            .background(GeometryReader { g in
+                Color.clear.preference(key: ColorKeyBoxKey.self, value: g.frame(in: .global))
+            })
+            .padding(.leading, 4).padding(.bottom, 2 + colorKeyLift)
+    }
+
+    /// Raises the color key, open or folded, just above the words at the
+    /// bottom when it would be over them, at any width: on a wide screen
+    /// they are clear of it, centered, and it stays in the corner.
+    private func liftColorKey() {
+        let lift = ColorKey.lift(key: colorKeyBox, raisedBy: colorKeyLift, footer: footerBox)
+        if abs(lift - colorKeyLift) > 0.5 { colorKeyLift = lift }
     }
 
     private func finishWelcome() {
@@ -1012,6 +1078,231 @@ struct ContentView: View {
     }
 }
 
+/// The map's color key (#222): a TestFlight tester asked what the colors
+/// of the aircraft's boxes mean. Folded, a chip with the four altitude
+/// colors; a tap opens a card with what each color and mark means. It names
+/// only what the map draws now: the network's half-filled marks while there
+/// are any, the follow ring while an aircraft is followed, a watched one's
+/// ring, an estimate, a watched flight's path and the airline badge only
+/// while one is drawn on the screen.
+/// The altitude rows are Palette.altBands, colored by Palette.altColor, so
+/// the key and the map can't disagree, and it follows the theme at once.
+/// The words are in the theme's text color: the colors are on the marks
+/// beside them, where they can be told apart on any map.
+struct ColorKey: View {
+    let pal: Palette
+    let ui: CGFloat
+    /// What the map draws now.
+    let network: Bool
+    let hasRadar: Bool
+    let following: Bool
+    let watched: Bool
+    let estimate: Bool
+    let watchPath: Bool
+    let badge: Bool
+    /// Wall mode: folded, it is as quiet as the map credits.
+    let wall: Bool
+    @Binding var open: Bool
+    /// The open card's tallest, in points (cardCap): past it, it scrolls.
+    var cardCap: CGFloat? = nil
+
+    /// The smallest place to tap, either way, in points (Apple's 44).
+    static let tapSide: CGFloat = 44
+    /// Round the chip and the card, inside the place to tap.
+    static let tapPad: CGFloat = 6
+    /// Between the key and the words at the bottom, when it is above them.
+    static let footerGap: CGFloat = 6
+
+    enum Swatch { case band(Color), heard, network, follow, watched, estimate, path, badge }
+    struct Row: Identifiable { let id: String; let words: String; let swatch: Swatch }
+
+    var rows: [Row] {
+        var out = Palette.altBands.map { Row(id: $0.id, words: $0.words, swatch: .band(pal.color($0))) }
+        if network {
+            if hasRadar {
+                out.append(Row(id: "heard", words: "Filled, solid trail: heard by your radar", swatch: .heard))
+                out.append(Row(id: "network", words: "Half filled, dashed trail: from the public network, not heard by your radar", swatch: .network))
+            } else {
+                out.append(Row(id: "network", words: "Half filled, dashed trail: from the public network", swatch: .network))
+            }
+        }
+        if badge { out.append(Row(id: "badge", words: "Badge: the airline's colors", swatch: .badge)) }
+        if following { out.append(Row(id: "follow", words: "Ring: the aircraft you are following", swatch: .follow)) }
+        if watched { out.append(Row(id: "watched", words: "Ring: one of my flights or aircraft", swatch: .watched)) }
+        if estimate { out.append(Row(id: "estimate", words: "Dotted outline: where it should be, not heard", swatch: .estimate)) }
+        if watchPath { out.append(Row(id: "path", words: "Dashed line: the short way to its destination, an estimate", swatch: .path)) }
+        return out
+    }
+
+    /// Every row, for VoiceOver, open or folded.
+    var spoken: String {
+        "Color key. " + rows.map { $0.words.replacingOccurrences(of: "–", with: " to ") }.joined(separator: ". ")
+    }
+
+    /// How far to raise the key, measured at `key` while raised by
+    /// `raisedBy`, so that it is not over `footer` (all in one coordinate
+    /// space): just above it when they would meet, else not at all. The
+    /// same answer whatever it is raised by now, so it settles at once.
+    static func lift(key: CGRect, raisedBy: CGFloat, footer: CGRect) -> CGFloat {
+        guard !key.isEmpty, !footer.isEmpty else { return 0 }
+        let bottom = key.maxY + raisedBy           // where it sits when not raised
+        let side = key.minX < footer.maxX && key.maxX > footer.minX
+        let meets = bottom > footer.minY && bottom - key.height < footer.maxY
+        return side && meets ? max(0, bottom - footer.minY + footerGap) : 0
+    }
+
+    /// The open card's tallest, so that it never reaches `top` (the header
+    /// and the follow and watch chips, in the key's coordinate space): from
+    /// the key's bottom, which stays put as the card grows up, to just
+    /// below them. Never less than a place to tap; nil while either is not
+    /// measured yet.
+    static func cardCap(keyBottom: CGFloat, top: CGRect) -> CGFloat? {
+        guard keyBottom > 0, !top.isEmpty else { return nil }
+        return max(tapSide, keyBottom - tapPad - top.maxY - footerGap)
+    }
+
+    var body: some View {
+        Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
+            Group {
+                if open {
+                    // as tall as its rows, up to cardCap; past it, it scrolls
+                    HeightCap(cap: cardCap) {
+                        ViewThatFits(in: .vertical) {
+                            card
+                            ScrollView { card }.frame(width: cardWidth)
+                        }
+                    }
+                } else { chip }
+            }
+                .background(open ? pal.keyCard : pal.panel, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(pal.text.opacity(0.18), lineWidth: 1))
+                .opacity(wall && !open ? 0.6 : 1)
+                // a finger-sized place to tap, past the chip's edges
+                .padding(Self.tapPad)
+                .frame(minWidth: Self.tapSide, minHeight: Self.tapSide)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(spoken)
+        .accessibilityValue(open ? "Open" : "Folded")
+        .accessibilityHint(open ? "Folds the color key away" : "Opens the color key")
+    }
+
+    private var chip: some View {
+        HStack(spacing: 5 * ui) {
+            Text("KEY").font(.system(size: 10 * ui, weight: .semibold, design: .monospaced)).tracking(1.5)
+                .foregroundColor(pal.text)
+            ForEach(Palette.altBands) { b in
+                Circle().fill(pal.color(b)).frame(width: 8 * ui, height: 8 * ui)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 6 * ui) {
+            HStack {
+                Text("COLOR KEY").font(.system(size: 10 * ui, weight: .semibold, design: .monospaced)).tracking(1.5)
+                Spacer()
+                Image(systemName: "chevron.down").font(.system(size: 10 * ui, weight: .semibold))
+            }
+            .foregroundColor(pal.text)
+            ForEach(rows) { r in
+                HStack(alignment: .center, spacing: 8 * ui) {
+                    swatch(r.swatch).frame(width: 24 * ui, height: 14 * ui)
+                    Text(r.words)
+                        .font(.system(size: 12 * ui, weight: .medium))
+                        .foregroundColor(pal.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(width: 180 * ui, alignment: .leading)
+        .padding(10)
+    }
+    private var cardWidth: CGFloat { 180 * ui + 20 }
+
+    /// Proposes no more than `cap` of height to its one view, and is that
+    /// view's size: the card is as tall as its rows, never taller than cap.
+    private struct HeightCap: Layout {
+        let cap: CGFloat?
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            subviews.first?.sizeThatFits(capped(proposal)) ?? .zero
+        }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
+        private func capped(_ p: ProposedViewSize) -> ProposedViewSize {
+            guard let cap else { return p }
+            return ProposedViewSize(width: p.width, height: min(p.height ?? cap, cap))
+        }
+    }
+
+    @ViewBuilder private func swatch(_ s: Swatch) -> some View {
+        let line = { (dash: [CGFloat], color: Color) in
+            Path { p in p.move(to: CGPoint(x: 0, y: 7 * ui)); p.addLine(to: CGPoint(x: 14 * ui, y: 7 * ui)) }
+                .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: dash))
+        }
+        switch s {
+        case .band(let c):
+            // a tag's colored left edge, beside a blip
+            HStack(spacing: 4 * ui) {
+                KeyArrow().fill(c).frame(width: 9 * ui, height: 12 * ui)
+                RoundedRectangle(cornerRadius: 1).fill(c).frame(width: 3 * ui, height: 12 * ui)
+            }
+        case .heard:
+            ZStack(alignment: .leading) {
+                line([], pal.text.opacity(0.8))
+                KeyArrow().fill(pal.text).frame(width: 9 * ui, height: 12 * ui).offset(x: 14 * ui)
+            }
+        case .network:
+            ZStack(alignment: .leading) {
+                line([5, 4], pal.text.opacity(0.8))
+                ZStack {
+                    KeyArrow().fill(pal.text.opacity(0.45))
+                    KeyArrow().stroke(pal.text, lineWidth: 1.2)
+                }
+                .frame(width: 9 * ui, height: 12 * ui).offset(x: 14 * ui)
+            }
+        case .badge:
+            // a tag's badge: the airline's own color behind its name
+            Text("ABC").font(.system(size: 7 * ui, weight: .bold, design: .monospaced))
+                .foregroundColor(.white)
+                .padding(.horizontal, 2).padding(.vertical, 1)
+                .background(Color(hex: "#1f5fbf"), in: RoundedRectangle(cornerRadius: 2))
+                .fixedSize()
+        case .follow:
+            // the followed one's double ring, with its ticks
+            ZStack {
+                Circle().stroke(pal.follow, lineWidth: 1.8).frame(width: 9 * ui, height: 9 * ui)
+                Circle().stroke(pal.follow.opacity(0.8), lineWidth: 1.2).frame(width: 14 * ui, height: 14 * ui)
+            }
+        case .watched:
+            Circle().stroke(pal.follow, lineWidth: 1.8).frame(width: 12 * ui, height: 12 * ui)
+        case .estimate:
+            KeyArrow().stroke(pal.text, style: StrokeStyle(lineWidth: 1.6, dash: [2.5, 2]))
+                .frame(width: 10 * ui, height: 13 * ui)
+        case .path:
+            Path { p in p.move(to: CGPoint(x: 0, y: 7 * ui)); p.addLine(to: CGPoint(x: 24 * ui, y: 7 * ui)) }
+                .stroke(pal.follow, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [6, 5]))
+        }
+    }
+}
+
+/// The map's arrowhead blip, pointing up, fitted to its frame.
+private struct KeyArrow: Shape {
+    func path(in r: CGRect) -> Path {
+        // RadarView's blip: (0,-9) (6,7) (0,3) (-6,7), on a 12 x 16 box
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: r.minX + (x + 6) / 12 * r.width, y: r.minY + (y + 9) / 16 * r.height)
+        }
+        var p = Path()
+        p.move(to: at(0, -9)); p.addLine(to: at(6, 7)); p.addLine(to: at(0, 3)); p.addLine(to: at(-6, 7))
+        p.closeSubpath()
+        return p
+    }
+}
+
 private struct SelectedAircraft: Identifiable { let id: String }
 
 /// The first launch without a radar (#119): what the app shows, and what
@@ -1195,6 +1486,31 @@ private struct TopBarIcon: ViewModifier {
 extension View {
     func topBarIcon(_ pal: Palette, tint: Color? = nil) -> some View {
         modifier(TopBarIcon(pal: pal, tint: tint)).keepsTagsOut()
+    }
+}
+
+/// The words at the bottom of the radar screen, and the color key, in
+/// global coordinates (#222): the key keeps off the words.
+struct FooterBoxKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let n = nextValue()
+        if !n.isEmpty { value = value.isEmpty ? n : value.union(n) }
+    }
+}
+/// The header and its chips (#222): the open key stops below them.
+struct TopBoxKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let n = nextValue()
+        if !n.isEmpty { value = value.isEmpty ? n : value.union(n) }
+    }
+}
+struct ColorKeyBoxKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let n = nextValue()
+        if !n.isEmpty { value = n }
     }
 }
 

@@ -52,6 +52,9 @@ final class PlaneState: Identifiable {
     var airlineIcao: String?
     var airlineLabel: String = AirlineTable.privateLabel
     var badgeColor: Color = AirlineTable.privateColor
+    /// Whether the badge is a real airline's, not the private-aircraft or a
+    /// military label: the color key's badge row counts only these (#222).
+    var hasAirlineBadge = false
     var typeLabel: String?
     /// What its picture is chosen by when there is no photo of it (#216):
     /// the ICAO type code (from the core feed, the radar's type database or
@@ -259,12 +262,15 @@ final class PlaneState: Identifiable {
             // but one copy, shared with the kiosk and the alerts.
             airlineLabel = op.label
             badgeColor = Color(hex: op.color)
+            hasAirlineBadge = op.kind == "airline"
         } else if let military = n.military {
             airlineLabel = military
             badgeColor = AirlineTable.militaryColor
+            hasAirlineBadge = false
         } else {
             airlineLabel = n.airline?.name ?? AirlineTable.privateLabel
             badgeColor = n.airline?.color ?? AirlineTable.privateColor
+            hasAirlineBadge = n.airline != nil
         }
     }
 

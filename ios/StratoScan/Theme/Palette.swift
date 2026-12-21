@@ -77,12 +77,64 @@ struct Palette: Identifiable, Equatable {
     /// The chosen theme. Read where drawing happens, so a change shows at once.
     static var current: Palette { named(UserDefaults.standard.string(forKey: storageKey)) }
 
+    /// Where the altitude colors change, in feet, as on the radar: low
+    /// below the first, high from the second.
+    static let midFromFt: Double = 10000
+    static let highFromFt: Double = 25000
+
     /// Altitude colors, as on the radar: low, middle, high, and the ground.
     func altColor(_ alt: Altitude) -> Color {
         switch alt {
         case .ground, .unknown: return ground
-        case .feet(let ft): return ft < 10000 ? low : ft < 25000 ? mid : high
+        case .feet(let ft): return ft < Self.midFromFt ? low : ft < Self.highFromFt ? mid : high
         }
+    }
+
+    /// One row of the map's color key (#222): its words, and the altitudes
+    /// it covers. The key's color for a row is altColor of `sample`, so the
+    /// key and the map can't disagree.
+    struct AltBand: Identifiable, Equatable {
+        let id: String
+        let words: String
+        /// Feet, from (included) and to (not included); nil for no bound.
+        let fromFt: Double?
+        let toFt: Double?
+        /// An altitude in the row, that the key colors it by.
+        var sample: Altitude {
+            guard let from = fromFt else { return toFt == nil ? .ground : .feet(0) }
+            return .feet(from)
+        }
+    }
+
+    /// The key's rows, ground first, from the same thresholds altColor uses.
+    static var altBands: [AltBand] {
+        let mid = feetWords(midFromFt), high = feetWords(highFromFt)
+        return [
+            // altColor draws "no altitude reported" in the ground's color too
+            AltBand(id: "ground", words: "Ground or unknown", fromFt: nil, toFt: nil),
+            AltBand(id: "low", words: "Under \(mid) ft", fromFt: nil, toFt: midFromFt),
+            AltBand(id: "mid", words: "\(mid)–\(high) ft", fromFt: midFromFt, toFt: highFromFt),
+            AltBand(id: "high", words: "\(high) ft and up", fromFt: highFromFt, toFt: nil),
+        ]
+    }
+
+    /// The key's color for a row, in this theme.
+    func color(_ band: AltBand) -> Color { altColor(band.sample) }
+
+    /// The open color key's card: the theme's background, nearly opaque,
+    /// so the map's labels don't show through its words (#222).
+    static let keyCardOpacity: Double = 0.94
+    var keyCard: Color { bg.opacity(Self.keyCardOpacity) }
+
+    /// 10000 → "10,000", the same on every phone, whatever its region.
+    static func feetWords(_ ft: Double) -> String {
+        let digits = String(Int(ft.rounded()))
+        var out = ""
+        for (i, c) in digits.enumerated() {
+            if i > 0 && (digits.count - i) % 3 == 0 { out.append(",") }
+            out.append(c)
+        }
+        return out
     }
 
     /// The followed aircraft's mark and the follow chip (#147 follow-up,
