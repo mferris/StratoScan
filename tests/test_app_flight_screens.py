@@ -186,8 +186,8 @@ check(".accessibilityAddTraits(chosen ? .isSelected : [])" in chipday and ".acce
 check("FlightSearch.dayChips(today: today)" in search and "FlightSearch.beyondReach(date: day, today: today, daysAhead: reach.daysAhead)" in search,
       "the chips are the pure half's, and a day past the reach is said without asking")
 pick = block(search, "private func pick(")
-check("case .idle, .asking: break" in pick and "default: if canSearch { search() }" in pick,
-      "a new day searches again only when a result was showing")
+check("case .idle, .asking, .aircraft, .notSeen, .netUnavailable: break" in pick and "default: if canSearch { search() }" in pick,
+      "a new day searches again only when a flight's result was showing, never for an aircraft (#219)")
 
 # ---- results (3.4, 3.5) ------------------------------------------------------------
 check(".strikethrough()" in card and "Label(said.words, systemImage: said.symbol)" in card
@@ -262,7 +262,7 @@ for line in LINES:
 check('Button("Try again")' in search and 'Button("Search by route")' in search and 'Button("Search a flight number")' in search,
       "with its next step: Try again, Search by route, Search a flight number")
 check('static let withoutChecking = "Add without checking"' in screens, "Add without checking")
-foot = search[search.index("var body: some View {"):search.index(".navigationTitle(WatchWords.addFlight)")]
+foot = search[search.index("var body: some View {"):search.index(".navigationTitle(findsAircraft || forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)")]
 last = foot[foot.index("results\n"):]
 check("Button(FlightScreens.withoutChecking) { addWithoutChecking() }" in last and "if " not in last.split("Button(FlightScreens.withoutChecking)")[0],
       "Add without checking is at the foot in every state")

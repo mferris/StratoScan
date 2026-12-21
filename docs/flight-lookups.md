@@ -402,6 +402,68 @@ the list whenever a row shows the airline's times. About & credits lists
 "Flight times and schedules: AeroDataBox" with the same note. The wording
 never suggests a partnership or endorsement.
 
+## Tail number and address search (#219)
+
+This part is not AeroDataBox. It asks the public network (FlyItalyADSB,
+through the relay), and works on every phone, with or without a paired
+radar, and whether or not flight times are on for it. "Find an aircraft" at
+the foot of the list opens the same search field.
+
+- **What is read.** `FlightSearch.read` takes a US N-number (N12345,
+  N123AB: N, a digit 1-9, up to four more, at most two letters and those at
+  the end, never I or O), a dashed tail from anywhere ("G-ABCD", "VH-ABC",
+  "JA-123A"), a few countries' tails without the dash ("GABCD", only when
+  typed in capitals, is no airport and reads as nothing else, so "Dover" is
+  never a tail), and six hex digits with a
+  digit among them (an aircraft's address, "abc123"). A tail is kept in
+  capitals with no dash. Text that reads as a flight and an aircraft
+  ("N12345" is also airline N1's flight 2345) offers both, "Flight N1 2345"
+  and "Aircraft N12345": the app never picks one for the person. Search,
+  Return, "Search again" and a day chip ask for the flight; the aircraft is
+  one tap away on its chip. A known airline's code and four digits ("AA
+  1234") is that flight only, never also an address. An aircraft has no day:
+  the day chips are hidden for a tail or an address, and changing the day
+  never asks again for one. Opened from "Find an aircraft", or holding a
+  tail or an address, the screen is titled "Find an aircraft".
+- **What is asked, of whom.** One `GET /v1/net/find?reg=N12345` or
+  `?hex=abc123` to the relay for each Search, signed by the phone exactly as
+  `GET /v1/net/aircraft` is (any signed phone or radar, paired or not). The
+  relay asks FlyItalyADSB for that one aircraft and answers with the same
+  slim aircraft the network's aircraft come in, and when its copy was made.
+  Only aircraft in the air and seen right now are found. Nothing is asked
+  again on its own: a busy relay is said ("The network can't be asked just
+  now"), with "Try again".
+- **Found.** One row: the registration, the type, the callsign, the
+  altitude, how far it is from the person (and from the radar, if one is
+  paired), and how old the copy is when over a minute. A tap closes the
+  search, puts it on the map wherever it is, follows it and opens its
+  details; the follow keeps up with it as any other (#147).
+- **Not seen.** "N12345 isn't being seen right now", with "Keep an eye on
+  N12345": an aircraft watch by its tail number (or address). The radar's
+  own record gives it its address the first time the radar hears it, and
+  puts it to the watch rules then. Its alerts are as any aircraft watch's:
+  only when the radar hears it near. Nothing the phone knows of the aircraft
+  is used to make it, so the reply is the same for every aircraft (it is
+  added to the list). The watch is marked as made from a search
+  (`fromSearch`): if its aircraft turns out hidden or private, it is treated
+  as never seen. No match, no alert, no mark on the map, and the watch stays
+  in the list with nothing said, so it never tells the person that the
+  aircraft exists or is near. (A watch made from an aircraft on the map is
+  still removed, with its note, as before.)
+- **The hidden rule, for the find route.** An aircraft on the FAA's LADD
+  list or with a privacy address (`dbFlags & 12`) is never found by
+  `/v1/net/find`: the relay answers exactly as for one not seen, cached the
+  same way, and the app says the same words. One the phone already knows to
+  be hidden is not even asked about. So the find route never confirms that a
+  hidden aircraft exists.
+- **What the find route does not cover.** The network's area feed,
+  `GET /v1/net/aircraft`, still carries hidden aircraft, marked by their
+  `dbFlags`, with what the network has of them (their registration too).
+  The app draws them on the map like any other aircraft, and their details
+  show what the feed says. It never gives them a notable reason, never
+  alerts on them, never matches a watch to them, never follows them, and
+  flight search never finds them.
+
 ## Turning it on (for a relay's maintainer)
 
 Anyone running their own relay needs their own AeroDataBox account and key,

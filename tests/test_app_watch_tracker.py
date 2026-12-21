@@ -2305,6 +2305,130 @@ func flightTimes() async {
     }
 }
 
+// ---- "Keep an eye on" from a search that did not see it (#219) -------------------------------------
+// A watch made from a search is never removed, and nothing is said, when its
+// aircraft turns out hidden or private: that would tell that it exists and
+// is near. A visible one still matches.
+@MainActor
+func fromSearch() async {
+    guard ON else { return }
+    func at(_ nm: Double) -> [Double] { WatchMatch.destination(from: D, bearing: 0, nm: nm) }
+    func world(_ name: String) -> World {
+        let w = World(name, attach: false)
+        w.model.hasRadar = true
+        w.model.connected = true
+        w.model.home = Coordinate(lat: D[0], lon: D[1])
+        w.attach()
+        return w
+    }
+    func kept(_ w: World, _ id: UUID, _ what: String) {
+        let s = w.saved(id)
+        check(s != nil && s?.fromSearch == true && w.list.watches.count == 1 && !w.tracker.removedNote,
+              what + ": the watch stays, with nothing said")
+        check(s?.matched?.hex == nil && s?.matched?.nearAt == nil && w.tracker.banner == nil && w.tracker.mark(of: id) == nil,
+              what + ": no match, no alert, no mark")
+    }
+
+    // the reply is the same whether or not the phone already knows it is hidden
+    let known = world("search-known-hidden")
+    let hid = plane("a00008", "N12345", at: at(4), alt: .feet(3000), gs: 120, track: 180, network: false, fromFeed: true)
+    hid.dbFlags = 8
+    known.model.planes["a00008"] = hid
+    let unknown = world("search-not-known")
+    if case .added(let k) = known.tracker.keepAnEye(reg: nil, hex: "a00008"), case .added = unknown.tracker.keepAnEye(reg: nil, hex: "a00008") {
+        await known.tick()
+        check(known.saved(k.id) != nil && !known.tracker.removedNote && known.tracker.banner == nil,
+              "an aircraft the phone knows is hidden is added just as one it has never seen, and stays")
+    } else {
+        check(false, "an aircraft the phone knows is hidden is added just as one it has never seen")
+    }
+
+    // by its address: hidden by the radar's own record, near and heard
+    var w = world("search-hex-hidden")
+    guard case .added(let a) = w.tracker.keepAnEye(reg: nil, hex: "A00009") else { check(false, "a watch from a search is made"); return }
+    check(a.target.hex == "a00009" && a.target.reg == nil && a.fromSearch == true && a.place.kind == .radar,
+          "made from a search: by its address, near the radar, marked as from a search")
+    var p = plane("a00009", "N12345", at: at(30), alt: .feet(5000), gs: 140, track: 180, network: false, fromFeed: true)
+    p.dbFlags = 8
+    w.model.planes["a00009"] = p
+    await w.tick()
+    Clock.t += 300
+    p = plane("a00009", "N12345", at: at(4), alt: .feet(3000), gs: 120, track: 180, network: false, fromFeed: true)
+    p.dbFlags = 8
+    w.model.planes["a00009"] = p
+    await w.tick()
+    kept(w, a.id, "an address kept from a search, the radar says hidden")
+
+    // by its address, with no radar: hidden by the network's word only (nearMe)
+    Clock.t = NOON
+    w = World("search-hex-net")
+    w.model.me = Coordinate(lat: D[0], lon: D[1])
+    guard case .added(let b) = w.tracker.keepAnEye(reg: nil, hex: "a00009") else { check(false, "made with no radar"); return }
+    check(b.place.kind == .me, "with no radar it is near the person")
+    p = plane("a00009", "N12345", at: at(2), alt: .feet(3000), gs: 120, track: 180)
+    p.dbFlags = 4
+    w.model.nearMe["a00009"] = p
+    await w.tick()
+    kept(w, b.id, "an address kept from a search, the network says hidden")
+
+    // by its tail: the radar identifies it, and it is hidden
+    Clock.t = NOON
+    w = world("search-tail-hidden")
+    guard case .added(let c) = w.tracker.keepAnEye(reg: "N-12345", hex: nil) else { check(false, "made by its tail"); return }
+    check(c.target.reg == "N12345" && c.target.hex == nil && c.fromSearch == true, "by its tail, in capitals with no dash")
+    p = plane("a00009", "N12345", at: at(4), alt: .feet(3000), gs: 120, track: 180, network: false, fromFeed: true)
+    p.reg = "N12345"
+    p.dbFlags = 8
+    w.model.planes["a00009"] = p
+    await w.tick()
+    kept(w, c.id, "a tail kept from a search, the radar says hidden")
+    check(w.saved(c.id)?.target.hex == nil, "and it takes no address from it")
+
+    // by its tail: a private person's, by the radar's mark
+    Clock.t = NOON
+    w = world("search-tail-private")
+    guard case .added(let d) = w.tracker.keepAnEye(reg: "N12345", hex: nil) else { check(false, "made by its tail"); return }
+    p = plane("a00009", "N12345", at: at(4), alt: .feet(3000), gs: 120, track: 180, network: false, fromFeed: true)
+    p.reg = "N12345"
+    p.rare = FeedRare(kind: "private", label: "Private", isPrivate: true)
+    w.model.planes["a00009"] = p
+    await w.tick()
+    kept(w, d.id, "a tail kept from a search, a private person's")
+
+    // by its tail: a visible one is matched as any other
+    Clock.t = NOON
+    w = world("search-tail-visible")
+    guard case .added(let e) = w.tracker.keepAnEye(reg: "N12345", hex: nil) else { check(false, "made by its tail"); return }
+    p = plane("a00009", "N12345", at: at(30), alt: .feet(5000), gs: 140, track: 180, network: false, fromFeed: true)
+    p.reg = "N12345"
+    w.model.planes["a00009"] = p
+    await w.tick()
+    check(w.saved(e.id)?.target.hex == "a00009" && w.tracker.mark(of: e.id)?.hex == "a00009",
+          "a visible aircraft with that tail gives the watch its address and a mark")
+    w.tracker.dismissBanner()
+    Clock.t += 300
+    w.model.planes["a00009"] = plane("a00009", "N12345", at: at(4), alt: .feet(3000), gs: 120, track: 180, network: false, fromFeed: true)
+    await w.tick()
+    check(moment(w.tracker.banner)?.moment == .near && w.saved(e.id)?.matched?.nearAt != nil, "and it is told when near")
+
+    // the mark is kept in the file, and an older file without it still loads
+    let again = World("search-tail-visible", again: w)
+    check(again.saved(e.id)?.fromSearch == true, "the mark is saved with the watch")
+    let older = #"{"id":"00000000-0000-4000-8000-000000000001","created":1,"target":{"kind":"aircraft","hex":"a00009"},"place":{"kind":"radar"},"moments":["near"],"showOnRadar":false,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}"#  // a made-up, all-zero secret: notsecret
+    let old = try? JSONDecoder().decode(Watch.self, from: Data(older.utf8))
+    check(old != nil && old?.fromSearch == nil, "a watch saved before the mark loads, as not from a search")
+
+    // one made from an aircraft on the map still goes when it turns out hidden
+    Clock.t = NOON
+    w = world("map-hidden")
+    let f = w.tail("a00009")
+    p = plane("a00009", "N12345", at: at(4), alt: .feet(3000), gs: 120, track: 180, network: false, fromFeed: true)
+    p.dbFlags = 8
+    w.model.planes["a00009"] = p
+    await w.tick()
+    check(w.saved(f) == nil && w.tracker.removedNote, "a watch made from the map whose aircraft turns out hidden goes, as before")
+}
+
 check(WatchTracker.silentAfterS == 720 && WatchTracker.pruneEveryS == 300,
       "a flight in the air unheard for 12 minutes is silent by the clock, as the rules page says; the list is pruned every five minutes")
 Clock.t = NOON
@@ -2328,6 +2452,7 @@ await dayOfAsking()
 await relaunching()
 await unscheduledFollow()
 await flightTimes()
+await fromSearch()
 print(failed == 0 ? "DONE" : "DONE with \(failed) failed")
 exit(failed == 0 ? 0 : 1)
 '''

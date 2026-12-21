@@ -265,6 +265,23 @@ enum NetworkFeed {
         let fetched: Double?
     }
 
+    /// The relay's answer to a search for one aircraft by its tail number or
+    /// address (GET /v1/net/find, #219), read as a view's answer is: the
+    /// same slim aircraft, and when the relay's copy of it was made (`at`,
+    /// ms). Its `seen_pos` is as of that copy. Nothing when it is not a found
+    /// aircraft with a position: not seen, hidden and unreadable are all
+    /// the relay's "found": false, and read the same here.
+    static func found(_ data: Data, now: Date = Date()) -> (item: Item, at: Date)? {
+        struct Found: Decodable { let found: Bool?; let aircraft: Entry?; let at: Double?; let source: Credit? }
+        guard let f = try? JSONDecoder().decode(Found.self, from: data), f.found == true,
+              let e = f.aircraft, let a = e.raw, a.lat != nil, a.lon != nil else { return nil }
+        NetworkCredit.keep(f.source?.value)
+        // never later than this phone's clock: a copy can't be from the future
+        let copied = min(now, f.at.map { Date(timeIntervalSince1970: $0 / 1000) } ?? now)
+        return (Item(raw: a, extra: Extra(hex: a.hex, r: e.r, t: e.t), reportedAt: copied.addingTimeInterval(-max(0, a.seenPos ?? 0))),
+                copied)
+    }
+
     /// The aircraft of an answer that are in the view. Its `seen_pos` is as
     /// of the answer, the relay's and the radar's alike.
     private static func items(_ entries: [Entry], plan: Plan, names: (Entry) -> (String?, String?)) -> [Item] {
@@ -411,4 +428,9 @@ enum NetworkFeed {
               (answer.fetched ?? 0) <= radarKeepSeconds else { return nil }
         return items(ac, plan: discs(around: centre, halfNm: halfNm)) { ($0.reg, $0.type) }
     }
+}
+
+extension NetworkFeed.Item {
+    /// Its registration: the network's, else the record's own (#219).
+    var registration: String? { extra.r ?? raw.reg }
 }

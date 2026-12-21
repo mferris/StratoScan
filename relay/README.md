@@ -111,6 +111,32 @@ answer carries the credit to show. In short:
   10 ms): a request that fetches takes about 2 ms for 700 aircraft (560 KB)
   and 6 ms for 2,000 (1.6 MB); one answered from the cache, 0.5 to 2 ms.
 
+For **one aircraft** (`src/aircraft.js`, #219): `GET /v1/net/find?reg=REG`
+or `?hex=HEX` (one of them) says where that aircraft is now, anywhere
+FlyItalyADSB sees it, for flight search by tail number. Signed and answered
+like the network's aircraft, any radar or phone, paired or not. The
+registration is taken in capitals without dashes or spaces (`N-12345` is
+`N12345`); the address is six hex digits. The answer is
+`{"found":true,"aircraft":{...},"at":MS,"source":{...}}` with the aircraft
+in the same form as above, or `{"found":false,"source":{...}}`. In short:
+- **Hidden aircraft:** one on the LADD or PIA lists is answered exactly as
+  one that is not in the air, and kept the same way, so a search never says
+  a hidden aircraft exists.
+- **Limits:** a search that causes an upstream fetch is one fetch, under the
+  same hold, pace, minute and month, and counted in the day's budgets above.
+  On top of that (`FIND_BUDGET` in `src/budget.js`) at most 60 such searches
+  an hour for one signing key and 300 a day for one IPv4 address or IPv6
+  /64, twice that for members. Past them, 503 `busy`. Keys are free to mint,
+  so the address's day is the bound that holds. A search answered from the
+  20 s copy is not counted. Following an aircraft once found is not bounded
+  by this: the app follows it through the shared area copies
+  (`/v1/net/aircraft`), as any other.
+- **Privacy:** the answer, found or not, is kept 20 s in the isolate and the
+  data center's cache under the search alone, never under who asked, and a
+  search answered from it is free. What is counted is how many, under
+  fingerprints that change hourly and daily, never what was searched;
+  nothing is logged.
+
 For **the shared cache** (`src/netcache.js`, 2026-10-09): nothing per
 unit. The relay keeps, in Cloudflare's per-data-center cache, for radars and
 apps from before 2026-12-11 only, adsb.lol's
@@ -262,6 +288,8 @@ household is a few hundred rows a day at most. Anyone can mint keys, so:
 - Fetches of the network's aircraft by keys that are not members write two
   or three rows each, at most 15,000 a day in all. Members' are written
   once in 100: about 14 rows a day for a radar's ring, some 100 at most.
+  A search for one aircraft that fetches writes two rows more, members'
+  too; the month's pace keeps all fetches together to about 10,000 a day.
 - What is left: a patient attacker with many addresses can still settle
   hundreds of keys and then write as fast as the per-key limits allow
   (one report per 10 minutes, 120 alerts an hour). Only enrollment (#65)

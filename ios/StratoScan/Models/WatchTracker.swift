@@ -338,6 +338,7 @@ final class WatchTracker: ObservableObject {
         }
         sky = look(model)
         var urgent = fillRoutes(model)
+        if learnTails() { urgent = true }
         var seenNow: Set<UUID> = []
         for id in order {
             guard let w = live[id] else { continue }
@@ -361,6 +362,37 @@ final class WatchTracker: ObservableObject {
         lookUpIfDue(now: now)
     }
 
+    /// An aircraft kept by its tail number alone (#219: a search that did
+    /// not see it) takes the address of the aircraft with that tail that the
+    /// radar itself has identified, and is matched by that address from then
+    /// on, by the same rules as any other. One made from a search whose
+    /// aircraft may not be watched is left as it was, as if never seen
+    /// (`unseen`); any other that may not be watched goes. True when
+    /// something changed.
+    private func learnTails() -> Bool {
+        var changed = false
+        for id in order {
+            guard var w = live[id], w.target.kind == .aircraft, (w.target.hex ?? "").isEmpty,
+                  let reg = w.target.reg.map(Self.tailKey), !reg.isEmpty,
+                  let hex = sky.byReg[reg], let r = sky.byHex[hex], r.labelled, !unseen(w, r) else { continue }
+            changed = true
+            if WatchMatch.refused(w, r, groups: groups) { remove(id); continue }
+            w.target.hex = hex
+            live[id] = w
+            dirty.insert(id)
+        }
+        return changed
+    }
+
+    /// A watch made from a search that did not see its aircraft (#219) and
+    /// an aircraft that turns out hidden or private, by anybody's word: for
+    /// that watch it is never seen. No match, no alert, no mark on the map,
+    /// and the watch stays with nothing said, so the list never tells the
+    /// person that a hidden aircraft exists or is near.
+    private func unseen(_ w: Watch, _ r: WatchAircraft) -> Bool {
+        w.fromSearch == true && (WatchRules.isHidden(dbFlags: r.dbFlags) || WatchMatch.refused(w, r, groups: groups))
+    }
+
     /// What the app's own answers hold of the aircraft the watches care
     /// about: one record for an address, the newest.
     private struct Sky {
@@ -369,7 +401,12 @@ final class WatchTracker: ObservableObject {
         var byCallsign: [String: [String]] = [:]
         /// Addresses the radar's own feed holds.
         var onRadar: Set<String> = []
+        /// A tail number (tailKey) and the address showing it (#219).
+        var byReg: [String: String] = [:]
     }
+
+    /// A tail number as it is compared: capitals, no spaces or dashes.
+    static func tailKey(_ s: String) -> String { WatchMatch.unspaced(s, also: "-").uppercased() }
 
     /// An aircraft on screen, as the rules see it.
     static func aircraft(_ p: PlaneState) -> WatchAircraft {
@@ -399,6 +436,8 @@ final class WatchTracker: ObservableObject {
         var hexes: Set<String> = []
         var callsigns: Set<String> = []
         var letters: Set<String> = []
+        // aircraft kept by their tail number alone (#219)
+        var regs: Set<String> = []
         for id in order {
             guard let w = live[id] else { continue }
             switch w.target.kind {
@@ -420,19 +459,24 @@ final class WatchTracker: ObservableObject {
                     }
                 }
             case .aircraft:
-                if let h = w.target.hex, !h.isEmpty { hexes.insert(h.lowercased()) }
+                if let h = w.target.hex, !h.isEmpty {
+                    hexes.insert(h.lowercased())
+                } else if let r = w.target.reg.map(Self.tailKey), !r.isEmpty {
+                    regs.insert(r)
+                }
             case .type, .group:
                 break
             }
         }
         var sky = Sky()
-        guard !hexes.isEmpty || !callsigns.isEmpty else { return sky }
+        guard !hexes.isEmpty || !callsigns.isEmpty || !regs.isEmpty else { return sky }
         func take(_ p: PlaneState, radar: Bool) {
             let hex = p.hex.lowercased()
             var wanted = hexes.contains(hex)
             if !wanted, !callsigns.isEmpty, letters.contains(String(p.cs.prefix(3)).uppercased()) {
                 wanted = callsigns.contains(WatchMatch.normalCallsign(p.cs))
             }
+            if !wanted, !regs.isEmpty, let r = p.reg { wanted = regs.contains(Self.tailKey(r)) }
             guard wanted else { return }
             if radar { sky.onRadar.insert(hex) }
             var a = Self.aircraft(p)
@@ -459,6 +503,7 @@ final class WatchTracker: ObservableObject {
         for p in model.nearMe.values { take(p, radar: false) }
         for (hex, a) in sky.byHex {
             if let flight = a.flight { sky.byCallsign[WatchMatch.normalCallsign(flight), default: []].append(hex) }
+            if let r = a.reg, !r.isEmpty, a.labelled { sky.byReg[Self.tailKey(r)] = hex }
         }
         return sky
     }
@@ -522,6 +567,8 @@ final class WatchTracker: ObservableObject {
             return urgent
         case .aircraft:
             guard let hex = w.target.hex?.lowercased(), let r = sky.byHex[hex] else { return false }
+            // made from a search: a hidden or private one is never seen (#219)
+            if unseen(w, r) { return false }
             // Hidden by anybody's word: it goes, labelled or not.
             if !r.labelled {
                 guard WatchRules.isHidden(dbFlags: r.dbFlags) else { return false }
@@ -989,7 +1036,7 @@ final class WatchTracker: ObservableObject {
         var on: Set<UUID> = []
         for id in order {
             guard let w = live[id], w.target.kind == .aircraft, let hex = w.target.hex?.lowercased(),
-                  sky.onRadar.contains(hex), let r = sky.byHex[hex], r.labelled, r.antenna,
+                  sky.onRadar.contains(hex), let r = sky.byHex[hex], r.labelled, r.antenna, !unseen(w, r),
                   let lat = r.lat, let lon = r.lon, now - r.at <= WatchMatch.matchStaleS else { continue }
             on.insert(id)
             guard !wasOnMap.contains(id), mapSaidAt[id].map({ now - $0 >= WatchMatch.nearRearmS }) ?? true else { continue }
@@ -1049,7 +1096,7 @@ final class WatchTracker: ObservableObject {
                              leftNm: ended ? nil : m.destinationPos.map { WatchMatch.distanceNm(position, $0) }, etaS: eta,
                              scheduled: isScheduled(w))
         case .aircraft:
-            guard let hex = w.target.hex?.lowercased(), let r = sky.byHex[hex], r.labelled,
+            guard let hex = w.target.hex?.lowercased(), let r = sky.byHex[hex], r.labelled, !unseen(w, r),
                   let lat = r.lat, let lon = r.lon else { return nil }
             return WatchMark(id: w.id, kind: .aircraft, hex: hex, name: name(of: w), tag: r.flight ?? "",
                              state: r.ground ? .waiting : .airborne, position: [lat, lon], track: r.track)
@@ -1887,7 +1934,11 @@ final class WatchTracker: ObservableObject {
     func tailOffer(_ plane: PlaneState) -> TailOffer {
         guard Self.tailWatches, !hidden(plane) else { return .none }
         let address = plane.hex.lowercased()
-        if let w = order.compactMap({ live[$0] }).first(where: { $0.target.kind == .aircraft && $0.target.hex?.lowercased() == address }) {
+        let tail = plane.reg.map(Self.tailKey) ?? ""
+        if let w = order.compactMap({ live[$0] }).first(where: {
+            $0.target.kind == .aircraft && ($0.target.hex?.lowercased() == address
+                || ((($0.target.hex ?? "").isEmpty) && !tail.isEmpty && $0.target.reg.map(Self.tailKey) == tail))
+        }) {
             return .stop(w.id)
         }
         // only the radar's own record says whether it is somebody's private aircraft
@@ -1921,6 +1972,36 @@ final class WatchTracker: ObservableObject {
             // it is on the map now: that is not news
             wasOnMap.insert(w.id)
             refresh(now: now)
+        }
+        return made
+    }
+
+    /// Make an aircraft watch from a search that did not see it (#219): by
+    /// its tail number, or by its address. Near the radar, as "Keep an eye
+    /// on this" makes; with no radar, near the person. Nothing known of its
+    /// flags or its category is used, even what the phone has, so the answer
+    /// is the same for every aircraft and never tells that one is hidden.
+    /// The watch is marked `fromSearch`: one whose aircraft turns out hidden
+    /// or private is then never seen (`unseen`), never removed with a note.
+    /// One already in the list is that watch.
+    func keepAnEye(reg: String?, hex: String?) -> WatchList.AddResult {
+        guard Self.tailWatches, let list else { return .failed }
+        let tail = reg.map(Self.tailKey).flatMap { $0.isEmpty ? nil : $0 }
+        let address = hex.map { $0.lowercased() }.flatMap { $0.isEmpty ? nil : $0 }
+        guard tail != nil || address != nil else { return .failed }
+        if let w = list.watches.first(where: { w in
+            w.target.kind == .aircraft && ((address != nil && w.target.hex?.lowercased() == address)
+                || (tail != nil && w.target.reg.map(Self.tailKey) == tail))
+        }) {
+            return .added(w)
+        }
+        let target = Watch.Target(kind: .aircraft, hex: address, reg: tail)
+        let made = list.add(target: target, place: Watch.Place(kind: radarPlace != nil ? .radar : .me),
+                            moments: WatchRules.defaultMoments(target: target, role: nil),
+                            dbFlags: nil, rarePrivate: nil, category: nil, fromSearch: true, groups: groups, now: clock())
+        if case .added = made {
+            sync()
+            refresh(now: clock())
         }
         return made
     }

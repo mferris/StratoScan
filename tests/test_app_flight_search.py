@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The pure half of flight lookups (docs/flight-lookups.md; design 4.2).
 
-ios/StratoScan/Models/FlightSearch.swift reads what was typed or pasted,
+ios/StratoScan/Models/FlightSearch.swift reads what was typed or pasted
+(a flight number, a route, or an aircraft's tail number or address, with both
+offered when a text reads as a flight and an aircraft, #219),
 makes the day chips, decodes the relay's answers, sorts several results into
 legs, says the status and the times in words, keeps the same freshness table
 as the relay, works out what to tell when the times change, and how long the
@@ -135,6 +137,9 @@ func kind(_ q: FlightSearch.Query) -> [String: Any] {
     case let .from(c): return ["kind": "from", "codes": c]
     case let .to(c): return ["kind": "to", "codes": c]
     case let .airportOnly(c): return ["kind": "airportOnly", "codes": c]
+    case let .tail(t): return ["kind": "tail", "tail": t]
+    case let .hex(h): return ["kind": "hex", "hex": h]
+    case let .either(f, a): return ["kind": "either", "flight": kind(f), "aircraft": kind(a)]
     case .unreadable: return ["kind": "unreadable"]
     }
 }

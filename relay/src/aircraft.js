@@ -64,12 +64,32 @@
 // aircraft round RDU) is taken in whole or in a few big reads (readAnswer) and
 // parsed once; the slim copy and the answer come from the same objects.
 // Measured in Node and local workerd 2026-12-11; see README.md.
+//
+// ONE AIRCRAFT (#219, 2026-12-20):
+//
+//   GET /v1/net/find?reg=REG   or   GET /v1/net/find?hex=HEX
+//
+// Where one aircraft is now, by its registration (a tail number) or its
+// address, anywhere FIA sees it. Signed and answered like the above, and
+// FIA is asked the same way, under the same hold, pace, minute and month: a
+// search that fetches is one fetch. On top of that FIND_BUDGET (budget.js)
+// bounds the searches that cause a fetch: so many an hour for one signing
+// key and so many a day for one IPv4 address or IPv6 /64. Keys are free to
+// mint, so the address's day is the bound that holds. It does not bound
+// following an aircraft once found: the app follows it through the shared
+// area copies above (/v1/net/aircraft), as any other. The answer, found or
+// not, is kept FIND_KEEP_S under the search alone, never under who asked,
+// and a search answered from it is free.
+//
+// An aircraft on the LADD or PIA lists (dbFlags & HIDDEN_FLAGS) is answered
+// exactly as one that is not in the air, and kept the same way, so that a
+// search never says a hidden aircraft exists.
 import { verifyRequest, headerError, readCapped } from './auth.js';
 import {
   allow, memberUnit, cacheGet, cachePut, fetchOf, nmBetween, AC_FORMS, AC_HEX, DISC_MAX_AIRCRAFT, LIMITS, USER_AGENT,
 } from './netcache.js';
 import {
-  aircraftBudgetLeft, countFetch, budgetDay, memberTag, memberFetches, addMemberFetches, MEMBER_BUDGET,
+  aircraftBudgetLeft, countFetch, budgetDay, memberTag, memberFetches, addMemberFetches, MEMBER_BUDGET, findBudgetLeft,
 } from './budget.js';
 import { addressKey, clientIp, isV6, netBlock } from './ratelimit.js';
 
@@ -112,6 +132,10 @@ export const BODY_MAX_BYTES = 6 * 1024 * 1024;
 const ANSWER_START_BYTES = 1024 * 1024;           // FIA's answers are 0.5-0.65 MB unpacked
 const USAGE_RECHECK_MS = 60_000;                  // how often other isolates' count is looked at
 const MEMORY_DISCS = 6;
+export const FIND_KEEP_S = 20;                    // how long a search's answer is kept, found or not
+export const HIDDEN_FLAGS = 4 | 8;                // dbFlags: PIA 4, LADD 8 (the app's WatchRules.hiddenMask)
+const FIND_MAX_BYTES = 64 * 1024;                 // one aircraft is well under 2 KB
+const MEMORY_FINDS = 200;
 // fetchMs: FIA is waited on this long, body included. Less than the 10 s
 // radars and phones wait. Tests shorten it.
 export const aircraftTune = { fetchMs: 5000 };
@@ -223,6 +247,7 @@ function answerFrom(copy, place, stale) {
 // ---- in-isolate state -----------------------------------------------------------
 const flights = new Map();      // disc -> { started, promise }
 const memory = new Map();       // disc -> { at, ac }: the last few, so a hit need not be parsed again
+const found = new Map();        // search -> { at, aircraft }: aircraft null when not found
 let starts = [];                // the last minute's fetches: { id, at (ms), by: member's unit or null, addr, net }
 let usage = null;               // { month, used, quota, limit, at, probed }: FIA's last word
 const tallies = new Map();      // a member's tag -> { n, written }: the day's fetches, and those in D1
@@ -231,7 +256,7 @@ let hold = 0;                   // no fetch before this (ms)
 
 // For tests: what a new isolate knows.
 export function forgetAircraft() {
-  flights.clear(); memory.clear(); tallies.clear(); starts = []; usage = null; usageChecked = 0; hold = 0;
+  flights.clear(); memory.clear(); found.clear(); tallies.clear(); starts = []; usage = null; usageChecked = 0; hold = 0;
 }
 
 function remember(name, copy) {
@@ -541,6 +566,125 @@ async function refresh(request, env, ctx, asker, name, disc, wide, freshEnough) 
   return copy ? { copy } : (await closed(env)) || busy(HOLD_S);
 }
 
+// ---- one aircraft ---------------------------------------------------------------
+// A search as FIA's path and the name it is kept under, or null.
+export function searchOf(q) {
+  const reg = q.get('reg'), hex = q.get('hex');
+  if ((reg === null) === (hex === null) || q.getAll('reg').length + q.getAll('hex').length !== 1) return null;
+  if (reg !== null) {
+    const r = reg.toUpperCase().replace(/[-\s]/g, '');
+    return /^[A-Z0-9]{2,8}$/.test(r) && /[A-Z]/.test(r) ? { path: `reg/${r}`, name: `find/reg:${r}` } : null;
+  }
+  const h = hex.toLowerCase();
+  return /^[0-9a-f]{6}$/.test(h) ? { path: `hex/${h}`, name: `find/hex:${h}` } : null;
+}
+
+// FIA's aircraft as kept: its slim copy, or null when it has no position or
+// is hidden. FIA gives the one aircraft as it is; {"ac": [...]} is read too.
+function foundIn(d) {
+  const a = d && Array.isArray(d.ac) ? d.ac[0] : d;
+  const s = slim(a);
+  if (!s) return null;
+  const flags = Number(a.dbFlags);
+  return Number.isFinite(flags) && (flags & HIDDEN_FLAGS) ? null : s;
+}
+
+function rememberFound(name, copy) {
+  found.delete(name);
+  found.set(name, copy);
+  if (found.size > MEMORY_FINDS) found.delete(found.keys().next().value);
+}
+
+// One search from FIA: { at, aircraft }, remembered and cached, or null when
+// FIA refused or failed. As askFia: never throws, says nothing about why.
+async function askFiaFor(env, ctx, search) {
+  let res = null;
+  try {
+    res = await fetchOf(env)(`${FIA}/${search.path}`, {
+      headers: {
+        'X-Api-Key': keyOf(env), 'User-Agent': USER_AGENT, 'Accept': 'application/json', 'Accept-Encoding': 'identity',
+      },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(aircraftTune.fetchMs),
+    });
+    noteUsage(env, ctx, res.headers);
+    if (res.status === 200 || res.status === 404) {
+      let aircraft = null;
+      if (res.status === 200) { try { aircraft = foundIn(await readAnswer(res, FIND_MAX_BYTES)); } catch { /* not found */ } }
+      if (!res.bodyUsed) { try { await res.body?.cancel(); } catch { /* gone */ } }
+      const copy = { at: Date.now(), aircraft };
+      rememberFound(search.name, copy);
+      writeNote(env, ctx, search.name, copy, FIND_KEEP_S);
+      return copy;
+    }
+  } catch { /* refused, too slow: all the same from here */ }
+  const status = res ? res.status : 0;
+  if (res && !res.bodyUsed) { try { await res.body?.cancel(); } catch { /* gone */ } }
+  const said = res ? count(res.headers, 'Retry-After') : null;
+  holdOff(env, ctx, status === 401 || status === 403 ? HOLD_KEY_S : Math.min(HOLD_MAX_S, said || HOLD_S));
+  return null;
+}
+
+const freshFind = c => !!c && Date.now() - c.at <= FIND_KEEP_S * 1000;
+const untilHour = () => secondsTo((Math.floor(Date.now() / 3_600_000) + 1) * 3_600_000);
+const untilDay = () => secondsTo((Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000);
+
+// A new answer to the search, or why there is none: { copy } or { reason, retry }.
+// As refresh, with the search's own budget as well.
+async function refreshFind(request, env, ctx, asker, search) {
+  let f = flightOf(search.name);
+  if (!f) {
+    const why = await closed(env);
+    if (why) return why;
+    await shareMinute(env);
+    // Looked at again before the database is read for who asks and their
+    // budgets: a copy that landed, or a fetch that began, while this one
+    // waited is shared, and free, even when the asker's own budget is spent
+    // or the database is slow.
+    const ready = found.get(search.name);
+    if (freshFind(ready)) return { copy: ready };
+    f = flightOf(search.name);
+  }
+  if (!f) {
+    const unit = await memberUnit(env, asker.kind, asker.id);
+    const who = unit ? { by: unit, addr: null, net: null } : comesFrom(request);
+    const wait = () => paceStops(!unit) || minuteFull(who);
+    const first = wait();
+    if (first) return first;
+    const now = Math.floor(Date.now() / 1000);
+    const mine = await findBudgetLeft(env, request, asker.id, !!unit, now);
+    if (mine.full) return busy(mine.full === 'hour' ? untilHour() : untilDay());
+    const budget = unit ? null : await aircraftBudgetLeft(env, request, now);
+    if (!unit && !budget) return busy(60);
+    const tally = unit ? await tallyOf(env, unit) : null;
+    const had = found.get(search.name);
+    if (freshFind(had)) return { copy: had };
+    f = flightOf(search.name);
+    if (!f) {
+      const full = hold > Date.now() ? busy(secondsTo(hold)) : wait() || (tally && dayFull(tally, false));
+      if (full) return full;
+      begin(env, ctx, who);
+      if (tally) countMember(env, ctx, tally);
+      const flight = { started: Date.now() };
+      flight.promise = (async () => {
+        // Counted before the fetch, as in refresh.
+        try { await countFetch(env, { day: mine.day, tags: [...mine.tags, ...(budget ? budget.tags : [])] }); } catch { return null; }
+        return askFiaFor(env, ctx, search);
+      })().finally(() => { if (flights.get(search.name) === flight) flights.delete(search.name); });
+      flights.set(search.name, flight);
+      if (ctx && ctx.waitUntil) ctx.waitUntil(flight.promise);
+      f = flight;
+    }
+  }
+  const copy = await join(f);
+  return copy ? { copy } : (await closed(env)) || busy(HOLD_S);
+}
+
+// Found or not: nothing else, so a hidden aircraft reads as one not in the air.
+const findAnswer = copy => (copy.aircraft
+  ? { found: true, aircraft: copy.aircraft, at: copy.at, source: SOURCE }
+  : { found: false, source: SOURCE });
+
 // ---- the endpoint ---------------------------------------------------------------
 export function aircraftRoutes({ json, readBody, nowS }) {
   const refusal = (status, body, retry) => new Response(JSON.stringify(body), {
@@ -552,21 +696,29 @@ export function aircraftRoutes({ json, readBody, nowS }) {
     unconfigured: 'this relay has no key for the public network',
   };
 
+  // The signed asker, as { asPhone, id }, or the refusal to send.
+  async function signedAsker(request, kind) {
+    const asPhone = request.headers.has('X-FR-Phone');
+    const idHeader = asPhone ? 'X-FR-Phone' : 'X-FR-Unit';
+    const early = headerError(request, nowS(), idHeader);
+    if (early) return { refused: json(401, { error: early }) };
+    const body = await readBody(request);
+    if (!body) return { refused: json(413, { error: 'too large' }) };
+    const auth = await verifyRequest(request, body, nowS(), idHeader);
+    if (auth.error) return { refused: json(401, { error: auth.error }) };
+    if (!allow(auth.unit, kind)) {
+      return { refused: refusal(429, { error: `too many requests; at most ${LIMITS[kind]} a minute` }, 60) };
+    }
+    return { asPhone, id: auth.unit };
+  }
+
   async function aircraft(request, env, ctx) {
     const q = new URL(request.url).searchParams;
     const place = placeOf(q.get('near'));
     if (!place) return json(400, { error: `near is lat,lon,nm: multiples of 0.5 degrees, 1 to ${DISC_NM} nm` });
-    const asPhone = request.headers.has('X-FR-Phone');
-    const idHeader = asPhone ? 'X-FR-Phone' : 'X-FR-Unit';
-    const early = headerError(request, nowS(), idHeader);
-    if (early) return json(401, { error: early });
-    const body = await readBody(request);
-    if (!body) return json(413, { error: 'too large' });
-    const auth = await verifyRequest(request, body, nowS(), idHeader);
-    if (auth.error) return json(401, { error: auth.error });
-    if (!allow(auth.unit, 'aircraft')) {
-      return refusal(429, { error: `too many requests; at most ${LIMITS.aircraft} a minute` }, 60);
-    }
+    const auth = await signedAsker(request, 'aircraft');
+    if (auth.refused) return auth.refused;
+    const asPhone = auth.asPhone;
 
     const wide = place.nm > GRID_NM, disc = discFor(place), name = `aircraft/${disc.lat}/${disc.lon}`;
     const ageMs = c => Date.now() - c.at;
@@ -586,15 +738,37 @@ export function aircraftRoutes({ json, readBody, nowS }) {
 
     let got;
     try {
-      got = await refresh(request, env, ctx, { kind: asPhone ? 'phone' : 'unit', id: auth.unit }, name, disc, wide, freshEnough);
+      got = await refresh(request, env, ctx, { kind: asPhone ? 'phone' : 'unit', id: auth.id }, name, disc, wide, freshEnough);
     } catch { got = busy(HOLD_S); }            // the database did not answer
     if (got.copy) return json(200, answerFrom(got.copy, place, false));
     if (copy && ageMs(copy) <= KEEP_S * 1000) return json(200, answerFrom(copy, place, true));
     return refusal(503, { error: WORDS[got.reason], reason: got.reason }, got.retry);
   }
 
+  async function find(request, env, ctx) {
+    const search = searchOf(new URL(request.url).searchParams);
+    if (!search) return json(400, { error: 'one of reg (2 to 8 letters and digits) or hex (6 hex digits)' });
+    const auth = await signedAsker(request, 'find');
+    if (auth.refused) return auth.refused;
+
+    let copy = found.get(search.name);
+    if (!freshFind(copy)) {
+      const cached = await readNote(env, search.name);
+      if (cached && typeof cached.at === 'number' && 'aircraft' in cached) rememberFound(search.name, copy = cached);
+    }
+    if (freshFind(copy)) return json(200, findAnswer(copy));
+
+    let got;
+    try {
+      got = await refreshFind(request, env, ctx, { kind: auth.asPhone ? 'phone' : 'unit', id: auth.id }, search);
+    } catch { got = busy(HOLD_S); }            // the database did not answer
+    if (got.copy) return json(200, findAnswer(got.copy));
+    return refusal(503, { error: WORDS[got.reason], reason: got.reason }, got.retry);
+  }
+
   async function route(request, env, ctx, pathname, m) {
     if (pathname === '/v1/net/aircraft' && m === 'GET') return aircraft(request, env, ctx);
+    if (pathname === '/v1/net/find' && m === 'GET') return find(request, env, ctx);
     return null;
   }
 

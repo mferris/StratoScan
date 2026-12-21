@@ -86,6 +86,56 @@ enum FlightScreens {
 
     static func soldAs(_ number: String) -> String { "Probably \(number) (sold as)" }
 
+    // ---- an aircraft by its tail number or address (#219) ----
+
+    /// Not in the air, not seen, or not to be shown: one answer for all
+    /// three, so a search never says that a hidden aircraft exists.
+    static func notSeen(_ name: String) -> String { "\(name) isn't being seen right now." }
+    static func keepAnEye(_ name: String) -> String { "Keep an eye on \(name)" }
+    static let netUnavailable = "The network can't be asked just now. Try again shortly."
+    static let networkOff = "Finding an aircraft uses the public network, which is switched off in Settings."
+    static let findAircraft = "Find an aircraft"
+    static let watchNear = "StratoScan will tell you when it is near your radar, while it is open on screen."
+    static let watchNoRadar = "Added to your list. Only a radar can say when it is near, so there are no alerts for it without one."
+
+    /// "3,000 ft", "On the ground", nothing when unknown.
+    static func altitude(feet: Double?, ground: Bool) -> String? {
+        if ground { return "On the ground" }
+        guard let feet else { return nil }
+        let n = NumberFormatter()
+        n.numberStyle = .decimal
+        n.locale = Locale(identifier: "en_US")
+        return (n.string(from: NSNumber(value: Int((feet / 100).rounded() * 100))) ?? "\(Int(feet))") + " ft"
+    }
+
+    /// "120 nm from you", "1 nm from your radar".
+    static func away(_ nm: Double, from whom: String) -> String {
+        "\(max(1, Int(nm.rounded()))) nm from \(whom)"
+    }
+
+    /// "Seen 3 min ago", only for a copy more than a minute old.
+    static func age(_ seconds: Int) -> String? {
+        guard seconds > 60 else { return nil }
+        let min = seconds / 60
+        return min < 60 ? "Seen \(min) min ago" : "Seen over an hour ago"
+    }
+
+    /// The found aircraft's row: its title (the registration, else the
+    /// name it was searched by) and the lines under it, in order: the type
+    /// and callsign, the altitude, the distances, the age of the copy.
+    static func foundRow(registration: String?, searched: String, type: String?, callsign: String?, altitude: String?,
+                         fromYouNm: Double?, fromRadarNm: Double?, ageS: Int) -> (title: String, lines: [String]) {
+        let title = registration.flatMap { $0.isEmpty ? nil : $0 } ?? searched
+        var lines: [String] = []
+        let what = [type, callsign.map { "Callsign \($0)" }].compactMap { $0 }.filter { !$0.isEmpty }
+        if !what.isEmpty { lines.append(what.joined(separator: " · ")) }
+        if let altitude { lines.append(altitude) }
+        let away = [fromYouNm.map { Self.away($0, from: "you") }, fromRadarNm.map { Self.away($0, from: "your radar") }].compactMap { $0 }
+        if !away.isEmpty { lines.append(away.joined(separator: " · ")) }
+        if let a = age(ageS) { lines.append(a) }
+        return (title, lines)
+    }
+
     /// The refusal's line and what to offer (the design's 3.7). `resetsAt`
     /// is the phone's clock time the day's share starts again.
     static func refused(reason: String, words: String, resetsAt: String?, resumes: String?, route: Bool,
@@ -291,6 +341,11 @@ struct FlightSearchView: View {
     let added: (_ id: UUID) -> Void
     /// "Open": a flight already in the list, on its page.
     let open: (_ id: UUID) -> Void
+    /// An aircraft found by its tail number or address was tapped: on the
+    /// map, followed, with its details open (#219).
+    let showAircraft: (_ item: NetworkFeed.Item) -> Void
+    /// Opened from "Find an aircraft" (#219): titled so, not "Add a flight".
+    let findsAircraft: Bool
     private let initial: String
 
     @EnvironmentObject private var list: WatchList
@@ -315,18 +370,24 @@ struct FlightSearchView: View {
     @State private var askedDays: Set<String> = []
     @State private var both: (first: FlightSearch.Leg, second: FlightSearch.Leg, answer: FlightSearch.Answer)?
     @State private var addFailed: String?
+    /// What "Keep an eye on" came to, said under it.
+    @State private var watchSaid: String?
 
     init(viewModel: RadarViewModel, initial: String = "", initialDay: String? = nil,
          withoutChecking: @escaping (_ typed: String, _ date: String?) -> Void,
          changeAndAdd: @escaping (_ leg: FlightSearch.Leg, _ answer: FlightSearch.Answer, _ role: Watch.Role?) -> Void,
          added: @escaping (_ id: UUID) -> Void,
-         open: @escaping (_ id: UUID) -> Void = { _ in }) {
+         open: @escaping (_ id: UUID) -> Void = { _ in },
+         showAircraft: @escaping (_ item: NetworkFeed.Item) -> Void = { _ in },
+         findsAircraft: Bool = false) {
         self.viewModel = viewModel
         _client = ObservedObject(wrappedValue: viewModel.flightClient)
         self.withoutChecking = withoutChecking
         self.changeAndAdd = changeAndAdd
         self.added = added
         self.open = open
+        self.showAircraft = showAircraft
+        self.findsAircraft = findsAircraft
         self.initial = initial
         _typed = State(initialValue: initial)
         _day = State(initialValue: initialDay ?? WatchWords.dayString(Date()))
@@ -339,6 +400,28 @@ struct FlightSearchView: View {
         case flies(number: String, days: [String])
         case route(Route)
         case said(FlightScreens.Said)
+        /// An aircraft found by its tail number or address (#219).
+        case aircraft(Spotted)
+        /// Not seen, by the name it was searched for.
+        case notSeen(Ask)
+        /// The network could not be asked: "Try again" asks once more.
+        case netUnavailable(Ask)
+    }
+
+    /// A search for one aircraft: its tail number or its address, and the
+    /// name the screen says.
+    struct Ask: Equatable {
+        var tail: String?
+        var hex: String?
+        var name: String
+    }
+
+    /// What the network has of the aircraft, and when the relay's copy was made.
+    struct Spotted: Equatable {
+        let item: NetworkFeed.Item
+        let at: Date
+        let ask: Ask
+        static func == (a: Spotted, b: Spotted) -> Bool { a.item.raw.hex == b.item.raw.hex && a.at == b.at && a.ask == b.ask }
     }
 
     struct Route: Equatable {
@@ -421,9 +504,21 @@ struct FlightSearchView: View {
         return AirportTable.nearest(home, within: 40)?.code
     }
 
+    /// The field holds a tail number or an address: an aircraft, with no day.
+    private var forAircraft: Bool {
+        switch query {
+        case .tail, .hex: return true
+        default: return false
+        }
+    }
+
     private var canSearch: Bool {
         switch query {
         case .number, .callsign: return true
+        case .tail, .hex: return true
+        // a flight and an aircraft: Search asks for the flight, the aircraft
+        // is its own chip (#219)
+        case .either: return true
         case .route(let from, let to): return from.count == 1 && to.count == 1
         default: return typedFind != nil
         }
@@ -434,7 +529,8 @@ struct FlightSearchView: View {
     var body: some View {
         List {
             fieldSection
-            daySection
+            // an aircraft has no day (#219)
+            if !forAircraft { daySection }
             statusSection
             if typed.trimmingCharacters(in: .whitespaces).isEmpty {
                 if phase == .idle { startSection } else { Section { pasteButton } }
@@ -455,7 +551,7 @@ struct FlightSearchView: View {
                 }
             }
         }
-        .navigationTitle(WatchWords.addFlight)
+        .navigationTitle(findsAircraft || forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $detail) { d in
             FlightResultDetail(leg: d.leg, answer: d.answer, add: { role in add(d.leg, d.answer, role, also: nil) },
@@ -554,6 +650,10 @@ struct FlightSearchView: View {
                 chipRow([("From \(code)\u{2026}", { typed = "\(code) to "; fieldFocused = true }),
                          ("To \(code)\u{2026}", { typed = "to \(code)"; fieldFocused = true })])
             }
+        case let .either(flight, aircraft):
+            // never one guessed: both readings, as buttons (#219)
+            chipRow([(FlightSearch.choice(flight), { searchChosen(flight) }),
+                     (FlightSearch.choice(aircraft), { searchChosen(aircraft) })])
         default:
             EmptyView()
         }
@@ -662,7 +762,8 @@ struct FlightSearchView: View {
         day = date
         if !FlightSearch.dayChips(today: today).contains(where: { $0.date == date }) { extraDay = date }
         switch phase {
-        case .idle, .asking: break
+        // an aircraft is where it is today: the day changes nothing to ask
+        case .idle, .asking, .aircraft, .notSeen, .netUnavailable: break
         default: if canSearch { search() }
         }
     }
@@ -762,6 +863,55 @@ struct FlightSearchView: View {
             legsSections(answer, g)
         case .route(let r):
             routeSections(r)
+        case .aircraft(let s):
+            spottedSection(s)
+        case .notSeen(let ask):
+            Section {
+                Text(FlightScreens.notSeen(ask.name))
+                if WatchTracker.tailWatches {
+                    Button(FlightScreens.keepAnEye(ask.name)) { keepAnEye(ask) }
+                        .frame(minHeight: 44)
+                        .disabled(list.readOnly)
+                        .accessibilityHint("Adds it to your list")
+                }
+                if let watchSaid { Text(watchSaid).font(.footnote).foregroundColor(.secondary) }
+            }
+        case .netUnavailable(let ask):
+            Section {
+                Text(FlightScreens.netUnavailable)
+                Button("Try again") { run { await findAircraft(ask) } }
+            }
+        }
+    }
+
+    /// The aircraft found: one row, which puts it on the map, follows it
+    /// and opens its details.
+    @ViewBuilder private func spottedSection(_ s: Spotted) -> some View {
+        let raw = s.item.raw
+        let row = FlightScreens.foundRow(
+            registration: s.item.registration, searched: s.ask.name, type: s.item.extra.t,
+            callsign: raw.flight.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 },
+            altitude: FlightScreens.altitude(feet: raw.altBaro?.feetValue, ground: raw.altBaro?.isGround == true),
+            fromYouNm: viewModel.me.flatMap { me in raw.lat.flatMap { la in raw.lon.map { NetLattice.nm(me.lat, me.lon, la, $0) } } },
+            fromRadarNm: viewModel.hasRadar ? viewModel.home.flatMap { h in raw.lat.flatMap { la in raw.lon.map { NetLattice.nm(h.lat, h.lon, la, $0) } } } : nil,
+            ageS: Int(Date().timeIntervalSince(s.at)))
+        Section {
+            Button { showAircraft(s.item) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.title).font(.headline).foregroundColor(.primary)
+                    ForEach(row.lines, id: \.self) { Text($0).font(.subheadline).foregroundColor(.secondary) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(([row.title] + row.lines).joined(separator: ", "))
+            .accessibilityHint("Shows it on the map, follows it and opens its details")
+            .accessibilityAddTraits(.isButton)
+        } footer: {
+            // the network's data, and its licence (as under the map)
+            Text(NetworkCredit.current.credit).font(.caption)
         }
     }
 
@@ -909,6 +1059,7 @@ struct FlightSearchView: View {
     /// Search for what the field holds, on the chosen day. A new search
     /// takes the place of one still asking.
     private func search() {
+        // nothing to search: nothing is kept, and the field stays as it is
         guard canSearch else { return }
         // "Flight XX 123 Jan 10" in the field: its number and day, as a paste.
         let found = typedFind
@@ -932,9 +1083,74 @@ struct FlightSearchView: View {
                 SearchMemory.lastAirport = f
                 run { await findRoute(f, t) }
             }
+        case .tail, .hex:
+            searchChosen(q)
+        case let .either(flight, _):
+            // Search, Return, "Search again" and a day ask for the flight;
+            // the aircraft is one tap away on its chip
+            searchChosen(flight)
         default:
             break
         }
+    }
+
+    /// One of the two readings the field offered (#219), or an aircraft:
+    /// asked as if it were all that was typed.
+    private func searchChosen(_ q: FlightSearch.Query) {
+        fieldFocused = false
+        switch q {
+        case let .number(code, number, airline):
+            run { await findNumber(code + number, shown: airline.map { "\($0) \(number)" } ?? "\(code) \(number)") }
+        case let .callsign(cs):
+            run { await findCallsign(cs) }
+        case let .tail(reg):
+            run { await findAircraft(Ask(tail: reg, hex: nil, name: reg)) }
+        case let .hex(hex):
+            run { await findAircraft(Ask(tail: nil, hex: hex, name: hex.uppercased())) }
+        default:
+            break
+        }
+    }
+
+    /// One aircraft anywhere the network sees it, on every phone, with or
+    /// without a radar (#219): asked of the relay once for each search.
+    /// One the phone already knows to be hidden is said as not seen, and
+    /// nothing is asked; so is one the answer says is hidden.
+    private func findAircraft(_ ask: Ask) async {
+        watchSaid = nil
+        guard viewModel.networkOn, !viewModel.isDemo else {
+            phase = .said(.init(line: FlightScreens.networkOff, steps: []))
+            return
+        }
+        if viewModel.knowsHidden(tail: ask.tail, hex: ask.hex) { phase = .notSeen(ask); return }
+        let out = await viewModel.findAircraft(tail: ask.tail, hex: ask.hex)
+        guard !Task.isCancelled else { return }
+        switch out {
+        case let .found(item, at):
+            if WatchRules.isHidden(dbFlags: item.raw.dbFlags) || viewModel.isHidden(item.raw.hex) {
+                phase = .notSeen(ask)
+            } else {
+                phase = .aircraft(Spotted(item: item, at: at, ask: ask))
+            }
+        case .notSeen:
+            phase = .notSeen(ask)
+        case .unavailable:
+            phase = .netUnavailable(ask)
+        }
+    }
+
+    /// "Keep an eye on N12345": an aircraft watch by its tail number (or
+    /// address), through the list's own rules. Nothing the phone knows of
+    /// the aircraft is passed, so the reply is the same whether or not it is
+    /// a hidden one: the search already said it is not seen, and this must
+    /// not say otherwise. The watch itself never sees a hidden one (#219).
+    private func keepAnEye(_ ask: Ask) {
+        switch tracker.keepAnEye(reg: ask.tail, hex: ask.hex) {
+        case .added: watchSaid = viewModel.hasRadar ? FlightScreens.watchNear : FlightScreens.watchNoRadar
+        case .refused: watchSaid = WatchWords.cantBeWatched
+        case .failed: watchSaid = list.readOnly ? WatchWords.newerFile : WatchWords.notSaved
+        }
+        if let watchSaid { AccessibilityNotification.Announcement(watchSaid).post() }
     }
 
     private func run(_ ask: @escaping @MainActor () async -> Void) {
@@ -967,6 +1183,9 @@ struct FlightSearchView: View {
             text = FlightScreens.found(n)
         case .flies(let number, let days): text = FlightScreens.notOnDay(number, day) + " " + FlightScreens.flies(days)
         case .said(let s): text = s.line
+        case .aircraft(let s): text = "Found " + (s.item.registration ?? s.ask.name)
+        case .notSeen(let ask): text = FlightScreens.notSeen(ask.name)
+        case .netUnavailable: text = FlightScreens.netUnavailable
         default: return
         }
         AccessibilityNotification.Announcement(text).post()

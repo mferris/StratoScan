@@ -64,13 +64,15 @@ final class WatchList: ObservableObject {
     @discardableResult
     func add(target: Watch.Target, role: Watch.Role? = nil, place: Watch.Place, moments: [Watch.Moment],
              note: String? = nil, dbFlags: Int?, rarePrivate: Bool?, category: String?,
-             matched: Watch.Matched? = nil, groups: NotableGroups, now: Int = WatchList.now()) -> AddResult {
+             matched: Watch.Matched? = nil, fromSearch: Bool = false, groups: NotableGroups,
+             now: Int = WatchList.now()) -> AddResult {
         if let no = WatchRules.refusal(target: target, dbFlags: dbFlags, rarePrivate: rarePrivate,
                                        category: category, groups: groups) { return .refused(no) }
         guard !readOnly,
               var watch = WatchRules.make(target: target, role: role, place: place, moments: moments,
                                           note: note, now: now, secret: Self.randomBytes) else { return .failed }
         watch.matched = matched
+        if fromSearch { watch.fromSearch = true }
         guard save(watches + [watch]) else { return .failed }
         return .added(watch)
     }

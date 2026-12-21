@@ -38,11 +38,20 @@ enum FlightSearch {
         case to([String])
         /// An airport alone: asks which way.
         case airportOnly([String])
+        /// An aircraft by its tail number (#219): upper case, no dash or spaces.
+        case tail(String)
+        /// An aircraft by its address: 6 lower-case hex digits.
+        case hex(String)
+        /// Text that reads as a flight and as an aircraft ("N12345" is
+        /// airline N1's flight 2345, and a tail number): both are offered,
+        /// never one guessed. `flight` is a number or a callsign, `aircraft`
+        /// a tail or an address.
+        indirect case either(flight: Query, aircraft: Query)
         case unreadable
     }
 
     /// The line under the field when nothing could be read.
-    static let hint = "Type a flight number, such as XX 123, or two airports, such as RDU to QQA."
+    static let hint = "Type a flight number, such as XX 123, a tail number, such as N12345, or two airports, such as RDU to QQA."
 
     /// What the field holds. `airports` turns a word or a code, as typed
     /// (trimmed), into airport codes; nothing when it is no airport.
@@ -52,16 +61,25 @@ enum FlightSearch {
 
         // A number, a callsign, or an airline's code and a number.
         let compact = text.uppercased().filter { $0 != " " && $0 != "-" && $0 != "\t" }
+        // An aircraft too, when it reads as one (#219): offered beside a flight.
+        let aircraft = aircraftReading(text.uppercased(), compact)
+        func orAircraft(_ flight: Query) -> Query { aircraft.map { .either(flight: flight, aircraft: $0) } ?? flight }
         if let m = match(#"^0*([0-9]{1,4})$"#, compact), compact.count <= 4 {
             return .bare(m[1])
         }
         if let m = match(#"^([A-Z]{3})0*([0-9]{1,4}[A-Z]{0,2})$"#, compact) {
-            return .callsign(m[1] + m[2])
+            return orAircraft(.callsign(m[1] + m[2]))
         }
         if let m = match(#"^([A-Z][A-Z0-9]|[0-9][A-Z])0*([0-9]{1,4}[A-Z]?)$"#, compact) {
             let code = m[1]
-            return .number(code: code, number: m[2], airline: airlines.first { $0.iata.uppercased() == code }?.name)
+            let airline = airlines.first { $0.iata.uppercased() == code }?.name
+            let flight = Query.number(code: code, number: m[2], airline: airline)
+            // A known airline's code and a number ("AA 1234") is that flight,
+            // never also an address made of the same letters and digits.
+            if airline != nil, case .hex = aircraft { return flight }
+            return orAircraft(flight)
         }
+        if let aircraft { return aircraft }
         // "Example Air 123", "example 123": the words before the digits name an airline.
         if let m = match(#"^(.*?[^\s\d-])[\s-]*0*([0-9]{1,4}[A-Za-z]?)$"#, text) {
             let words = fold(m[1])
@@ -69,6 +87,13 @@ enum FlightSearch {
                 return .number(code: a.iata.uppercased(), number: m[2].uppercased(), airline: a.name)
             }
             return .unreadable
+        }
+        // Another country's tail without its dash ("GABCD"): only one word,
+        // typed in capitals, that is no airport and reads as nothing else, so
+        // a town's name such as "Dover" is never taken for one.
+        if !text.contains(where: { $0.isWhitespace || $0 == "-" }), text == text.uppercased(),
+           let t = undashedTail(compact), airports(text).isEmpty {
+            return .tail(t)
         }
         if text.contains(where: \.isNumber) { return .unreadable }
 
@@ -108,6 +133,56 @@ enum FlightSearch {
             if !a.isEmpty, !b.isEmpty { return .route(from: a, to: b) }
         }
         return .unreadable
+    }
+
+    // MARK: - An aircraft by its tail number or address (#219)
+
+    /// A tail number or an address in what was typed, in capitals (`upper`)
+    /// and without spaces or dashes (`compact`): a US N-number (N, a digit
+    /// 1-9, then up to four more, at most two of them letters and those at
+    /// the end, never I or O), a dashed tail ("G-ABCD", "VH-ABC", "JA-123A")
+    /// with a letter after the dash, or six hex digits with a digit among
+    /// them. Nothing else.
+    static func aircraftReading(_ upper: String, _ compact: String) -> Query? {
+        if match(#"^N[1-9]([0-9]{0,4}|[0-9]{0,3}[A-HJ-NP-Z]|[0-9]{0,2}[A-HJ-NP-Z]{2})$"#, compact) != nil {
+            return .tail(compact)
+        }
+        let line = upper.trimmingCharacters(in: .whitespaces)
+        if let m = match(#"^([A-Z][A-Z0-9]?|[0-9][A-Z])\s*-\s*([A-Z0-9]{1,5})$"#, line), m[2].contains(where: \.isLetter) {
+            return .tail(m[1] + m[2])
+        }
+        if match(#"^[0-9A-F]{6}$"#, compact) != nil, compact.contains(where: \.isNumber) {
+            return .hex(compact.lowercased())
+        }
+        return nil
+    }
+
+    /// Nationality marks whose tails are letters after them, as they are
+    /// written without the dash: one letter and four letters ("GABCD"), or
+    /// two characters and three letters ("VHABC").
+    static let undashedOne: Set<String> = ["C", "D", "F", "G", "I", "M"]
+    static let undashedTwo: Set<String> = ["VH", "ZK", "EI", "PH", "OO", "HB", "OE", "SE", "LN", "OH", "OY", "EC", "CS", "SP",
+                                           "OK", "HA", "ZS", "VT", "TC", "LX", "ES", "YL", "LY", "9H", "A6", "A7", "9V", "9M"]
+
+    /// Another country's tail typed without its dash, or nothing.
+    static func undashedTail(_ compact: String) -> String? {
+        guard match(#"^[A-Z0-9]{5}$"#, compact) != nil else { return nil }
+        let one = String(compact.prefix(1)), two = String(compact.prefix(2))
+        if undashedOne.contains(one), match(#"^.[A-Z]{4}$"#, compact) != nil { return compact }
+        if undashedTwo.contains(two), match(#"^..[A-Z]{3}$"#, compact) != nil { return compact }
+        return nil
+    }
+
+    /// What one reading is called when the field offers both: "Flight N1
+    /// 2345", "Callsign ABC123", "Aircraft N12345", "Aircraft address ABC123".
+    static func choice(_ q: Query) -> String {
+        switch q {
+        case let .number(code, number, airline): return "Flight " + (airline.map { "\($0) \(number)" } ?? "\(code) \(number)")
+        case let .callsign(c): return "Callsign \(c)"
+        case let .tail(t): return "Aircraft \(t)"
+        case let .hex(h): return "Aircraft address \(h.uppercased())"
+        default: return understood(q, name: { _ in nil })
+        }
     }
 
     /// The flight number in a pasted text, and a date if one is there.
@@ -183,6 +258,10 @@ enum FlightSearch {
         case let .airportOnly(codes):
             if codes.count > 1 { return "Leaving from or arriving at \(city(codes))?" }
             return "Leaving from or arriving at \(codes.first ?? "")?"
+        case .tail, .hex: return choice(q)
+        case let .either(flight, aircraft):
+            let second = choice(aircraft)
+            return choice(flight) + ", or " + second.prefix(1).lowercased() + second.dropFirst() + "?"
         case .unreadable: return hint
         }
     }
