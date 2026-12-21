@@ -1158,6 +1158,7 @@ final class RadarViewModel: ObservableObject {
             p.fromView = true
             if let r = item.extra.r { p.reg = r }
             if p.typeLabel == nil, let t = item.extra.t { p.typeLabel = t }
+            if p.typeCode == nil { p.typeCode = AircraftArt.typeCode(item.extra.t) }
             next[raw.hex] = p
         }
         if look.partial {
@@ -1236,6 +1237,7 @@ final class RadarViewModel: ObservableObject {
             p.fromView = true
             if let r = item.extra.r { p.reg = r }
             if p.typeLabel == nil, let t = item.extra.t { p.typeLabel = t }
+            if p.typeCode == nil { p.typeCode = AircraftArt.typeCode(item.extra.t) }
             viewNetwork[h] = p
             countRing()
             followSeen(p)
@@ -1286,9 +1288,13 @@ final class RadarViewModel: ObservableObject {
             let hex = n.hex
             if planes[hex]?.typeLabel == nil && !fromFeed {
                 Task {
-                    if let label = await typeClient.lookupType(hex: hex) {
-                        self.planes[hex]?.typeLabel = label
-                    }
+                    // the type's code, description and wake class too, for
+                    // its picture when there is no photo of it (#216)
+                    guard let info = await typeClient.lookupTypeInfo(hex: hex), let p = self.planes[hex] else { return }
+                    if let label = info.label { p.typeLabel = label }
+                    if let code = info.code { p.typeCode = code }
+                    if let d = info.desc { p.typeDesc = d }
+                    if let w = info.wtc { p.wtc = w }
                 }
             }
         }

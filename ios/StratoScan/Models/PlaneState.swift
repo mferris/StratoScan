@@ -53,6 +53,19 @@ final class PlaneState: Identifiable {
     var airlineLabel: String = AirlineTable.privateLabel
     var badgeColor: Color = AirlineTable.privateColor
     var typeLabel: String?
+    /// What its picture is chosen by when there is no photo of it (#216):
+    /// the ICAO type code (from the core feed, the radar's type database or
+    /// the network's "t"), its Doc 8643 description and wake class (from the
+    /// radar only), the ADS-B category, and a military address.
+    var typeCode: String?
+    var typeDesc: String?
+    var wtc: String?
+    var category: String?
+    var isMilitary = false
+    /// The outline drawn when there is no photo of it or of its type.
+    var kind: AircraftKind {
+        aircraftKind(desc: typeDesc, wtc: wtc, category: category, typeCode: typeCode, military: isMilitary)
+    }
     var lastSeen: Date = Date()
     /// Reported by a public network, not heard by this radar (roadmap 2.8).
     var isNetwork = false
@@ -236,6 +249,11 @@ final class PlaneState: Identifiable {
         notable = n.raw.notable
         if let s = n.raw.sightings { sightings = s }
         if let name = n.raw.feedType?.name ?? n.raw.feedType?.code { typeLabel = name }
+        if let code = AircraftArt.typeCode(n.raw.feedType?.code) { typeCode = code }
+        if let d = n.raw.feedType?.desc, d.count == 3 { typeDesc = d }
+        if let w = n.raw.feedType?.wtc, !w.isEmpty { wtc = w }
+        if let c = n.raw.category { category = c }
+        isMilitary = n.military != nil
         if let op = n.raw.feedOperator {
             // The radar's own label (deploy/labels.py): the same rules as below,
             // but one copy, shared with the kiosk and the alerts.

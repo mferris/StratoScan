@@ -526,6 +526,17 @@ lighter touch than full Commons per-image author/license boilerplate would
 be — proportionate to what the rest of this app already does, not a new
 legal risk tier.
 
+**Superseded by #216 (2026-12-20):** nothing searches Wikipedia any more. The
+type pictures are a table chosen once by `scripts/type-photos.py` and a
+person reading it (`shared/type-photos.json`, keyed by ICAO type code, each
+file's own licence from a whitelist, with its author), copied into the page
+and the app by `scripts/aircraft-art.py`. The panel shows a "Type photo"
+badge and the credit "<type> · type photo, not this aircraft · Photo:
+<author> · <licence> · Wikimedia Commons". Failing a type picture, it shows a
+drawn outline of the aircraft's kind (`shared/aircraft-outlines.json`,
+`aircraftKind()`), not the Material Icons glyph. See "Photos, credits and
+airline marks" below for where the pictures are loaded from.
+
 ## Map/radar alignment bug (found via the trail feature)
 Trying out the new trail near RDU surfaced a real bug: the background map's
 zoom was miscalibrated, so real ground features (like RDU's runways) rendered
@@ -1152,8 +1163,12 @@ code on a kiosk and reject a URL as text). A browser -- the public page,
 the LAN -- and the iPhone app ask their API directly (`fetchPhoto()` in the
 page, `loadPhoto()` in AircraftDetailView), so the unit never re-exposes
 their data; `/photo` is in the gateway's LOCAL_ONLY_PATHS and
-`api.planespotters.net` in the policy's connect-src. The Commons
-"representative photo" is the kiosk's own; browsers get the silhouette.
+`api.planespotters.net` in the policy's connect-src. Type photos (#216,
+2026-12-20) come from the table the page carries: the kiosk and browsers at
+home load each picture through the unit (`/photo/type?code=C172`, fetched
+from Wikimedia once and kept in the service's CacheDirectory, at most 32 MB,
+and `/photo/type-qr` for the kiosk's QR code of its Commons page); the public
+page, which cannot reach `/photo`, loads the same thumbnail from Wikimedia.
 The Mictronics aircraft database is credited as ODC-By 1.0 (kiosk
 statistics, app Credits, THIRD_PARTY_NOTICES). Airline marks are behind a
 Settings switch read by the app and the notification extension

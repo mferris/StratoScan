@@ -83,7 +83,10 @@ struct FeedRouteStop: Decodable {
         lon = (try? c.decodeIfPresent(Double.self, forKey: .lon)) ?? nil
     }
 }
-struct FeedType: Decodable { let code: String?; let name: String?; let desc: String? }
+/// The type as the core feed sends it: the ICAO type code, its name, and
+/// its ICAO Doc 8643 description (L2J: land, two engines, jet). `wtc`, the
+/// wake class, is read when a feed sends it (none does yet).
+struct FeedType: Decodable { let code: String?; let name: String?; let desc: String?; var wtc: String? = nil }
 struct FeedOwner: Decodable { let name: String; let country: String? }
 /// Why an aircraft is notable, worked out on the radar (labels.rare_reason):
 /// kind "notable" (plane-alert-db), "military", "type" or "first". Never a
@@ -170,12 +173,16 @@ struct RawAircraft: Decodable {
     /// older than the flags, which hides nothing.
     let dbFlags: Int?
     let notable: FeedNotable?
+    /// The ADS-B emitter category, A0..D7 (A3 large, A7 rotorcraft, B1
+    /// glider...), from readsb, the core feed or the relay. Only the drawn
+    /// outline reads it (#216). Nil when missing or not of that shape.
+    let category: String?
 
     var isNetwork: Bool { source == "network" }
 
     enum CodingKeys: String, CodingKey {
         case hex, flight, lat, lon, gs, track, source, reg, owner, alt
-        case squawk, vrate, band, rare, sightings, dbFlags, notable
+        case squawk, vrate, band, rare, sightings, dbFlags, notable, category
         case baroRate = "baro_rate"
         case geomRate = "geom_rate"
         case feedOperator = "operator"
@@ -223,6 +230,8 @@ struct RawAircraft: Decodable {
         sightings = try? c.decodeIfPresent(FeedSightings.self, forKey: .sightings)
         dbFlags = (try? c.decodeIfPresent(Int.self, forKey: .dbFlags)) ?? nil
         notable = try? c.decodeIfPresent(FeedNotable.self, forKey: .notable)
+        category = ((try? c.decodeIfPresent(String.self, forKey: .category)) ?? nil)
+            .flatMap { $0.range(of: #"^[A-D][0-7]$"#, options: .regularExpression) != nil ? $0 : nil }
     }
 
     private static func decodeAltitude(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) throws -> Altitude? {
@@ -239,4 +248,227 @@ struct RawAircraft: Decodable {
 struct ReceiverResponse: Decodable {
     let lat: Double?
     let lon: Double?
+}
+
+// ---- What an aircraft looks like when there is no photo of it (#216) --------
+
+/// The kinds of drawn outline, as named in shared/aircraft-outlines.json.
+enum AircraftKind: String, CaseIterable {
+    case singlePiston = "single_piston"
+    case twinPiston = "twin_piston"
+    case turboprop
+    case businessJet = "business_jet"
+    case airlinerNarrow = "airliner_narrow"
+    case airlinerWide = "airliner_wide"
+    case militaryJet = "military_jet"
+    case helicopter
+    case glider
+    case balloon
+    case drone
+    case unknown
+}
+
+/// Which outline an aircraft gets, the same rule as the radar's screen,
+/// held to tests/fixtures/aircraft-kinds.json (the rows are listed in
+/// tests/test_aircraft_outlines.py). The rows are tried in order and the
+/// first that matches wins. `desc` is the ICAO Doc 8643 description (L2J),
+/// `wtc` the wake class (L, M, H, J), `category` the ADS-B emitter category
+/// (A1..A7, B1..B7), `military` whether the address is in a military block.
+/// With no radar the app knows only the type code and the category, and
+/// the category alone settles most of it.
+func aircraftKind(desc: String?, wtc: String?, category: String?, typeCode: String?, military: Bool) -> AircraftKind {
+    let d: [Character]? = desc.flatMap { $0.count == 3 ? Array($0) : nil }
+    let cat = category?.isEmpty == false ? category : nil
+    let engine = d?[2]
+    let heavy = wtc == "H" || wtc == "J"
+    let large = cat == "A3" || cat == "A4" || cat == "A5"
+    // 1: a fighter, unless it is large or heavy (a P-8 is drawn as an airliner)
+    if cat == "A6" || (military && d?[0] == "L" && engine == "J" && !heavy && !large) { return .militaryJet }
+    // 2: rotors, a gyroplane or a tiltrotor (Doc 8643: H, G, T; there is no R).
+    // A tiltrotor's engine letter is often T, so it must stop here, before
+    // the turboprop row.
+    if let d, "HGT".contains(d[0]) { return .helicopter }
+    if cat == "A7" { return .helicopter }
+    // 3 to 6
+    if desc == "B0-" || cat == "B2" { return .balloon }
+    if desc == "D0-" || cat == "B6" { return .drone }
+    if typeCode == "GLID" || cat == "B1" { return .glider }
+    if desc == "L0-" || cat == "B4" { return .singlePiston }
+    // 7 to 11: jets, by wake class, else by category
+    if engine == "J" {
+        if heavy { return .airlinerWide }
+        if wtc == "L" { return .businessJet }
+        if wtc != "M", cat == "A5" { return .airlinerWide }
+        return cat == "A3" || cat == "A4" ? .airlinerNarrow : .businessJet
+    }
+    // 12 to 14: propellers, by engine and count
+    if engine == "T" { return .turboprop }
+    if let d, engine == "P" || engine == "E" { return d[1] == "0" || d[1] == "1" ? .singlePiston : .twinPiston }
+    // 15 to 19: no description, so the category alone
+    if d == nil {
+        switch cat {
+        case "A5": return .airlinerWide
+        case "A3", "A4": return .airlinerNarrow
+        case "A2": return .businessJet
+        case "A1": return .singlePiston
+        default: return .unknown
+        }
+    }
+    return .unknown
+}
+
+/// The outlines and the type photos, one table for the radar's screen and
+/// the app: shared/aircraft-outlines.json and shared/type-photos.json,
+/// copied by scripts/aircraft-art.py into Assets.xcassets/AircraftArt.dataset.
+/// Never edit the copy.
+struct AircraftArt: Decodable {
+    struct Outline: Decodable { let label: String; let path: String }
+    /// A picture of the type, never of the aircraft itself: a Wikimedia
+    /// Commons file under a licence that allows it, with its credit.
+    /// `family` marks a picture of a related type (a 777-200 for a 777-300ER).
+    struct TypePhoto: Decodable {
+        let title: String
+        let file: String
+        let thumb: String
+        let page: String
+        let artist: String
+        let licence: String
+        let licenceUrl: String?
+        let family: Bool?
+
+        /// The licence's own page, only https on a host that publishes
+        /// licences; nil (no link) for anything else.
+        var licenceLink: URL? { AircraftArt.licenceLink(licenceUrl) }
+        /// The licence as the credit says it: its short name, or for the
+        /// UK Open Government Licence the statement that licence asks for.
+        var licenceWords: String { AircraftArt.licenceWords(licence) }
+    }
+
+    /// Hosts a type photo's licence link may go to.
+    static let licenceHosts: Set<String> = ["creativecommons.org", "commons.wikimedia.org",
+                                            "www.nationalarchives.gov.uk", "nationalarchives.gov.uk"]
+
+    /// A licence page's address, if it is https on one of `licenceHosts`
+    /// with no user or port; else nil, and the licence is shown unlinked.
+    static func licenceLink(_ s: String?) -> URL? {
+        guard let s, let c = URLComponents(string: s), c.scheme?.lowercased() == "https",
+              let host = c.host?.lowercased(), licenceHosts.contains(host),
+              c.user == nil, c.password == nil, c.port == nil, let url = c.url else { return nil }
+        return url
+    }
+
+    static let oglStatement = "Contains public sector information licensed under the Open Government Licence v1.0"
+
+    static func licenceWords(_ licence: String) -> String {
+        licence.hasPrefix("OGL") ? oglStatement : licence
+    }
+    struct TypePhotos: Decodable {
+        let types: [String: TypePhoto]
+        private struct Lossy: Decodable {
+            let value: TypePhoto?
+            init(from decoder: Decoder) throws { value = try? TypePhoto(from: decoder) }
+        }
+        private enum CodingKeys: String, CodingKey { case types }
+        init(types: [String: TypePhoto]) { self.types = types }
+        init(from decoder: Decoder) throws {
+            // One entry that doesn't parse costs only itself; a table with
+            // none (the script found no type-photos.json) is empty.
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let all = (try? c.decodeIfPresent([String: Lossy].self, forKey: .types)) ?? nil
+            types = (all ?? [:]).compactMapValues(\.value)
+        }
+    }
+
+    let outlines: [String: Outline]
+    let typePhotos: TypePhotos
+
+    static let empty = AircraftArt(outlines: [:], typePhotos: TypePhotos(types: [:]))
+
+    init(outlines: [String: Outline], typePhotos: TypePhotos) {
+        self.outlines = outlines; self.typePhotos = typePhotos
+    }
+    private enum CodingKeys: String, CodingKey { case outlines, typePhotos }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        outlines = try c.decode([String: Outline].self, forKey: .outlines)
+        typePhotos = (try? c.decodeIfPresent(TypePhotos.self, forKey: .typePhotos)) ?? TypePhotos(types: [:])
+    }
+
+    /// The table from its JSON; nil when it does not parse.
+    static func parse(_ data: Data) -> AircraftArt? {
+        try? JSONDecoder().decode(AircraftArt.self, from: data)
+    }
+
+    /// An ICAO type code as the table keys it (C172), or nil for anything
+    /// that is not one.
+    static func typeCode(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespaces).uppercased(),
+              t.range(of: #"^[A-Z0-9]{2,4}$"#, options: .regularExpression) != nil else { return nil }
+        return t
+    }
+
+    /// The type photo for a type code, if the table has one. Only a picture
+    /// on Wikimedia's own servers, credited to a page on Commons.
+    func typePhoto(code: String?) -> TypePhoto? {
+        guard let code = Self.typeCode(code), let e = typePhotos.types[code],
+              let thumb = URL(string: e.thumb), thumb.scheme == "https",
+              ["upload.wikimedia.org", "thumb.wikimedia.org"].contains(thumb.host ?? ""),
+              let page = URL(string: e.page), page.scheme == "https", page.host == "commons.wikimedia.org",
+              !e.artist.isEmpty, !e.licence.isEmpty else { return nil }
+        return e
+    }
+
+    func outline(_ kind: AircraftKind) -> Outline? { outlines[kind.rawValue] ?? outlines[AircraftKind.unknown.rawValue] }
+
+    /// One step of an outline's path, on its 64 x 64 box.
+    enum Step: Equatable {
+        case move(Double, Double)
+        case line(Double, Double)
+        case quad(Double, Double, Double, Double)
+        case curve(Double, Double, Double, Double, Double, Double)
+        case close
+    }
+
+    /// An outline's path read into steps: only absolute M, L, Q, C and Z,
+    /// as the outlines are drawn. Nil for anything else, or a command with
+    /// the wrong count of numbers.
+    static func steps(_ path: String) -> [Step]? {
+        var words: [String] = []
+        var number = ""
+        for ch in path {
+            if "MLQCZ".contains(ch) {
+                if !number.isEmpty { words.append(number); number = "" }
+                words.append(String(ch))
+            } else if ch.isNumber || ch == "." || ch == "-" {
+                if ch == "-", !number.isEmpty { words.append(number); number = "" }
+                number.append(ch)
+            } else if ch == " " || ch == "," || ch == "\n" {
+                if !number.isEmpty { words.append(number); number = "" }
+            } else {
+                return nil
+            }
+        }
+        if !number.isEmpty { words.append(number) }
+        var out: [Step] = []
+        var i = 0
+        func take(_ n: Int) -> [Double]? {
+            guard i + n <= words.count else { return nil }
+            let got = words[i..<(i + n)].compactMap(Double.init)
+            guard got.count == n else { return nil }
+            i += n
+            return got
+        }
+        while i < words.count {
+            let cmd = words[i]; i += 1
+            switch cmd {
+            case "M": guard let v = take(2) else { return nil }; out.append(.move(v[0], v[1]))
+            case "L": guard let v = take(2) else { return nil }; out.append(.line(v[0], v[1]))
+            case "Q": guard let v = take(4) else { return nil }; out.append(.quad(v[0], v[1], v[2], v[3]))
+            case "C": guard let v = take(6) else { return nil }; out.append(.curve(v[0], v[1], v[2], v[3], v[4], v[5]))
+            case "Z": out.append(.close)
+            default: return nil
+            }
+        }
+        return out.isEmpty ? nil : out
+    }
 }

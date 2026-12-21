@@ -93,7 +93,15 @@ check("p.realHdg != null ? Math.round(p.realHdg) + '°' : '—'" in panel and 'p
       "a heading only when one is reported, on both")
 check("(unconfirmed)" in html and "(unconfirmed)" in route_swift and 'joined(separator: " → ")' in route_swift,
       "a route worded alike: every stop, and (unconfirmed) when it doesn't fit")
-check("No photo available" in html and "No photo available" in detail_swift, "the same stand-in when there is no photo")
+# With no photo of the aircraft or of its type, a drawn outline of its kind
+# (#216), said to be a drawing, and the type photo said to be the type, on both.
+check("drawing (no photo)" in detail_swift and "drawing (no photo)" in html,
+      "the same stand-in when there is no photo: a drawing, said to be one")
+check("No photo of this aircraft or its type." in detail_swift and "No photo of this aircraft or its type." in html,
+      "a screen reader is told the same of the drawing on both")
+check("type photo, not this aircraft · Photo: " in detail_swift and "type photo, not this aircraft · Photo: " in html
+      and "Wikimedia Commons" in detail_swift and "Wikimedia Commons" in html,
+      "a type photo is credited alike on both, as the type and not this aircraft")
 
 # ---- the core feed carries what the app shows ------------------------------------------
 import gzip      # noqa: E402

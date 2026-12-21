@@ -69,7 +69,8 @@ too.
   details ("Atlanta (ATL) → Raleigh/Durham (RDU)")
 - **Aircraft type & photo** — human-readable type names ("Bombardier Regional
   Jet CRJ-900") and a real photo when one exists, falling back to a
-  representative photo of the type
+  photo of the type (marked as the type, with its licence and credit), and
+  then to a drawing of its kind
 - **Background map** — real terrain, roads, and runway outlines (cached once
   fetched, so a restart doesn't wait on a fresh query), darkened and centered
   on the receiver, with NOAA's quality-controlled weather radar under the
@@ -490,7 +491,7 @@ several of these choices, but no code is shared):
 - **[Virtual Radar Server standing data](https://github.com/vradarserver/standing-data)** (CC0) — route (city-pair) lookups. Route data: Virtual Radar Server standing data (CC0), contributed by VRS users. Fetched by the StratoScan relay only, never by radars or phones
 - **[NOAA National Weather Service](https://www.weather.gov/)** (public domain) — the live weather radar overlay in the US: quality-controlled NEXRAD base reflectivity (MRMS) from NWS's map service, so only rain and snow show. While NOAA's tiles fail, the overlay comes from the **[Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/)** (Iowa State University; public domain) instead: NOAA's raw NEXRAD n0q composite as map tiles
 - **[planespotters.net](https://www.planespotters.net/)** — aircraft photos
-- **[Wikimedia Commons](https://commons.wikimedia.org/)** — representative type photos when no tail-specific one exists, credited with author and license
+- **[Wikimedia Commons](https://commons.wikimedia.org/)** — type photos when no tail-specific one exists, chosen beforehand (`shared/type-photos.json`) and credited with author and licence
 - **[adsbdb.com](https://www.adsbdb.com/)** — registered-owner lookups for confirmed-private aircraft
 - **[Protomaps](https://protomaps.com)** OpenStreetMap builds (© OpenStreetMap contributors, ODbL) — the per-unit offline fallback map built by [`deploy/offline-map.py`](deploy/offline-map.py)
 - **[OurAirports](https://ourairports.com/data/)** (public domain) — the bundled airport table in [`deploy/airports.json`](deploy/airports.json), and the app's copy of it, cut by [`scripts/app-airports.py`](scripts/app-airports.py), which the app searches on the phone
