@@ -1,0 +1,60 @@
+name: CodeQL
+
+# GitHub's security scan of the code. It is a file here, not the repository's
+# "default setup", for one reason: the iPhone app has to be built to be
+# scanned, default setup builds it on a runner whose Xcode has no iOS 27 SDK,
+# and so the Swift scan failed on every push from November 2026 (#228).
+# Default setup must stay off: GitHub refuses results from this file while it
+# is on.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 7 * * 2"      # weekly: new checks reach code that did not change
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write      # sends the results to the Security tab
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: actions, runner: ubuntu-latest, build-mode: none }
+          - { language: javascript-typescript, runner: ubuntu-latest, build-mode: none }
+          - { language: python, runner: ubuntu-latest, build-mode: none }
+          - { language: swift, runner: xcode-27, build-mode: manual }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1, pinned 2026-12-22
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c   # v4.39.7, pinned 2026-12-22
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - name: Build the app
+        if: matrix.language == 'swift'
+        # Unsigned: no team, key or account is on the runner. A clean build
+        # every time, because CodeQL only sees the files compiled here.
+        run: |
+          xcodebuild -version
+          xcodebuild build -project ios/StratoScan.xcodeproj -scheme StratoScan \
+            -destination 'generic/platform=iOS' -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c   # v4.39.7, pinned 2026-12-22
+        with:
+          category: "/language:${{ matrix.language }}"
+          upload: never      # TEMPORARY: trying the build while default setup is still on
