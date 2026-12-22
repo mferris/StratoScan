@@ -224,6 +224,30 @@ check(page.count(".disabled(list.readOnly)") == 3 and 'Button("Delete", role: .d
       and 'Button("Stop keeping an eye on this", role: .destructive) { remove(w.id) }' in page
       and "failed = notSaved" in block(page, "private func remove(") and "if let failed { Text(failed)" in page,
       "Delete, Not this aircraft and Stop are off for a newer build's list, and one that was not saved says so and stays")
+# A flight's page: "Tell me when it" is the form's own switches, each saved
+# as it is turned (#226).
+fpage = block(page, "@ViewBuilder private func flight(")
+check("ForEach(WatchForm.offered(hasRadar: viewModel.hasRadar), id: \\.self) { m in" in fpage
+      and "Toggle(WatchWords.moment(m), isOn: Binding(get: { w.moments.contains(m) }, set: { turn(m, on: $0) }))" in fpage
+      and 'Text("Tell me when it")' in fpage and "Text(WatchWords.onScreenOnly)" in fpage
+      and "ForEach(w.moments" not in fpage,
+      "a flight's page shows the form's switches, the radar's only with a radar, not a list of words")
+check("let locked = list.readOnly || WatchWords.ended(w)" in fpage and fpage.count(".disabled(locked)") == 2,
+      "the page's switches are off for a newer build's list and for a flight that is over")
+check("if w.schedule != nil {" in fpage and "Toggle(WatchWords.timesSwitch" in fpage
+      and "w.scheduleAlerts ?? ((w.role ?? .following) != .following)" in fpage
+      and "editing?.schedule != nil" in block(view, "private struct WatchFlightForm")
+      and "alerts = w.scheduleAlerts ?? (role != .following)" in block(view, "private struct WatchFlightForm"),
+      "the airline's times switch is on the page where Edit offers it, showing what Edit would")
+turn = block(page, "private func turn(")
+saved = block(page, "private func saved(")
+check("WatchForm.turned(w.moments, m, on: on)" in turn and "saved(w)" in turn
+      and "w.scheduleAlerts = on" in block(page, "private func turnTimes(")
+      and "tracker.edited(w)" in saved and "switchFailed = notSaved" in saved
+      and "AccessibilityNotification.Announcement(notSaved).post()" in saved
+      and "if let switchFailed { Text(switchFailed).foregroundColor(.red) }" in fpage,
+      "a switch is saved through the tracker as Edit saves, and one not saved is said under the switches and read out")
+check('.accessibilityLabel("Tell me when it " + WatchWords.moment(m))' in fpage, "VoiceOver reads each switch as a whole sentence")
 check('"Not seen yet"' in words and '"Last near your radar on \\(dayAndClock(at)) your time."' in words,
       "an aircraft's row says when it was last near, or that it has not been seen")
 
@@ -253,7 +277,8 @@ check("This is my flight" not in re.search(r'static let unknownAirline = "([^"]*
       "an airline the app does not know is not sent to a button its aircraft never has (F9)")
 check('"takes off"' in words and '"is picked up by my radar"' in words and '"is on approach"' in words
       and '"lands"' in words and 'Text("Tell me when it")' in form
-      and "[.tookOff, .heard, .approach, .landed].filter { $0 != .heard || viewModel.hasRadar }" in form,
+      and "private var offered: [Watch.Moment] { WatchForm.offered(hasRadar: viewModel.hasRadar) }" in form
+      and "[.tookOff, .heard, .approach, .landed].filter { $0 != .heard || hasRadar }" in block(view, "enum WatchForm"),
       "Tell me when it: four switches, the radar's only with a radar")
 check("WatchRules.defaultMoments(target: Watch.Target(kind: .flight), role: role)" in form,
       "the switches start as the rules say for the role")
@@ -748,6 +773,11 @@ finish("XX 1234")
 check(read == ["XX123", "XX1234"], "another number is read once more, and once only")
 check(F.moments(wanted: [.landed, .tookOff, .heard], offered: [.tookOff, .approach, .landed]) == [.tookOff, .landed],
       "the switches saved are those wanted, of those offered, in order: never one that was not offered")
+check(F.offered(hasRadar: true) == [.tookOff, .heard, .approach, .landed] && F.offered(hasRadar: false) == [.tookOff, .approach, .landed],
+      "a flight's switches: the radar's only with a radar")
+check(F.turned([.landed], .tookOff, on: true) == [.tookOff, .landed] && F.turned([.tookOff, .heard, .landed], .heard, on: false) == [.tookOff, .landed]
+      && F.turned([.heard, .landed], .landed, on: false) == [.heard] && F.turned([.landed], .landed, on: true) == [.landed],
+      "a switch turned on a flight's page changes that moment alone, in order, never twice")
 check(F.note("  ") == nil && F.note(" placeholder ") == "placeholder", "a note of spaces is no note")
 let made = F.new(typed: "xx 123", callsign: "XXX123", day: "2026-01-10", dateIs: .arrival,
                  from: .init(code: "QQA", pos: O), to: .init(code: "RDU", pos: D))

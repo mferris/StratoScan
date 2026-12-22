@@ -555,7 +555,7 @@ struct FlightSearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $detail) { d in
             FlightResultDetail(leg: d.leg, answer: d.answer, add: { role in add(d.leg, d.answer, role, also: nil) },
-                               changeAndAdd: { changeAndAdd(d.leg, d.answer, nil) }, open: open)
+                               changeAndAdd: { changeAndAdd(d.leg, d.answer, nil) }, open: open, failed: $addFailed)
         }
         .sheet(isPresented: $otherAirline) { otherAirlineSheet }
         .confirmationDialog("Add both legs", isPresented: Binding(get: { both != nil }, set: { if !$0 { both = nil } }),
@@ -1444,7 +1444,17 @@ private struct FlightResultDetail: View {
     let add: (Watch.Role) -> Void
     let changeAndAdd: () -> Void
     let open: (UUID) -> Void
+    /// Why the last add from here was not saved: said on this page, not
+    /// only on the search screen behind it.
+    @Binding var failed: String?
     @EnvironmentObject private var list: WatchList
+
+    /// Add it, and read out why when it was not saved: after every try, as
+    /// the same words twice are no change to watch for.
+    private func tried(_ role: Watch.Role) {
+        add(role)
+        if let failed { AccessibilityNotification.Announcement(failed).post() }
+    }
 
     var body: some View {
         let mine = FlightScreens.already(leg, in: list.watches)
@@ -1456,14 +1466,17 @@ private struct FlightResultDetail: View {
                     Button("Open") { open(mine.id) }
                 } else {
                     ForEach(Watch.Role.allCases, id: \.self) { role in
-                        Button(WatchWords.role(role)) { add(role) }
+                        Button(WatchWords.role(role)) { tried(role) }
                             .frame(minHeight: 44)
                             .disabled(list.readOnly)
                     }
                 }
             } footer: {
                 if mine == nil {
-                    Text("Adds it at once. While StratoScan is open it tells you when it is delayed, changes gate or is cancelled, except for Just following.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let failed { Text(failed).foregroundColor(.red) }
+                        Text("Adds it at once. While StratoScan is open it tells you when it is delayed, changes gate or is cancelled, except for Just following.")
+                    }
                 }
             }
             if mine == nil {
@@ -1482,6 +1495,8 @@ private struct FlightResultDetail: View {
         }
         .navigationTitle(FlightScreens.title(leg))
         .navigationBarTitleDisplayMode(.inline)
+        // what an earlier add said belongs to that try, not to this result
+        .onAppear { failed = nil }
     }
 }
 

@@ -714,9 +714,15 @@ test('an approaching aircraft starts a Live Activity, and its end ends it', asyn
   clock += 1;
   assert.equal((await register(e, phone, { token: TOKEN, env: 'sandbox', kinds: ['approach'], la_start_token: LA_TOKEN })).status, 200);
   clock += 1;
-  await postEvents(e, u, [evt({ kind: 'approach', hex: 'a90002', flight: 'N172AB', label: 'Low overhead', eta_s: 160, trk: 45 })]);
+  await postEvents(e, u, [evt({ kind: 'approach', hex: 'a90002', flight: 'AAL1801', label: 'Low overhead', eta_s: 160, trk: 45,
+                                type: 'Airbus A321', route: 'Miami → Newark', operator: 'American Airlines' })]);
   assert.equal(a.sent.length, 1);
   const start = a.sent[0];
+  // The card shows the route and operator itself (#225): iPhone shows no
+  // alert text for a Live Activity push.
+  assert.equal(start.body.aps.attributes.route, 'Miami → Newark');
+  assert.equal(start.body.aps.attributes.operator, 'American Airlines');
+  assert.equal(start.body.aps.attributes.type, 'Airbus A321');
   assert.ok(start.url.endsWith(`/3/device/${LA_TOKEN}`), 'sent to the push-to-start token, not the alert token');
   assert.equal(start.headers['apns-push-type'], 'liveactivity');
   assert.equal(start.headers['apns-topic'], 'com.example.radome.push-type.liveactivity');
@@ -894,6 +900,8 @@ test('an approach to a phone goes to that phone alone, and says "you"', async ()
   clock += 1;
   await postEvents(e, u, [evt({ kind: 'approach', hex: 'a90003', eta_s: 120 })]);
   assert.equal(a.sent.length, 2, 'an approach to the radar: only the phone that wants those');
+  assert.equal(a.sent[1].body.aps.attributes.route, '', 'no route known: an empty one, not a missing key');
+  assert.equal(a.sent[1].body.aps.attributes.operator, '');
   assert.equal(a.sent[1].body.aps.attributes.about, 'radar');
   clock += 1;
   assert.equal((await postEvents(e, u, [evt({ kind: 'approach', hex: 'a90004', eta_s: 120, phone: 'not-an-id' })])).status, 400);

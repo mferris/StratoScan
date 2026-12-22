@@ -174,8 +174,11 @@ export function approachStart(e, unit, startToken, nowS) {
         event: 'start',
         'attributes-type': 'ApproachAttributes',
         // about: whose position it's approaching -- the radar, or this phone
-        // itself (roadmap 2.7). Older apps ignore it.
-        attributes: { unit, hex: e.hex, callsign: who, type: e.type || '', reason: e.label || '', about: e.phone ? 'you' : 'radar' },
+        // itself (roadmap 2.7). route and operator (#225): iPhone shows no
+        // alert text for a Live Activity push, so the card needs them itself.
+        // Both already capped by cleanEvent; older apps ignore them.
+        attributes: { unit, hex: e.hex, callsign: who, type: e.type || '', reason: e.label || '', about: e.phone ? 'you' : 'radar',
+                      route: e.route || '', operator: e.operator || '' },
         'content-state': approachState(e, nowS, false),
         'stale-date': nowS + (e.eta_s || 0) + 120,
         alert: { title: `${e.label || 'Aircraft'} approaching${e.phone ? ' you' : ''}`, body: `${e.type || who}${e.route ? ' · ' + e.route : ''} · ${travel(e) ? `coming from the ${travel(e).from}, heading ${travel(e).to} · ` : ''}overhead in about ${Math.max(1, Math.round((e.eta_s || 0) / 60))} min${e.type ? ` (${who})` : ''}` },
