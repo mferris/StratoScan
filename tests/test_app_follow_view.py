@@ -260,6 +260,20 @@ for theme, hexes in re.findall(r'static let (\w+) = Palette\((.*?)\n\n', palette
     used = {h.lower() for h in re.findall(r'#([0-9a-fA-F]{6})', hexes)}
     check(not (used & {c.lower() for c in colors}), "the follow color is none of %s's own colors" % theme)
 
+# ---- the others hidden while following (#232) --------------------------------------------------
+only = body(vm, "var onlyShown: Set<String>? {")
+check("guard othersHidden else { return nil }" in only and "[followHex, selectedHex]" in only
+      and "WatchMapShape.live(watchMarks)" in only, "left on the map: the followed one, a tapped one and your own flights")
+check("var othersHidden: Bool { followOnly && followHex != nil }" in vm, "with nothing followed nothing is hidden")
+check('didSet { UserDefaults.standard.set(followOnly, forKey: "stratoscan.followOnly") }' in vm
+      and 'UserDefaults.standard.bool(forKey: "stratoscan.followOnly")' in vm, "the choice is kept, off until asked for")
+check("if onScreen.contains(at), only?.contains(p.hex) ?? true { inView.append(p) } else { p.clearLabel() }" in radar,
+      "the others are not drawn, and have no tag")
+check("allPlanes.filter { only?.contains($0.hex) ?? true }.filter { $0.labelX != nil" in vm, "nor picked by a tap")
+chip232 = body(content, "private var followChip: some View {")
+check("viewModel.followOnly.toggle()" in chip232 and '"Show other aircraft" : "Hide other aircraft"' in chip232
+      and 'if viewModel.othersHidden { return "OTHERS HIDDEN" }' in content, "the chip's button, and the count line says so")
+
 # ---- never an aircraft that asked not to be tracked (#152) ----------------------------------
 fo = body(vm, "    func follow(_ hex: String)")
 check("guard !isHidden(hex) else { return }" in fo and fo.index("guard !isHidden(hex)") < fo.index("followHex = hex"),
