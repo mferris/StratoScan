@@ -47,12 +47,10 @@ enum WatchWords {
     static let notANumber = "That doesn't look like a flight number. Type the airline's code and the number, such as XX 123."
     static let notACallsign = "A callsign is three letters and then the number, such as XXX123."
     static let routeNoAnswer = "Can't reach the network right now. Choose the airports, or save and StratoScan will try again."
-    static let notIdentified = "To keep an eye on this aircraft, your radar has to hear it first."
-    /// Added to it where the details also have Follow, which is another thing.
-    static let stillFollow = "You can still follow it on the map."
+    static let notIdentified = "To keep an eye on it, your radar must hear it first."
     /// In place of Follow, for an aircraft on the FAA's LADD list or with a
     /// privacy address (#152).
-    static let cantBeFollowed = "This aircraft's owner asked not to be tracked, so it can't be followed."
+    static let cantBeFollowed = "Can't follow: the owner opted out of tracking."
     static let pickTitle = "Which one is your flight?"
 
     // ---- the airline's times (docs/flight-lookups.md; the design's 3.9) ----
@@ -2184,11 +2182,7 @@ struct WatchDetailActions: View {
                 if WatchTracker.tailWatches {
                     switch tracker.tailOffer(plane) {
                     case .notIdentified:
-                        // Follow is offered for what is on the map, not for one
-                        // only seen around the phone (AircraftDetailView)
-                        Text(viewModel.planes[plane.hex] != nil || viewModel.viewNetwork[plane.hex] != nil
-                             ? WatchWords.notIdentified + " " + WatchWords.stillFollow : WatchWords.notIdentified)
-                            .font(.footnote).foregroundColor(.secondary)
+                        Text(WatchWords.notIdentified).font(.footnote).foregroundColor(.secondary)
                     case .refused:
                         Text(WatchWords.cantBeWatched).font(.footnote).foregroundColor(.secondary)
                     default: EmptyView()

@@ -273,7 +273,7 @@ check("if !viewModel.isHidden(hex) || viewModel.followHex == hex," in acts
       "the details offer no Follow for a hidden aircraft; one already followed can be let go")
 words = (IOS / "StratoScan/Views/WatchesView.swift").read_text()
 check("if viewModel.isHidden(hex), viewModel.followHex != hex {\n                        Text(WatchWords.cantBeFollowed)" in detail
-      and '"This aircraft\'s owner asked not to be tracked, so it can\'t be followed."' in words,
+      and '"Can\'t follow: the owner opted out of tracking."' in words,
       "and say why, only when the button is missing (#230)")
 grid_fn, foot = body(detail, "private func grid(_ p: PlaneState)"), body(detail, "private func footer(_ p: PlaneState?)")
 check("if let r = p.rare, !viewModel.isHidden(p.hex) {" in grid_fn and grid_fn.count("p.rare") == 1
