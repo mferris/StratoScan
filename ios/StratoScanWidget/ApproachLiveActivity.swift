@@ -39,7 +39,9 @@ struct ApproachLiveActivity: Widget {
                     countdown(context).font(.title3.monospacedDigit()).foregroundColor(teal)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(detail(context)).font(.caption).foregroundColor(dim).lineLimit(1)
+                    // what and where it's going first: the reason is the least news
+                    Text((typeRoute(context.attributes) + [detail(context)]).filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.caption).foregroundColor(dim).lineLimit(1)
                 }
             } compactLeading: {
                 Image(systemName: icon(context.attributes)).foregroundColor(teal)
@@ -64,16 +66,31 @@ struct ApproachLiveActivity: Widget {
         }
     }
 
+    /// The type and where it's going (#225), each when known.
+    private func typeRoute(_ a: ApproachAttributes) -> [String] {
+        [a.type, a.route ?? ""].filter { !$0.isEmpty }
+    }
+
+    /// The line under the callsign: type · route · who flies it. The relay's
+    /// operator when it sent one, else the airline the callsign names.
+    private func identity(_ a: ApproachAttributes) -> String {
+        var parts = typeRoute(a)
+        if let op = a.`operator`, !op.isEmpty { parts.append(op) }
+        else if let airline = AirlineLogos.airline(forCallsign: a.callsign) { parts.append(airline.name) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Why it's on the card and where it is. The type is on the line above
+    /// (or leads the island's line), so it isn't repeated here.
     private func detail(_ context: ActivityViewContext<ApproachAttributes>) -> String {
         var parts = [context.attributes.reason]
-        if !context.attributes.type.isEmpty { parts.append(context.attributes.type) }
         if let ft = context.state.altFt { parts.append("\(ft.formatted()) ft") }
         // dir is where the aircraft IS, seen from the radar; from/to are
         // which way it's traveling. "from the N" used to read as the latter.
         if let dir = context.state.dir { parts.append("\(dir) of the radar") }
         if context.attributes.about == "you" { parts.append("near you") }
         if let f = context.state.from, let t = context.state.to { parts.append("coming from the \(f), heading \(t)") }
-        return parts.joined(separator: " · ")
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// A small north-up dial (widgets can't read the compass): a dot where the
@@ -136,6 +153,9 @@ struct ApproachLiveActivity: Widget {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(context.attributes.callsign).font(.headline)
+                if !identity(context.attributes).isEmpty {
+                    Text(identity(context.attributes)).font(.subheadline).foregroundColor(.white).lineLimit(1)
+                }
                 Text(detail(context)).font(.caption).foregroundColor(dim).lineLimit(2)
             }
             Spacer()

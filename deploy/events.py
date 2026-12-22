@@ -960,6 +960,7 @@ def main(argv):
         now = int(time.time())
         sender.add([{"kind": "approach", "ts": now, "hex": "abcdef", "flight": "TEST1",
                      "type": "Test aircraft", "label": "Test approach", "alt_ft": 2000,
+                     "route": "Miami → Newark",
                      "dist_nm": 4.0, "dir": "N", "eta_s": 90}])
         print(sender.flush() or "nothing sent (no relay configured)")
         if not (sender.last and sender.last["status"] and 200 <= sender.last["status"] < 300):

@@ -224,7 +224,8 @@ check('"Departures from \\(from) to \\(to)"' in screens and '"Departures all day
       "a route says the stretch it covers; today: the rest of the day, then Earlier today and Later; another day: all of it")
 
 # ---- adding (3.6) --------------------------------------------------------------------
-check("ForEach(Watch.Role.allCases, id: \\.self) { role in" in detail and "Button(WatchWords.role(role)) { add(role) }" in detail
+check("ForEach(Watch.Role.allCases, id: \\.self) { role in" in detail and "Button(WatchWords.role(role)) { tried(role) }" in detail
+      and "add(role)" in block(detail, "private func tried(")
       and "Button(FlightScreens.changeAndAdd) { changeAndAdd() }" in detail
       and 'static let changeAndAdd = "Change alerts and add a note"' in screens,
       "the full-size card: I'm on it, I'm meeting it, Just following, each adding at once; and Change alerts and add a note")
@@ -234,6 +235,13 @@ addfn = block(search, "private func add(")
 check("tracker.searched(leg, answer: answer, role: role, also: also)" in addfn and "case .added(let w): added(w.id)" in addfn
       and "case .failed: addFailed = list.readOnly ? WatchWords.newerFile : WatchWords.notSaved" in addfn,
       "adding goes through the tracker, and one not saved is said, not shown as done")
+# A failed add from the full-size card is said on that card, not only on the
+# search screen behind it (#226).
+check("open: open, failed: $addFailed)" in search and "@Binding var failed: String?" in detail
+      and "if let failed { Text(failed).foregroundColor(.red) }" in detail
+      and ".onAppear { failed = nil }" in detail and "if let failed { AccessibilityNotification.Announcement(failed).post() }" in block(detail, "private func tried(")
+      and ".onChange(of: failed)" not in detail,
+      "an add not saved from the full-size card says so there, in red, and is read out")
 check(".accessibilityActions {" in block(search, "private func card(") and "add(leg, answer, role, also: nil)" in block(search, "private func card("),
       "the roles are VoiceOver actions on each card")
 

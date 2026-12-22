@@ -30,4 +30,9 @@ struct ApproachAttributes: ActivityAttributes {
     /// Whose position it's approaching: "radar", or "you" -- this phone's own
     /// location (roadmap 2.7). Absent from older alerts: the radar.
     var about: String? = nil
+    /// Where it's going ("Miami → Newark") and who flies it (#225). iPhone
+    /// shows no alert text for a Live Activity push, so the card carries
+    /// them. Absent from older alerts; empty when the radar doesn't know.
+    var route: String? = nil
+    var `operator`: String? = nil
 }

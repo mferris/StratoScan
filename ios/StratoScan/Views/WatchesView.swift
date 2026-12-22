@@ -1164,9 +1164,37 @@ private struct WatchPage: View {
     /// What the last tap on this page came to, when that needs saying.
     @State private var failed: String?
     @State private var lookedNote: String?
+    /// A "Tell me when it" switch that was not saved: said under the switches.
+    @State private var switchFailed: String?
 
     private var watch: Watch? { list.watches.first { $0.id == id } }
     private var notSaved: String { list.readOnly ? WatchWords.newerFile : WatchWords.notSaved }
+
+    /// One "Tell me when it" switch, saved at once the way Edit saves: that
+    /// moment on or off, the role, note, day and route as they were.
+    private func turn(_ m: Watch.Moment, on: Bool) {
+        guard var w = watch else { return }
+        w.moments = WatchForm.turned(w.moments, m, on: on)
+        saved(w)
+    }
+
+    /// The switch for the airline's times, saved at once.
+    private func turnTimes(on: Bool) {
+        guard var w = watch else { return }
+        w.scheduleAlerts = on
+        saved(w)
+    }
+
+    /// Nothing is shown as saved that was not: the switch goes back, and
+    /// why is said under it and read out.
+    private func saved(_ w: Watch) {
+        if tracker.edited(w) {
+            switchFailed = nil
+        } else {
+            switchFailed = notSaved
+            AccessibilityNotification.Announcement(notSaved).post()
+        }
+    }
 
     /// Remove it and go back. Nothing is shown as gone that was not.
     private func remove(_ id: UUID) {
@@ -1346,16 +1374,28 @@ private struct WatchPage: View {
             if let role = w.role { LabeledContent("Why", value: WatchWords.role(role)) }
             if let note = w.note, !note.isEmpty { LabeledContent("Note (stays on this phone)", value: note) }
         }
+        // The same switches as Edit, each saved as it is turned: off for a
+        // newer build's list and for a flight that is over.
+        let locked = list.readOnly || WatchWords.ended(w)
         Section {
-            if w.moments.isEmpty {
-                Text("Nothing").foregroundColor(.secondary)
-            } else {
-                ForEach(w.moments, id: \.self) { Text(WatchWords.moment($0)) }
+            ForEach(WatchForm.offered(hasRadar: viewModel.hasRadar), id: \.self) { m in
+                Toggle(WatchWords.moment(m), isOn: Binding(get: { w.moments.contains(m) }, set: { turn(m, on: $0) }))
+                    .disabled(locked)
+                    .accessibilityLabel("Tell me when it " + WatchWords.moment(m))
+            }
+            // as Edit offers it: for a flight with the airline's times
+            if w.schedule != nil {
+                Toggle(WatchWords.timesSwitch, isOn: Binding(get: { w.scheduleAlerts ?? ((w.role ?? .following) != .following) },
+                                                             set: { turnTimes(on: $0) }))
+                    .disabled(locked)
             }
         } header: {
             Text("Tell me when it")
         } footer: {
-            Text(WatchWords.onScreenOnly)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(WatchWords.onScreenOnly)
+                if let switchFailed { Text(switchFailed).foregroundColor(.red) }
+            }
         }
         Section {
             // only where it can do something: for a flight not found yet,
@@ -1484,6 +1524,18 @@ enum WatchForm {
     /// rules' own order.
     static func moments(wanted: Set<Watch.Moment>, offered: [Watch.Moment]) -> [Watch.Moment] {
         Watch.Moment.allCases.filter { wanted.contains($0) && offered.contains($0) }
+    }
+
+    /// A flight's switches, on the form and on its page alike: "is picked
+    /// up by my radar" only with a radar.
+    static func offered(hasRadar: Bool) -> [Watch.Moment] {
+        [.tookOff, .heard, .approach, .landed].filter { $0 != .heard || hasRadar }
+    }
+
+    /// One switch turned on a flight's page: that moment on or off, the
+    /// others as they were, in the rules' own order.
+    static func turned(_ moments: [Watch.Moment], _ m: Watch.Moment, on: Bool) -> [Watch.Moment] {
+        Watch.Moment.allCases.filter { $0 == m ? on : moments.contains($0) }
     }
 
     static func note(_ typed: String) -> String? {
@@ -1719,9 +1771,7 @@ private struct WatchFlightForm: View {
     }
 
     /// "Is picked up by my radar" only with a radar.
-    private var offered: [Watch.Moment] {
-        [.tookOff, .heard, .approach, .landed].filter { $0 != .heard || viewModel.hasRadar }
-    }
+    private var offered: [Watch.Moment] { WatchForm.offered(hasRadar: viewModel.hasRadar) }
 
     // ---- the number ----
 
