@@ -419,7 +419,7 @@ check(acts.count("if WatchTracker.tailWatches {") == 2 and "case .watch where pl
       "Keep an eye on this: only with the switch on, for a record the radar itself identified")
 check('Button("Stop keeping an eye on this") {' in acts and "list?.remove(id)" in acts and "said = still ?" in acts
       and "Text(WatchWords.notIdentified)" in acts and "Text(WatchWords.cantBeWatched)" in acts
-      and '"Only aircraft your radar has identified can be watched for now."' in words
+      and '"To keep an eye on it, your radar must hear it first."' in words
       and '"This aircraft can\'t be watched."' in words, "what it says once watched, not identified, or refused")
 check("@Environment(\\.watchTracker) private var tracker" in acts and "static let defaultValue: WatchTracker? = nil" in view,
       "details shown where there is no tracker offer nothing")

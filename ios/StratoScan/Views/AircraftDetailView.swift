@@ -42,6 +42,11 @@ struct AircraftDetailView: View {
                     photoView(p)
                     header(p)
                     actions(p)
+                    // Said, or the missing button looks like a fault. One
+                    // already followed still has its button.
+                    if viewModel.isHidden(hex), viewModel.followHex != hex {
+                        Text(WatchWords.cantBeFollowed).font(.footnote).foregroundColor(.secondary)
+                    }
                     // "This is my flight" and "Keep an eye on this" (#163,
                     // #179): never for a hidden aircraft.
                     if let p, !viewModel.isHidden(hex) { WatchDetailActions(viewModel: viewModel, plane: p) }
