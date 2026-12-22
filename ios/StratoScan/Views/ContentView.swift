@@ -821,7 +821,7 @@ struct ContentView: View {
                 Label(viewModel.followOutOfCoverage ? "\(name) · OUT OF COVERAGE, ESTIMATED"
                       : searching ? "LOOKING FOR \(name)" : "FOLLOWING \(name)", systemImage: "scope")
                     .font(font).tracking(1)
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .lineLimit(1).minimumScaleFactor(0.65)
                     .padding(.leading, 14 * ui).padding(.trailing, (inWallMode ? 14 : 8) * ui)
                     .frame(minHeight: 40 * ui)
                     .contentShape(Rectangle())
@@ -840,6 +840,13 @@ struct ContentView: View {
                 .transition(.opacity)
             }
             if !inWallMode {
+                Button { viewModel.followOnly.toggle() } label: {
+                    Image(systemName: viewModel.followOnly ? "eye.slash" : "eye")
+                        .font(.system(size: 14 * ui, weight: .semibold))
+                        .frame(minWidth: 40 * ui, minHeight: 40 * ui)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(viewModel.followOnly ? "Show other aircraft" : "Hide other aircraft")
                 Button { viewModel.stopFollowing() } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 12 * ui, weight: .bold))
@@ -860,6 +867,7 @@ struct ContentView: View {
     }
 
     private var countText: String {
+        if viewModel.othersHidden { return "OTHERS HIDDEN" }
         // With the radar out of reach long enough for its own to be gone,
         // what is there is the network's, heard by the radar or not.
         let radarGone = !viewModel.connected && viewModel.networkOn && viewModel.planes.isEmpty

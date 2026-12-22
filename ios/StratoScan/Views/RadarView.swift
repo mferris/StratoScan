@@ -278,6 +278,7 @@ struct RadarView: View {
 
         // pass 1: motion, then where each is on the screen
         var inView: [PlaneState] = []
+        let only = viewModel.onlyShown      // the others hidden (#232): moved, not drawn
         for p in viewModel.allPlanes {
             p.bearing += Geo.bearingDelta(from: p.bearing, to: p.targetBearing) * alpha
             p.range += (p.targetRange - p.range) * alpha
@@ -310,7 +311,7 @@ struct RadarView: View {
             p.anchorX = at.x
             p.anchorY = at.y
             if watched.contains(p.hex), watchedPlanes[p.hex] == nil { watchedPlanes[p.hex] = p }
-            if onScreen.contains(at) { inView.append(p) } else { p.clearLabel() }
+            if onScreen.contains(at), only?.contains(p.hex) ?? true { inView.append(p) } else { p.clearLabel() }
         }
 
         // Thousands on the screen (a wide view tiled from the network): the

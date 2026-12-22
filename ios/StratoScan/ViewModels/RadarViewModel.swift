@@ -376,6 +376,19 @@ final class RadarViewModel: ObservableObject {
     /// details). The view stays where the aircraft was rather than jumping
     /// back to the radar at the follow's zoom; RESET VIEW is there for that.
     func stopFollowing() { endFollow() }
+    /// While following: every other aircraft is left off the map (#232). Kept
+    /// for the next follow; with nothing followed it does nothing.
+    @Published var followOnly = UserDefaults.standard.bool(forKey: "stratoscan.followOnly") {
+        didSet { UserDefaults.standard.set(followOnly, forKey: "stratoscan.followOnly") }
+    }
+    var othersHidden: Bool { followOnly && followHex != nil }
+    /// The aircraft still drawn, and still there to tap, with the others
+    /// hidden: the followed one, the owner's own flights and a tapped one.
+    /// nil: every one of them is.
+    var onlyShown: Set<String>? {
+        guard othersHidden else { return nil }
+        return Set([followHex, selectedHex].compactMap { $0 } + WatchMapShape.live(watchMarks).compactMap(\.hex))
+    }
     /// A follow ended by the owner or given up: the view kept on it stays
     /// where the aircraft was (or should be by now), the same either way
     /// (#147 follow-up review, 2026-12-17). Another radar and the demo end
@@ -1363,7 +1376,8 @@ final class RadarViewModel: ObservableObject {
     /// nearest blip within a finger's width. Positions are the ones RadarView
     /// drew last frame, in the same coordinate space as the tap.
     func plane(at point: CGPoint) -> PlaneState? {
-        let visible = allPlanes.filter { $0.labelX != nil || hypot($0.anchorX - point.x, $0.anchorY - point.y) < 60 }
+        let only = onlyShown
+        let visible = allPlanes.filter { only?.contains($0.hex) ?? true }.filter { $0.labelX != nil || hypot($0.anchorX - point.x, $0.anchorY - point.y) < 60 }
         if let hit = visible.first(where: {
             guard let x = $0.labelX, let y = $0.labelY else { return false }
             return CGRect(x: x, y: y, width: $0.labelW, height: $0.labelH).insetBy(dx: -6, dy: -6).contains(point)
