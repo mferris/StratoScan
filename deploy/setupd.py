@@ -937,19 +937,19 @@ def wifi_connect(ssid, psk, hidden=False, confirm=False):
 
     t0 = time.time()
     code = _try_candidate(psk)
-    if code and WIFI_JOIN_WEDGE_RESET and wifi_wedged_since(t0):
+    if code and WIFI_JOIN_WEDGE_RESET and (stuck := _join_stuck(t0)):
         # The chip stopped answering during this join (#111, #112). The setup
         # network is already down for the join, so resetting the chip now
         # costs whoever started it nothing more; then the join is tried once
         # again. See the notes at WIFI_JOIN_WEDGE_RESET.
-        _reset_wifi_chip(mark=False)
+        _unstick_chip(stuck)
         if WIFI_WEDGE_RETRY_WPA2 and _offers_wpa2(ssid) and psk:
             with contextlib.suppress(Err):
                 run([NMCLI, "connection", "modify", CANDIDATE_PROFILE,
                      "wifi-sec.pmf", "disable"], timeout=20)
         t1 = time.time()
         code = _try_candidate(psk)
-        if code and wifi_wedged_since(t1):
+        if code and (stuck := _join_stuck(t1)):
             # Wedged again (#112 review, 2026-12-05). The rollback that
             # follows has to bring back the old network or raise the setup
             # network on this same chip, which refuses every scan until it
@@ -959,8 +959,10 @@ def wifi_connect(ssid, psk, hidden=False, confirm=False):
             # marks a wedge comes from the WPA3 (SAE) path, which a wrong
             # password on a WPA2/WPA3 router may log as well, and "press
             # Join again" with the same wrong password would never work.
-            _reset_wifi_chip(mark=False)
-            if code not in WIFI_JOIN_OWN_REASONS:
+            _unstick_chip(stuck)
+            # A chip that refuses to join says nothing about the network, and
+            # NetworkManager calls that "not found" (#240).
+            if code not in WIFI_JOIN_OWN_REASONS or stuck == "refused":
                 code = "wifi_chip_wedged"
     if code:
         wifi_rollback()
@@ -1102,6 +1104,23 @@ def wifi_wedged_since(t0):
     return sum(1 for line in lines if WIFI_SCAN_ERROR.search(line)) >= WIFI_JOIN_WEDGE_MIN_ERRORS
 
 
+def _join_stuck(t0):
+    """What the chip did to a join begun at t0: "scan" when it stopped
+    scanning, "refused" when it refused to join (#240), None for neither."""
+    if wifi_wedged_since(t0):
+        return "scan"
+    if os.path.isdir(os.path.join(SYS_MODULE, "brcmfmac")) and wifi_joins_refused(t0):
+        return "refused"
+    return None
+
+
+def _unstick_chip(how):
+    if how == "refused":
+        _reload_chip()
+    else:
+        _reset_wifi_chip(mark=False)
+
+
 def _offers_wpa2(ssid):
     """Whether a fresh scan shows `ssid` offering WPA2 (or WPA1) besides
     anything else. Fresh, because a wedged chip scanned nothing."""
@@ -1120,12 +1139,12 @@ def _offers_wpa2(ssid):
 def wifi_connect_worst_s():
     """The longest wifi_connect can take, every command at its limit: making
     the profile, two tries each with its wait for the router, the kernel log
-    read twice, a chip reset between them and another after the second, and
+    and wpa_supplicant's read twice, a chip reset between them and another after the second, and
     a rollback."""
     prep = 20 + 20 + 20 + 20 + 20 + 20 + 20 + 20       # delete, add, modify, keyfile, load, read back, fallback
     one_try = WIFI_UP_WAIT_S + 15 + gateway_worst_s()
     rollback = 20 + one_try + hotspot_start_worst_s()
-    return prep + 2 * one_try + 2 * 30 + 30 + 20 + 2 * reset_chip_worst_s() + rollback
+    return prep + 2 * one_try + 4 * 30 + 30 + 20 + 2 * reset_chip_worst_s() + rollback
 
 
 def wifi_rollback():
@@ -1398,14 +1417,27 @@ def wifi_retry_saved(unclaimed=False):
         # Deleted, not brought down, or NetworkManager may choose it again.
         with contextlib.suppress(Exception):
             nm_delete_profile(HOTSPOT_PROFILE)
+    refused = None                      # the first network the chip would not join
     for n, (uuid, name) in enumerate(profiles, 1):
-        try:
-            up = run([NMCLI, "--wait", str(RETRY_JOIN_WAIT_S), "connection", "up", "uuid", uuid],
-                     timeout=RETRY_JOIN_WAIT_S + 15)
-        except Err:
-            continue
-        if up.returncode == 0 and _gateway_answers():
+        t0 = time.time()
+        if _bring_up_saved(uuid):
+            _forget_mark(WIFI_REFUSED_MARK)
             return {"tried": n, "joined": name}
+        if refused is None and not unclaimed and wifi_joins_refused(t0):
+            refused = (uuid, name)
+    reset = {}
+    if refused:
+        reset = _reload_refusing_chip()
+        if reset.get("reset"):
+            t0 = time.time()
+            if reset.get("wlan0") and _bring_up_saved(refused[0]):
+                _forget_mark(WIFI_REFUSED_MARK)
+                return {"tried": len(profiles), "joined": refused[1], **reset}
+            # The reload is not enough here: ask for the next one an hour from
+            # now, and let net-watchdog decide on a restart.
+            with contextlib.suppress(OSError):
+                _touch_mark(WIFI_REFUSED_MARK)
+            reset["stuck"] = bool(reset.get("wlan0")) and wifi_joins_refused(t0)
     restored = False
     if was_up:
         # It was up and must not stay away. When nmcli could not say whether
@@ -1413,7 +1445,98 @@ def wifi_retry_saved(unclaimed=False):
         with contextlib.suppress(Exception):
             hotspot_start()
             restored = True
-    return {"tried": len(profiles), "joined": None, "hotspot": restored}
+    return {"tried": len(profiles), "joined": None, "hotspot": restored,
+            "refused": bool(refused), **reset}
+
+
+def _bring_up_saved(uuid):
+    """Bring one saved network up; True when its router answers."""
+    try:
+        up = run([NMCLI, "--wait", str(RETRY_JOIN_WAIT_S), "connection", "up", "uuid", uuid],
+                 timeout=RETRY_JOIN_WAIT_S + 15)
+    except Err:
+        return False
+    return up.returncode == 0 and _gateway_answers()
+
+
+def wifi_retry_worst_s():
+    """The longest wifi_retry_saved can take, every command at its limit: the
+    networks each tried once with the log read after, the driver reloaded,
+    one network tried again and its log read, and the setup network back."""
+    one_try = RETRY_JOIN_WAIT_S + 15 + RETRY_POLLS * 30 + (RETRY_POLLS - 1) * RETRY_POLL_S
+    return (15 + _radio_on_worst_s() + 20 + 15 + 20 + RETRY_MAX_PROFILES * (one_try + 30)
+            + reload_worst_s() + one_try + 30 + hotspot_start_worst_s())
+
+
+# A chip that refuses to join (#240, 2026-12-22). A radar was off its network
+# for 15 hours with its router up all along. The chip scanned and found the
+# network, and then the driver turned down every try to join it on the spot:
+# wpa_supplicant logged "Association request to the driver failed" three
+# times a retry, 154 retries running, and a restart of the radar cleared it.
+# Nothing here noticed, because the reset above looks for scans that fail.
+#
+# The line needs a network that was just seen, so a router that is off never
+# causes it; nor does a wrong password, which the chip does try. In twenty
+# days of that radar's journal it was logged in this state and at no other
+# time. Bringing the setup network up and down did not clear it, so the
+# driver is reloaded, without trying the radio first: a chip in this state
+# scans, so the check that follows a radio reset would call it well.
+WIFI_JOIN_REFUSED = "Association request to the driver failed"
+WIFI_JOIN_REFUSED_MIN = 2
+WPA_UNIT = "wpa_supplicant.service"
+# Left when a reload did not help; until it is this old no other is made for
+# this reason. A join by the retry removes it, and net-watchdog does once it
+# sees the WiFi working, however it came back.
+WIFI_REFUSED_MARK = "/run/stratoscan-net/wifi-refused"
+MIN_REFUSED_RESET_INTERVAL_S = 60 * 60
+
+
+def wifi_joins_refused(t0):
+    """Whether the driver has turned down joins since t0, by wpa_supplicant's
+    journal. False when it can't be read. Never raises."""
+    try:
+        p = run([JOURNALCTL, "--boot", "--since", f"@{int(t0)}", "--no-pager", "-o", "cat",
+                 "_SYSTEMD_UNIT=" + WPA_UNIT], timeout=30)
+        if p.returncode != 0:
+            return False
+        return p.stdout.decode("utf-8", "replace").count(WIFI_JOIN_REFUSED) >= WIFI_JOIN_REFUSED_MIN
+    except Exception:
+        return False
+
+
+def _reload_refusing_chip():
+    """Reload the driver of a chip that refuses to join, when one is due.
+    Called with the setup network already down, under the change lock.
+    {"reset": None, "why": ...} when it is not, as wifi_reset."""
+    if read_pending() is not None:
+        return {"reset": None, "why": "a WiFi change is waiting to be confirmed"}
+    if not os.path.isdir(os.path.join(SYS_MODULE, "brcmfmac")):
+        return {"reset": None, "why": "the WiFi is not a brcmfmac chip"}
+    for mark, gap in ((WIFI_RESET_MARK, MIN_WIFI_RESET_INTERVAL_S),
+                      (WIFI_REFUSED_MARK, MIN_REFUSED_RESET_INTERVAL_S)):
+        last = _mark_time(mark)
+        if last is not None and 0 <= time.time() - last < gap:
+            return {"reset": None, "why": f"the last reset was {int(time.time() - last)}s ago"}
+    try:
+        _touch_mark(WIFI_RESET_MARK)
+        return _reload_chip()
+    except Exception as e:
+        # The setup network is still to be brought back, whatever went wrong.
+        return {"reset": None, "why": f"the reload failed ({type(e).__name__})"}
+
+
+def _reload_chip():
+    """Reload the driver and give NetworkManager time to take wlan0 back."""
+    back = reload_wifi_driver()
+    radio = wifi_radio_on() if back else None
+    if back:
+        time.sleep(WIFI_SETTLE_S)
+    return {"reset": "driver", "wlan0": back, "radio": radio}
+
+
+def reload_worst_s():
+    """The longest _reload_chip can take, every command at its timeout."""
+    return 30 + 30 + WIFI_IFACE_WAIT_S + 30 + WIFI_IFACE_WAIT_S + _radio_on_worst_s() + WIFI_SETTLE_S
 
 
 # Resetting a WiFi chip that has stopped scanning, for net-watchdog (#111,
@@ -1593,11 +1716,16 @@ def reload_wifi_driver():
     return _wlan0_back()
 
 
-def _last_wifi_reset():
+def _mark_time(path):
     try:
-        return os.lstat(WIFI_RESET_MARK).st_mtime
+        return os.lstat(path).st_mtime
     except OSError:
         return None
+
+
+def _forget_mark(path):
+    with contextlib.suppress(OSError):
+        os.unlink(path)
 
 
 def _touch_mark(path):
@@ -1637,7 +1765,7 @@ def wifi_reset():
     if errors is None or errors < WIFI_WEDGE_MIN_ERRORS:
         return {"reset": None, "why": "the WiFi chip is scanning" if errors is not None
                 else "the kernel log could not be read"}
-    last = _last_wifi_reset()
+    last = _mark_time(WIFI_RESET_MARK)
     if last is not None and 0 <= time.time() - last < MIN_WIFI_RESET_INTERVAL_S:
         return {"reset": None, "errors": errors,
                 "why": f"the last reset was {int(time.time() - last)}s ago"}
