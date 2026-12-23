@@ -625,18 +625,22 @@ final class SkyMotion: ObservableObject {
 
     func stop() {
         manager.stopDeviceMotionUpdates()
+        #if compiler(>=6.4)      // Xcode 27; GitHub's security scan builds with 26 (#228)
         if #available(iOS 27.0, *) { manager.deviceMotionBody = nil }   // it holds the view
+        #endif
     }
 
     /// Measure from Sky view's own screen (#101, BodyAnchor): on iOS 27 the
     /// axes then follow that screen, so the projection's "right" and "up the
     /// screen" hold on the iPhone Duo unfolded and turned sideways too.
     func measure(from view: UIView) {
+        #if compiler(>=6.4)      // Xcode 27; GitHub's security scan builds with 26 (#228)
         guard #available(iOS 27.0, *) else { return }
         guard manager.deviceMotionBody !== view else { return }
         manager.deviceMotionBody = view
         // Gravity settles the matrix's direction again in the new axes.
         transposed = nil
+        #endif
     }
 
     private func update(_ motion: CMDeviceMotion) {

@@ -154,15 +154,19 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
 
     func stopHeading() {
         manager.stopUpdatingHeading()
+        #if compiler(>=6.4)      // Xcode 27; GitHub's security scan builds with 26 (#228)
         if #available(iOS 27.0, *) { manager.headingBody = nil }   // it holds the view
+        #endif
     }
 
     /// Measure the heading from the Compass's own screen (#101, BodyAnchor):
     /// on iOS 27 "ahead" is then the top of that screen, which on the iPhone
     /// Duo unfolded and turned sideways is no longer the top of the phone.
     func measureHeading(from view: UIView) {
+        #if compiler(>=6.4)      // Xcode 27; GitHub's security scan builds with 26 (#228)
         guard #available(iOS 27.0, *) else { return }
         if manager.headingBody !== view { manager.headingBody = view }
+        #endif
     }
 
     nonisolated func locationManager(_ m: CLLocationManager, didUpdateHeading h: CLHeading) {
