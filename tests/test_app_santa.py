@@ -28,6 +28,9 @@ poll = vm.split("private func pollNetworkAroundView() async {")[1][:200]
 check("if ridingSanta { connecting = false; return }" in poll, "the network is not asked about the places he passes")
 check("if !ridingSanta { keepPlace() }" in vm, "nor is where he is kept as the map's place")
 check("URLSession" not in ride + model and "RelayClient" not in ride + model, "he asks no service, and tells none where the phone is")
+settings = (IOS / "StratoScan/Views/SettingsView.swift").read_text()
+check("forKey: Santa.switchKey(now)) as? Bool ?? true" in ride and "@AppStorage(SantaRide.enabledKey) private var showSanta = true" in settings,
+      "on until turned off, in Settings and on the map")
 check("planes" not in ride and "selectedHex" not in ride, "he is not one of the aircraft")
 
 MAIN = r"""
@@ -43,6 +46,9 @@ func arrival(_ own: [Santa.Stop]) -> Date { Santa(now: noon, own: own).ownArriva
 check(!Santa.inSeason(t("2026-12-23T09:00:00Z")) && Santa.inSeason(t("2026-12-23T10:00:00Z"))
       && Santa.inSeason(t("2026-12-25T23:00:00Z")) && !Santa.inSeason(t("2026-12-26T00:00:00Z"))
       && !Santa.inSeason(t("2026-07-04T00:00:00Z")), "in season from Christmas Eve somewhere to the end of Christmas Day")
+check(Santa.switchKey(noon) == "stratoscan.santa" && Santa.switchKey(t("2027-12-23T10:00:00Z")) == "stratoscan.santa.2027"
+      && Santa.switchKey(t("2027-12-25T23:59:00Z")) == "stratoscan.santa.2027" && Santa.switchKey(t("2028-12-24T00:00:00Z")) == "stratoscan.santa.2028",
+      "turned off, he is back on the next year, and the switch holds all season")
 let r = Santa(now: noon)
 check(r.fix(t("2026-12-24T08:00:00Z")).phase == .waiting && r.fix(t("2026-12-25T13:00:00Z")).phase == .home, "he starts and ends at the Pole")
 check(zip(Santa.cities, Santa.cities.dropFirst()).allSatisfy { $0.zone >= $1.zone }, "the cities go west with midnight")

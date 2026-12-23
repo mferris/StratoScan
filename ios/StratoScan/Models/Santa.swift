@@ -41,6 +41,15 @@ struct Santa {
         return t >= -38 && t < 24
     }
 
+    /// Where the switch is kept: one for each year, so turning him off lasts
+    /// one Christmas. 2026's is the name build 27 gave it.
+    static func switchKey(_ now: Date) -> String {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(secondsFromGMT: 0)!
+        let year = c.component(.year, from: now)
+        return year <= 2026 ? "stratoscan.santa" : "stratoscan.santa.\(year)"
+    }
+
     private let visits: [Visit]
     private let start: Date
     private let end: Date

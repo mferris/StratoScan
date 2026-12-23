@@ -5,7 +5,8 @@ import SwiftUI
 /// or alert, and the network is not asked about the places he passes.
 @MainActor
 final class SantaRide: ObservableObject {
-    static let enabledKey = "stratoscan.santa"
+    /// The Settings switch, for this Christmas only: on again every year.
+    static var enabledKey: String { Santa.switchKey(Date()) }
     /// Nil out of season, or switched off in Settings.
     @Published private(set) var fix: Santa.Fix?
     @Published private(set) var riding = false
@@ -25,7 +26,7 @@ final class SantaRide: ObservableObject {
     }
 
     func tick(_ model: RadarViewModel, now: Date = Date()) {
-        guard Santa.inSeason(now), UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true else {
+        guard Santa.inSeason(now), UserDefaults.standard.object(forKey: Santa.switchKey(now)) as? Bool ?? true else {
             leave(model)
             if fix != nil { fix = nil; rect = nil }
             return
