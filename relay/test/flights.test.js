@@ -20,6 +20,7 @@ import {
   dedupeLegs, cycleOf, stopFor, tagOf, flightCleanupStatements,
 } from '../src/flights.js';
 import { cleanup, cleanupStatements } from '../src/cleanup.js';
+import { watchCleanupStatements } from '../src/watches.js';
 import { resetLocalLimits } from '../src/ratelimit.js';
 import { sha256Hex, signedMessage } from '../src/auth.js';
 import { budgetDay } from '../src/budget.js';
@@ -266,7 +267,10 @@ test('no /fleet setting can open flight times to another phone: the old switches
   const src = readFileSync(SRC, 'utf8');
   assert.ok(!/ADB_PHONES_PER_RADAR|flight_phones|flight_units/.test(src));
   const gate = src.slice(src.indexOf('async function isOwnersPhone'), src.indexOf('// ---- what the phone asked'));
-  assert.match(gate, /FROM owner_phones o/);
+  assert.match(gate, /await ownersPhone\(env\.DB, phone\)/);
+  const shared = readFileSync(fileURLToPath(new URL('../src/owners.js', import.meta.url)), 'utf8');
+  assert.match(shared, /FROM owner_phones o/);
+  assert.ok(!/env\b/.test(shared), 'the shared test reads no setting');
 });
 
 // ---- checks (T5) -------------------------------------------------------------------
@@ -558,7 +562,7 @@ test('the flight counters are deleted in their own batch: a failure in either ba
   const spy = { ...e.DB, batch: async stmts => { batches.push(stmts.length); return e.DB.batch(stmts); } };
   seed();
   await cleanup(spy, now);
-  assert.deepEqual(batches, [flightCleanupStatements(e.DB, now).length, cleanupStatements(e.DB, now).length]);
+  assert.deepEqual(batches, [flightCleanupStatements(e.DB, now).length, cleanupStatements(e.DB, now).length, watchCleanupStatements(e.DB, now).length]);
   assert.equal(flightCleanupStatements(e.DB, now).length, 2, 'two counter tables, nothing else');
   assert.equal(cleanupStatements(e.DB, now).length, 19, 'the main batch is unchanged');
 

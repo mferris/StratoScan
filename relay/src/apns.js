@@ -8,6 +8,8 @@
 // edge, which talks HTTP/2 to Apple on its behalf -- so this works deployed,
 // and cannot be exercised against Apple from a local runtime.
 
+import { WATCH_PUSH_TTL_S } from './limits.js';
+
 const enc = new TextEncoder();
 const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -38,7 +40,8 @@ export const configured = env => !!(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_
 // up and blamed its own connection, and held every later phone's alerts. One
 // push now gives up after sendMs; one delivery, all its phones together,
 // after deliveryMs, well inside the 30 s Cloudflare allows after a reply.
-export const tune = { sendMs: 10_000, deliveryMs: 20_000 };   // tests shorten them
+// A watch alert (#156) waits watchMs: the radar gives up on the relay at 10 s.
+export const tune = { sendMs: 10_000, deliveryMs: 20_000, watchMs: 6_000 };   // tests shorten them
 
 // Sends one notification. Returns { ok, status, reason, dead } -- dead means
 // the token will never work again (the app was deleted, or the token is
@@ -51,9 +54,10 @@ export async function send(env, phone, notification, nowS, fetchImpl = fetch, ti
     // Live Activity pushes have their own type and topic.
     'apns-topic': live ? `${env.APNS_TOPIC}.push-type.liveactivity` : env.APNS_TOPIC,
     'apns-push-type': live ? 'liveactivity' : 'alert',
-    'apns-priority': notification.urgent ? '10' : '5',
+    // `priority` and `ttlS` when a notification names its own (#156).
+    'apns-priority': String(notification.priority ?? (notification.urgent ? 10 : 5)),
     // A stale "helicopter nearby" is worse than none.
-    'apns-expiration': String(nowS + (notification.urgent ? 3600 : 600)),
+    'apns-expiration': String(nowS + (notification.ttlS ?? (notification.urgent ? 3600 : 600))),
   };
   if (notification.collapseId) headers['apns-collapse-id'] = notification.collapseId.slice(0, 64);
   let r;
@@ -135,6 +139,27 @@ export function summaryFor(n, unit) {
       aps: { alert: { title: 'More aircraft', body: `${n} more alert${n === 1 ? '' : 's'} from this radar` },
              'thread-id': unit, 'interruption-level': 'passive' },
       stratoscan: { unit, kind: 'summary' },
+    },
+  };
+}
+
+// A watch alert (#156; watches.js). The words, priority and lifetime are the
+// same for every one, so none of them says which moment it was. The app's
+// notification extension opens `blob` and writes the real text.
+export function watchNotification(key, blob) {
+  return {
+    priority: 10,
+    ttlS: WATCH_PUSH_TTL_S,
+    collapseId: key,
+    payload: {
+      aps: {
+        alert: { title: 'StratoScan', body: 'A flight or aircraft has news' },
+        sound: 'default',
+        'thread-id': 'watch',
+        'interruption-level': 'active',
+        'mutable-content': 1,
+      },
+      stratoscan: { kind: 'watch', key, blob },
     },
   };
 }

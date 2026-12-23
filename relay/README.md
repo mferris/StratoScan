@@ -210,6 +210,77 @@ route from VRS, as before.
 
 Setting it up: `docs/flight-lookups.md`, "Turning it on".
 
+## Watch alerts
+
+Alerts for the flights and aircraft a phone watches, while the app is closed
+(#156, `src/watches.js`). The phone signs its watch list and seals it to one
+of its radars. That radar follows the list with its own antenna and seals
+each alert to the phone. The relay passes both along and can open neither.
+
+**Off unless `WATCH_ALERTS` is set** under `[vars]`:
+
+| Value | Who may use it |
+|---|---|
+| unset, or anything else | nobody: every path below answers 404, except a withdrawal |
+| `owner` | only the maintainer's own phones (marked "Mine" at `/fleet`), still paired |
+| `all` | any paired phone. **Don't use it yet**: a radar can't yet check for itself who paired with it |
+
+**What it stores**, in two tables:
+
+- `phone_watches`: one sealed list per phone, good for **7 days** from the
+  last write, whatever is in it, then deleted within the hour. The relay is never told when a watch ends. Lists
+  are padded to one of eight sizes. It also holds which radar the list is
+  for, when it was written and when the radar collected it.
+- `watch_sent`: for each alert an opaque key, so that one moment is sent
+  once, and the sealed alert until the phone says it has it. After **24
+  hours** neither is handed out or used, and an hourly cleanup
+  deletes both. A push Apple didn't
+  accept leaves only the time of the try.
+
+So the relay does see which phone and radar use this, when a list is
+written, and when an alert is sent. The push it hands Apple has the same words, priority
+and lifetime every time; the app opens the sealed part on the phone. None
+of this is logged.
+
+**The paths**, all signed:
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST /v1/phone/watches` | `{unit, blob}` | `{ok, rev, expires}`. At most every 5 s |
+| `POST /v1/phone/watches` | `{blob: null}` | `{ok, cleared}`. Withdraws the list and the waiting alerts, and keeps the keys. Works with the switch off and with no pairing |
+| `POST /v1/phone/watches/status` | `{unit, ack: [keys]}`, at most 20 | `{allowed, have, unit, rev, expires, collected, missed: [{key, at, blob}]}`: clears the acknowledged alerts, then gives the newest 10 left |
+| `GET /v1/unit/watches` | | `{watches: [{phone, rev, expires, blob}]}` |
+| `POST /v1/unit/watch-alert` | `{phone, rev, key, blob}` | below |
+
+An alert is answered, in this order:
+
+| Case | Answer |
+|---|---|
+| The switch is off | 404 `off` |
+| Malformed | 400 |
+| Not paired | 403 `not_paired` |
+| No live list from this phone for this radar, or the phone isn't allowed | 403 `no_list` |
+| `rev` is not the list's current one | 409 `list_changed` |
+| The key was used in the last 24 hours | 200 `sent: false`, `repeat` |
+| Over 20 an hour for the phone (5 while the pairing is under a day old), tries Apple didn't accept included, or 60 pushes of any kind | 429 `limit` |
+| No push token, or Apple calls it dead | 200 `sent: false`, `no_token`; kept for the app to collect |
+| Apple refused, was unreachable, or took over 6 s | 502 `apple`; the alert and its key are not kept, so it can be sent again |
+| Apple accepted it | 200 `sent: true` |
+
+The word is the answer's `reason`. Accepted is not delivered: Apple keeps
+only one waiting notification per app for a phone that is offline, so the
+app collects the rest when it is opened.
+
+Unpairing from either side deletes the list, and the phone's alerts once it
+has no radar left. The daily cleanup deletes what has expired. Its part runs
+in a batch of its own, so tables that aren't there yet stop nothing else.
+
+**Turning it on:** run `migrations/2026-12-23-watch-alerts.sql`, deploy, then
+set `WATCH_ALERTS = "owner"` and deploy again. Without the tables, every
+well-formed request is answered as if the switch were off, whoever sends it
+(a malformed one is still a 400). **Turning it off:** remove the setting
+and deploy.
+
 ## Fleets
 
 A fleet is a group of radars with its own administrators (roadmap 1.13): for example, the radars one person has given to their family, or a club's radars.
@@ -269,8 +340,11 @@ It never shows a location (health reports carry none), phones or alerts. An admi
   replay records, expired codes, alerts past 48 hours, reports past 30
   days, yesterday's budget counts, silent keys, box keys of radars with no
   report or pairing that went a month without republishing, pairings
-  neither side has used in 90 days, and phones no longer paired with
-  anything.
+  neither side has used in 90 days, phones no longer paired with
+  anything, and expired watch lists and alerts. An hourly one (`WATCH_CRON`
+  in `src/watches.js`) deletes only those last two, so they go within the
+  hour of their time. An older `wrangler.toml` needs that second trigger
+  added; without it they wait for the daily one.
 
 ### D1 quota arithmetic
 
@@ -290,6 +364,9 @@ household is a few hundred rows a day at most. Anyone can mint keys, so:
   once in 100: about 14 rows a day for a radar's ring, some 100 at most.
   A search for one aircraft that fetches writes two rows more, members'
   too; the month's pace keeps all fetches together to about 10,000 a day.
+- Watch alerts: a list written is about four rows with its index, one when
+  the radar first collects it, and an alert about four. A poll or a status
+  with nothing new writes none.
 - What is left: a patient attacker with many addresses can still settle
   hundreds of keys and then write as fast as the per-key limits allow
   (one report per 10 minutes, 120 alerts an hour). Only enrollment (#65)
@@ -332,6 +409,8 @@ npx wrangler secret put APNS_KEY < AuthKey_XXXX.p8  # the APNs auth key from dev
 # optional, for flight times (your own AeroDataBox key; docs/flight-lookups.md):
 # npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-19-flight-lookups.sql
 # npx wrangler secret put ADB_API_KEY
+# optional, for watch alerts ("Watch alerts", above; the setting is WATCH_ALERTS in wrangler.toml [vars]):
+# npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-23-watch-alerts.sql
 npm run deploy                                      # serves the custom domain in wrangler.toml (and https://stratoscan-relay.<you>.workers.dev)
 ```
 
@@ -343,7 +422,7 @@ says how. `schema.sql` already includes every migration, so a new database
 needs none of them (and `db:init` fails on an older database until its
 migrations have run).
 
-`wrangler.example.toml` has the daily cleanup's cron trigger and the four
+`wrangler.example.toml` has the two cleanup cron triggers and the four
 rate-limit bindings (`RL_IP`, `RL_STRICT`, `RL_KEY`, `RL_NET`); copy both sections
 into your `wrangler.toml`. Without the bindings the same limits are
 counted in memory per machine. Also add a rate-limiting rule for the

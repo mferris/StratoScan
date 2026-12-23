@@ -17,6 +17,10 @@
 // POST /v1/phone/name            what its radars call it
 // POST /v1/phone/test            send this phone a test notification
 // POST /v1/phone/activity        the token of a Live Activity the phone started (to end it later)
+// POST /v1/phone/watches         its sealed watch list for one radar (#156; watches.js; off unless WATCH_ALERTS is set)
+// POST /v1/phone/watches/status  what is held for it, and alerts it may have missed
+// GET  /v1/unit/watches          signed by a unit; the sealed lists left for it
+// POST /v1/unit/watch-alert      signed by a unit; one sealed alert for one phone
 // POST /v1/routes      signed by any unit or phone; callsigns in, routes out (#118; routes.js)
 // GET  /v1/net/aircraft   signed by any unit or phone; the network's aircraft near a rounded place (aircraft.js)
 // GET  /v1/net/find       signed by any unit or phone; one aircraft by registration or address, anywhere (aircraft.js)
@@ -57,6 +61,7 @@ import { vrsRoutes } from './routes.js';
 import { aircraftRoutes } from './aircraft.js';
 import { tailnetRoutes } from './tailnet.js';
 import { flightRoutes } from './flights.js';
+import { watchRoutes, forgetUnpairedWatches, cleanupWatches, WATCH_CRON } from './watches.js';
 
 const nowS = () => Math.floor(Date.now() / 1000);
 
@@ -67,7 +72,7 @@ function json(status, obj) {
   });
 }
 
-const readBody = request => readCapped(request, MAX_BODY);
+const readBody = (request, max = MAX_BODY) => readCapped(request, max);
 
 // After a signature verifies, and before anything is written (SR-04): the
 // signing key's own limit.
@@ -368,15 +373,21 @@ async function pushTo(env, phone, notification, exempt, deadline = Infinity) {
   return r;
 }
 
-// Forget push details of phones no longer paired with anything.
-const forgetUnpairedPhones = db => db.batch([
+// Forget push details of phones no longer paired with anything, then what
+// watch alerts (#156) held for a pairing that is gone.
+async function forgetUnpairedPhones(db) {
+  await db.batch(unpairedPhoneStatements(db));
+  await forgetUnpairedWatches(db);
+}
+
+const unpairedPhoneStatements = db => [
   db.prepare('DELETE FROM phones WHERE id NOT IN (SELECT phone FROM pairings)'),
   db.prepare('DELETE FROM live_activity_phones WHERE phone NOT IN (SELECT phone FROM pairings)'),
   db.prepare('DELETE FROM live_activities WHERE phone NOT IN (SELECT phone FROM pairings)'),
   db.prepare('DELETE FROM live_activity_ends WHERE phone NOT IN (SELECT phone FROM pairings)'),
   db.prepare(`DELETE FROM phone_locations WHERE NOT EXISTS
     (SELECT 1 FROM pairings p WHERE p.phone = phone_locations.phone AND p.unit = phone_locations.unit)`),
-]);
+];
 
 function registerRefusal(payload) {
   const token = payload.token;
@@ -566,11 +577,12 @@ async function firstUse(env, sig, now) {
 // request that would change nothing ends here, writing nothing), a new
 // key's daily budget (`budget`, budget.js: how much this request costs it,
 // 0 for a settled key), and only then the replay record, the first write
-// any signed change makes.
-async function signedJson(request, idHeader, env, check, budget) {
+// any signed change makes. `maxBody` is for the one route whose body may be
+// longer than MAX_BODY (watches.js).
+async function signedJson(request, idHeader, env, check, budget, maxBody = MAX_BODY) {
   const early = headerError(request, nowS(), idHeader);
   if (early) return { error: json(401, { error: early }) };
-  const body = await readBody(request);
+  const body = await readBody(request, maxBody);
   if (!body) return { error: json(413, { error: 'too large' }) };
   const auth = await verifyRequest(request, body, nowS(), idHeader);
   if (auth.error) return { error: json(401, { error: auth.error }) };
@@ -973,6 +985,7 @@ const vrs = vrsRoutes({ json, readBody, nowS });
 const aircraft = aircraftRoutes({ json, readBody, nowS });
 const tailnet = tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, esc, ago });
 const flights = flightRoutes({ json, signedJson, nowS, esc, ago });
+const watches = watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phoneBudget, unitBudget });
 
 // Every response, whatever made it (security and privacy audit, 2026-10-12):
 // HSTS, so a browser that has once reached the relay over https never tries
@@ -1005,7 +1018,10 @@ export default {
   },
   // The daily cleanup (SR-05, SR-22): [triggers] crons in wrangler.toml.
   async scheduled(controller, env, ctx) {
-    const done = cleanup(env.DB, nowS());
+    // The hourly one does only the sealed watch lists and alerts (#156), so
+    // they go within the hour of their time; any other trigger does it all.
+    const hourly = controller && controller.cron === WATCH_CRON;
+    const done = (hourly ? cleanupWatches : cleanup)(env.DB, nowS());
     if (ctx && ctx.waitUntil) ctx.waitUntil(done);
     await done;
   },
@@ -1062,6 +1078,8 @@ async function route(request, env, ctx) {
   if (pathname === '/v1/unit/locations' && m === 'GET') return unitLocations(request, env);
   if (pathname === '/v1/phone/boxkey' && m === 'POST') return phoneBoxKey(request, env);
   if (pathname === '/v1/phone/location' && m === 'POST') return phoneLocation(request, env);
+  const watchReply = await watches.route(request, env, ctx, pathname, m);
+  if (watchReply) return watchReply;
   if (pathname === '/v1/flights') return (await flights.route(request, env, pathname, m)) || json(404, { error: 'not found' });
   if (pathname === '/v1/routes') return (await vrs.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   if (pathname === '/v1/net/aircraft' || pathname === '/v1/net/find') return (await aircraft.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });

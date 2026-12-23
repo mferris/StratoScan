@@ -241,3 +241,32 @@ CREATE TABLE IF NOT EXISTS flight_spend (
   n    INTEGER NOT NULL,
   PRIMARY KEY (tag, day)
 );
+
+-- Watch alerts with the app closed (#156; src/watches.js), off unless
+-- WATCH_ALERTS is set. Added to the live database by
+-- migrations/2026-12-23-watch-alerts.sql.
+-- A phone's watch list, signed by the phone and sealed to the one radar it
+-- chose: this relay can neither read nor alter it. Kept WATCH_TTL_S from the
+-- last write, whatever is in it, then never handed out and deleted within
+-- the hour. Gone at once when it is withdrawn or unpaired.
+CREATE TABLE IF NOT EXISTS phone_watches (
+  phone      TEXT PRIMARY KEY,           -- one list per phone: another radar replaces it
+  unit       TEXT NOT NULL,
+  blob       TEXT NOT NULL,              -- base64url, one of eight padded sizes
+  rev        INTEGER NOT NULL,           -- always rises; an alert must name the current one
+  expires    INTEGER NOT NULL,
+  updated    INTEGER NOT NULL,
+  collected  INTEGER                     -- when the radar first fetched this version
+);
+CREATE INDEX IF NOT EXISTS phone_watches_unit ON phone_watches (unit);
+-- Alerts sent, so a moment is sent once: an opaque key, and the alert,
+-- sealed to the phone, until the phone says it has it (then NULL). After
+-- WATCH_SENT_KEEP_S neither is used, and the hourly cleanup deletes both. A try Apple didn't accept leaves a row of its own,
+-- counted in the hour: `key` is then 'try-' and random digits, `blob` NULL.
+CREATE TABLE IF NOT EXISTS watch_sent (
+  phone  TEXT NOT NULL,
+  key    TEXT NOT NULL,
+  at     INTEGER NOT NULL,
+  blob   TEXT,
+  PRIMARY KEY (phone, key)
+);
