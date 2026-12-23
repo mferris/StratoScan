@@ -78,7 +78,7 @@ check("onDismiss: openAfterDetails)" in details and ".onAppear { detailsUp = tru
       "its own screen opens once the sheet has gone, whatever was tapped meanwhile")
 check("if !detailsUp { openAfterDetails(); return }" in over
       and "if afterDetails != nil { openAfterDetails() }" in over, "and is never left waiting for a sheet that isn't there")
-screen = block(content, "var body: some View {").split(".background(pal.bg)\n")[0]
+screen = block(content, "private var screen: some View {").split(".background(pal.bg)\n")[0]
 for flag in ("showSky", "showGoTo", "showWatches", "showLogbook", "showSettings", "showLocationOff"):
     n = len(re.findall(flag + r" = true", screen))
     ok = len(re.findall(r"overDetails \{ (?:skyFocus = nil; )?" + flag + r" = true \}", screen))

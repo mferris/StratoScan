@@ -155,7 +155,10 @@ struct Santa {
 
     /// In the order he goes: by zone from the date line west, and within a
     /// zone along one path rather than to and fro.
-    static let cities: [Stop] = [
+    static let cities: [Stop] = places.map { Stop(name: $0.1, at: Coordinate(lat: $0.2, lon: $0.3), zone: Int($0.0 * 3600)) }
+
+    private typealias Place = (Double, String, Double, Double)
+    private static let places: [Place] = [
         (14, "KIRITIMATI", 1.87, -157.43),
         (13, "APIA", -13.83, -171.77), (13, "NUKU'ALOFA", -21.14, -175.2), (13, "AUCKLAND", -36.85, 174.76), (13, "CHRISTCHURCH", -43.53, 172.64),
         (12, "SUVA", -18.14, 178.44), (12, "MAJURO", 7.09, 171.38),
@@ -186,5 +189,5 @@ struct Santa {
         (-9, "ANCHORAGE", 61.22, -149.9),
         (-10, "HONOLULU", 21.31, -157.86),
         (-11, "PAGO PAGO", -14.28, -170.7),
-    ].map { Stop(name: $0.1, at: Coordinate(lat: $0.2, lon: $0.3), zone: Int($0.0 * 3600)) }
+    ]
 }

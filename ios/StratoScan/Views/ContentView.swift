@@ -102,7 +102,11 @@ struct ContentView: View {
     /// Text and controls, scaled up on the bigger screen.
     private var ui: CGFloat { isPad ? 1.4 : 1 }
 
-    var body: some View {
+    // In four parts, each adding to the one before: as one chain the older
+    // Xcode that GitHub's scan uses gives up on its types (#228).
+    var body: some View { dialogs }
+
+    private var screen: some View {
         GeometryReader { geo in
             // The whole screen, edges and all: the map under everything, the
             // radar's ring a line on it, the aircraft, trails and labels over
@@ -381,6 +385,10 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
+    }
+
+    private var liveScreen: some View {
+        screen
         .onAppear {
             syncHasRadar()
             // Only on a first launch with nothing set up and iOS not yet
@@ -459,6 +467,10 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { withAnimation { wallHintShown = false } }
         }
+    }
+
+    private var sheets: some View {
+        liveScreen
         .onChange(of: viewModel.selectedHex, initial: true) { _, hex in if let hex { sheetHex = hex } }
         // One sheet for whichever aircraft is chosen, not a sheet per
         // aircraft (sheet(item:)): a tap on another on the live map changes
@@ -522,6 +534,10 @@ struct ContentView: View {
             }
             .preferredColorScheme(pal.dark ? .dark : .light)
         }
+    }
+
+    private var dialogs: some View {
+        sheets
         .alert("StratoScan isn't using your location", isPresented: $showLocationOff) {
             Button(location.denied ? "Open Settings" : "Use My Location") {
                 location.turnOn()
