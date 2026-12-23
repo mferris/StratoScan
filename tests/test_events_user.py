@@ -25,6 +25,11 @@ svc = (root / "deploy" / "stratoscan-events.service").read_text()
 check("User=stratoscan-events" in svc and "Group=stratoscan-events" in svc, "the service runs as stratoscan-events")
 check("SupplementaryGroups=stratoscan-relay" in svc, "with the group that may read the unit key")
 check("RuntimeDirectory=stratoscan-events" in svc and "ProtectSystem=strict" in svc, "and may write only its runtime directory")
+check("StateDirectory=stratoscan-events\n" in svc and "StateDirectoryMode=0700" in svc and "ReadWritePaths" not in svc,
+      "and its own state directory, for one small note (#157)")
+check("\nLimitMEMLOCK=infinity\n" in svc and "\nMemorySwapMax=0\n" in svc, "and may keep watch lists out of swap, which can be on the card")
+check("/var/lib/stratoscan-relay" not in "\n".join(l for l in svc.splitlines() if not l.startswith("#")),
+      "never the directory with the unit key and the phones whose watch lists are accepted")
 inst = (root / "deploy" / "install-setup-server.sh").read_text()
 check("groupadd --system \"$g\"" in inst and "useradd --system --gid stratoscan-events --groups stratoscan-relay" in inst,
       "the installer creates the user and the groups")

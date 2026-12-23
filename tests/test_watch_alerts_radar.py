@@ -1,0 +1,1046 @@
+#!/usr/bin/env python3
+"""The radar's half of watch alerts with the app closed (#157): the "watch
+alerts" part of deploy/events.py. Which phones it accepts, which lists it
+believes, what it keeps and forgets, what it says of what it hears, and what
+it does with each of the relay's answers. A made-up phone seals the lists and
+opens the alerts; relay and core feed are stand-ins, and the clock is ours.
+
+The seals are test_watch_box.py's, the rules test_watch_rules_py.py's, the
+relay's side relay/test/watches.test.js's; test_watch_alerts_relay.py runs
+this against the relay's own code.
+
+Run: python3 tests/test_watch_alerts_radar.py   (needs the cryptography package)
+"""
+import base64
+import contextlib
+import copy
+import importlib.util
+import io
+import json
+import math
+import os
+import pathlib
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+try:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+except ImportError:
+    print("skip: no cryptography package")
+    sys.exit(0)
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+D = ROOT / "deploy"
+tmp = tempfile.mkdtemp()
+STATE, RUN, SEEN = (os.path.join(tmp, d) for d in ("relay", "run", "state"))
+os.makedirs(STATE)
+os.makedirs(SEEN)
+os.environ.update(STRATOSCAN_RELAY_STATE=STATE, STRATOSCAN_RELAY_URL="https://relay.example", STRATOSCAN_EVENTS_RUN=RUN,
+                  STRATOSCAN_EVENTS_STATE=SEEN, STRATOSCAN_CORE_FEED="", STRATOSCAN_TAR1090_DB=os.path.join(tmp, "db-*"),
+                  STRATOSCAN_NOTABLE_JSON=os.path.join(tmp, "none.json"), STRATOSCAN_FLAGS_JSON=os.path.join(tmp, "none.json"),
+                  STRATOSCAN_RECEIVER_JSON=os.path.join(tmp, "receiver.json"), STRATOSCAN_AIRCRAFT_JSON=os.path.join(tmp, "aircraft.json"),
+                  STRATOSCAN_PAIRING_RUN=os.path.join(tmp, "pairing"))
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, D / (name + ".py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+ev = load("events")
+rules, box = ev._watch_modules()
+real_lock, ev.stay_in_memory = ev.stay_in_memory, lambda: True       # the service's right, not this test's
+passed = fails = 0
+
+
+def check(ok, what):
+    global passed, fails
+    if ok:
+        passed += 1
+    else:
+        fails += 1
+        print("FAIL " + what)
+
+
+# Whatever is printed, by anything here, is looked through at the end.
+LOG = io.StringIO()
+T0 = 1_768_068_000
+RDU, QQA = [35.8776, -78.7875], [33.5, -84.5]
+HOME = (35.90, -78.80)
+UNIT_KEY = Ed25519PrivateKey.generate()
+UNIT = ev.hb.unit_id(UNIT_KEY)
+SECRET = base64.b64encode(bytes(32)).decode()       # notsecret
+
+
+class Phone:
+    def __init__(self):
+        self.sign, self.priv = Ed25519PrivateKey.generate(), X25519PrivateKey.generate()
+        self.auth = os.urandom(32)
+        self.id = ev.hb.unit_id(self.sign)
+        self.rev = 1000
+
+    def to(self):
+        return {"pub": box.b64(box._raw_public(self.priv)), "auth": box.b64(self.auth)}
+
+    def list(self, *watches, at=T0, **more):
+        return {"v": 1, "at": at, "until": at + 604800, "alert": self.to(), "watches": list(watches), **more}
+
+    def seal(self, d, unit=UNIT, signer=None, plain=None):
+        plain = plain if plain is not None else json.dumps(d).encode()
+        plain = plain.ljust(-(-len(plain) // 2048) * 2048)
+        sig = (signer or self.sign).sign(box.signed_text(unit, self.id, plain))
+        eph, nonce, to = X25519PrivateKey.generate(), os.urandom(12), box._raw_public(ev.box_private(UNIT_KEY))
+        e = box._raw_public(eph)
+        return box.b64(box.FORMAT + e + nonce + box._cipher(eph, to, b"", box.LIST_INFO + e + to).encrypt(
+            nonce, sig + plain, (self.id + "\n" + unit).encode()))
+
+    def row(self, d=None, **kw):
+        self.rev += 1
+        return {"phone": self.id, "rev": self.rev, "expires": 0, "blob": kw.get("blob") or self.seal(d, **kw)}
+
+    def open(self, sent):
+        raw = box.unb64(sent["blob"])
+        salt = self.auth
+        plain = box._cipher(self.priv, raw[1:33], salt, box.ALERT_INFO + raw[1:33] + box._raw_public(self.priv)).decrypt(
+            raw[33:45], raw[45:], (UNIT + "\n" + sent["key"]).encode())
+        return json.loads(plain)
+
+
+def uid(n):
+    return "00000000-0000-4000-8000-%012d" % n
+
+
+def flight(n=1, callsign="XXX123", moments=("took_off", "approach", "landed"), secret=SECRET, **matched):
+    return {"id": uid(n), "created": T0 - 90000, "expires": T0 + 200000, "secret": secret, "moments": list(moments),
+            "target": {"kind": "flight", "number": "XX123", "date": "2026-01-10", "dateIs": "departure", "callsign": callsign},
+            "matched": {"origin": "QQA", "destination": "RDU", "originPos": QQA, "destinationPos": RDU, **matched}}
+
+
+def tail(n=2, hex="a00001", kind="radar", nm=10, moments=("near",), secret=SECRET, **matched):
+    place = {"kind": kind, "nm": nm} if nm else {"kind": kind}
+    w = {"id": uid(n), "created": T0 - 90000, "secret": secret, "moments": list(moments), "place": place,
+         "target": {"kind": "aircraft", "hex": hex, "reg": "N12345"}}
+    if matched:
+        w["matched"] = matched
+    return w
+
+
+def at_nm(nm, bearing=230, of=RDU):
+    return rules.destination(of, bearing, nm)
+
+
+def rec(hex="a00001", flight="XXX123", pos=None, alt=3000, gs=160, track=50, vrate=-900, seen=0, flags=0, **more):
+    pos = pos or at_nm(20)
+    return {"hex": hex, "source": "antenna", "flight": flight, "lat": pos[0], "lon": pos[1], "alt": alt, "gs": gs, "track": track,
+            "vrate": vrate, "seenPos": seen, "seen": seen, "dbFlags": flags, "reg": "N12345", "rare": None, "notable": None, **more}
+
+
+class Rig:
+    """An engine with a relay, a feed and a clock that do as they are told."""
+
+    def __init__(self, *phones, fresh=True, on=None):
+        if fresh:
+            for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(f)
+        if phones:
+            ev.set_watch_phones([p.id for p in phones])
+        self.now, self.rows, self.air, self.flags = float(T0), [], [], "installed"
+        self.calls, self.sent, self.answers = [], [], []
+        self.fetch = None                       # an answer to every fetch, in place of the rows
+        self.beat = True                        # the receiver writes its list
+        self.others = [rec("a000ff", "ZZZ999", at_nm(90))]       # and hears somebody else
+        self.heard = self.now
+        self.start()
+
+    def start(self):
+        self.det = ev.Detector()
+        self.det.home = HOME
+        self.sender = ev.Sender(post=lambda b: (200, b"{}"))
+        self.e = ev.WatchEngine(self.det, self.sender, call=self.call, feed=self.feed, clock=lambda: self.now, unit_key=lambda: UNIT_KEY)
+        self.e.on = True
+
+    def call(self, method, path, payload=None):
+        self.calls.append((method, path))
+        if path == "/v1/unit/watches":
+            return self.fetch if self.fetch is not None else (200, {"watches": copy.deepcopy(self.rows)})
+        assert (method, path) == ("POST", "/v1/unit/watch-alert") and set(payload) == {"phone", "rev", "key", "blob"}
+        assert len(payload["blob"]) == 764 and len(payload["key"]) == 22
+        self.sent.append(payload)
+        a = self.answers.pop(0) if self.answers else (200, {"sent": True})
+        return a(payload) if callable(a) else a
+
+    def feed(self):
+        if self.beat:
+            self.heard = self.now
+        return {"now": self.now, "heardAt": self.heard, "flags": self.flags, "aircraft": copy.deepcopy(self.air + self.others)}
+
+    def tick(self, seconds=5, n=1):
+        with contextlib.redirect_stdout(LOG):
+            for _ in range(n):
+                self.now += seconds
+                self.e.tick()
+        return self
+
+    def hold(self, *rows):
+        self.rows = list(rows)
+        self.e.lists.next_poll = 0
+        return self.tick()
+
+    def held(self, phone):
+        return self.e.lists.held.get(phone.id)
+
+    def watch(self, phone, n=1):
+        return next((w for w in self.held(phone)["watches"] if w["id"] == uid(n)), None)
+
+    def fetches(self):
+        return sum(1 for c in self.calls if c[0] == "GET")
+
+
+def mode(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+# ---- off is off -------------------------------------------------------------------------
+p = Phone()
+r = Rig()
+r.rows = [p.row(p.list(flight()))]
+r.tick(n=50)
+check(r.calls == [] and not os.path.exists(ev.WATCH_COPY) and not os.path.exists(ev.WATCH_SEEN), "with no switch file: no request, nothing written")
+for text in ("", "[]", "{", '{"enabled": true}', '{"enabled": true, "phones": []}', '{"enabled": false, "phones": ["%s"]}' % p.id,
+             '{"enabled": 1, "phones": ["%s"]}' % p.id, '{"enabled": true, "phones": "%s"}' % p.id, '{"enabled": true, "phones": ["x", 7, null]}'):
+    pathlib.Path(ev.WATCH_SWITCH).write_text(text)
+    r.tick()
+    check(r.calls == [] and ev.watch_phones() == frozenset(), "a switch file of %r is off" % text[:40])
+other = Phone()
+r = Rig(other)
+r.hold(p.row(p.list(flight())))
+check(r.fetches() == 1 and not r.held(p) and not os.path.exists(ev.WATCH_SEEN), "a correctly signed list from a phone root did not name is ignored")
+r.tick(n=100)
+check(r.fetches() == 1, "and a row that is nobody's here is asked about at the idle pace")
+r.e.on = False
+n = len(r.calls)
+r.tick(n=200)
+check(len(r.calls) == n, "with events off or no phone paired, nothing is asked")
+
+# ---- the switch command ------------------------------------------------------------------
+Rig()
+
+
+def command(*args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = ev.main(["events.py", "watch-alerts", *args])
+    return code, out.getvalue()
+
+
+check(command() == (0, "watch alerts: off\n"), "the command says off")
+check(command("on", p.id) == (0, "watch alerts: on for 1 phone(s)\n") and ev.watch_phones() == {p.id}, "on names a phone")
+check(mode(ev.WATCH_SWITCH) == 0o640 and json.loads(pathlib.Path(ev.WATCH_SWITCH).read_text()) == {"enabled": True, "phones": [p.id]},
+      "in a file its group may read and only root write")
+check(command("on", other.id)[0] == 0 and ev.watch_phones() == {p.id, other.id}, "a second one is added")
+bad = [p.id[:-1], p.id + "A", p.id[:-1] + "!", "", "x" * 42 + "-", p.id[:-1] + chr(ord(p.id[-1]) + 1)]
+check(all(command("on", b)[0] == 2 for b in bad) and len(ev.watch_phones()) == 2, "an id copied wrongly is refused")
+check(command("on")[0] == 2 and command("of")[0] == 2 and command("off", p.id, "x")[0] == 2, "so is a command that is none")
+check(command("off", p.id)[0] == 0 and ev.watch_phones() == {other.id}, "off with an id takes that one away")
+os.chmod(ev.WATCH_SWITCH, 0)
+if os.geteuid():
+    check(command() == (1, "this needs root\n"), "it does not say off of a file it may not read")
+os.chmod(ev.WATCH_SWITCH, 0o640)
+check(command("off") == (0, "watch alerts: off\n") and not os.path.exists(ev.WATCH_SWITCH), "off alone, all of them, and the file with it")
+real, ev.WATCH_SEEN = ev.WATCH_SEEN, os.path.join(tmp, "nowhere", "seen.json")
+check("installer" in command("on", p.id)[1], "and it says so on a radar whose service has nowhere to keep its record")
+ev.WATCH_SEEN = real
+
+# ---- what is accepted -----------------------------------------------------------------------
+r = Rig(p)
+r.hold(p.row(p.list(flight(), tail())))
+check(len(r.held(p)["watches"]) == 2 and json.loads(pathlib.Path(ev.WATCH_SEEN).read_text()) == {p.id: {"at": T0, "closed": False}},
+      "a good list is held, and its time is noted")
+check(mode(ev.WATCH_SEEN) == 0o600 and mode(ev.WATCH_COPY) == 0o600, "both files are the service's alone")
+check("a00001" not in pathlib.Path(ev.WATCH_SEEN).read_text() and "XX" not in pathlib.Path(ev.WATCH_SEEN).read_text().replace(p.id, ""), "the note on storage names no flight")
+n = r.fetches()
+r.tick(n=23)
+check(r.fetches() == n, "it is not asked again within two minutes")
+r.tick(n=2)
+check(r.fetches() == n + 1, "and is after them")
+
+
+def refused(row, what, at=T0, clock=None):
+    r = Rig(p)
+    if clock is not None:
+        r.now = float(clock)
+    r.hold(row)
+    check(r.fetches() == 1 and not r.held(p) and not os.path.exists(ev.WATCH_SEEN) and not os.path.exists(ev.WATCH_COPY), "refused: " + what)
+
+
+good = p.list(flight(), tail())
+refused(p.row(good, signer=other.sign), "a list signed by somebody else")
+refused(p.row(good, unit=other.id), "a list for another radar")
+refused(dict(other.row(other.list(flight())), phone=p.id), "another phone's list under this one's name")
+refused(p.row(good, blob="A" * 2898), "what does not open")
+refused(dict(p.row(good), blob=None), "a row with no list")
+refused(dict(p.row(good), rev="7"), "a row with no number")
+refused(p.row(good), "a list past its end", clock=T0 + 604800)
+refused(p.row(p.list(flight(), at=T0 + 700)), "one made too far ahead of this clock")
+refused(p.row(dict(good, until=T0 + 604801)), "one that would last longer than a week")
+r = Rig(p)
+r.hold(p.row(p.list(flight(), at=T0 + 500)))
+check(r.held(p) is not None, "a phone's clock may be a little ahead")
+r = Rig(p)
+r.now = T0 + 604790.0
+r.hold(p.row(good))
+check(r.held(p) is not None, "a list is good to its last second")
+r.fetch = (None, None)
+r.tick()
+check(not r.held(p) and not os.path.exists(ev.WATCH_COPY), "and not past it, even with no word from the relay")
+
+# every malformed shape
+def broken(change):
+    d = json.loads(json.dumps(good))
+    change(d, d["watches"][0], d["watches"][1])
+    return d
+
+
+def put(where, key, value):
+    def change(d, f, t):
+        o = {"d": d, "f": f, "t": t}[where[0]]
+        for k in where[1:]:
+            o = o[k]
+        o[key] = value
+    return change
+
+
+LASTPOS = {"lat": 35.8, "lon": -78.9, "ground": False, "at": T0 - 60, "antenna": True}
+SHAPES = {
+    "watches missing": lambda d, f, t: d.pop("watches"), "watches an object": put("d", "watches", {}), "a watch that is a text": put("d", "watches", ["x"]),
+    "21 watches": put("d", "watches", [tail(n) for n in range(21)]), "two of one id": lambda d, f, t: t.update(id=f["id"]),
+    "at a text": put("d", "at", str(T0)), "at a fraction": put("d", "at", T0 + 0.5), "at true": put("d", "at", True), "until missing": lambda d, f, t: d.pop("until"),
+    "alert missing": lambda d, f, t: d.pop("alert"), "auth of 31 bytes": put(["d", "alert"], "auth", box.b64(bytes(31))), "pub with padding": put(["d", "alert"], "pub", box.b64(bytes(32)) + "="),
+    "a test without a key": put("d", "test", {"at": T0}), "a test key of 15 bytes": put("d", "test", {"key": box.b64(bytes(15)), "at": T0}),
+    "an id that is none": put("f", "id", "7"), "no secret": lambda d, f, t: f.pop("secret"), "a secret of 31 bytes": put("f", "secret", base64.b64encode(bytes(31)).decode()),
+    "a secret in base64url": put("f", "secret", base64.urlsafe_b64encode(b"\xff" * 32).decode()),
+    "an unknown kind": put(["f", "target"], "kind", "group"), "a kind that is a list": put(["f", "target"], "kind", ["flight"]), "an unknown moment": put("f", "moments", ["delayed"]), "moments a text": put("f", "moments", "landed"),
+    "an unknown place": put(["t", "place"], "kind", "saved"), "no place": lambda d, f, t: t.pop("place"), "a distance that is a text": put(["t", "place"], "nm", "10"), "a distance below nothing": put(["t", "place"], "nm", -1),
+    "an aircraft with no address": lambda d, f, t: t["target"].pop("hex"), "an address of five": put(["t", "target"], "hex", "a0001"), "an address and a line break": put(["t", "target"], "hex", "a00001\n"),
+    "a latitude of 95": put(["f", "matched"], "originPos", [95, 0]), "a longitude of 181": put(["f", "matched"], "destinationPos", [0, 181]), "a place of one number": put(["f", "matched"], "originPos", [1]), "a place of true": put(["f", "matched"], "originPos", [True, 0]),
+    "an unknown state": put(["f", "matched"], "state", "delayed"), "101 rejected": put(["f", "matched"], "rejected", ["a00001"] * 101), "a rejected that is none": put(["f", "matched"], "rejected", ["zz"]),
+    "21 fired": put(["f", "matched"], "fired", [{"moment": "landed", "at": T0}] * 21), "a fired without a time": put(["f", "matched"], "fired", [{"moment": "landed"}]),
+    "a last position without a time": put(["f", "matched"], "last", {"lat": 1, "lon": 1, "ground": False, "antenna": True}), "a last speed that is a text": put(["f", "matched"], "last", dict(LASTPOS, gs="fast")),
+    "a callsign of 41": put(["f", "target"], "callsign", "X" * 41), "a number a number": put(["f", "target"], "number", 123), "confirmed a 1": put(["f", "matched"], "confirmed", 1), "matched a list": put("f", "matched", []),
+    "a time past any": put(["f", "matched"], "lastSeenAt", 10 ** 30),
+}
+for name, change in SHAPES.items():
+    refused(p.row(broken(change)), name)
+for name, text in {"a NaN": "NaN", "an infinity": "Infinity", "a number too great to hold": "1e999", "an integer too great to hold": "9" * 400}.items():
+    for spot in ('"originPos": [33.5, -84.5]', '"nm": 10', '"at": %d' % T0):
+        raw = json.dumps(good)
+        assert spot in raw
+        value = re.sub(r"(-?[\d.]+)(\]?)$", lambda m: text + m[2], spot)
+        refused(p.row(None, plain=raw.replace(spot, value).encode()), "%s in %s" % (name, spot.split(":")[0]))
+refused(p.row(None, plain=b'{"v":1,"watches":' + b"[" * 8000 + b"]" * 8000 + b"}"), "16,000 brackets")
+refused(p.row(None, plain=b"[" * 16384), "nothing but brackets")
+c = ev.clean_list(p.list(tail(nm=99999), tail(3, nm=0.2), tail(4, nm=None), tail(5, kind="me", nm=7), dict(flight(), note="notsecret", schedule={"status": "arrived"}, place={"kind": "radar"}), extra=1))
+check([w["place"].get("nm") for w in c["watches"][:3]] == [50, 1, None], "a watch of 99,999 nm is held to 50, one of 0.2 to 1")
+check("nm" not in c["watches"][3]["place"], "how near to the person is not taken, even when it is sent")
+check(set(c) == {"at", "until", "alert", "watches"} and set(c["watches"][4]) == {"id", "created", "expires", "target", "moments", "secret", "matched"}, "what is not known is not passed on")
+c = ev.clean_list(p.list(tail(nearAt=T0 - 7000, visit=2, fired=[{"moment": "near", "at": T0 - 7000}])))
+check(c["watches"][0]["matched"] == {"nearAt": T0 - 7000, "visit": 2, "fired": []}, "a near entry with no visit, made on the phone by an alert, is dropped, and when it was near is kept")
+c = ev.clean_list(p.list(tail(nearAt=T0 - 7000, visit=2, fired=[{"moment": "near", "at": T0 - 7000, "visit": 2}])))
+check(len(c["watches"][0]["matched"]["fired"]) == 1, "one with a visit is kept")
+r = Rig(p)
+r.air = [rec(pos=at_nm(3, of=list(HOME)))]
+r.hold(p.row(p.list(tail(nearAt=T0 - 7000, visit=2, fired=[{"moment": "near", "at": T0 - 7000}]))))
+r.tick()
+check([q["moment"] for q in map(p.open, r.sent)] == ["near"], "so the radar tells of the visit it hears itself")
+
+# ---- the high-water mark -----------------------------------------------------------------------
+r = Rig(p)
+first, second = p.row(p.list(flight(), at=T0)), p.row(p.list(flight(), at=T0 + 50))
+r.hold(first)
+r.hold(second)
+check(r.held(p)["at"] == T0 + 50, "a newer list takes the place of the last")
+r.hold(dict(first, rev=p.rev + 5))
+check(not r.held(p) and r.e.lists.marks.marks[p.id] == {"at": T0 + 50, "closed": False}, "an older one, whatever its number, is refused, and what was held goes with it")
+r.hold(dict(second, rev=p.rev + 6))
+check(r.held(p) is not None, "the newest is still good")
+r.start()                                               # the service again, with /run gone: a reboot
+os.unlink(ev.WATCH_COPY)
+r.hold(first)
+check(not r.held(p), "refused after a reboot too")
+r.hold(second)
+check(r.held(p) is not None, "where the newest is taken again")
+r.hold()
+check(not r.held(p) and not os.path.exists(ev.WATCH_COPY) and json.loads(pathlib.Path(ev.WATCH_SEEN).read_text())[p.id]["closed"] is True, "a phone no longer listed: its list is gone, and is closed")
+r.hold(second)
+check(not r.held(p), "and does not come back")
+r.start()
+r.hold(second)
+check(not r.held(p), "not after a reboot either")
+r.hold(p.row(p.list(flight(), at=T0 + 60)))
+check(r.held(p) is not None, "a newer one from the phone is taken")
+r.hold()
+r.tick(3700, n=200)
+check(not os.path.exists(ev.WATCH_SEEN), "a week on, the note is gone from storage")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+ev.set_watch_phones([])
+r.now += 604900
+r.start()
+with contextlib.redirect_stdout(LOG):
+    r.e.keep(True)
+check(r.e.thread is None and not os.path.exists(ev.WATCH_SEEN) and not os.path.exists(ev.WATCH_COPY), "even when it has been switched off since, and no thread was ever started")
+r = Rig(p)
+real, ev.WATCH_SEEN = ev.WATCH_SEEN, os.path.join(tmp, "nowhere", "seen.json")
+r.hold(p.row(p.list(flight())))
+check(not r.held(p) and not os.path.exists(ev.WATCH_COPY), "a radar that cannot write its note down accepts nothing")
+ev.WATCH_SEEN = real
+check("run the installer again" in LOG.getvalue(), "and says why")
+r.hold(p.row(p.list(flight(), at=T0 + 5)))
+check(r.held(p) is not None, "until it can")
+pathlib.Path(ev.WATCH_SEEN).write_text('{"x": 1')
+r.start()
+r.hold(p.row(p.list(flight(), at=T0 + 9)))
+check(r.held(p) is not None, "a note that is damaged is begun again")
+
+# ---- the relay's answers to a fetch ---------------------------------------------------------------
+r = Rig(p)
+row = p.row(p.list(flight()))
+r.hold(row)
+for bad in ((None, None), (500, None), (429, {}), (401, {"error": "clock skew"}), (200, None), (200, {}), (200, {"watches": None}), (200, [])):
+    r.fetch, r.e.lists.next_poll = bad, 0
+    r.tick()
+    check(r.held(p) is not None and r.e.lists.next_poll == r.now + 300, "an answer of %r is no answer: the list stays, and it asks again in five minutes" % (bad,))
+r.fetch = (404, {"reason": "off"})
+r.e.lists.next_poll = 0
+r.tick()
+check(not r.held(p) and not os.path.exists(ev.WATCH_COPY) and r.e.lists.next_poll == r.now + 3600, "404: everything is forgotten, and it asks again in an hour")
+check(r.e.lists.marks.marks[p.id]["closed"] is False, "the mark is left as it is")
+r.fetch = None
+r.tick(3601)
+check(r.held(p) is not None, "so the same list is good when the service is back")
+r.now -= 86400 * 3                                      # the clock is set back
+r.rows = []
+r.tick()
+check(not r.held(p), "a clock set back does not put the next question days off")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+ev.set_watch_phones([other.id])
+r.tick()
+check(not r.held(p) and not os.path.exists(ev.WATCH_COPY), "a phone taken off the accepted list is forgotten at once")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+r.e.on = False
+r.tick()
+check(not r.held(p) and not os.path.exists(ev.WATCH_COPY), "so is everybody when events go off or no phone is paired")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+r.hold(p.row(None, blob="A" * 2898))
+check(not r.held(p) and r.e.lists.marks.marks[p.id]["closed"] is False, "a list that is refused takes the held one with it, and leaves the mark")
+
+
+# ---- a flight, from the gate to the ground ------------------------------------------------------------
+def fly(r, *legs, step=30):
+    """legs: (nm from RDU, alt, gs, vrate), one heard every `step` seconds."""
+    for nm, alt, gs, vrate in legs:
+        r.air = [rec(pos=at_nm(nm), alt=alt, gs=gs, vrate=vrate)]
+        r.tick(step)
+    return r
+
+
+def alerts(r, phone=None):
+    return [(phone or p).open(s) for s in r.sent]
+
+
+r = Rig(p)
+r.hold(p.row(p.list(flight(moments=("took_off", "heard", "approach", "landed")))))
+fly(r, (120, 20000, 420, 0), (90, 18000, 400, -500))
+a = alerts(r)
+check([x["moment"] for x in a] == ["heard"], "first heard on its way: of taking off and being heard, the latest is told")
+fly(r, (45, 12000, 300, -1200), (20, 5000, 200, -900), (8, 2500, 150, -700))
+a = alerts(r)
+check([x["moment"] for x in a] == ["heard", "approach"], "then on approach")
+check(a[1]["name"] == "XX123" and a[1]["hex"] == "a00001" and a[1]["origin"] == "QQA" and a[1]["destination"] == "RDU" and a[1]["home"] is True
+      and a[1]["etaS"] > 0 and a[1]["kind"] == "flight" and a[1]["id"] == uid(1) and a[1]["callsign"] == "XXX123" and "nm" not in a[1], "with what the phone needs to say it")
+check(r.sent[1]["key"] == rules.moment_key(SECRET, "approach", "a00001", a[1]["at"]) and r.sent[1]["rev"] == r.held(p)["rev"] and r.sent[1]["phone"] == p.id, "under the key the phone works out too")
+r.air = []
+r.tick(5, n=59)
+check(len(r.sent) == 2, "silence is not yet a landing")
+r.tick(5, n=5)
+a = alerts(r)
+check([x["moment"] for x in a] == ["heard", "approach", "landed"] and a[2]["certain"] is False, "five minutes of it, low and near, is a probable one")
+r.tick(60, n=62)
+check(r.held(p)["watches"] == [], "an hour later the flight has ended here")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+fly(r, (30, 6000, 250, -900), (12, 3000, 170, -800), (3, 1000, 140, -700))
+r.air = [rec(pos=at_nm(0.3), alt="ground", gs=40, vrate=None)]
+r.tick(30)
+check(alerts(r)[-1]["moment"] == "landed" and alerts(r)[-1]["certain"] is True and r.watch(p)["matched"]["state"] == "landed", "heard on the ground at the airport, it landed")
+r = Rig(p)
+r.hold(p.row(p.list(flight(moments=("took_off",), origin="RDU", destination="QQA", originPos=RDU, destinationPos=QQA))))
+r.air = [rec(pos=at_nm(4), alt=2000, gs=180, track=230, vrate=2000)]
+r.tick()
+check([x["moment"] for x in alerts(r)] == ["took_off"] and "timeEstimated" not in alerts(r)[0] and alerts(r)[0]["home"] is False, "seen leaving the airport it is near")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+r.air = [rec(pos=at_nm(60), alt=30000, gs=450, vrate=0)]
+r.tick()
+check(r.sent == [] and r.watch(p)["matched"]["fired"][0]["moment"] == "took_off", "a departure worked out to be over half an hour old is recorded, not told")
+
+# silence that says nothing
+low = dict(LASTPOS, lat=at_nm(5)[0], lon=at_nm(5)[1], altFt=1500, gs=140, track=50, vrate=-700, callsign="XXX123")
+under_way = dict(hex="a00001", state="approach", airborneAt=T0 - 4000, lastSeenAt=T0 - 60, last=low, fired=[{"moment": "took_off", "at": T0 - 4000}, {"moment": "approach", "at": T0 - 600}])
+r = Rig(p)
+r.hold(p.row(p.list(flight(**under_way))))
+r.tick(5, n=300)
+check(r.sent == [] and r.watch(p)["matched"]["state"] == "approach", "an aircraft only the phone has heard: this radar's silence says nothing of it")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+r.tick(5, n=70)
+fly(r, (12, 3000, 170, -800), (8, 2500, 150, -700))
+r.beat = False
+r.tick(5, n=200)
+check([x["moment"] for x in alerts(r)] == ["approach"], "a receiver that has stopped is not a landing")
+r.beat, r.air = True, []
+r.tick(5, n=55)
+check(len(r.sent) == 1, "nor is one that has only just come back")
+r.tick(5, n=10)
+check([x["moment"] for x in alerts(r)] == ["approach", "landed"], "until it has been listening for five minutes")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+r.tick(5, n=70)
+fly(r, (12, 3000, 170, -800))
+r.feed_was, r.e.feed = r.e.feed, lambda: None
+r.tick(5, n=200)
+check(len(r.sent) == 1 and r.held(p) is not None, "a core feed that is down is neither a landing nor the end of the watch")
+for name, others in {"no other aircraft": [], "only that one, without a position": [dict(rec(), lat=None, lon=None, seenPos=None)],
+                     "others not heard for minutes": [rec("a000ff", "ZZZ999", at_nm(90), seen=61)],
+                     "others whose age is not known": [dict(rec("a000ff", "ZZZ999", at_nm(90)), seen=None)],
+                     "others from the network alone": [dict(rec("a000ff", "ZZZ999", at_nm(90)), source="network")]}.items():
+    r = Rig(p)
+    r.hold(p.row(p.list(flight())))
+    fly(r, (12, 3000, 170, -800), (8, 2500, 150, -700))
+    r.air, r.others = [], others
+    r.tick(5, n=200)
+    check([x["moment"] for x in alerts(r)] == ["approach"], "a receiver that writes its list and hears %s may be deaf: not a landing" % name)
+r.others = [dict(rec("a000ff", "ZZZ999"), lat=None, lon=None, seenPos=None)]
+r.tick()
+check([x["moment"] for x in alerts(r)] == ["approach", "landed"], "until it hears somebody, with or without a position")
+
+# the phone's list, with the same last position by the phone's clock or a little later
+for later, antenna, lands in ((0, True, True), (1, True, True), (30, True, True), (30, False, True), (60, True, True), (61, True, False), (180, False, False)):
+    r = Rig(p)
+    r.hold(p.row(p.list(flight())))
+    r.tick(5, n=70)
+    fly(r, (30, 6000, 250, -900), (12, 3000, 170, -800), (8, 2500, 150, -700))
+    m = copy.deepcopy(r.watch(p)["matched"])
+    m["lastSeenAt"] = m["last"]["at"] = m["last"]["at"] + later
+    m["last"]["antenna"] = antenna
+    r.air = []
+    r.hold(p.row(p.list(flight(**m), at=int(r.now))))
+    r.tick(5, n=100)
+    r.hold(p.row(p.list(flight(**m), at=int(r.now))))
+    r.tick(5, n=20)
+    check([x["moment"] for x in alerts(r)] == ["approach"] + ["landed"] * lands and r.watch(p)["matched"]["last"]["at"] == m["last"]["at"],
+          "a list with the last position %d s later (%s): %s" % (later, "antenna" if antenna else "network", "one landing" if lands else "not this radar's to say"))
+
+# what turned up on a later flight
+gone = dict(under_way, lastSeenAt=T0 - 3000, last=dict(low, at=T0 - 3000), state="lost")
+r = Rig(p)
+r.hold(p.row(p.list(flight(**gone))))
+r.air = [rec(flight="YYY456", pos=at_nm(60), alt=20000, gs=400, track=230, vrate=1500)]
+r.tick()
+check(r.sent == [] and r.watch(p)["matched"].get("over") is True and r.watch(p)["matched"]["fired"][-1]["moment"] == "landed", "a landing only worked out from a later flight is not sent: the antenna did not hear it")
+
+# ---- hidden, private, and not knowing ---------------------------------------------------------------------
+for name, rcd in {"asked not to be tracked": rec(flags=8), "has a privacy address": rec(flags=4), "is in a private category": rec(rare={"private": True}),
+                  "is listed in one": rec(notable={"category": "Oligarch"})}.items():
+    r = Rig(p)
+    r.hold(p.row(p.list(flight(), tail(nm=50))))
+    r.air = [dict(rcd, lat=at_nm(20)[0])]
+    r.tick(n=3)
+    check(r.sent == [] and r.watch(p, 2) is None and "hex" not in r.watch(p)["matched"], "an aircraft that %s: nothing is said, and its watch goes" % name)
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+r.answers = [(None, None)]
+r.air = [rec(pos=at_nm(20))]
+r.tick()
+check(len(r.held(p)["queue"]) == 1, "(an alert waits for the relay)")
+r.air = [rec(pos=at_nm(19), flags=8)]
+r.tick(n=20)
+check(len(r.sent) == 1 and r.held(p)["queue"] == [] and "a00001" not in pathlib.Path(ev.WATCH_COPY).read_text(), "one that turns out hidden: the alert still waiting is not sent, and its address is gone")
+def waiting():
+    """A radar with an approach alert the relay did not take."""
+    r = Rig(p)
+    r.hold(p.row(p.list(flight())))
+    r.answers = [(502, {"reason": "apple"})] * 2
+    r.air = [rec(pos=at_nm(20))]
+    r.tick(n=2)
+    assert len(r.sent) == 2 and len(r.held(p)["queue"]) == 1
+    return r
+
+
+for name, change in {"flags none": lambda r: setattr(r, "flags", "none"), "no flags": lambda r: setattr(r, "flags", None),
+                     "no answer from the core feed": lambda r: setattr(r.e, "feed", lambda: None)}.items():
+    r = waiting()
+    change(r)
+    r.rows = [p.row(p.list(flight(), test={"key": box.b64(bytes(16)), "at": T0}, at=T0 + 20))]
+    r.e.lists.next_poll = 0
+    r.tick(n=100)
+    check([a["moment"] for a in alerts(r)] == ["approach", "approach", "test"] and len(r.held(p)["queue"]) == 1, "with %s an alert already waiting stays, and only a test goes" % name)
+    r.flags, r.e.feed = "both", r.feed
+    r.tick()
+    check(len(r.sent) == 4 and r.held(p)["queue"] == [], "and it goes when who is hidden is known again")
+for flags in (8, 0):
+    r = waiting()
+    r.held(p)["watches"][0]["expires"] = int(r.now)
+    r.tick()
+    check(r.held(p)["watches"] == [] and len(r.held(p)["queue"]) == 1 and len(r.sent) == 2, "(its watch has ended, and it still waits)")
+    r.air = [rec(pos=at_nm(19), flags=flags)]
+    r.tick(n=20)
+    check(len(r.sent) == (2 if flags else 3) and r.held(p)["queue"] == [], "an alert that outlived its watch is %s" % ("dropped when the aircraft turns out hidden" if flags else "still sent"))
+for flags in ("none", None, "later"):
+    r = Rig(p)
+    r.flags = flags
+    r.hold(p.row(p.list(flight(), tail(nm=50))))
+    r.air = [rec(pos=at_nm(20))]
+    r.tick(n=5)
+    check(r.sent == [] and "hex" not in r.watch(p)["matched"], "with flags %r it cannot tell who is hidden, and everything is held" % flags)
+r.flags = "weekly"
+r.tick()
+check(len(r.sent) == 1, "and goes on when it can")
+r = Rig(p)
+r.hold(p.row(p.list(flight(), tail(nm=50))))
+r.air = [dict(rec(pos=at_nm(20)), source="network")]
+r.tick(n=3)
+check(r.sent == [], "an aircraft the network reports is not one the antenna heard")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+r.air = [rec(pos=at_nm(20)), rec("a00002", pos=at_nm(25))]
+r.tick(n=3)
+check(r.sent == [], "two aircraft with its callsign: not sure, so nothing")
+
+# ---- near ----------------------------------------------------------------------------------------------------
+r = Rig(p)
+r.hold(p.row(p.list(tail(), tail(3, kind="me", nm=None))))
+r.air = [rec(pos=at_nm(6, of=list(HOME)))]
+r.tick(n=3)
+a = alerts(r)
+check(len(a) == 1 and a[0]["place"] == "radar" and a[0]["name"] == "N12345" and abs(a[0]["nm"] - 6) < 0.11 and a[0]["kind"] == "aircraft", "near the radar, and how near")
+r.det.points = {p.id: (HOME[0], HOME[1], T0)}
+r.tick(n=3)
+a = alerts(r)
+check(len(a) == 2 and a[1]["place"] == "me" and "nm" not in a[1] and "nm" not in json.dumps(a[1]), "near the person, only once the phone says where it is, and never how near")
+r.det.points = {other.id: (HOME[0], HOME[1], T0)}
+r.air = []
+r.tick(60, n=70)
+r.air = [rec(pos=at_nm(6, of=list(HOME)))]
+r.tick(n=3)
+check([x["place"] for x in alerts(r)] == ["radar", "me", "radar"], "another phone's place is not this one's; an hour later is another visit")
+
+# ---- the same with only the records that matter ------------------------------------------------------------------
+import random  # noqa: E402
+rng = random.Random(157)
+same = 0
+for _ in range(400):
+    hexes = ["a0000%d" % i for i in range(1, 7)]
+    signs = ["XXX123", "XXX0123", "YYY456", " XXX123 ", "", None]
+    air = [rec(rng.choice(hexes), rng.choice(signs), at_nm(rng.choice([1, 4, 9, 30, 48, 90]), rng.choice([50, 230])), rng.choice([3000, "ground", None]),
+               rng.choice([None, 0, 150, 400]), rng.choice([None, 50, 230]), rng.choice([None, -900, 0, 900]), rng.choice([0, 20, 200]), rng.choice([0, 0, 0, 8, 4]))
+           for _ in range(rng.randint(0, 8))]
+    m = rng.choice([{}, dict(under_way), dict(rejected=["a00002", "a00003"]), dict(under_way, rejected=["a00004"])])
+    w = ev.clean_list(p.list(rng.choice([flight(**m), tail(hex=rng.choice(hexes), nm=50)])))["watches"][0]
+    by_a, by_c = {}, {}
+    for x in air:
+        by_a.setdefault(x["hex"], []).append(x)
+        if x["flight"] is not None:
+            by_c.setdefault(rules.normal_callsign(x["flight"]), set()).add(x["hex"])
+    places = {"radar": list(HOME), "me": None}
+    some, every = (rules.step(w, x, places, {}, T0) for x in (ev.WatchEngine.records(w, by_a, by_c, rules), air))
+    for o in (some, every):
+        o["among"].sort()
+    same += some == every
+check(same == 400, "a watch shown only the records that can matter comes out as with all of them (%d of 400)" % same)
+
+
+# ---- a newer list, and what the radar has worked out ----------------------------------------------------------------
+def merged(mine, new):
+    a, b = (ev.clean_list(p.list(w))["watches"][0] for w in (mine, new))
+    return ev.merge_watch(a, b)
+
+
+mine = dict(under_way, lastSeenAt=T0, last=dict(low, at=T0))
+m = merged(flight(**mine), flight())
+check(m["matched"]["hex"] == "a00001" and m["matched"]["state"] == "approach" and [f["moment"] for f in m["matched"]["fired"]] == ["took_off", "approach"], "only the radar has its aircraft: kept")
+m = merged(flight(**mine), flight(rejected=["a00001"]))
+check(m["matched"].get("hex") is None and "fired" not in m["matched"] and m["matched"]["rejected"] == ["a00001"], "unless the person turned it down")
+m = merged(flight(), flight(**mine))
+check(m["matched"]["hex"] == "a00001", "only the phone has one: taken")
+m = merged(flight(**mine), flight(hex="a00002", state="airborne", lastSeenAt=T0 - 900, fired=[{"moment": "took_off", "at": T0 - 1000}]))
+check(m["matched"]["hex"] == "a00002" and m["matched"]["state"] == "airborne" and len(m["matched"]["fired"]) == 1, "different ones: the phone's, and nothing told of the other counts")
+older = dict(hex="a00001", state="airborne", lastSeenAt=T0 - 900, fired=[{"moment": "heard", "at": T0 - 1000}], confirmed=True, destination="QQB")
+m = merged(flight(**mine), flight(moments=("landed",), **older))
+check(m["matched"]["state"] == "approach" and m["matched"]["last"]["at"] == T0 and m["matched"]["confirmed"] is True and m["matched"]["destination"] == "QQB" and m["moments"] == ["landed"],
+      "the same: whoever heard it last says how it is, and the person's choices are the phone's")
+check([f["moment"] for f in m["matched"]["fired"]] == ["took_off", "heard", "approach"], "and what either told is told")
+m = merged(flight(**mine), flight(**dict(mine, state="landed", landedAt=T0 + 60, lastSeenAt=T0 + 60, fired=[{"moment": "landed", "at": T0 + 60, "certain": True}])))
+check(m["matched"]["state"] == "landed" and [f["moment"] for f in m["matched"]["fired"]] == ["took_off", "approach", "landed"], "the phone heard it later: the phone's")
+m = merged(flight(**mine), flight(secret=base64.b64encode(b"\x01" * 32).decode()))
+check(m["matched"].get("hex") is None, "an edited watch has a new secret, and starts from the phone's word")
+m = merged(tail(nearAt=T0, visit=4, fired=[{"moment": "near", "at": T0, "visit": 4}]), tail(nearAt=T0 - 9000, visit=1, fired=[{"moment": "near", "at": T0 - 9000, "visit": 1}]))
+check(m["matched"] == {"nearAt": T0, "visit": 4, "fired": [{"moment": "near", "at": T0, "visit": 4}]}, "an aircraft: the later visit")
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+fly(r, (30, 6000, 250, -900), (12, 3000, 170, -800))
+n = len(r.sent)
+r.hold(p.row(p.list(flight(), at=T0 + 70)))
+fly(r, (10, 3000, 170, -800), (8, 2500, 150, -700))
+check(len(r.sent) == n and r.watch(p)["matched"]["state"] == "approach", "a list written again in mid-flight repeats nothing")
+r.air = []
+r.tick(5, n=75)
+check(alerts(r)[-1]["moment"] == "landed", "and the radar still knows that it heard the aircraft itself")
+
+# ---- a restart of the service, and of the radar --------------------------------------------------------------------------
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+r.answers = [(None, None)] * 50
+fly(r, (30, 6000, 250, -900))
+check(len(r.held(p)["queue"]) == 1, "(an alert is waiting)")
+before = r.held(p)
+r.air = []
+r.start()
+r.answers = []
+r.fetch = (None, None)
+r.tick()
+check(r.held(p) is not None and r.held(p)["watches"] == before["watches"] and [x["moment"] for x in alerts(r)][-1] == "approach", "the service started again goes on where it was, the waiting alert too, before the relay answers")
+r.start()
+saved = pathlib.Path(ev.WATCH_COPY).read_text()
+for name, text in {"not JSON": "{", "another shape": "[]", "a watch changed": saved.replace('"kind":"flight"', '"kind":"group"'), "no queue": saved.replace('"queue"', '"q"')}.items():
+    pathlib.Path(ev.WATCH_COPY).write_text(text)
+    r.start()
+    r.tick()
+    check(not r.held(p), "a copy that is %s is not used" % name)
+pathlib.Path(ev.WATCH_COPY).write_text(saved)
+r.start()
+r.now += 604800
+r.tick()
+check(not r.held(p) and not os.path.exists(ev.WATCH_COPY), "nor one past its end")
+
+# ---- and never on the card, by way of swap ---------------------------------------------------------------------------------
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+check(r.e.lists.pinned[:].decode() == pathlib.Path(ev.WATCH_COPY).read_text(), "the copy that is written is mapped, so that it is locked with the rest")
+r.hold(p.row(p.list(flight(), tail(), at=T0 + 9)))
+check(r.e.lists.pinned[:].decode() == pathlib.Path(ev.WATCH_COPY).read_text() and b"N12345" in r.e.lists.pinned[:], "and so is each that takes its place")
+r.hold()
+check(r.e.lists.pinned is None, "and let go when it goes")
+r = Rig(p)
+real_pin, r.e.lists.pin = r.e.lists.pin, lambda path: (_ for _ in ()).throw(OSError("no")) if path else None
+r.hold(p.row(p.list(flight())))
+check(r.held(p) is not None and not os.path.exists(ev.WATCH_COPY), "a copy that cannot be mapped is not kept")
+r.e.lists.pin = real_pin
+r.tick()
+check(os.path.exists(ev.WATCH_COPY), "until it can")
+locked = [False]
+ev.stay_in_memory = lambda: locked[0]
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+check(r.calls == [] and not os.path.exists(ev.WATCH_COPY) and "cannot keep a list off its card" in LOG.getvalue(), "a radar that cannot stay out of swap asks for no list, and says why")
+locked[0] = True
+r.tick()
+check(r.held(p) is not None, "until it can")
+ev.stay_in_memory = lambda: True
+
+
+class Libc:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def mlockall(self, how):
+        self.asked.append(how)
+        return self.answer
+
+
+real_platform, real_cdll = ev.sys.platform, ev.ctypes.CDLL
+for answer in (0, -1):
+    libc = Libc(answer)
+    ev.sys.platform, ev.ctypes.CDLL = "linux", lambda *a, **kw: libc
+    check(real_lock() is (answer == 0) and libc.asked == [7], "the system says whether it is locked: %d" % answer)
+ev.sys.platform, ev.ctypes.CDLL = real_platform, real_cdll
+
+# ---- sending -------------------------------------------------------------------------------------------------------------
+def due(moments=("near",), answers=(), **kw):
+    r = Rig(p)
+    r.answers = list(answers)
+    r.hold(p.row(p.list(tail(moments=moments), **kw)))
+    r.air = [rec(pos=at_nm(6, of=list(HOME)))]
+    return r.tick()
+
+
+for status in (True, False):
+    r = due(answers=[(200, {"sent": status, "reason": "no_token"})])
+    r.tick(n=100)
+    check(len(r.sent) == 1 and r.held(p)["queue"] == [], "200 with sent %s: done" % status)
+for code in (400, 413):
+    r = due(answers=[(code, {"error": "x"})])
+    r.tick(n=100)
+    check(len(r.sent) == 1 and r.held(p) is not None, "%d: that alert is dropped" % code)
+for answer in ((401, {"error": "clock skew"}), (409, {"error": "replayed"}), (429, {"reason": "limit"}), (502, {"reason": "apple"}), (500, None), (None, None), (200, None), (200, {"ok": True})):
+    r = due(answers=[answer] * 40)
+    start, times = r.now, [0]
+    for _ in range(280):
+        n = len(r.sent)
+        r.tick()
+        if len(r.sent) > n:
+            times.append(r.now - start)
+    check(times == [0, 5, 35, 95, 215, 515, 815], "%r: again after 5, 30, 60 and 120 s, then every 5 minutes until it is too old (%s)" % (answer, times))
+    check(len({s["blob"] for s in r.sent}) == len(r.sent) and [a["sent"] for a in alerts(r)] == sorted({a["sent"] for a in alerts(r)}), "sealed afresh each time, with its own time")
+r = due(answers=[(403, {"reason": "not_paired"})])
+check(not r.held(p) and not os.path.exists(ev.WATCH_COPY), "403: the phone is forgotten")
+r = due(answers=[(404, {"reason": "off"})])
+check(not r.held(p) and r.e.lists.next_poll == r.now + 3600, "404: everybody is, for an hour")
+
+# the list changed under it
+changed = (409, {"reason": "list_changed"})
+r = due(answers=[changed])
+n = r.fetches()
+r.rows = [p.row(p.list(tail(), at=T0 + 5))]
+r.tick()
+check(r.fetches() == n + 1 and len(r.sent) == 2 and r.sent[1]["rev"] == p.rev and r.sent[1]["key"] == r.sent[0]["key"], "list_changed: fetched at once, and sent again with the new number")
+for name, new in {"the watch is gone": [], "it was edited": [tail(secret=base64.b64encode(b"\x02" * 32).decode())], "the moment is not wanted": [tail(moments=())], "it is another aircraft": [tail(hex="a00002")]}.items():
+    r = due(answers=[changed])
+    r.air = []
+    r.rows = [p.row(p.list(*new, at=T0 + 5))]
+    r.tick(n=20)
+    check(len(r.sent) == 1, "not when " + name)
+r = due(answers=[changed] * 9)
+for i in range(9):
+    r.rows = [p.row(p.list(tail(), at=T0 + 5 + i))]
+    r.tick()
+check(len(r.sent) == 3 and r.held(p)["queue"] == [], "three times at most")
+r = due(answers=[changed] * 9)
+r.fetch = (None, None)
+r.tick(n=30)
+check(len(r.sent) == 1 and len(r.held(p)["queue"]) == 1, "and not at all until the newer list is here")
+
+# the test
+KEY, KEY2 = box.b64(bytes(range(16))), box.b64(bytes(range(16, 32)))
+r = Rig(p)
+r.hold(p.row(p.list(test={"key": KEY, "at": T0})))
+check([(a["moment"], a["at"], set(a)) for a in alerts(r)] == [("test", int(r.now), {"v", "moment", "at", "sent"})] and r.sent[0]["key"] == KEY, "a test in the list is answered under its own key, naming nothing")
+r.hold(p.row(p.list(test={"key": KEY, "at": T0}, at=T0 + 9)))
+r.start()
+r.tick(n=3)
+check(len(r.sent) == 1, "once, though every list repeats it and the service was restarted")
+r.hold(p.row(p.list(test={"key": KEY2, "at": T0 + 20}, at=T0 + 20)))
+check(len(r.sent) == 2, "another test is another")
+r = Rig(p)
+r.hold(p.row(p.list(test={"key": KEY, "at": T0 - 7300})))
+check(r.sent == [], "one over two hours old is not answered")
+r = Rig(p)
+r.answers = [changed]
+r.hold(p.row(p.list(test={"key": KEY, "at": T0})))
+r.hold(p.row(p.list(tail(), test={"key": KEY, "at": T0}, at=T0 + 9)))
+check(len(r.sent) == 2, "a test the list changed under is sent again while the new list has it")
+r = Rig(p)
+r.answers = [changed]
+r.hold(p.row(p.list(test={"key": KEY, "at": T0})))
+r.hold(p.row(p.list(tail(), at=T0 + 9)))
+check(len(r.sent) == 1, "and not when it does not")
+
+# ---- one phone and another ------------------------------------------------------------------------------------------------
+near_home = [rec("a0000%d" % i, "N%d" % i, at_nm(5, of=list(HOME))) for i in range(1, 10)]
+bad, flood, ok = Phone(), Phone(), Phone()
+r = Rig(bad, flood, ok)
+r.answers = [lambda q: (502, {"reason": "apple"}) if q["phone"] == flood.id else (200, {"sent": True})] * 200
+r.air = near_home
+r.hold(bad.row(None, blob="A" * 2898), {"phone": flood.id}, 7, None, {"phone": 7}, ok.row(ok.list(tail(hex="a00009"))), flood.row(flood.list(*[tail(i, hex="a0000%d" % i) for i in range(1, 9)])))
+check(r.held(bad) is None and r.held(ok) is not None and r.held(flood) is None, "a list that does not open, and a row of the wrong shape, cost the others nothing")
+r.hold(ok.row(ok.list(tail(hex="a00009"), at=T0 + 9)), flood.row(flood.list(*[tail(i, hex="a0000%d" % i) for i in range(1, 9)])))
+r.tick(n=2)
+got = [s for s in r.sent if s["phone"] == ok.id]
+check(len(got) == 1, "with another phone's eight alerts waiting and all refused, the good phone's still goes")
+check(len(r.held(flood)["queue"]) == 8, "the other keeps its own")
+r = Rig(p, ok)
+r.answers = [(403, {"reason": "no_list"}) if i == 0 else (200, {"sent": True}) for i in range(5)]
+r.air = near_home
+r.hold(p.row(p.list(tail(hex="a00001"))), ok.row(ok.list(tail(hex="a00001"))))
+r.tick()
+check(len(r.sent) == 2 and len(r.e.lists.held) == 1, "one alert a tick, in turn; a refusal is for one phone")
+r = Rig(p, ok)
+r.air = near_home
+r.hold(*[x.row(x.list(*[tail(i, hex="a0000%d" % i) for i in range(1, 5)])) for x in (p, ok)])
+r.tick(n=7)
+check([a["phone"] == b["phone"] for a, b in zip(r.sent, r.sent[1:])] == [False] * 7, "two phones with four alerts each take turns")
+r = Rig(p)
+real_step = rules.step
+rules.step = lambda w, *a: (_ for _ in ()).throw(RuntimeError("XX123 a00001")) if w["id"] == uid(5) else real_step(w, *a)
+r.air = near_home
+r.hold(p.row(p.list(tail(5, hex="a00002"), tail(6, hex="a00003"))))
+rules.step = real_step
+check([w["id"] for w in r.held(p)["watches"]] == [uid(6)] and alerts(r)[0]["id"] == uid(6), "a watch that fails is dropped, and the next one runs")
+r = Rig(p)
+r.air = near_home
+r.hold(p.row(p.list(tail(5, hex="a00002"), flight(6))))
+r.held(p)["queue"] = [{"moment": "landed", "key": KEY, "at": T0, "until": T0 + 9999, "tries": 0, "alert": {"moment": "landed", "at": math.nan}},
+                      {"moment": "test", "key": KEY2, "at": T0, "until": T0 + 9999, "tries": 0, "alert": {"moment": "test", "at": T0}}]
+n = len(r.sent)
+r.tick()
+check(len(r.sent) == n + 1 and r.sent[-1]["key"] == KEY2, "an alert that cannot be sealed is dropped and counted, and the one behind it goes")
+r = Rig(p)
+r.answers = [(None, None)] * 99
+r.hold(p.row(p.list(*[tail(i, hex="a0000%d" % (i % 9 + 1)) for i in range(20)])))
+for q in range(30):
+    r.e.add(r.held(p), {"moment": "test", "key": str(q), "until": T0 + 9999})
+check([q["key"] for q in r.held(p)["queue"]] == [str(i) for i in range(10, 30)], "at most twenty wait, and the oldest go first")
+r = Rig(p)
+r.air = [dict(rec(pos=at_nm(20)), **bad) for bad in ({"lat": math.nan}, {"lat": math.inf}, {"gs": "x"}, {"flight": 7}, {"hex": None}, {"seenPos": math.nan}, {"vrate": math.inf})] + [7, None]
+r.hold(p.row(p.list(flight(), tail(nm=50))))
+r.tick(n=3)
+check(len(r.held(p)["watches"]) >= 1, "a feed with nonsense in it stops nothing")
+
+# ---- ordinary alerts come first ------------------------------------------------------------------------------------------
+r = due(answers=[(None, None)] * 1)
+r.sender.queue.append({"kind": "emergency", "ts": int(r.now), "hex": "a00009"})
+real_time, ev.time.time = ev.time.time, lambda: r.now
+r.tick(n=10)
+check(len(r.sent) == 1, "while an ordinary alert is due to go, no watch alert is sent")
+r.sender.next_try = r.now + 600
+r.tick()
+check(len(r.sent) == 2, "one the relay will not take for now does not hold them for ever")
+ev.time.time = real_time
+
+# The real service, with a relay that never answers a watch question.
+Rig(p)
+ev.set_enabled(True)
+hung, asked = threading.Event(), threading.Event()
+
+
+def stuck(*a):
+    asked.set()
+    hung.wait(20)
+    return None, None
+
+
+def aircraft(hex_, squawk):
+    with open(ev.AIRCRAFT_JSON, "w") as f:
+        json.dump({"now": time.time(), "aircraft": [{"hex": hex_, "seen": 1, "r_dst": 10.0, "r_dir": 90, "alt_baro": 9000, "squawk": squawk}]}, f)
+
+
+posts = []
+det = ev.Detector()
+snd = ev.Sender(post=lambda b: (posts.append(b), (200, b'{"ok":true}'))[1])
+svc = ev.Service(detector=det, sender=snd, locations=ev.PhoneLocations(call=lambda *a: (None, None)),
+                 watches=ev.WatchEngine(det, snd, call=stuck, feed=lambda: None, unit_key=lambda: UNIT_KEY))
+with contextlib.redirect_stdout(LOG):
+    svc.tick()
+    check(asked.wait(5), "(the watch thread is waiting on the relay)")
+    aircraft("a00077", "7700")
+    began = time.monotonic()
+    svc.tick()
+    took = time.monotonic() - began
+check(took < 1 and [e["kind"] for b in posts for e in b] == ["emergency"], "an emergency goes at once while a watch question hangs (%.2f s)" % took)
+thread = svc.watches.thread
+with contextlib.redirect_stdout(LOG):
+    svc.tick()
+check(svc.watches.thread is thread and thread.daemon, "there is one thread, and it does not keep the service from stopping")
+svc.watches.keep = lambda on: (_ for _ in ()).throw(RuntimeError("no"))
+aircraft("a00078", "7500")
+os.utime(ev.AIRCRAFT_JSON, (1, 1))
+snd.next_try = 0
+with contextlib.redirect_stdout(LOG):
+    svc.tick()
+check(len(posts) == 2, "and one goes even when the watch part fails outright")
+hung.set()
+svc.watches.on = False
+Rig()
+idle = ev.Service(detector=ev.Detector(), sender=ev.Sender(post=lambda b: (200, b"{}")), locations=ev.PhoneLocations(call=lambda *a: (None, None)))
+with contextlib.redirect_stdout(LOG):
+    idle.tick()
+check(idle.watches.thread is None, "with nobody accepted there is no thread at all")
+code = "import sys; sys.path.insert(0, %r)\nimport events\ns = events.Service()\ns.tick()\nprint([m for m in ('watchrules', 'watchbox') if m in sys.modules])" % str(D)
+out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+check(out.stdout.strip().endswith("[]"), "nor are the rules or the seals loaded: %s%s" % (out.stdout, out.stderr[-300:]))
+r = Rig(p)
+real, ev._watch_modules = ev._watch_modules, lambda: None
+r.tick(n=3)
+check(r.calls == [], "a radar an update has not given the rules yet asks for nothing")
+ev._watch_modules = real
+
+# ---- the relay call ----------------------------------------------------------------------------------------------------------
+class Reply(io.BytesIO):
+    status = 200
+
+
+real_open, real_key = ev.urllib.request.urlopen, ev._unit_key
+ev._unit_key = lambda: UNIT_KEY
+big = json.dumps({"watches": ["x" * 200000]}).encode()
+ev.urllib.request.urlopen = lambda req, timeout: Reply(big)
+check(ev.watch_call("GET", "/v1/unit/watches") == (200, json.loads(big)), "an answer of 200,000 bytes is read")
+ev.urllib.request.urlopen = lambda req, timeout: Reply(b" " * (ev.WATCH_REPLY_MAX + 5))
+check(ev.watch_call("GET", "/v1/unit/watches") == (200, None), "one over the limit is no answer")
+ev.urllib.request.urlopen = lambda req, timeout: Reply(b"[" * 200000)
+check(ev.watch_call("GET", "/v1/unit/watches") == (200, None), "nor is one of brackets")
+
+
+def refuse(body):
+    def f(req, timeout):
+        raise ev.urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, io.BytesIO(body))
+    return f
+
+
+ev.urllib.request.urlopen = refuse(b'{"reason":"list_changed"}')
+check(ev.watch_call("POST", "/v1/unit/watch-alert", {}) == (409, {"reason": "list_changed"}), "an error's reason is read")
+check(ev.relay_call("GET", "/v1/unit/locations") == (409, None), "the other calls are as they were")
+ev.urllib.request.urlopen = refuse(b"<html>")
+check(ev.watch_call("POST", "/v1/unit/watch-alert", {}) == (409, None), "or none, if it has none")
+
+
+class Drip:
+    status = 200
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read1(self, n): return b"x"
+
+
+real_mono, tick = ev.time.monotonic, [0.0]
+ev.time.monotonic = lambda: tick.__setitem__(0, tick[0] + 5) or tick[0]
+ev.urllib.request.urlopen = lambda req, timeout: Drip()
+check(ev.watch_call("GET", "/v1/unit/watches") == (None, None) and tick[0] < 100, "an answer that comes a byte at a time is given up on")
+ev.time.monotonic, ev.urllib.request.urlopen, ev._unit_key = real_mono, real_open, real_key
+
+# ---- a factory reset -------------------------------------------------------------------------------------------------------
+r = Rig(p)
+r.hold(p.row(p.list(flight())))
+pairing = load("pairing")
+pairing._call = lambda *a: {}
+pairing.forget_everything()
+check(not any(os.path.exists(f) for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN)), "a factory reset takes the accepted phones, the copy and the note")
+r.tick()
+check(not r.held(p) and not os.path.exists(ev.WATCH_SEEN), "and the service forgets the rest")
+
+# ---- nothing in the log, and the files that ship -----------------------------------------------------------------------------
+log = LOG.getvalue()
+told = [x for x in ("XX123", "XXX123", "N12345", "a00001", "a0000", "RDU", "QQA", p.id, other.id, ok.id, UNIT, SECRET, KEY, uid(1)[:8], "a00077 watch") if x in log.replace("sent 1 emergency a00077", "").replace("sent 1 emergency a00078", "")]
+check(not told and "events: watch alerts: sent 1" in log, "the log has counts, and never a flight, an address, a phone or a key: %s" % told)
+check("Traceback" not in log and "a step failed" not in log, "and no step failed on the way")
+svcfile = (D / "stratoscan-events.service").read_text()
+check("\nStateDirectory=stratoscan-events\nStateDirectoryMode=0700\n" in svcfile and "ProtectSystem=strict" in svcfile, "the service may write its state directory, 0700, and nothing else new")
+src = (D / "events.py").read_text()
+block = src[src.index("# ---- watch alerts (#157)"):src.index("\ndef write_status(")]
+check("network=1" not in block and "status()" not in block and "/v1/unit/phones" not in block, "it never asks the network for aircraft, nor the relay which phones to accept")
+image = (ROOT / "image/build.sh").read_text()
+check("/var/lib/stratoscan-relay/watch-alerts.json /var/lib/stratoscan-events/seen.json" in image, "an image ships neither file")
+
+print("%d checks passed, %d failed" % (passed, fails))
+sys.stdout.flush()
+os._exit(1 if fails else 0)

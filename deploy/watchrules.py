@@ -7,8 +7,8 @@ Python copy of them, written from that page. The app has its own copy in
 Swift. Both are held to tests/fixtures/watch-rules.json, so they cannot
 drift (tests/test_watch_rules_py.py is this copy's test).
 
-Nothing on a radar runs this yet. It ships now so that every radar has it
-before something does.
+On a radar the events service runs it (events.py, "watch alerts"), and only
+once watch alerts have been turned on there.
 
 Everything here is pure: the time, the aircraft, the places and the group
 table are all passed in. Nothing reads a clock, a file or a network, and

@@ -208,12 +208,10 @@ DEPLOY_ALLOWED = {
     # The core feed (roadmap 1.8), and what it and events.py label aircraft
     # with. events.py imports labels.py, so the two must always ship together.
     "core-feed.py", "labels.py", "airlines.json",
-    # The watch rules (#154), the radar's copy of docs/watch-rules.md. Nothing
-    # runs it yet: it goes out a release before the first thing that does,
-    # so that thing never arrives on a unit without it.
-    "watchrules.py",
-    # The seals of watch alerts (#158). Nothing runs it yet, for the same reason.
-    "watchbox.py",
+    # The watch rules (#154), the radar's copy of docs/watch-rules.md, and the
+    # seals of watch alerts (#158). events.py runs both once watch alerts are
+    # on (#157), and does without them on a unit that has yet to get them.
+    "watchrules.py", "watchbox.py",
     # ota-auto.sh decides whether an unattended update may proceed, running as
     # root on a timer on a device in someone else's house. Omitting it would
     # ship it in the bundle and then refuse to install it -- which is the same
@@ -711,6 +709,9 @@ SERVICE_FOR = {
     # Shared: both services import it at start, so both restart.
     "labels.py":          [("system", "stratoscan-core.service"),
                            ("system", "stratoscan-events.service")],
+    # Loaded by the events service when watch alerts are on (#157).
+    "watchrules.py":      ("system", "stratoscan-events.service"),
+    "watchbox.py":        ("system", "stratoscan-events.service"),
 }
 # Where the installer puts system units. An update can deliver a program
 # before the installer has put its service on that unit; restarting a unit

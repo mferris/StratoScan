@@ -173,6 +173,13 @@ check(list(d) == [OURS] and len(d[OURS]) == 2, "/api/trails: the antenna's own p
 check(json.loads(get(public, "/sightings")[1]) == {OURS: {"total": 3, "nearby": None}}, "/sightings: what this radar heard")
 check(json.loads(get(public, "/sightings/unclassified")[1]) == {"hexes": [], "remaining": 0}, "/sightings/unclassified: nothing")
 
+# ---- the flights the household watches (#160) ------------------------------------
+# Nothing answers there yet, so that the refusal comes first is read from the source.
+check(all(get(public, p)[0] == 404 and get(home, p, {"X-FR-Public": "1"})[0] == 404 for p in ("/api/watch-list", "/api/Watch-list?x=1", "/api/watch-")),
+      "/api/watch-: refused to the public by the gateway, and by the core feed itself")
+src = open(cf.__file__).read().split("    def do_GET(self):")[1]
+check(src.index('startswith("/api/watch-")') < src.index("if url.path =="), "before the core feed looks at any path it serves")
+
 # the gateway's second look, if a service ever forgot
 check(fg.public_network({"ac": network, "stats": {}}) == {"ac": [], "stats": {}, "public": True}
       and fg.public_core_feed({"aircraft": [{"hex": OURS, "source": "antenna"}, {"hex": THEIRS, "source": "network"}]})["aircraft"]

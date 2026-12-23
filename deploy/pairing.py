@@ -214,6 +214,12 @@ def forget_everything():
         os.remove(hb.KEY_PATH)
     except OSError:
         pass
+    # The phones whose watch lists this radar accepts, and what it kept of
+    # those lists (#157), were the previous owner's too.
+    try:
+        _events().forget_watches()
+    except Exception:
+        pass
 
 
 def main(argv):

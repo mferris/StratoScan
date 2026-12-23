@@ -90,6 +90,11 @@ check(page_single == 16000 and page_wide == 60000 and page_single % step == 0 an
 check(num(events, r"\nLOCATION_POLL_S = (\d+)") == 60 and num(events, r"\nLOCATION_IDLE_POLL_S = (\d+)") == 600,
       "the relay is asked for phone locations every minute only while a phone shares one, else every 10 minutes")
 
+# watch alerts (#157): off, nothing; on, a question every two minutes, and only while there is a list
+check(num(events, r"\nWATCH_POLL_S = (\d+)") == 120 and num(events, r"\nWATCH_IDLE_POLL_S = (\d+)") == 600
+      and num(events, r"\nWATCH_OFF_POLL_S = (\d+)") == 3600,
+      "watch lists are asked for every 2 minutes while there is one, 10 with none, an hour after the relay says off")
+
 # the app away from home
 check(num(vm, r"let awayFetchInterval: TimeInterval = ([\d.]+)") == 4.0, "away from home the app reads the radar every 4 s")
 check(num(vm, r"let fetchInterval: TimeInterval = ([\d.]+)") == 1.0, "at home, every second as before")

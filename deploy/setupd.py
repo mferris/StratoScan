@@ -2828,7 +2828,7 @@ def tailscale_funnel(enabled):
     Funnel is not turned on.
     """
     if enabled:
-        for path in ("/setup", "/wake", "/./wake", "/%77ake", "/x/../setup"):
+        for path in ("/setup", "/wake", "/./wake", "/%77ake", "/x/../setup", "/api/watch-list"):
             p = run(["/usr/bin/curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
                      "--path-as-is", "-X", "POST", "-H", "Content-Length: 0",
                      f"http://127.0.0.1:8085{path}"], timeout=15)

@@ -409,7 +409,8 @@ check(not re.search(r"\bprint\(|\blogging\b|\bopen\(|sys\.std|time\.time", code)
 ota = (D / "ota.py").read_text()
 allowed = ota[ota.index("DEPLOY_ALLOWED = {"):ota.index("# Deliberately NOT installable")]
 check('"watchrules.py"' in allowed, "an update may deliver watchrules.py (DEPLOY_ALLOWED)")
-check('"watchrules.py"' not in ota[ota.index("SERVICE_FOR = {"):], "it belongs to no service, so nothing is restarted for it")
+check(re.search(r'"watchrules\.py":\s+\("system", "stratoscan-events\.service"\)', ota[ota.index("SERVICE_FOR = {"):]) is not None,
+      "and restarts the events service, which runs it")
 inst = (D / "install-setup-server.sh").read_text()
 loop = inst[inst.index("for f in setupd.py"):]
 loop = loop[:loop.index("; do")]
@@ -422,11 +423,13 @@ for f in sorted(D.iterdir()):
         continue
     text = f.read_text(errors="replace")
     if re.search(r"^\s*(import|from)\s+watchrules\b|[\"']watchrules[\"']|watchrules\.py", text, re.M) \
-            and f.name not in ("ota.py", "install-setup-server.sh"):
+            and f.name not in ("ota.py", "install-setup-server.sh", "events.py"):
         users.append(f.name)
     if f.name in ("ota.py", "install-setup-server.sh") and re.search(r"^\s*(import|from)\s+watchrules\b", text, re.M):
         users.append(f.name)
-check(not users, "nothing on a radar runs the watch rules yet: %s" % users)
+check(not users, "nothing on a radar runs the watch rules but the events service: %s" % users)
+ev = (D / "events.py").read_text()
+check(re.findall(r"^( *)import watchrules\b", ev, re.M) == ["        "], "which loads them only once watch alerts are on, never at its start")
 
 print("%d checks passed, %d failed" % (passed, fails))
 raise SystemExit(1 if fails else 0)
