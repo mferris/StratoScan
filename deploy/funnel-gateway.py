@@ -92,7 +92,10 @@ PUBLIC_RECEIVER_REFUSED = ("address",)
 # /data/notable-people.json names well-known people's aircraft (notable-db.py):
 # shown on the owner's own screens, never on the public page.
 # /data/power.json is the unit's own power health: nobody else's business.
-LOCAL_ONLY_PATHS = ("/wake", "/setup", "/tts", "/photo", "/data/notable-people", "/data/power")
+# /api/watch- is kept for the flights and aircraft the household watches (#160).
+# Nothing answers there yet: the refusal ships first, so that no radar is ever
+# without it once something does.
+LOCAL_ONLY_PATHS = ("/wake", "/setup", "/tts", "/photo", "/data/notable-people", "/data/power", "/api/watch-")
 
 # Paths that may be READ publicly but must not be WRITTEN publicly.
 #
@@ -143,8 +146,8 @@ REFUSED_PARAMS = frozenset({"aiscatcher_server", "dronejson", "customtiles"})
 # A future edit that empties or mistypes this list would silently expose the
 # device's privileged endpoints to the public internet. Fail loudly instead.
 assert "/wake" in LOCAL_ONLY_PATHS and "/setup" in LOCAL_ONLY_PATHS \
-    and "/data/notable-people" in LOCAL_ONLY_PATHS, \
-    "LOCAL_ONLY_PATHS must keep /wake and /setup off the public tunnel"
+    and "/data/notable-people" in LOCAL_ONLY_PATHS and "/api/watch-" in LOCAL_ONLY_PATHS, \
+    "LOCAL_ONLY_PATHS must keep /wake, /setup, the named aircraft and the watched flights off the public tunnel"
 
 # How a listed path is matched. This MUST mirror how lighttpd decides which
 # backend a request reaches, or the two disagree and the gap is an exposure.

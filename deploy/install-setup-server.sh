@@ -996,7 +996,7 @@ echo "== verifying privileged paths are refused on the public tunnel =="
 fail=0
 # 404 for a path the gateway refuses by name, 400 for one it refuses as
 # ambiguous (a dot or empty segment, or still encoded after one decode).
-for p in /setup /./setup /x/../setup /%73etup /wake /%77ake /tts; do
+for p in /setup /./setup /x/../setup /%73etup /wake /%77ake /tts /api/watch-list; do
   code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' --path-as-is -X POST \
          -H 'Content-Length: 0' "http://127.0.0.1:8085$p")
   case "$code" in 400|404) ;; *) echo "  FAIL: $p returned $code via the public gateway"; fail=1 ;; esac
@@ -1004,7 +1004,8 @@ done
 # And reads (SR-01): a file named with something after it, or a path still
 # encoded after one decode, reaches nothing private.
 for p in /tar1090/data/receiver.json/x /tar1090/data/stats.json/x /data/notable-people.json/x \
-         /tar1090/data/receiver.json/%252e%252e /setup/%252e%252e/x /photo/%252e%252e/x; do
+         /tar1090/data/receiver.json/%252e%252e /setup/%252e%252e/x /photo/%252e%252e/x \
+         /api/watch-list /api/watch%2dlist; do
   code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' --path-as-is "http://127.0.0.1:8085$p")
   case "$code" in 400|404) ;; *) echo "  FAIL: GET $p returned $code via the public gateway"; fail=1 ;; esac
 done
@@ -1036,6 +1037,7 @@ public() {    # path, the status lighttpd must give a request marked public
 public /setup 403
 public /data/notable-people.json 403
 public /tar1090/data/stats.json 403
+public /api/watch-list 403
 # status.json may not be written yet (readsb not started): only not refused.
 code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'X-FR-Public: 1' "http://127.0.0.1/tar1090/data/status.json")
 [ "$code" != "403" ] || { echo "  FAIL: status.json marked public is refused; the public page needs it"; fail=1; }

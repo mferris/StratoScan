@@ -30,9 +30,8 @@ alone, so an alert that opens came from this radar. The padding keeps a
 blob's length from saying what is in it. The first byte picks the format: an
 unknown one cannot be opened, and a change of meaning takes a new byte.
 
-Nothing on a radar runs this yet, and it reaches no network. It ships now, as
-the watch rules did: an update can only install a file that the updater
-already on the unit knows by name.
+On a radar the events service runs it (events.py, "watch alerts"), and only
+once watch alerts have been turned on there.
 
 Nothing here reads a clock, a file or a network, and nothing is printed or
 logged. A list holds a person's flights and secrets.

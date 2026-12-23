@@ -33,26 +33,40 @@ Nothing here can affect the radar: it only reads readsb's aircraft.json, and
 if the relay is unreachable events wait in a small in-memory queue, then
 expire. Nothing is written to storage while it runs.
 
+Watch alerts (#157) are a second, separate job, off unless root has named a
+phone with "watch-alerts on": see "watch alerts" below and docs/watch-alerts.md.
+They run in a thread of their own, so nothing they wait for holds up an
+alert above. With them on, one small file is written to storage: when each
+accepted phone's last list was made, and never what is in it.
+
   events.py run       the service loop (stratoscan-events.service)
   events.py status    what is on, what is queued, the last send
   events.py enable    turn events on (pairing a phone does this: pairing.py)
   events.py disable   turn them off
   events.py test      send one synthetic "test" event now
   events.py test-approach   a pretend approach (and its end), to try a phone's Live Activity
+  events.py watch-alerts                 whether watch alerts are on, and for how many phones
+  events.py watch-alerts on <phone id>   accept that phone's watch lists (root)
+  events.py watch-alerts off [phone id]  stop, for one phone or for all (root)
 """
+import base64
 import collections
+import ctypes
 import importlib.util
 import json
 import math
+import mmap
 import os
+import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from labels import (MILITARY_HEX_RANGES, NOTABLE_TYPES, NOTABLE_LABELS,  # noqa: E402
+from labels import (MILITARY_HEX_RANGES, NOTABLE_TYPES, NOTABLE_LABELS, NOTABLE_GROUPS,  # noqa: E402
                     military_operator, humanize_type, rare_reason, reason_alerts,
                     hidden_flags, flag_source, TypeDb, NotableDb, HiddenDb)
 AIRCRAFT_JSON = os.environ.get("STRATOSCAN_AIRCRAFT_JSON", "/run/readsb/aircraft.json")
@@ -741,17 +755,24 @@ def _unit_key():
     return hb.load_key(create=False)
 
 
-def relay_call(method, path, payload=None):
-    """(status, parsed JSON or None) from a signed request to the relay."""
+def _relay_request(method, path, payload=None):
+    """A signed request to the relay, or None before there is a key."""
     key = _unit_key()
     if key is None:
-        return None, None
+        return None
     body = b"" if method == "GET" else json.dumps(payload or {}, separators=(",", ":")).encode()
     headers = {"Content-Type": "application/json",
                "User-Agent": "StratoScan-unit/1 (+https://github.com/mferris/StratoScan)"}
     headers.update(hb.sign_headers(key, method, path, body))
-    req = urllib.request.Request(hb.RELAY_URL.rstrip("/") + path, data=body if method != "GET" else None,
-                                 headers=headers, method=method)
+    return urllib.request.Request(hb.RELAY_URL.rstrip("/") + path, data=body if method != "GET" else None,
+                                  headers=headers, method=method)
+
+
+def relay_call(method, path, payload=None):
+    """(status, parsed JSON or None) from a signed request to the relay."""
+    req = _relay_request(method, path, payload)
+    if req is None:
+        return None, None
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
             return r.status, json.loads(r.read(65536) or b"{}")
@@ -830,6 +851,1017 @@ class PhoneLocations:
         return line
 
 
+# ---- watch alerts (#157) -----------------------------------------------------------
+# A phone may leave a sealed list of the flights and aircraft its owner
+# watches, for this radar alone. The radar runs the watch rules
+# (watchrules.py, docs/watch-rules.md) on what its own antenna hears and
+# seals an alert back (watchbox.py). The relay carries both and opens
+# neither; relay/README.md, "Watch alerts", is the contract.
+#
+# Off unless root has named the phone in WATCH_SWITCH: with no such file there
+# is no request, no rule and no thread. A list from any other phone is
+# ignored, however well it is signed. The id comes from the phone's own
+# screen, never from the relay, which could name a phone of its own.
+#
+# WatchLists  fetches the lists, decides which to believe, and holds them
+# WatchEngine runs the rules on them and sends what they raise
+#
+# What is held is a person's flights. It is kept in memory and in WATCH_COPY
+# (/run, 0600: it survives a restart of the service, not of the radar), both
+# kept out of swap (stay_in_memory), and goes when the phone's list goes. WATCH_SEEN is the one file on storage: per
+# phone, when its last list was made and whether that list is over, for seven
+# days, so that a list the phone deleted cannot be brought back. Only counts
+# are ever logged.
+
+WATCH_SWITCH = os.path.join(hb.STATE_DIR, "watch-alerts.json")   # {"enabled": true, "phones": [id]}
+WATCH_COPY = os.path.join(RUN_DIR, "watches.json")
+WATCH_SEEN = os.path.join(os.environ.get("STRATOSCAN_EVENTS_STATE", "/var/lib/stratoscan-events"), "seen.json")
+
+WATCH_POLL_S = 120                    # while an accepted phone has a list
+WATCH_IDLE_POLL_S = 600
+WATCH_OFF_POLL_S = 3600               # after a 404: switched off, or an older relay
+WATCH_FAILED_POLL_S = 300
+WATCH_REPLY_MAX = 262144
+WATCH_ERROR_MAX = 2048
+WATCH_LIFE_S = 7 * 86400
+WATCH_AHEAD_S = 600                   # how far a phone's clock may be ahead of this one
+WATCH_MOST = 20                       # watches in a list
+WATCH_QUEUE_MAX = 20                  # alerts waiting, per phone
+WATCH_RETRY_S = (5, 30, 60, 120, 300)
+WATCH_TRIES = 3                       # times one alert may find the list changed
+WATCH_LIVE_S = 300                    # the receiver heard without a gap, before silence means anything
+WATCH_GAP_S = 60                      # a gap, or a feed too old to use
+WATCH_SAME_S = 60                     # a phone's last position this much later is still the one heard here
+WATCH_HOME_NM = 30                    # a destination this near the antenna is "home"
+WATCH_TEST_S = 7200
+# An alert older than this is not sent: it would no longer be news.
+WATCH_TOO_OLD_S = {"took_off": 1800, "landed": 6 * 3600}
+WATCH_TOO_OLD_ELSE_S = 900
+WATCH_FEED_MAX = 16 << 20
+WATCH_NM = (1, 50)
+RE_PHONE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
+RE_UUID = re.compile(r"[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\Z")
+RE_ADDRESS = re.compile(r"[0-9A-Fa-f]{6}\Z")
+# What belongs to the aircraft of a watch, and so to whoever heard it last;
+# the rest of `matched` is always the phone's.
+WATCH_AIRCRAFT_KEYS = ("hex", "reg", "callsign", "state", "firstMatchedAt", "lastSeenAt", "landedAt", "last",
+                       "airborneAt", "awaySince", "elsewhere", "over", "nearAt", "visit")
+WATCH_STATES = ("waiting", "airborne", "estimated", "approach", "landed", "probably_landed", "lost")
+WATCH_MOMENTS = ("took_off", "heard", "near", "approach", "landed")
+
+
+def _watch_modules():
+    """(watchrules, watchbox), or None on a radar that does not have them:
+    an update installs only the files its updater already knows."""
+    try:
+        import watchbox
+        import watchrules
+        return watchrules, watchbox
+    except ImportError:
+        return None
+
+
+def _write_private(path, text, mode=0o600, lasting=False):
+    """Replace a file whole. `lasting`: on storage, and there after a power cut."""
+    tmp = path + ".tmp"
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        os.fchmod(f.fileno(), mode)
+        f.write(text)
+        if lasting:
+            f.flush()
+            os.fsync(f.fileno())
+    os.replace(tmp, path)
+    if lasting:
+        d = os.open(os.path.dirname(path), os.O_RDONLY)
+        try:
+            os.fsync(d)
+        finally:
+            os.close(d)
+
+
+def _remove(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def stay_in_memory():
+    """Keep this process out of swap, which on a radar can be a file on the
+    card: whether it is so. What it holds from then on, and the files it maps
+    (WatchLists.save), are never written out. The unit file gives it the right
+    (LimitMEMLOCK); its MemorySwapMax says the same, but does nothing where the
+    system runs without memory accounting, as Raspberry Pi OS does unless told."""
+    if sys.platform != "linux":
+        return True                     # not a radar
+    try:
+        # MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT: what is used, not all that is reserved.
+        return ctypes.CDLL(None, use_errno=True).mlockall(1 | 2 | 4) == 0
+    except (OSError, AttributeError):
+        return False
+
+
+def _waiting(until, now):
+    """Whether `until` is still to come. A time further off than any wait
+    here is a clock that was set back, not a wait."""
+    return now < until <= now + WATCH_OFF_POLL_S
+
+
+def watch_phones():
+    """The phones whose lists this radar accepts: none is off, and so is a
+    file that is missing, unreadable or not what it should be."""
+    d = hb._json(WATCH_SWITCH)
+    if not isinstance(d, dict) or d.get("enabled") is not True or not isinstance(d.get("phones"), list):
+        return frozenset()
+    return frozenset(p for p in d["phones"] if isinstance(p, str) and RE_PHONE.match(p))
+
+
+def set_watch_phones(phones):
+    """Root's: write the switch file, for the service to read and not write."""
+    if not phones:
+        _remove(WATCH_SWITCH)
+        return
+    os.makedirs(hb.STATE_DIR, mode=0o700, exist_ok=True)
+    _write_private(WATCH_SWITCH, json.dumps({"enabled": True, "phones": sorted(phones)}), mode=0o640, lasting=True)
+    try:
+        os.chown(WATCH_SWITCH, 0, hb.grp.getgrnam(hb.STATE_GROUP).gr_gid)
+    except (KeyError, PermissionError):
+        pass        # no such group (the service runs as root there), or not root
+
+
+def forget_watches():
+    """For a factory reset: the accepted phones, their lists, and the note of
+    when those were made, all the last owner's."""
+    for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN):
+        try:
+            _remove(path)
+        except OSError:
+            pass
+
+
+def watch_alerts_command(args):
+    phones = watch_phones()
+    try:
+        if os.path.exists(WATCH_SWITCH) or not os.access(hb.STATE_DIR, os.X_OK) and os.path.isdir(hb.STATE_DIR):
+            open(WATCH_SWITCH).close()          # to say "off" of a file that can't be read would be wrong
+        if args[:1] == ["on"] and len(args) == 2:
+            # A whole Ed25519 public key, spelled the one way: anything else is a slip in copying it.
+            if not RE_PHONE.match(args[1]) or hb.b64url(base64.urlsafe_b64decode(args[1] + "=")) != args[1]:
+                print("that is not a phone's id: copy the 43 characters from the app", file=sys.stderr)
+                return 2
+            phones = phones | {args[1]}
+            set_watch_phones(phones)
+            if not os.path.isdir(os.path.dirname(WATCH_SEEN)):
+                print("note: this radar's events service is from before watch alerts and will accept no list "
+                      "until the installer has been run again")
+        elif args[:1] == ["off"] and len(args) <= 2:
+            phones = phones - {args[1]} if len(args) == 2 else frozenset()
+            set_watch_phones(phones)
+            if not phones:
+                _remove(WATCH_COPY)
+        elif args and args != ["status"]:
+            print("usage: events.py watch-alerts [on PHONE-ID | off [PHONE-ID]]", file=sys.stderr)
+            return 2
+    except PermissionError:
+        print("this needs root", file=sys.stderr)
+        return 1
+    print(f"watch alerts: on for {len(phones)} phone(s)" if phones else "watch alerts: off")
+    return 0
+
+
+def _read_by(r, most, deadline):
+    """Up to `most` bytes of an answer, or an error once it has taken too long:
+    the timeout is for one wait, and an answer can come a byte at a time."""
+    parts, size = [], 0
+    while size < most:
+        part = r.read1(most - size)
+        if not part:
+            break
+        parts.append(part)
+        size += len(part)
+        if time.monotonic() > deadline:
+            raise TimeoutError
+    return b"".join(parts)
+
+
+def watch_call(method, path, payload=None):
+    """(status, parsed JSON or None), like relay_call, but it reads as much as
+    the lists take, and an error's body too: its `reason` says what to do."""
+    req = _relay_request(method, path, payload)
+    if req is None:
+        return None, None
+    deadline = time.monotonic() + 3 * TIMEOUT_S
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            status, raw = r.status, _read_by(r, WATCH_REPLY_MAX + 1, deadline)
+    except urllib.error.HTTPError as e:
+        status = e.code
+        try:
+            raw = _read_by(e, WATCH_ERROR_MAX, deadline)
+        except Exception:
+            raw = b""
+    except Exception:
+        return None, None
+    try:
+        return status, json.loads(raw) if len(raw) <= WATCH_REPLY_MAX else None
+    except (ValueError, RecursionError):
+        return status, None
+
+
+# ---- a list's shape. All or nothing: one thing wrong and none of it is used. Every
+# reader takes what is known and leaves the rest out; ValueError for what is wrong.
+
+def _whole(v, low, high):
+    if type(v) is not int or not low <= v <= high:
+        raise ValueError("not a whole number in range")
+    return v
+
+
+def _number(v, low, high):
+    if type(v) not in (int, float) or not low <= v <= high:     # False for a NaN and past either infinity
+        raise ValueError("not a number in range")
+    return v
+
+
+def _text(v, most=40):
+    if not isinstance(v, str) or len(v) > most:
+        raise ValueError("not a short text")
+    return v
+
+
+def _flag(v):
+    if not isinstance(v, bool):
+        raise ValueError("not true or false")
+    return v
+
+
+def _one_of(*known):
+    def read(v):
+        if not isinstance(v, str) or v not in known:
+            raise ValueError("not a known word")
+        return v
+    return read
+
+
+def _matching(pattern):
+    def read(v):
+        if not isinstance(v, str) or not pattern.match(v):
+            raise ValueError("not in its form")
+        return v
+    return read
+
+
+def _listed(read, most):
+    def each(v):
+        if not isinstance(v, list) or len(v) > most:
+            raise ValueError("not a list, or too long")
+        return [read(x) for x in v]
+    return each
+
+
+def _fields(d, readers, need=()):
+    """The known fields of an object, each read. A null is a missing one."""
+    if not isinstance(d, dict):
+        raise ValueError("not an object")
+    out = {k: read(d[k]) for k, read in readers.items() if d.get(k) is not None}
+    if any(k not in out for k in need):
+        raise ValueError("a field is missing")
+    return out
+
+
+def _time(v):
+    return _whole(v, 1, 99_999_999_999)
+
+
+def _address(v):
+    return _matching(RE_ADDRESS)(v).lower()
+
+
+def _place_on_earth(v):
+    if not isinstance(v, list) or len(v) != 2:
+        raise ValueError("not a place")
+    return [_number(v[0], -90, 90), _number(v[1], -180, 180)]
+
+
+def _raw_key(size):
+    """base64url for `size` bytes, spelled the one way."""
+    def read(v):
+        if hb.b64url(base64.urlsafe_b64decode(_text(v, 64) + "=" * (-len(v) % 4))) != v or len(v) != (size * 4 + 2) // 3:
+            raise ValueError("not a key")
+        return v
+    return read
+
+
+def _secret(v):
+    if len(base64.b64decode(_text(v, 44), validate=True)) != 32:
+        raise ValueError("not a secret")
+    return v
+
+
+_FIRED = {"moment": _one_of(*WATCH_MOMENTS), "at": _time, "certain": _flag, "timeEstimated": _flag,
+          "etaS": lambda v: _whole(v, 0, 10 ** 7), "visit": lambda v: _whole(v, 0, 10 ** 9)}
+_LAST = {"lat": lambda v: _number(v, -90, 90), "lon": lambda v: _number(v, -180, 180),
+         "altFt": lambda v: _number(v, -10 ** 6, 10 ** 6), "ground": _flag, "gs": lambda v: _number(v, 0, 10 ** 5),
+         "track": lambda v: _number(v, -360, 360), "vrate": lambda v: _number(v, -10 ** 6, 10 ** 6),
+         "callsign": _text, "at": _time, "antenna": _flag}
+_MATCHED = {"hex": _address, "reg": _text, "callsign": _text, "origin": _text, "destination": _text,
+            "originPos": _place_on_earth, "destinationPos": _place_on_earth, "routeUnconfirmed": _flag,
+            "confirmed": _flag, "rejected": _listed(_address, 100), "state": _one_of(*WATCH_STATES),
+            "firstMatchedAt": _time, "lastSeenAt": _time, "landedAt": _time,
+            "last": lambda v: _fields(v, _LAST, ("lat", "lon", "ground", "at", "antenna")),
+            "airborneAt": _time, "awaySince": _time, "elsewhere": _flag, "over": _flag, "nearAt": _time,
+            "visit": lambda v: _whole(v, 0, 10 ** 9),
+            "fired": _listed(lambda v: _fields(v, _FIRED, ("moment", "at")), 20)}
+_TARGET = {"kind": _one_of("flight", "aircraft"), "number": _text, "date": _text,
+           "dateIs": _one_of("departure", "arrival"), "callsign": _text, "hex": _address, "reg": _text}
+_PLACE = {"kind": _one_of("radar", "me"), "nm": lambda v: _number(v, 0, 10 ** 9)}
+_WATCH = {"id": _matching(RE_UUID), "created": _time, "expires": _time,
+          "target": lambda v: _fields(v, _TARGET, ("kind",)), "place": lambda v: _fields(v, _PLACE, ("kind",)),
+          "moments": _listed(_one_of(*WATCH_MOMENTS), len(WATCH_MOMENTS)), "secret": _secret,
+          "matched": lambda v: _fields(v, _MATCHED)}
+_LIST = {"at": _time, "until": _time, "alert": lambda v: _fields(v, {"pub": _raw_key(32), "auth": _raw_key(32)}, ("pub", "auth")),
+         "test": lambda v: _fields(v, {"key": _raw_key(16), "at": _time}, ("key", "at"))}
+
+
+def _clean_watch(v):
+    w = _fields(v, _WATCH, ("id", "created", "target", "moments", "secret"))
+    m = w.get("matched") or {}
+    if w["target"]["kind"] == "flight":
+        w.pop("place", None)
+    else:
+        if "hex" not in w["target"] or "place" not in w:
+            raise ValueError("an aircraft without an address or a place")
+        place = w["place"]
+        if place["kind"] == "me":
+            place.pop("nm", None)            # how near to the person is never said, nor used if it is
+        elif "nm" in place:
+            place["nm"] = min(max(place["nm"], WATCH_NM[0]), WATCH_NM[1])
+        # An entry without a visit was made on the phone by an alert. The phone
+        # takes it that the radar has listened ever since; this radar cannot
+        # know that (watch rules, section 6).
+        if "fired" in m:
+            m["fired"] = [f for f in m["fired"] if f["moment"] != "near" or "visit" in f]
+    return w
+
+
+def clean_list(d):
+    """An opened list with its known fields alone, or None when anything in it
+    is not as it should be. Its dates are the caller's to judge."""
+    try:
+        out = _fields(d, _LIST, ("at", "until", "alert"))
+        watches = d.get("watches")
+        if not isinstance(watches, list) or len(watches) > WATCH_MOST:
+            raise ValueError("too many watches")
+        out["watches"] = [_clean_watch(w) for w in watches]
+        if len({w["id"].lower() for w in out["watches"]}) != len(watches):
+            raise ValueError("two of one id")
+        return out
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        return None
+
+
+def _last_heard(watch):
+    m = watch.get("matched") or {}
+    return m.get("nearAt" if watch["target"]["kind"] == "aircraft" else "lastSeenAt") or 0
+
+
+def merge_watch(mine, new):
+    """A watch from a newer list, with what this radar has worked out for the
+    one it held. What the person chose is always the phone's; of one aircraft,
+    whoever heard it last says how it is, and a moment either has told counts."""
+    if mine is None or mine["secret"] != new["secret"] or mine["target"]["kind"] != new["target"]["kind"]:
+        return new
+    a, b = mine.get("matched") or {}, new.get("matched") or {}
+    if new["target"]["kind"] == "aircraft":
+        if mine["target"]["hex"] != new["target"]["hex"]:
+            return new
+    elif not a.get("hex") or a["hex"] in (b.get("rejected") or []) or b.get("hex") not in (None, a["hex"]):
+        return new
+    if new["target"]["kind"] == "flight" and not b.get("hex") or _last_heard(mine) >= _last_heard(new):
+        side, other = a, b
+        m = {k: v for k, v in b.items() if k not in WATCH_AIRCRAFT_KEYS}
+        m.update({k: a[k] for k in WATCH_AIRCRAFT_KEYS if k in a})
+    else:
+        side, other, m = b, a, dict(b)
+    fired = {}
+    for f in (other.get("fired") or []) + (side.get("fired") or []):
+        had = fired.get(f["moment"])
+        if had is None or (f["at"] >= had["at"] if f["moment"] == "near" else not (had.get("certain") and not f.get("certain"))):
+            fired[f["moment"]] = f
+    m.pop("fired", None)
+    if fired:
+        m["fired"] = sorted(fired.values(), key=lambda f: WATCH_MOMENTS.index(f["moment"]))
+    out = dict(new)
+    out["matched"] = m
+    return out
+
+
+class WatchMarks:
+    """When each phone's last accepted list was made, and whether that list is
+    over: {phone: {"at", "closed"}}, on storage. A list no newer than its
+    phone's mark is an old one, whoever hands it over."""
+
+    def __init__(self):
+        self.marks = None               # not read yet, or it can't be
+        self.dirty = False
+
+    def ready(self):
+        if self.marks is None:
+            try:
+                with open(WATCH_SEEN) as f:
+                    d = json.load(f)
+            except (FileNotFoundError, ValueError, RecursionError):
+                d = {}
+            except OSError:
+                return False
+            self.marks = {p: {"at": m["at"], "closed": m.get("closed") is True}
+                          for p, m in (d.items() if isinstance(d, dict) else ())
+                          if RE_PHONE.match(p) and isinstance(m, dict) and type(m.get("at")) is int}
+        return True
+
+    def save(self, marks=None):
+        """Whether they are on storage as given."""
+        marks = self.marks if marks is None else marks
+        try:
+            if marks:
+                _write_private(WATCH_SEEN, json.dumps(marks, separators=(",", ":")), lasting=True)
+            else:
+                _remove(WATCH_SEEN)
+        except OSError:
+            return False
+        self.marks, self.dirty = marks, False
+        return True
+
+    def allows(self, phone, at):
+        m = self.marks.get(phone)
+        return m is None or at > m["at"] or (at == m["at"] and not m["closed"])
+
+    def note(self, phone, at):
+        """The mark for a list about to be held. False, and it must not be,
+        when that cannot be written down."""
+        if self.marks.get(phone) == {"at": at, "closed": False}:
+            return True
+        return self.save({**self.marks, phone: {"at": at, "closed": False}})
+
+    def close_absent(self, listed):
+        for phone, m in self.marks.items():
+            if phone not in listed and not m["closed"]:
+                m["closed"] = self.dirty = True
+
+    def tidy(self, now):
+        """Drop a mark once every list it guards against has ended by itself."""
+        if not self.ready():
+            return
+        kept = {p: m for p, m in self.marks.items() if now <= m["at"] + WATCH_LIFE_S}
+        if self.dirty or len(kept) != len(self.marks):
+            self.save(kept)
+
+
+class WatchLists:
+    """The lists held, by phone. Each is a clean list with `rev` (the relay's
+    number for it), `here` (when this radar last heard each watch's aircraft
+    itself), `answered` (test keys) and `queue` (alerts to send)."""
+
+    def __init__(self, call=None, unit_key=None):
+        self.call = call or watch_call
+        self.unit_key = unit_key or _unit_key
+        self.marks = WatchMarks()
+        self.held = {}
+        self.next_poll = 0.0
+        self.refused = 0
+        self.recorded = True            # whether the last mark could be written down
+        self.stored = None              # what WATCH_COPY holds; None is not known
+        self.pinned = None              # WATCH_COPY mapped, so that it stays out of swap too
+
+    # ---- the copy a restart of the service goes on from
+
+    def save(self):
+        if not self.held:
+            if self.stored != "":
+                _remove(WATCH_COPY)
+                self.stored = ""
+                self.pin(None)
+            return
+        text = json.dumps({"v": 1, "phones": self.held}, separators=(",", ":"))
+        if text != self.stored:
+            os.makedirs(RUN_DIR, exist_ok=True)
+            _write_private(WATCH_COPY, text)
+            try:
+                self.pin(WATCH_COPY)
+            except (OSError, ValueError):
+                _remove(WATCH_COPY)     # rather no copy than one that may end up on the card
+                raise
+            self.stored = text
+
+    def pin(self, path):
+        """Map the copy and read it through, in place of the last one: the
+        pages of a file this process maps are locked with its own."""
+        new = None
+        if path:
+            with open(path, "rb") as f:
+                new = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+            new.read()
+        if self.pinned is not None:
+            self.pinned.close()
+        self.pinned = new
+
+    def load(self, phones, now):
+        """What was held before the service was started again: of accepted
+        phones, still good, and not over by their marks."""
+        try:
+            with open(WATCH_COPY) as f:
+                d = json.load(f)
+            for phone, p in d["phones"].items():
+                got = clean_list(p)
+                mark = self.marks.marks.get(phone)
+                if phone in phones and got and self.good(got, now) and mark == {"at": got["at"], "closed": False}:
+                    ids = {w["id"] for w in got["watches"]}
+                    got.update(rev=_whole(p["rev"], 1, 1 << 53), here={i: _time(t) for i, t in p["here"].items() if i in ids},
+                               answered={_text(k): _time(t) for k, t in p["answered"].items()},
+                               queue=[_fields(q, {"id": _text, "hex": _text, "moment": _text, "key": _raw_key(16), "at": _time,
+                                                  "until": _time, "tries": lambda v: _whole(v, 0, WATCH_TRIES), "alert": dict},
+                                              ("moment", "key", "at", "until", "tries", "alert")) for q in p["queue"]])
+                    self.held[phone] = got
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            pass                        # nothing to go on from: the relay still has the lists
+
+    # ---- forgetting
+
+    def forget(self, phone=None):
+        """One phone's list and all that came of it, or everybody's."""
+        if phone is None:
+            self.held.clear()
+        else:
+            self.held.pop(phone, None)
+
+    # ---- fetching
+
+    @staticmethod
+    def good(got, now):
+        return got["at"] <= now + WATCH_AHEAD_S and got["until"] <= got["at"] + WATCH_LIFE_S and now < got["until"]
+
+    def poll(self, phones, now, rules, box):
+        """Ask the relay, when due."""
+        if _waiting(self.next_poll, now):
+            return
+        self.next_poll = now + WATCH_FAILED_POLL_S      # whatever goes wrong below
+        if not hb.RELAY_URL or not self.marks.ready():
+            return
+        status, reply = self.call("GET", "/v1/unit/watches")
+        if status == 404:
+            self.forget()
+            self.next_poll = now + WATCH_OFF_POLL_S
+            return
+        rows = reply.get("watches") if status == 200 and isinstance(reply, dict) else None
+        if not isinstance(rows, list):
+            return                      # no answer: what is held stays, until its own end
+        listed = {}
+        for row in rows:
+            if isinstance(row, dict) and isinstance(row.get("phone"), str):
+                listed.setdefault(row["phone"], row)
+        self.marks.close_absent(listed)
+        if self.marks.dirty:
+            self.marks.save()
+        for phone in [p for p in self.held if p not in listed]:
+            self.forget(phone)
+        self.refused = 0
+        mine = [p for p in listed if p in phones]
+        for phone in mine:
+            row, had = listed[phone], self.held.get(phone)
+            if had is not None and had["rev"] == row.get("rev"):
+                continue
+            try:
+                ok = self.accept(phone, row, now, rules, box)
+            except Exception:
+                ok = False              # one phone's list never costs another its own
+            if not ok:
+                self.forget(phone)
+                self.refused += 1
+        self.next_poll = now + (WATCH_POLL_S if mine else WATCH_IDLE_POLL_S)
+
+    def accept(self, phone, row, now, rules, box):
+        """Hold a phone's list, if every check says it is its latest."""
+        unit = self.unit_key()
+        if unit is None or type(row.get("rev")) is not int or not 0 < row["rev"] < 1 << 53:
+            return False
+        opened = box.open_list(box_private(unit), hb.unit_id(unit), phone, row.get("blob"))
+        new = clean_list(opened) if opened is not None else None
+        if new is None or not self.good(new, now) or not self.marks.allows(phone, new["at"]):
+            return False
+        self.recorded = self.marks.note(phone, new["at"])
+        if not self.recorded:
+            return False
+        old = self.held.get(phone)
+        new.update(rev=row["rev"], here={}, answered=old["answered"] if old else {}, queue=[])
+        if old:
+            had = {w["id"].lower(): w for w in old["watches"]}
+            merged = []
+            for w in new["watches"]:
+                was = had.get(w["id"].lower())
+                try:
+                    w = merge_watch(was, w)
+                except Exception:
+                    pass                # the phone's word alone, then
+                t = old["here"].get(was["id"]) if was and was["secret"] == w["secret"] else None
+                if t is not None and (w.get("matched") or {}).get("hex") == (was.get("matched") or {}).get("hex"):
+                    new["here"][w["id"]] = t
+                merged.append(w)
+            new["queue"] = [q for q in old["queue"] if self.still_wanted(q, new, rules)]
+            new["watches"] = merged
+        new["watches"] = [w for w in new["watches"] if not self.ended(w, now, rules)]
+        self.held[phone] = new
+        return True
+
+    @staticmethod
+    def ended(w, now, rules):
+        return now >= w.get("expires", now + 1) or rules.expired(w, now)
+
+    @staticmethod
+    def still_wanted(q, new, rules):
+        """Whether an alert not sent yet is still one this newer list asks for."""
+        if q["moment"] == "test":
+            return new.get("test", {}).get("key") == q["key"]
+        for w in new["watches"]:
+            if w["id"].lower() == q["id"].lower() and q["moment"] in w["moments"]:
+                m, target = w.get("matched") or {}, w["target"]
+                its = target.get("hex") if target["kind"] == "aircraft" else m.get("hex")
+                return its in (None, q["hex"]) and q["hex"] not in (m.get("rejected") or []) \
+                    and rules.moment_key(w["secret"], q["moment"], q["hex"], q["at"]) == q["key"]
+        return False
+
+
+def core_feed():
+    """What the antenna hears, labeled (core-feed.py). Never the network's
+    aircraft: those are asked for by name, and this does not."""
+    if not CORE_FEED_URL:
+        return None
+    try:
+        with urllib.request.urlopen(CORE_FEED_URL, timeout=3) as r:
+            d = json.loads(r.read(WATCH_FEED_MAX))
+    except Exception:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+class WatchEngine:
+    """Runs the rules on the lists held, and sends what they raise.
+
+    In a thread of its own, started only once the switch is on: a slow relay
+    or a slow feed here must not hold up an emergency, which waits for nothing
+    but the loop above. It sends nothing while one of those is due to go."""
+
+    def __init__(self, detector, sender, call=None, feed=None, clock=None, unit_key=None):
+        self.detector, self.sender = detector, sender
+        self.lists = WatchLists(call=call, unit_key=unit_key)
+        self.call = self.lists.call
+        self.feed = feed or core_feed
+        self.clock = clock or time.time
+        self.table = {"groups": [], "private": NOTABLE_GROUPS["private"]}
+        self.on = False                 # whether events are on and a phone is paired: the loop's word
+        self.locked = False             # whether this process is kept out of swap
+        self.thread = None
+        self.tidied = None
+        self.said = {}
+        self.reset()
+
+    def reset(self):
+        """As if just started: nothing held in memory, nothing known."""
+        self.phones = frozenset()
+        self.loaded = False
+        self.lists.forget()
+        self.lists.marks = WatchMarks()
+        self.lists.next_poll = 0.0
+        self.lists.refused = 0
+        self.heard_at = self.live_since = None
+        self.telling = False            # whether the radar can tell, by the feed's last answer, who is hidden
+        self.pause, self.pauses = 0.0, 0
+        self.retry = {}                 # phone -> (not before, failures so far)
+        self.stale = {}                 # phone -> the rev the relay says is no longer its list's
+        self.turn = None                # the phone served last
+
+    # ---- the thread
+
+    def keep(self, on):
+        """From the service's loop, every time around."""
+        self.on = on
+        if self.thread is not None and self.thread.is_alive():
+            return
+        if on and watch_phones():
+            self.thread = threading.Thread(target=self.run, name="watches", daemon=True)
+            self.thread.start()
+        else:
+            self.clear(self.clock())
+
+    def run(self):
+        while True:
+            try:
+                self.tick()
+            except Exception:
+                pass                    # every part below looks after itself; never a traceback with a flight in it
+            time.sleep(POLL_S)
+
+    def clear(self, now):
+        """Off: nothing is held, and the marks still go when their week is up."""
+        if self.phones or self.lists.held or self.lists.stored != "":
+            self.reset()
+            self.lists.save()
+        if self.tidied is None or not 0 <= now - self.tidied < 3600:
+            self.tidied = now
+            self.lists.marks = WatchMarks()
+            self.lists.marks.tidy(now)
+
+    def say(self, about, line):
+        """One line when what it says changes, never one a tick."""
+        if self.said.get(about) != line:
+            self.said[about] = line
+            if line:
+                print(f"events: watch alerts: {line}", flush=True)
+
+    def tick(self):
+        phones = watch_phones() if self.on else frozenset()
+        now = self.clock()
+        if not phones:
+            self.clear(now)
+            return self.say("held", None)
+        modules = _watch_modules()
+        if modules is None:
+            return self.say("held", "the watch rules are not on this radar yet; nothing is asked for")
+        rules, box = modules
+        lists = self.lists
+        self.locked = self.locked or stay_in_memory()
+        if not self.locked:
+            lists.forget()
+            lists.save()
+            return self.say("held", "this radar cannot keep a list off its card, so none is accepted; run the installer again")
+        if phones != self.phones:
+            self.phones = phones
+            lists.next_poll = 0.0
+            for phone in [p for p in lists.held if p not in phones]:
+                lists.forget(phone)
+        if not lists.marks.ready():
+            lists.forget()
+            lists.save()
+            return self.say("held", "this radar cannot read its own record of past lists; none is accepted")
+        if not self.loaded:
+            self.loaded = True
+            lists.load(phones, now)
+        if self.tidied is None or not 0 <= now - self.tidied < 3600:
+            self.tidied = now
+            lists.marks.tidy(now)
+        for part in (lambda: lists.poll(phones, now, rules, box), lambda: self.look(rules),
+                     self.answer_tests, lambda: self.send(box)):
+            # A list is never used past its own end, however long the relay has been away.
+            for phone in [p for p, got in lists.held.items() if self.clock() >= got["until"]]:
+                lists.forget(phone)
+            try:
+                part()
+            except Exception:
+                self.say("fault", "a step failed; the rest go on")
+        try:
+            lists.save()
+        except OSError:
+            pass
+        if not lists.recorded:
+            return self.say("held", "this radar has nowhere to write its record of past lists, so none is accepted; "
+                                    "run the installer again")
+        n, w = len(lists.held), sum(len(p["watches"]) for p in lists.held.values())
+        self.say("held", f"{w} watched for {n} phone(s)" + (f", {lists.refused} list(s) refused" if lists.refused else "")
+                 if n or lists.refused else None)
+
+    # ---- running the rules
+
+    def look(self, rules):
+        """One look at what the antenna hears, when there is something new to see."""
+        self.telling = False
+        watched = any(p["watches"] for p in self.lists.held.values())
+        waiting = {q["hex"] for p in self.lists.held.values() for q in p["queue"] if q.get("hex")}
+        if not watched:
+            self.heard_at = self.live_since = None
+        if not watched and not waiting:
+            return
+        doc = self.feed()
+        # With "none" the radar cannot tell who is hidden, and nothing runs or is sent at all.
+        self.telling = bool(doc) and doc.get("flags") in ("installed", "weekly", "both") and isinstance(doc.get("aircraft"), list)
+        if self.telling and waiting:
+            # An alert can outlive its watch, so this goes by the aircraft.
+            hidden = {r["hex"].lower() for r in doc["aircraft"] if isinstance(r, dict) and isinstance(r.get("hex"), str)
+                      and r["hex"].lower() in waiting and rules.refusal(None, r, self.table)}
+            for p in self.lists.held.values():
+                p["queue"] = [q for q in p["queue"] if q.get("hex") not in hidden]
+        if not watched:
+            return
+        now = self.clock()
+        heard = doc.get("heardAt") if doc else None
+        if isinstance(heard, bool) or not isinstance(heard, (int, float)) or heard == self.heard_at:
+            return
+        if self.heard_at is None or self.live_since is None or not 0 < heard - self.heard_at <= WATCH_GAP_S:
+            self.live_since = heard
+        self.heard_at = heard
+        if not abs(now - heard) <= WATCH_GAP_S:
+            self.live_since = None      # an old list, or a clock being set
+            return
+        if not self.telling:
+            return
+        live = heard - self.live_since >= WATCH_LIVE_S
+        by_address, by_callsign, hearing = {}, {}, set()
+        for r in doc["aircraft"]:
+            if isinstance(r, dict) and isinstance(r.get("hex"), str) and r.get("source") == "antenna":
+                by_address.setdefault(r["hex"].lower(), []).append(r)
+                if type(r.get("seen")) in (int, float) and 0 <= r["seen"] <= WATCH_GAP_S:
+                    hearing.add(r["hex"].lower())
+                if isinstance(r.get("flight"), str):
+                    by_callsign.setdefault(rules.normal_callsign(r["flight"]), set()).add(r["hex"].lower())
+        failed = 0
+        for phone, p in self.lists.held.items():
+            point = self.detector.points.get(phone)
+            places = {"radar": list(self.detector.home) if self.detector.home else None,
+                      "me": [point[0], point[1]] if point else None}
+            kept = []
+            for w in p["watches"]:
+                try:
+                    w = self.look_for(p, w, self.records(w, by_address, by_callsign, rules), places,
+                                      hearing if live else set(), int(heard), now, rules)
+                except Exception:
+                    failed += 1         # this one waits for the phone's next list; the others go on
+                    w = None
+                if w is not None:
+                    kept.append(w)
+            p["watches"] = kept
+            ids = {w["id"] for w in kept}
+            p["here"] = {i: t for i, t in p["here"].items() if i in ids}
+        if failed:
+            print(f"events: watch alerts: {failed} watch(es) dropped after an error", flush=True)
+
+    @staticmethod
+    def records(w, by_address, by_callsign, rules):
+        """The records that can matter to one watch: its aircraft, those the
+        person turned down, and whoever flies its callsign, each with every
+        record of that address. The rules say the same of these as of all."""
+        target, m = w["target"], w.get("matched") or {}
+        if target["kind"] == "aircraft":
+            want = {target["hex"]}
+        else:
+            want = {m.get("hex")} | set(m.get("rejected") or [])
+            callsign = rules.normal_callsign(target.get("callsign"))
+            if callsign:
+                want |= by_callsign.get(callsign, set())
+        return [r for a in sorted(want - {None}) for r in by_address.get(a, [])]
+
+    def look_for(self, p, w, records, places, hearing, at, now, rules):
+        """One watch, one look: the watch as it is now, or None when it is done
+        with. `hearing`: the addresses heard in the last minute by a receiver
+        that has been writing its list for five."""
+        m = w.get("matched") or {}
+        was, flight = m.get("hex"), w["target"]["kind"] == "flight"
+        seen = [rules.aircraft_from(r, at, self.table) for r in records]
+        last = (m.get("last") or {}).get("at")
+        fresh = [a for a in seen if a["pos"] and (not was or a["hex"] == was and (last is None or a["at"] > last))]
+        here = p["here"].get(w["id"])
+        if flight and was and not fresh and not any(a["hex"] == was and a["refused"] for a in seen) \
+                and not (hearing - {was} and None not in (here, last) and last - here <= WATCH_SAME_S):
+            # Silence says something only of an aircraft this radar was itself
+            # hearing, and only while it hears another: a receiver whose antenna
+            # is off goes on writing its list. The last position may have come
+            # back from the phone, by its clock and a little later; one much
+            # later is not this radar's to say anything of.
+            return None if self.lists.ended(w, now, rules) else w
+        out = rules.step(w, records, places, self.table, at)
+        w = out["watch"]
+        m = w.get("matched") or {}
+        if out["remove"] or was and m.get("hex") != was:
+            # Hidden or private, or not the flight after all: nothing waiting goes out for it.
+            p["queue"] = [q for q in p["queue"] if q.get("id") != w["id"]]
+            p["here"].pop(w["id"], None)
+        if out["remove"]:
+            return None
+        if flight and m.get("hex") and fresh and m.get("last"):
+            p["here"][w["id"]] = m["last"]["at"]
+        # A landing worked out because the aircraft turned up on a later flight
+        # is recorded, but it is not something the antenna heard: never sent.
+        tell = [e for e in out["raised"] if not (e["moment"] == "landed" and e.get("certain") is False and e.get("timeEstimated"))
+                and now <= e["at"] + WATCH_TOO_OLD_S.get(e["moment"], WATCH_TOO_OLD_ELSE_S)]
+        if tell:
+            self.queue(p, w, tell[-1], seen, places, rules)      # of several at once, the latest says it all
+        return None if self.lists.ended(w, now, rules) else w
+
+    def queue(self, p, w, e, seen, places, rules):
+        target, m, moment = w["target"], w.get("matched") or {}, e["moment"]
+        flight = target["kind"] == "flight"
+        address = m["hex"] if flight else target["hex"]
+        alert = {"id": w["id"], "kind": target["kind"], "moment": moment, "at": e["at"], "hex": address}
+        names = (target.get("number"), target.get("callsign"), m.get("callsign")) if flight else (target.get("reg"),)
+        alert["name"] = next((n for n in names if n and n.isascii() and n.isprintable()), address.upper())
+        if flight:
+            alert.update({k: m[k] for k in ("origin", "destination", "reg", "callsign") if m.get(k)})
+            alert.update({k: e[k] for k in ("certain", "timeEstimated", "etaS") if k in e})
+            if places["radar"] and m.get("destinationPos"):
+                alert["home"] = rules.distance_nm(places["radar"], m["destinationPos"]) <= WATCH_HOME_NM
+        else:
+            alert["place"] = w["place"]["kind"]
+            if target.get("reg"):
+                alert["reg"] = target["reg"]
+            where = next((a["pos"] for a in seen if a["pos"] and a["at"] == e["at"]), None)
+            if alert["place"] == "radar" and where:
+                alert["nm"] = round(rules.distance_nm(places["radar"], where), 1)
+        key = rules.moment_key(w["secret"], moment, address, e["at"])
+        self.add(p, {"id": w["id"], "hex": address, "moment": moment, "key": key, "at": e["at"],
+                     "until": e["at"] + WATCH_TOO_OLD_S.get(moment, WATCH_TOO_OLD_ELSE_S), "tries": 0, "alert": alert})
+
+    @staticmethod
+    def add(p, q):
+        if all(x["key"] != q["key"] for x in p["queue"]):
+            p["queue"] = (p["queue"] + [q])[-WATCH_QUEUE_MAX:]
+
+    def answer_tests(self):
+        """A test the phone asks for in its list, answered once."""
+        now = int(self.clock())
+        for p in self.lists.held.values():
+            p["answered"] = {k: t for k, t in p["answered"].items() if now - t <= 2 * WATCH_TEST_S}
+            test = p.get("test")
+            if test and test["key"] not in p["answered"] and now - test["at"] <= WATCH_TEST_S:
+                p["answered"][test["key"]] = test["at"]
+                self.add(p, {"moment": "test", "key": test["key"], "at": now, "until": test["at"] + WATCH_TEST_S,
+                             "tries": 0, "alert": {"moment": "test", "at": now}})
+
+    # ---- sending
+
+    def busy(self):
+        """Whether an ordinary alert is waiting to go this moment: it goes first."""
+        return bool(self.sender.queue) and self.clock() >= self.sender.next_try
+
+    def send(self, box):
+        """At most one alert, from the next phone whose turn it is."""
+        lists, now = self.lists, self.clock()
+        ready = {}                      # phone -> what may go now: a test names no aircraft, all else waits to be told who is hidden
+        for phone, p in lists.held.items():
+            p["queue"] = [q for q in p["queue"] if now <= q["until"]]
+            ready[phone] = [q for q in p["queue"] if self.telling or q["moment"] == "test"]
+        for d in (self.retry, self.stale):
+            for phone in [x for x in d if x not in lists.held]:
+                del d[phone]
+        if _waiting(self.pause, now) or self.busy() or not any(ready.values()):
+            return
+        unit = lists.unit_key()
+        if unit is None:
+            return
+        order = sorted(lists.held)
+        if self.turn is not None:
+            order = [p for p in order if p > self.turn] + [p for p in order if p <= self.turn]
+        for phone in order:
+            p = lists.held[phone]
+            if not ready[phone] or _waiting(self.retry.get(phone, (0, 0))[0], now) or self.stale.get(phone) == p["rev"]:
+                continue
+            self.turn = phone
+            blob = None
+            while ready[phone] and blob is None:
+                q = ready[phone].pop(0)
+                try:
+                    blob = box.seal_alert(hb.unit_id(unit), p["alert"], q["key"], dict(q["alert"], sent=int(now)))
+                except Exception:       # a ValueError for what the phone would refuse; nothing else may block those behind it
+                    p["queue"].remove(q)
+                    print("events: watch alerts: 1 alert could not be sealed", flush=True)
+            if blob is not None:
+                status, reply = self.call("POST", "/v1/unit/watch-alert",
+                                          {"phone": phone, "rev": p["rev"], "key": q["key"], "blob": blob})
+                self.answered(phone, p, q, status, reply if isinstance(reply, dict) else {})
+                return
+
+    def answered(self, phone, p, q, status, reply):
+        lists, now = self.lists, self.clock()
+        if status is None or status == 200 and not isinstance(reply.get("sent"), bool):
+            # The relay is not answering, or something else is in its place: that is so for every phone.
+            self.pause = now + WATCH_RETRY_S[min(self.pauses, len(WATCH_RETRY_S) - 1)]
+            self.pauses += 1
+            return
+        self.pause, self.pauses = 0.0, 0
+        if status == 404:
+            lists.forget()
+            lists.next_poll = now + WATCH_OFF_POLL_S
+        elif status == 403:
+            lists.forget(phone)
+        elif status in (200, 400, 413):
+            p["queue"].remove(q)
+            self.retry.pop(phone, None)
+            if status == 200:
+                print("events: watch alerts: sent 1" if reply["sent"] else "events: watch alerts: 1 kept or had by the relay", flush=True)
+            else:
+                print("events: watch alerts: the relay refused 1", flush=True)
+        elif status == 409 and reply.get("reason") == "list_changed":
+            q["tries"] += 1
+            if q["tries"] >= WATCH_TRIES:
+                p["queue"].remove(q)
+            self.stale[phone] = p["rev"]        # nothing more for this phone until its newer list is here
+            lists.next_poll = 0.0
+        else:
+            n = self.retry.get(phone, (0, 0))[1]
+            self.retry[phone] = (now + WATCH_RETRY_S[min(n, len(WATCH_RETRY_S) - 1)], n + 1)
+
+
 def write_status(detector, sender, on):
     try:
         os.makedirs(RUN_DIR, exist_ok=True)
@@ -859,10 +1891,11 @@ class Service:
     phone pairs again.
     """
 
-    def __init__(self, detector=None, sender=None, locations=None):
+    def __init__(self, detector=None, sender=None, locations=None, watches=None):
         self.detector = detector or Detector()
         self.sender = sender or Sender()
         self.locations = locations or PhoneLocations()
+        self.watches = watches or WatchEngine(self.detector, self.sender)
         self.last_mtime = None
         self.paused_at = False      # config mtime when paused; False = not paused
         self.home_at = None         # when receiver.json was last read
@@ -922,6 +1955,10 @@ class Service:
                 active = False
         else:
             self.sender.queue.clear()
+        try:
+            self.watches.keep(active)       # never waits: the work is in its own thread
+        except Exception:
+            pass    # watch alerts are extra too
         write_status(self.detector, self.sender, active)
         return POLL_S if active else IDLE_POLL_S
 
@@ -971,7 +2008,9 @@ def main(argv):
         sender.add([{"kind": "approach_end", "ts": int(time.time()), "hex": "abcdef"}])
         print(sender.flush() or "end not sent")
         return 0
-    print("usage: events.py run|status|enable|disable|test|test-approach", file=sys.stderr)
+    if cmd == "watch-alerts":
+        return watch_alerts_command(argv[2:])
+    print("usage: events.py run|status|enable|disable|test|test-approach|watch-alerts", file=sys.stderr)
     return 2
 
 

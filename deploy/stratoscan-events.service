@@ -10,8 +10,10 @@ RestartSec=10
 # Its own user since 2026-10-08 (security review item 1): it reads the unit
 # key through the stratoscan-relay group (/var/lib/stratoscan-relay is
 # root:stratoscan-relay 0750, the key 0640; the installer and heartbeat.py
-# keep it so) and can write only its own runtime directory. It holds no
-# capabilities and only ever makes outbound HTTPS requests.
+# keep it so) and can write only its own runtime directory and, since watch
+# alerts (#157), its own state directory: one small file saying when each
+# accepted phone's last watch list was made (events.py WATCH_SEEN). It holds
+# no capabilities and only ever makes outbound HTTPS requests.
 User=stratoscan-events
 Group=stratoscan-events
 SupplementaryGroups=stratoscan-relay
@@ -36,7 +38,15 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RuntimeDirectory=stratoscan-events
 # Keeps what was already reported across a restart (events.py FIRED).
 RuntimeDirectoryPreserve=restart
+StateDirectory=stratoscan-events
+StateDirectoryMode=0700
 MemoryMax=150M
+# A person's watch list (#157) is promised to be in memory only, and swap can be
+# a file on the card. The service locks itself in memory before it takes a list
+# (events.py stay_in_memory), which needs the first of these. The second says the
+# same to systemd, where the system keeps count of memory.
+LimitMEMLOCK=infinity
+MemorySwapMax=0
 Nice=5
 
 [Install]

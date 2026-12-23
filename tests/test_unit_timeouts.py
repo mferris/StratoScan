@@ -403,7 +403,7 @@ srv.shutdown()
 
 # ---- alerts and photos ------------------------------------------------------------
 ev = (D / "events.py").read_text()
-tick = ev.split("    def tick(self):")[1].split("\ndef ")[0]
+tick = ev.split("\nclass Service")[1].split("    def tick(self):")[1].split("\ndef ")[0]
 check(tick.index("self.sender.flush()") < tick.index("self.locations.tick("),
       "events.py sends alerts before it asks the relay for phones' locations, never behind it")
 

@@ -36,6 +36,9 @@ MUST_BLOCK = [
     "/wake/alive",
     # Local text-to-speech: CPU-heavy, and only the house needs it.
     "/tts", "/tts?text=hello", "/%74ts", "/TTS", "/x/../tts",
+    # The flights the household watches (#160). Refused before anything is served there.
+    "/api/watch-list", "/api/watch-", "/api/watch-list?x=1", "/API/Watch-List", "/api/watch%2dlist", "/api/%77atch-list",
+    "/api//watch-list", "/x/../api/watch-list", "/api/watch-list/%252e%252e/x",
     # These used to be asserted as MUST_ALLOW, on the reasoning that a path
     # merely starting with the same letters is a different path. That is true
     # of the gateway in isolation and false of the system: lighttpd routes on
@@ -65,6 +68,7 @@ MUST_ALLOW = [
     "/sightings", "/approaches", "/network", "/network/stats",
     "/sightings/stats", "/sightings/unclassified",
     "/tar1090/data/receiver.json", "/my/wake/board",
+    "/api/aircraft", "/api/trails", "/api/runways", "/api/flags",
 ]
 
 # Paths that may be READ publicly but must never be WRITTEN publicly. The
@@ -95,7 +99,7 @@ def main():
             failures.append(f"wrongly blocked (app breakage): {p!r}")
 
     # the deny list itself must not be silently emptied by a future edit
-    for required in ("/wake", "/setup", "/tts"):
+    for required in ("/wake", "/setup", "/tts", "/api/watch-"):
         if required not in fg.LOCAL_ONLY_PATHS:
             failures.append(f"{required} missing from LOCAL_ONLY_PATHS")
 

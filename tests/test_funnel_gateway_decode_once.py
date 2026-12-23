@@ -91,10 +91,10 @@ for d in (www / "data", readsb, html):
 for name, body in MARKERS.items():
     (readsb / name).write_text(body)
 ALIASES = [("/tar1090/data/", readsb), ("/tar1090/", html)]       # longest first, as 88-tar1090.conf
-PROXIED = [(r"^/photo/", "photo"), (r"^/approaches", "approaches"), (r"^/sightings", "sightings"),
+PROXIED = [(r"^/api/watch-", "watches"), (r"^/photo/", "photo"), (r"^/approaches", "approaches"), (r"^/sightings", "sightings"),
            (r"^/api/", "core"), (r"^/network", "network"), (r"^/wake", "wake"), (r"^/tts", "tts"),
            (r"^/setup", "setup")]
-HOUSE_ONLY = {"photo", "wake", "tts", "setup"}
+HOUSE_ONLY = {"photo", "wake", "tts", "setup", "watches"}
 PRIVATE_FILES = {readsb / "stats.json", readsb / "outline.json",
                  www / "data" / "notable-people.json", www / "data" / "power.json"}
 
@@ -283,7 +283,7 @@ FILES = {
 }
 BACKENDS = {                             # (prefix, what follows the climb, query)
     "setup": ("/setup", "x", ""), "wake": ("/wake", "alive", ""), "tts": ("/tts", "x", "?text=hello"),
-    "photo": ("/photo", "x", "?/photo/abcdef"),
+    "photo": ("/photo", "x", "?/photo/abcdef"), "watches": ("/api/watch-list", "x", ""),
 }
 
 
@@ -437,10 +437,10 @@ check(all(s == 200 for s in marked.values()), "C: marked public, the three files
 for p in ("/setup", "/wake/alive", "/tts?text=hi", "/photo/abcdef", "/data/notable-people.json", "/data/power.json",
           "/tar1090/data/stats.json", "/tar1090/data/outline.json", "/tar1090/data/aircraft.binCraft.zst",
           "/tar1090/chunks/chunks.json", "/tar1090/globe_history/x", "/tar1090/data/receiver.json/",
-          "/Setup", "/PHOTO/abcdef"):
+          "/Setup", "/PHOTO/abcdef", "/api/watch-list", "/API/watch-list"):
     check(lt.answer(p, {"X-FR-Public": "1"})[0] in (403, 404), "C: marked public, %s is refused" % p)
 lan = {p: lt.answer(p, {})[0] for p in ("/setup", "/wake/alive", "/tts?text=hi", "/photo/abcdef",
-                                       "/data/notable-people.json", "/tar1090/data/stats.json", "/")}
+                                       "/data/notable-people.json", "/tar1090/data/stats.json", "/api/watch-list", "/")}
 check(all(s == 200 for s in lan.values()), "C: unmarked (the radar and the LAN), all of it as before: %s" % lan)
 check(lt.answer("/index.html/x", {})[0] == 404 and lt.answer("/tar1090/data/receiver.json/x", {})[0] == 404,
       "C: with path-info off, a file is served only under its own name, on the LAN too")

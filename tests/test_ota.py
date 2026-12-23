@@ -397,6 +397,9 @@ def main():
     ok(ota.services_to_restart([ota.dest_for("deploy/net-watchdog.py")])
        == [("system", "stratoscan-netwatchdog.service")],
        "the watchdog is long-running since 2026-10-08, so its update restarts it")
+    ok(ota.services_to_restart([ota.dest_for("deploy/watchrules.py"), ota.dest_for("deploy/watchbox.py")])
+       == [("system", "stratoscan-events.service")],
+       "the watch rules and their seals restart the events service, once")
     ok(ota.services_to_restart(["/etc/evil/funnel-gateway.py"]) == [],
        "only files in OPT_ROOT map to services")
     for name in ("sighting-store.py", "approach-store.py", "network-compare.py",

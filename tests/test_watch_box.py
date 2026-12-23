@@ -216,12 +216,13 @@ check(imports == {"base64", "json", "os", "re", "cryptography"} and re.findall(r
 check(not re.search(r"\bprint\(|\blogging\b|\bopen\(|sys\.|time\.", code), "it prints, logs and opens nothing, and reads no clock")
 ota, inst = (D / "ota.py").read_text(), (D / "install-setup-server.sh").read_text()
 allowed = ota[ota.index("DEPLOY_ALLOWED = {"):ota.index("# Deliberately NOT installable")]
-check('"watchbox.py"' in allowed and "watchbox.py" not in ota[ota.index("SERVICE_FOR = {"):], "an update may deliver it, and restarts nothing for it")
+check('"watchbox.py"' in allowed and re.search(r'"watchbox\.py":\s+\("system", "stratoscan-events\.service"\)', ota[ota.index("SERVICE_FOR = {"):]) is not None,
+      "an update may deliver it, and restarts the events service, which runs it")
 loop = inst[inst.index("for f in setupd.py"):]
 check("watchbox.py" in loop[:loop.index("; do")].split() and inst.count("watchbox.py") == 1, "the installer copies it to a new unit")
 users = [f.name for f in sorted(D.iterdir()) if f.suffix in (".py", ".sh", ".service", ".timer", ".html")
-         and f.name not in ("watchbox.py", "ota.py", "install-setup-server.sh") and "watchbox" in f.read_text(errors="replace")]
-check(not users, "nothing on a radar uses it yet: %s" % users)
+         and f.name not in ("watchbox.py", "ota.py", "install-setup-server.sh", "events.py", "watchrules.py") and "watchbox" in f.read_text(errors="replace")]
+check(not users, "nothing on a radar uses it but the events service: %s" % users)
 
 print("%d checks passed, %d failed" % (passed, fails))
 raise SystemExit(1 if fails else 0)

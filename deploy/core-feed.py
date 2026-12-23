@@ -1075,6 +1075,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         public = self.headers.get(PUBLIC_MARKER) is not None
+        # The flights the household watches (#160) are never for the public.
+        # Nothing is served here yet; the gateway and lighttpd refuse it too.
+        if public and url.path.casefold().startswith("/api/watch-"):
+            return self._send(404, {"error": "not found"})
         if url.path == "/api/trails":
             return self._send(200, FEED.trails.payload(_now(), None if public else FEED.network_trails))
         if url.path == "/api/runways":
