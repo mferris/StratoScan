@@ -823,7 +823,7 @@ else:
         return m.group(0).strip() if m else ""
     check("static let fixWaitS: TimeInterval = 10\n" in raw_vm, "a fix is waited for 10 s")
     parts = [line(s) for s in ("@Published private(set) var startPlace", "static let startRangeNm", "private var placeWaitAsleep",
-                               "private var placeNeededSince", "private var fixWaitTask", "private var keptBefore", "private var lastNear", "private(set) var personMoved", "private var wentTo: Place?")]
+                               "private var placeNeededSince", "private var fixWaitTask", "private var keptBefore", "private var lastNear", "private(set) var personMoved", "private var wentTo: Place?", "var ridingSanta = false")]
     parts.append("static let fixWaitS: TimeInterval = 0.3")       # ten seconds, hurried
     parts += [decl(s) for s in (
         "@Published var rangeNm: Double = 20", "@Published var followHex: String? {", "@Published private(set) var followCentred = false {",
