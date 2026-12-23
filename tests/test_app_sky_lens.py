@@ -107,7 +107,7 @@ check(content.count(".clearOfScreenCorners()") == 3
       "the radar's top bar, the wall mode's way out and the logo's column all keep off the corners")
 check("4 * 44 + 3 * Self.barSpacing" in content and "HStack(spacing: ContentView.barSpacing)" in content,
       "the logo is fitted to the room the buttons and the gaps between them leave")
-check("if sel == nil && (viewModel.detailsInPanel || showSky) { return }" in content
+check("if shown || viewModel.detailsInPanel || showSky { return }" in content
       and "viewModel.detailsInPanel = isPad" in content,
       "unfolding with details open moves them to the side panel instead of closing them")
 check("inPanel: true" in content and "inPanel: false" in content
@@ -116,7 +116,7 @@ check("inPanel: true" in content and "inPanel: false" in content
       "a Compass open over the details reopens over them after a fold")
 check("onRadar: inPanel != nil" in details and "viewModel.compass?.onRadar == false" in sky,
       "a Compass opened in Sky view is Sky view's alone: the side panel under it doesn't open one too")
-check("isPad || showSky ? nil" in content, "the details sheet waits while Sky view covers the radar")
+check("var detailsInSheet: Bool { !isPad && !showSky && viewModel.selectedHex != nil }" in content and "get: { detailsInSheet }" in content, "the details sheet waits while Sky view covers the radar")
 check(".environment(\\.colorScheme, .dark)" in details.split("CompassView(")[1][:300],
       "the Compass reads light on dark over the side panel too")
 check(".navigationViewStyle(.stack)" in settings, "Settings stays one column on a wide screen")

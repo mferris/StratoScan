@@ -119,7 +119,7 @@ check("if panCentre == nil && !followCentred { centreOnMe = true }" in body(vm, 
 check("followCentred" in body(vm, "var isZoomed: Bool") and "followHex" not in body(vm, "var isZoomed: Bool"),
       "RESET VIEW shows while the view is off the radar, not for a follow alone")
 check("!followCentred" in body(vm, "var onPhone: Bool"), "and the location arrow reads the same")
-centre = body(vm, "var viewCentre: Coordinate {")
+centre = body(vm, "var keptCentre: Coordinate {")
 check("if followCentred, let h = followHex {" in centre, "the middle is the aircraft only while the view is kept on it")
 # with the start place open (#211) that is somewhere to be, and wins
 check("if panCentre == nil, radarPlace == nil, me == nil, startPlace == nil, followHex != nil, let e = followEstimate() { return e }" in centre
@@ -133,8 +133,8 @@ check(content.count("viewModel.stopFollowing()") == 1 and detail.count("viewMode
       "the chip's cross and Stop following in the details end it")
 check("viewModel.followHex = nil" not in content and "viewModel.followHex = nil" not in detail
       and "viewModel.followHex = " not in content, "nothing else on the screen does")
-sheet = content.split(".sheet(item: Binding(")[1].split("})) { sel in")[0]
-check("viewModel.selectedHex = sel?.id" in sheet and "follow" not in sheet.lower(),
+sheet = content.split("get: { detailsInSheet },")[1].split("})) {")[0]
+check("viewModel.selectedHex = nil" in sheet and "follow" not in sheet.lower(),
       "closing the details changes only what is selected")
 
 # ---- still kept track of with the view off it ------------------------------------------------
@@ -260,6 +260,20 @@ for theme, hexes in re.findall(r'static let (\w+) = Palette\((.*?)\n\n', palette
     used = {h.lower() for h in re.findall(r'#([0-9a-fA-F]{6})', hexes)}
     check(not (used & {c.lower() for c in colors}), "the follow color is none of %s's own colors" % theme)
 
+# ---- the others hidden while following (#232) --------------------------------------------------
+only = body(vm, "var onlyShown: Set<String>? {")
+check("guard othersHidden else { return nil }" in only and "[followHex, selectedHex]" in only
+      and "WatchMapShape.live(watchMarks)" in only, "left on the map: the followed one, a tapped one and your own flights")
+check("var othersHidden: Bool { followOnly && followHex != nil }" in vm, "with nothing followed nothing is hidden")
+check('didSet { UserDefaults.standard.set(followOnly, forKey: "stratoscan.followOnly") }' in vm
+      and 'UserDefaults.standard.bool(forKey: "stratoscan.followOnly")' in vm, "the choice is kept, off until asked for")
+check("if onScreen.contains(at), only?.contains(p.hex) ?? true { inView.append(p) } else { p.clearLabel() }" in radar,
+      "the others are not drawn, and have no tag")
+check("allPlanes.filter { only?.contains($0.hex) ?? true }.filter { $0.labelX != nil" in vm, "nor picked by a tap")
+chip232 = body(content, "private var followChip: some View {")
+check("viewModel.followOnly.toggle()" in chip232 and '"Show other aircraft" : "Hide other aircraft"' in chip232
+      and 'if viewModel.othersHidden { return "OTHERS HIDDEN" }' in content, "the chip's button, and the count line says so")
+
 # ---- never an aircraft that asked not to be tracked (#152) ----------------------------------
 fo = body(vm, "    func follow(_ hex: String)")
 check("guard !isHidden(hex) else { return }" in fo and fo.index("guard !isHidden(hex)") < fo.index("followHex = hex"),
@@ -271,6 +285,10 @@ acts = body(detail, "private func actions(")
 check("if !viewModel.isHidden(hex) || viewModel.followHex == hex," in acts
       and acts.index("!viewModel.isHidden(hex)") < acts.index('"Stop following" : "Follow"'),
       "the details offer no Follow for a hidden aircraft; one already followed can be let go")
+words = (IOS / "StratoScan/Views/WatchesView.swift").read_text()
+check("if viewModel.isHidden(hex), viewModel.followHex != hex {\n                        Text(WatchWords.cantBeFollowed)" in detail
+      and '"Can\'t follow: the owner opted out of tracking."' in words,
+      "and say why, only when the button is missing (#230)")
 grid_fn, foot = body(detail, "private func grid(_ p: PlaneState)"), body(detail, "private func footer(_ p: PlaneState?)")
 check("if let r = p.rare, !viewModel.isHidden(p.hex) {" in grid_fn and grid_fn.count("p.rare") == 1
       and grid_fn.index("!viewModel.isHidden(p.hex)") < grid_fn.index("NotablePeople.shared.name")
@@ -306,11 +324,11 @@ else:
     parts = [decl(s) for s in (
         "@Published var rangeNm: Double = 20", "@Published var followHex: String? {",
         "@Published private(set) var followCentred = false {", "@Published var centreOnMe = false {",
-        "@Published var panCentre: Coordinate? {", "var isZoomed: Bool {", "var restsOnPhone: Bool {",
+        "@Published var panCentre: Coordinate? {", "@Published private(set) var detailsShift", "private func dropDetailsShift() {", "var isZoomed: Bool {", "var restsOnPhone: Bool {",
         "var centreIsLocked: Bool {", "func setRange(_ nm: Double) {", "func resetView() {", "    func follow(_ hex: String) {",
         "func recentreOnFollow() {", "func stopFollowing() {", "private func endFollow() {", "private func holdViewOffFollow() {",
         "func tapLocationArrow() {", "var onPhone: Bool {",
-        "func zoom(to nm: Double, anchor: CGPoint", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {",
+        "func zoom(to nm: Double, anchor: CGPoint", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {", "var keptCentre: Coordinate {",
         "var hasViewCentre: Bool {", "private func followChanged(from old: String?) {",
         "func isHidden(_ hex: String) -> Bool {", "private func followSeen(_ p: PlaneState) {")]
     work = pathlib.Path(tempfile.mkdtemp())

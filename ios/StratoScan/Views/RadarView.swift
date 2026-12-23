@@ -14,6 +14,7 @@ import SwiftUI
 /// a view over another city is right there too.
 struct RadarView: View {
     @ObservedObject var viewModel: RadarViewModel
+    @ObservedObject var santa: SantaRide
     /// Text and symbols, scaled up on an iPad's bigger screen (#39); 1 on a phone.
     var uiScale: CGFloat = 1
     /// The screen's own controls and words, in this view's coordinates:
@@ -99,6 +100,7 @@ struct RadarView: View {
                     viewModel.recentreOnFollow()
                     return
                 }
+                if santa.rect?.contains(tap.location) == true, viewModel.plane(at: tap.location) == nil { santa.ride(viewModel); return }
                 viewModel.selectedHex = viewModel.plane(at: tap.location)?.hex
             }))
             .simultaneousGesture(MagnifyGesture()
@@ -125,6 +127,7 @@ struct RadarView: View {
                     guard gate.dragMayPan(pinching: pinchStart != nil,
                                           travel: hypot(value.translation.width, value.translation.height),
                                           at: Date()) else { dragStart = nil; return }
+                    santa.leave(viewModel)
                     viewModel.drag(&dragStart, to: value.translation, radius: Double(Self.radius(geo.size)))
                 }
                 .onEnded { _ in dragStart = nil; gate.touchEnded() })
@@ -132,7 +135,9 @@ struct RadarView: View {
     }
 
     /// A point on screen as a fraction of the view's radius from its middle.
+    /// Riding with Santa, its middle: a zoom goes round him.
     private func anchor(_ p: CGPoint, _ size: CGSize) -> CGPoint {
+        if santa.riding { return .zero }
         let r = Self.radius(size)
         return CGPoint(x: (p.x - size.width / 2) / r, y: (p.y - size.height / 2) / r)
     }
@@ -278,6 +283,7 @@ struct RadarView: View {
 
         // pass 1: motion, then where each is on the screen
         var inView: [PlaneState] = []
+        let only = viewModel.onlyShown      // the others hidden (#232): moved, not drawn
         for p in viewModel.allPlanes {
             p.bearing += Geo.bearingDelta(from: p.bearing, to: p.targetBearing) * alpha
             p.range += (p.targetRange - p.range) * alpha
@@ -310,7 +316,7 @@ struct RadarView: View {
             p.anchorX = at.x
             p.anchorY = at.y
             if watched.contains(p.hex), watchedPlanes[p.hex] == nil { watchedPlanes[p.hex] = p }
-            if onScreen.contains(at) { inView.append(p) } else { p.clearLabel() }
+            if onScreen.contains(at), only?.contains(p.hex) ?? true { inView.append(p) } else { p.clearLabel() }
         }
 
         // Thousands on the screen (a wide view tiled from the network): the
@@ -355,6 +361,9 @@ struct RadarView: View {
             if let tag = drawWatchMark(&context, s, canvasSize: canvasSize) { watchTags.append(tag) }
         }
 
+        if let f = santa.fix {
+            drawSanta(&context, f, now: now, still: reduceMotion, onScreen: onScreen) { point($0, cx: cx, cy: cy, k: k) }
+        }
         // This phone, when the owner has asked to be shown.
         if let m = viewModel.meOffset {
             let mx = cx + CGFloat(m.east) * k

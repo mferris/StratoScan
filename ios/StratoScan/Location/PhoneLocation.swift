@@ -48,6 +48,13 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
     /// fix ever came says nothing (none does in an airliner, #211 review).
     private var updating = false
 
+    /// The app has just opened and the first fix is awaited, for the header
+    /// (#236, 2026-12-23). Never for longer than `lookS`.
+    @Published private(set) var looking = false
+    private var lookTask: Task<Void, Never>?
+    private var isAway: ((Coordinate) -> Bool)?
+    static let lookS: TimeInterval = 30
+
     /// iOS has not asked yet: the first launch explains first (#119).
     var undecided: Bool { manager.authorizationStatus == .notDetermined }
 
@@ -75,7 +82,51 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
         manager.startUpdatingLocation()
     }
 
+    /// The app has opened with a radar: is the phone away from it (#236)?
+    /// iOS's last fix says so at once when it is recent, else the first to
+    /// come. Never asks iOS's question. Away, the location goes on as after
+    /// start(); at home it stops again, and nothing is kept. Running already
+    /// (since an earlier opening), it is asked afresh: what it has may be old.
+    func look(isAway away: @escaping (Coordinate) -> Bool) {
+        guard allowed, !looking, authorized else { return }
+        isAway = away
+        looking = true
+        if let l = manager.location, Self.recent(l) { looked(Self.place(l)); return }
+        // iOS says nothing to a second start on its own while the phone is still
+        if started { manager.stopUpdatingLocation() }
+        manager.startUpdatingLocation()
+        lookTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.lookS))
+            if !Task.isCancelled { self?.endLook() }
+        }
+    }
+
+    func endLook() {
+        guard looking else { return }
+        looking = false
+        isAway = nil
+        lookTask?.cancel()
+        if !started { manager.stopUpdatingLocation() }
+    }
+
+    private func looked(_ c: Coordinate) {
+        let away = isAway?(c) ?? false
+        if away, authorized { start(); coordinate = c }
+        endLook()
+    }
+
+    private var authorized: Bool { [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) }
+    /// Good enough to tell away from home: iOS's last one can be from before
+    /// a flight, or miles out.
+    nonisolated private static func recent(_ l: CLLocation) -> Bool {
+        l.timestamp.timeIntervalSinceNow > -300 && l.horizontalAccuracy >= 0 && l.horizontalAccuracy < 20_000
+    }
+    nonisolated private static func place(_ l: CLLocation) -> Coordinate {
+        Coordinate(lat: l.coordinate.latitude, lon: l.coordinate.longitude)
+    }
+
     func stop() {
+        endLook()
         started = false
         updating = false
         if lapsed { lapsed = false }
@@ -139,6 +190,7 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
                 if lapsed { lapsed = false; started = true }
                 if started { run() }
             case .denied, .restricted:
+                endLook()
                 // Turned off in iOS's Settings while the app was away: the
                 // last place it knew is not kept in use (#211, 2026-12-17).
                 if !denied { denied = true }
@@ -146,6 +198,7 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
                 if lapsed { lapsed = false }
                 if coordinate != nil { coordinate = nil }
             default:
+                endLook()
                 // "Allow Once" over, or "Ask Next Time" chosen in iOS's
                 // Settings: nothing is coming until the owner, or the next
                 // launch, asks again (#211). It went by a fix having come,
@@ -164,9 +217,14 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
 
     nonisolated func locationManager(_ m: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let l = locations.last else { return }
-        let c = Coordinate(lat: l.coordinate.latitude, lon: l.coordinate.longitude)
+        let c = Self.place(l), recent = Self.recent(l)
         // one still on its way when the switch went off is not used (#211)
-        Task { @MainActor in if allowed, started, !denied { coordinate = c } }
+        Task { @MainActor in
+            // iOS begins with the last one it had, however old: not where the
+            // phone is as the app opens (#236)
+            guard allowed, !denied, recent || !looking else { return }
+            if started { coordinate = c; endLook() } else if looking { looked(c) }
+        }
     }
 
     nonisolated func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {}

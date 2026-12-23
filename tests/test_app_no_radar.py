@@ -89,7 +89,7 @@ check("viewModel.networkOn && !viewModel.hasViewCentre && (!viewModel.hasRadar |
       and "viewModel.lookAround()" in first and "viewModel.setDemo(true)" in first,
       "with no radar and the phone not found yet: the way on without it, and the demo")
 check('.alert("StratoScan isn\'t using your location", isPresented: $showLocationOff)' in content
-      and "location.turnOn()" in content and "if location.off && !(viewModel.hasRadar && viewModel.centreOnMe) { showLocationOff = true; return }" in content
+      and "location.turnOn()" in content and "if location.off && !(viewModel.hasRadar && viewModel.centreOnMe) { overDetails { showLocationOff = true }; return }" in content
       and "openSettingsURLString" in code("StratoScan/Location/PhoneLocation.swift"),
       "location refused: the arrow says so, with the way to Settings")
 

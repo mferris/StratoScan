@@ -83,6 +83,7 @@
 		ADF6ACF09F206C0FB2DA91D2 /* RouteLookupClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B58ED1F8B15582C0D6DADA1D /* RouteLookupClient.swift */; };
 		AE3FE7C128BDE20BBE7D56E9 /* APIConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A098FF92E33AB26325CE095F /* APIConfig.swift */; };
 		B9C307DFC4622826073940F2 /* WatchRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17E5793CFC442FC24B51ACA5 /* WatchRules.swift */; };
+		5A17A000000000000000B001 /* Santa.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17A000000000000000F001 /* Santa.swift */; };
 		BA0E84403B7E7CB063561AE7 /* RadarInviteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D5B6569677D3EC62A2D5174 /* RadarInviteView.swift */; };
 		BB4508356F7CF032D1549B89 /* demo-traffic.json in Resources */ = {isa = PBXBuildFile; fileRef = ADFE70925019421DA58CD9F3 /* demo-traffic.json */; };
 		BC2C37BC0301F0E59E658902 /* Geo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6905BC6DA1BAE8FB5B82B7D3 /* Geo.swift */; };
@@ -101,6 +102,7 @@
 		E190B6C439D8CDE0C7DFB766 /* NetworkFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = A576CEA30DD8149E5883D1B4 /* NetworkFeed.swift */; };
 		E32113C4072A45050B7E1A9D /* APIConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A098FF92E33AB26325CE095F /* APIConfig.swift */; };
 		E3600B4F13ADA1AD98189347 /* SkyLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03212BC50072F0E053BBA18D /* SkyLens.swift */; };
+		5A17A000000000000000B002 /* SantaRide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A17A000000000000000F002 /* SantaRide.swift */; };
 		E4F424AAEDD0569C0495189A /* demo-traffic.json in Resources */ = {isa = PBXBuildFile; fileRef = ADFE70925019421DA58CD9F3 /* demo-traffic.json */; };
 		E991F05E5706064DAC15410A /* ApproachLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 226B03BD18336D799EBAFA4C /* ApproachLiveActivity.swift */; };
 		EAA2B527983849ACFD037927 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16A31ACA7FCC70909950AEF1 /* Palette.swift */; };
@@ -194,6 +196,7 @@
 
 /* Begin PBXFileReference section */
 		03212BC50072F0E053BBA18D /* SkyLens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyLens.swift; sourceTree = "<group>"; };
+		5A17A000000000000000F002 /* SantaRide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SantaRide.swift; sourceTree = "<group>"; };
 		05F2836A599D89EADA657F2A /* StratoScanApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StratoScanApp.swift; sourceTree = "<group>"; };
 		0B00DDDC2BDF58235124A738 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0CA3876EBB75F3DB2B38D2A4 /* MapBackgroundView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapBackgroundView.swift; sourceTree = "<group>"; };
@@ -204,6 +207,7 @@
 		16423ED1D400C0B2A45C2002 /* PairingScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingScannerView.swift; sourceTree = "<group>"; };
 		16A31ACA7FCC70909950AEF1 /* Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Palette.swift; sourceTree = "<group>"; };
 		17E5793CFC442FC24B51ACA5 /* WatchRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRules.swift; sourceTree = "<group>"; };
+		5A17A000000000000000F001 /* Santa.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Santa.swift; sourceTree = "<group>"; };
 		1BDF545DE5A8F64037D0FADF /* RunwayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunwayClient.swift; sourceTree = "<group>"; };
 		226B03BD18336D799EBAFA4C /* ApproachLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApproachLiveActivity.swift; sourceTree = "<group>"; };
 		2564060ACA6BAF4F0D878F8C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -334,6 +338,7 @@
 				6255B3721DFF53AE0C8D17E0 /* RadarView.swift */,
 				D90A7E250CDF5539119800EB /* SettingsView.swift */,
 				03212BC50072F0E053BBA18D /* SkyLens.swift */,
+				5A17A000000000000000F002 /* SantaRide.swift */,
 				DBB03F1CD7B7A71905FF5419 /* SkyView.swift */,
 				1033C06B48BC29062566E52D /* WatchesView.swift */,
 			);
@@ -384,6 +389,7 @@
 				6D4CFAE810FA15879BB1D716 /* WatchList.swift */,
 				AD4AB33EF3C9A3E9D63DD1C4 /* WatchMatch.swift */,
 				17E5793CFC442FC24B51ACA5 /* WatchRules.swift */,
+				5A17A000000000000000F001 /* Santa.swift */,
 				84447E986C365449DD44D540 /* WatchTracker.swift */,
 			);
 			path = Models;
@@ -816,6 +822,7 @@
 				2BBE19EA046C6ED4E76A20E2 /* RunwayClient.swift in Sources */,
 				A77D7956DFCBA6DF7ACA8167 /* SettingsView.swift in Sources */,
 				E3600B4F13ADA1AD98189347 /* SkyLens.swift in Sources */,
+				5A17A000000000000000B002 /* SantaRide.swift in Sources */,
 				FB75EE609F71C89FEBC67D14 /* SkyView.swift in Sources */,
 				FBFA73F23B10FB7172058A19 /* StratoScanApp.swift in Sources */,
 				5D712035BF69F68E7FAFEEFA /* Sun.swift in Sources */,
@@ -824,6 +831,7 @@
 				1174AA6F7D106AA7F7F320DE /* WatchList.swift in Sources */,
 				02BF5471DD74456EAFD595CC /* WatchMatch.swift in Sources */,
 				B9C307DFC4622826073940F2 /* WatchRules.swift in Sources */,
+				5A17A000000000000000B001 /* Santa.swift in Sources */,
 				C21AC1382A485A5E79CCDDB3 /* WatchSync.swift in Sources */,
 				D166250C8CADD29393440BC6 /* WatchTracker.swift in Sources */,
 				C78E883A1FB16F7BA359F352 /* WatchesView.swift in Sources */,

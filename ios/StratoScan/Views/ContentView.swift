@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = RadarViewModel()
     @StateObject private var location = PhoneLocation()
+    @StateObject private var santa = SantaRide()
     @State private var showSky = false
     /// The aircraft Sky view was opened to find, if any.
     @State private var skyFocus: String?
@@ -48,6 +49,13 @@ struct ContentView: View {
     @State private var wallHintShown = false
     @State private var wallHintTick = 0
     @State private var showCredits = false
+    /// The aircraft the details sheet last showed, kept while it slides away.
+    @State private var sheetHex: String?
+    /// The details sheet is up, or still sliding away, and what to open once
+    /// it has gone (#224).
+    @State private var detailsUp = false
+    @State private var afterDetails: (() -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var setup: RadarSetup
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -121,7 +129,7 @@ struct ContentView: View {
                 .mapFilter(pal.mapFilter)
                 .ignoresSafeArea()
 
-                RadarView(viewModel: viewModel, uiScale: ui, keepOut: keepOut, safeArea: geo.safeAreaInsets)
+                RadarView(viewModel: viewModel, santa: santa, uiScale: ui, keepOut: keepOut, safeArea: geo.safeAreaInsets)
                     .ignoresSafeArea()
 
                 // The logo and the lines under it move with the buttons, and
@@ -144,8 +152,11 @@ struct ContentView: View {
                                 .padding(.top, 4)
                                 .transition(.opacity)
                         }
+                        if !inWallMode && (santa.riding || viewModel.followHex == nil && viewModel.selectedHex == nil) {
+                            SantaChip(santa: santa, viewModel: viewModel, ui: ui).keepsTagsOut().padding(.top, 4)
+                        }
                         // A watched flight's moment, or the flight in the air (#161, #166).
-                        WatchChip(viewModel: viewModel, showing: $showWatches).keepsTagsOut().padding(.top, 4)
+                        WatchChip(viewModel: viewModel, showing: watchesOverDetails).keepsTagsOut().padding(.top, 4)
                     }
                     .background(GeometryReader { g in
                         Color.clear.preference(key: TopBoxKey.self, value: g.size == .zero ? .zero : g.frame(in: .global))
@@ -222,7 +233,7 @@ struct ContentView: View {
                         // no location to be had it says why and offers to turn
                         // it on, and leaves the map alone (#211).
                         Button {
-                            if location.off && !(viewModel.hasRadar && viewModel.centreOnMe) { showLocationOff = true; return }
+                            if location.off && !(viewModel.hasRadar && viewModel.centreOnMe) { overDetails { showLocationOff = true }; return }
                             location.start()
                             viewModel.locationOff = location.notComing      // asked again, if iOS's yes had lapsed
                             viewModel.tapLocationArrow()
@@ -237,7 +248,7 @@ struct ContentView: View {
                         .accessibilityLabel(viewModel.hasRadar && viewModel.centreOnMe ? "Center on the radar" : "Center on me")
                         .help(viewModel.hasRadar ? "Center on me, or back on the radar" : "Back to the aircraft around you")
                         // Sky view: the aircraft over the camera image (roadmap 2.5).
-                        Button { skyFocus = nil; showSky = true } label: {
+                        Button { overDetails { skyFocus = nil; showSky = true } } label: {
                             Image(systemName: "binoculars")
                                 .topBarIcon(pal)
                         }
@@ -247,7 +258,7 @@ struct ContentView: View {
                         // Not in the demo, which has aircraft only where it
                         // was recorded.
                         if !viewModel.isDemo {
-                            Button { showGoTo = true } label: {
+                            Button { overDetails { showGoTo = true } } label: {
                                 Image(systemName: "magnifyingglass")
                                     .topBarIcon(pal)
                             }
@@ -256,14 +267,14 @@ struct ContentView: View {
                         }
                         // My flights and aircraft (#161).
                         if showsWatchButton(geo.size.width) {
-                            Button { showWatches = true } label: {
+                            Button { overDetails { showWatches = true } } label: {
                                 Image(systemName: "airplane")
                                     .topBarIcon(pal)
                             }
                             .accessibilityLabel("My flights and aircraft")
                         }
                         // The logbook: what this radar has seen (roadmap 2.5).
-                        Button { showLogbook = true } label: {
+                        Button { overDetails { showLogbook = true } } label: {
                             Image(systemName: "book.closed")
                                 .topBarIcon(pal)
                         }
@@ -277,7 +288,7 @@ struct ContentView: View {
                             .accessibilityLabel("Wall mode")
                         }
                         Button {
-                            showSettings = true
+                            overDetails { showSettings = true }
                         } label: {
                             Image(systemName: "gearshape")
                                 .topBarIcon(pal)
@@ -317,6 +328,11 @@ struct ContentView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            .onChange(of: detailsInSheet ? viewModel.selectedHex : nil) { _, _ in raiseForDetails(full) }
+            // the view put on a followed aircraft, with the details open
+            .onChange(of: viewModel.followCentred ? viewModel.followHex : nil) { _, hex in if hex != nil { raiseForDetails(full) } }
+            // turned, or folded
+            .onChange(of: full) { _, size in raiseForDetails(size) }
         }
         .background(pal.bg)
         // sheets, settings and the details panel follow the theme
@@ -333,6 +349,7 @@ struct ContentView: View {
             // screen is read by people who never open Settings.
             if !showWelcome { colorKey }
         }
+        .task { await santa.run(viewModel) }
         .onPreferenceChange(KeepOutKey.self) { rects in keepOut = rects }
         .onPreferenceChange(FooterBoxKey.self) { box in footerBox = box; liftColorKey() }
         .onPreferenceChange(ColorKeyBoxKey.self) { box in colorKeyBox = box; liftColorKey() }
@@ -377,6 +394,12 @@ struct ContentView: View {
             }
             viewModel.start()
             if viewModel.wantsLocation && !showWelcome { location.start() }
+            if viewModel.wantsLook { location.look(isAway: viewModel.isAway) }
+        }
+        // Away from home the map opens where the phone is (#236). The look
+        // ends when the radar answers; without it, start() takes it on.
+        .onChange(of: viewModel.wantsLook) { _, wants in
+            if wants { location.look(isAway: viewModel.isAway) } else if !viewModel.wantsLocation { location.endLook() }
         }
         .onChange(of: pairing.radars.count) { _, _ in syncHasRadar() }
         // The network's view of the sky around you needs the phone's location.
@@ -388,6 +411,9 @@ struct ContentView: View {
         // back from the background: say "connecting" until the radar answers
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { syncHasRadar(); viewModel.resume(); if inWallMode { wallHintTick += 1 } }
+            // left before the radar answered, nothing above changes: a look of its own (#236)
+            if phase == .active, viewModel.wantsLook { location.look(isAway: viewModel.isAway) }
+            if phase == .background { location.endLook() }
             // a follow outlives iOS ending the app in the background (#147)
             if phase == .background { viewModel.keepFollow() }
             // and so does where the map is (#211)
@@ -433,20 +459,33 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { withAnimation { wallHintShown = false } }
         }
-        .sheet(item: Binding(
-            // the iPad shows details in its side panel instead
-            // (and not under Sky view: folding there waits till it closes)
-            get: { isPad || showSky ? nil : viewModel.selectedHex.map(SelectedAircraft.init) },
-            set: { sel in
+        .onChange(of: viewModel.selectedHex, initial: true) { _, hex in if let hex { sheetHex = hex } }
+        // One sheet for whichever aircraft is chosen, not a sheet per
+        // aircraft (sheet(item:)): a tap on another on the live map changes
+        // what it shows, and it stays up at the height it has (#224).
+        .sheet(isPresented: Binding(
+            get: { detailsInSheet },
+            set: { shown in
                 // Closed because the iPhone Duo unfolded: the same aircraft
                 // stays selected and its details move to the side panel (#101).
-                if sel == nil && (viewModel.detailsInPanel || showSky) { return }
-                viewModel.selectedHex = sel?.id
-            })) { sel in
-            AircraftDetailView(viewModel: viewModel, location: location, hex: sel.id,
-                               findInSky: { findInSky(sel.id) }, inPanel: false)
-                .presentationDetents([.medium, .large])
-                .preferredColorScheme(pal.dark ? .dark : .light)
+                if shown || viewModel.detailsInPanel || showSky { return }
+                viewModel.selectedHex = nil
+            }), onDismiss: openAfterDetails) {
+            Group {
+                if let hex = viewModel.selectedHex ?? sheetHex {
+                    AircraftDetailView(viewModel: viewModel, location: location, hex: hex,
+                                       findInSky: { findInSky(hex) }, inPanel: false)
+                        .id(hex)        // its photo and notes are that aircraft's
+                }
+            }
+            .onAppear { detailsUp = true }
+            .presentationDetents([.medium, .large])
+            // the map stays bright and live above it (#224)
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            .presentationDragIndicator(.visible)
+            // no dimmed map to tap: VoiceOver's own way to close it
+            .accessibilityAction(.escape) { viewModel.selectedHex = nil }
+            .preferredColorScheme(pal.dark ? .dark : .light)
         }
         .sheet(isPresented: $showLogbook) {
             // the demo has a logbook of its own, radar or no radar
@@ -618,7 +657,7 @@ struct ContentView: View {
             default: lines.append("RADAR: NOAA NATIONAL WEATHER SERVICE")
             }
         }
-        return Button { showCredits = true } label: {
+        return Button { overDetails { showCredits = true } } label: {
             VStack(alignment: .trailing, spacing: 1) {
                 ForEach(lines, id: \.self) { Text($0).fixedSize() }
             }
@@ -680,7 +719,7 @@ struct ContentView: View {
 
     private var invitePill: some View {
         HStack(spacing: 0) {
-            Button { showInvite = true } label: {
+            Button { overDetails { showInvite = true } } label: {
                 Label("See what a StratoScan radar adds", systemImage: "antenna.radiowaves.left.and.right")
                     .font(.system(size: 13 * ui, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -707,6 +746,64 @@ struct ContentView: View {
         viewModel.selectedHex = nil
         // after the details sheet has gone: one presentation at a time
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showSky = true }
+    }
+
+    /// The details are in a sheet: the iPad shows them in its side panel
+    /// instead (and not under Sky view: folding there waits till it closes).
+    private var detailsInSheet: Bool { !isPad && !showSky && viewModel.selectedHex != nil }
+
+    /// Opens a screen from the map's own buttons, which stay live over the
+    /// details sheet (#224). SwiftUI shows one presentation at a time, so the
+    /// sheet goes first, and the last button tapped while it goes wins.
+    private func overDetails(_ open: @escaping () -> Void) {
+        guard detailsUp || detailsInSheet else { open(); return }
+        afterDetails = open
+        viewModel.selectedHex = nil
+        if !detailsUp { openAfterDetails(); return }        // chosen this moment: no sheet yet
+        // never a dead button, should the sheet's end go unsaid
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if afterDetails != nil { openAfterDetails() } }
+    }
+    /// The details sheet has gone.
+    private func openAfterDetails() {
+        detailsUp = false
+        guard let open = afterDetails else { return }
+        afterDetails = nil
+        // an aircraft tapped while it went
+        if detailsInSheet { viewModel.selectedHex = nil }
+        open()
+    }
+    private var watchesOverDetails: Binding<Bool> {
+        Binding(get: { showWatches },
+                set: { on in if on { overDetails { showWatches = true } } else { showWatches = false } })
+    }
+
+    /// Raises the picture when the details' aircraft would be under their
+    /// sheet (#224), and lowers it when they close. One off the screen is
+    /// left there: the owner moved the map off it.
+    private func raiseForDetails(_ size: CGSize) {
+        guard detailsInSheet, size.height > size.width, !santa.riding else {
+            viewModel.shiftForDetails(to: 0, still: reduceMotion)
+            return
+        }
+        let r = RadarView.radius(size)
+        // The followed one is in the middle, wherever the picture was raised to.
+        if viewModel.followCentred, viewModel.followHex == viewModel.selectedHex {
+            viewModel.shiftForDetails(to: Self.detailsShift(y: size.height / 2, height: size.height, radius: r, now: 0),
+                                      still: reduceMotion)
+            return
+        }
+        guard let hex = viewModel.selectedHex, let p = viewModel.plane(hex), let o = viewModel.offset(p) else { return }
+        let k = r / CGFloat(viewModel.rangeNm)
+        let at = CGPoint(x: size.width / 2 + CGFloat(o.east) * k, y: size.height / 2 - CGFloat(o.north) * k)
+        guard CGRect(origin: .zero, size: size).contains(at) else { return }
+        viewModel.shiftForDetails(to: Self.detailsShift(y: at.y, height: size.height, radius: r, now: viewModel.detailsShift),
+                                  still: reduceMotion)
+    }
+    /// The medium sheet's top is about halfway up: an aircraft below 45% of
+    /// the height goes to 36%, between the header and the sheet.
+    static func detailsShift(y: CGFloat, height: CGFloat, radius: CGFloat, now: Double) -> Double {
+        guard y > height * 0.45, radius > 0 else { return now }
+        return now + Double((y - height * 0.36) / radius)
     }
 
     /// The logo sits centered between the top bar's two groups of buttons. On
@@ -821,7 +918,7 @@ struct ContentView: View {
                 Label(viewModel.followOutOfCoverage ? "\(name) · OUT OF COVERAGE, ESTIMATED"
                       : searching ? "LOOKING FOR \(name)" : "FOLLOWING \(name)", systemImage: "scope")
                     .font(font).tracking(1)
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .lineLimit(1).minimumScaleFactor(0.65)
                     .padding(.leading, 14 * ui).padding(.trailing, (inWallMode ? 14 : 8) * ui)
                     .frame(minHeight: 40 * ui)
                     .contentShape(Rectangle())
@@ -840,6 +937,13 @@ struct ContentView: View {
                 .transition(.opacity)
             }
             if !inWallMode {
+                Button { viewModel.followOnly.toggle() } label: {
+                    Image(systemName: viewModel.followOnly ? "eye.slash" : "eye")
+                        .font(.system(size: 14 * ui, weight: .semibold))
+                        .frame(minWidth: 40 * ui, minHeight: 40 * ui)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(viewModel.followOnly ? "Show other aircraft" : "Hide other aircraft")
                 Button { viewModel.stopFollowing() } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 12 * ui, weight: .bold))
@@ -860,6 +964,8 @@ struct ContentView: View {
     }
 
     private var countText: String {
+        if santa.riding { return "1 SLEIGH" }
+        if viewModel.othersHidden { return "OTHERS HIDDEN" }
         // With the radar out of reach long enough for its own to be gone,
         // what is there is the network's, heard by the radar or not.
         let radarGone = !viewModel.connected && viewModel.networkOn && viewModel.planes.isEmpty
@@ -878,6 +984,7 @@ struct ContentView: View {
 
     /// Where the view is, and what it is looking at.
     private var locationText: String {
+        if santa.riding { return "RIDING WITH SANTA · \(rangeText)" }
         // Missing, it is looked for where it should be by now, and the line
         // says the place is an estimate (#147, 2026-12-17).
         // With the view moved off it, the line says where the view is, and
@@ -912,7 +1019,7 @@ struct ContentView: View {
         // fix yet, as in an airliner, is not the same as not used.
         if viewModel.withoutLocation {
             return (location.notComing || !viewModel.wantsLocation ? "NOT USING YOUR LOCATION\n" : "YOUR LOCATION NOT FOUND YET\n")
-                + ((viewModel.placeName ?? viewModel.nearName).map { $0 + " · " + rangeText } ?? place(viewModel.viewCentre))
+                + ((viewModel.placeName ?? viewModel.nearName).map { $0 + " · " + rangeText } ?? place(viewModel.keptCentre))
         }
         // (and a radar out of reach whose place was never read, #211)
         if !viewModel.isDemo && (!viewModel.hasRadar || viewModel.home == nil && !viewModel.connecting) {
@@ -923,6 +1030,7 @@ struct ContentView: View {
             if viewModel.me != nil { return "AROUND YOU · " + rangeText }
             return "FINDING YOU…"
         }
+        if location.looking, viewModel.mayGoToPhone { return "FINDING YOU…" }
         guard let home = viewModel.home else { return "LOCATING…" }
         return place(home)
     }
@@ -1011,7 +1119,7 @@ struct ContentView: View {
             // followed aircraft, nor at a start place, #211)
             let why = !viewModel.hasRadar ? (viewModel.aroundMe ? "PUBLIC NETWORK · AROUND YOU" : "PUBLIC NETWORK")
                 : (!viewModel.connected && (!viewModel.beyondRadar || viewModel.home == nil) ? "YOUR RADAR IS OUT OF REACH" : "BEYOND YOUR RADAR")
-            let covered = NetworkFeed.discs(around: viewModel.viewCentre, halfNm: viewModel.rangeNm).coveredNm
+            let covered = NetworkFeed.discs(around: viewModel.keptCentre, halfNm: viewModel.rangeNm).coveredNm
             let reach = covered < viewModel.rangeNm ? " · WITHIN \(Int(covered)) NM OF THE MIDDLE" : ""
             // read as easily as the header's lines: in the dim color it
             // was lost on a dark map
@@ -1302,8 +1410,6 @@ private struct KeyArrow: Shape {
         return p
     }
 }
-
-private struct SelectedAircraft: Identifiable { let id: String }
 
 /// The first launch without a radar (#119): what the app shows, and what
 /// asking for location means, before iOS asks. Live aircraft first, since

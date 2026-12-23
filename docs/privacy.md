@@ -212,7 +212,10 @@ a degree for the public network).
 radar, iOS asks whether the app may use your location while it's open. It
 is used on your phone, to place a "YOU" marker, center the view and aim the
 compass and Sky view. Showing it sends it nowhere; the sections below say
-what the alerts about where you are and the public network send. You can
+what the alerts about where you are and the public network send. Once you
+have allowed it, and with the public network on, the app also looks as it
+opens whether you are away from your radar, to open the map around you; at
+home it stops looking and keeps nothing. You can
 turn it off at any time in the iPhone's Settings, or with "Use my location"
 in the app's own Settings (since 2026-12-17, on unless you turn it off). With
 that switch off the app doesn't ask iOS for your location or use it for any of

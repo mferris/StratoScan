@@ -362,7 +362,11 @@ chip = block(view, "struct WatchChip")
 check("static let bannerS = 12" in chip and "var left = Self.bannerS" in chip and "if !Self.covered { left -= 1 }" in chip
       and "if !Task.isCancelled && !voiceOver && tracker.banner?.id == banner.id { tracker.dismissBanner() }" in chip,
       "a banner stays 12 seconds, and until dismissed while VoiceOver is running")
-check("presentedViewController != nil" in block(chip, "private static var covered: Bool")
+covered = block(chip, "private static var covered: Bool")
+# a sheet at half height, an aircraft's details, leaves the banner in sight (#224)
+check("let over = window.rootViewController?.presentedViewController else { return false }" in covered
+      and "guard over.sheetPresentationController != nil, over.presentedViewController == nil else { return true }" in covered
+      and ".minY < window.bounds.height / 3" in covered
       and "if let banner = tracker.banner {" in sheet and "Text(WatchWords.bannerTitle(banner))" in sheet,
       "its seconds are not counted under a sheet, and the list shows the same words")
 check("if case .moment = banner.kind { UIImpactFeedbackGenerator(style: .light).impactOccurred() }" in chip
@@ -384,11 +388,11 @@ check('"An aircraft was removed from your list because it can no longer be watch
 # ---- the main screen: three lines ----------------------------------------------
 check(content.count(".modifier(WatchesHost(viewModel: viewModel, showing: $showWatches))") == 1,
       "the main screen hangs the watches on with one modifier")
-check(content.count("WatchChip(viewModel: viewModel, showing: $showWatches)") == 1
+check(content.count("WatchChip(viewModel: viewModel, showing: watchesOverDetails)") == 1
       and content.index("followChip\n") < content.index("WatchChip(viewModel:") < content.index("if wantsInvite"),
       "the chip is one line of the stack under the top bar, after the follow chip")
 bar = content[content.index("HStack(spacing: ContentView.barSpacing)"):content.index(".font(.system(size: 17 * ui))")]
-check(bar.count("Button { showWatches = true }") == 1 and 'Image(systemName: "airplane")' in bar
+check(bar.count("Button { overDetails { showWatches = true } }") == 1 and 'Image(systemName: "airplane")' in bar
       and '.accessibilityLabel("My flights and aircraft")' in bar
       and bar.index('"magnifyingglass"') < bar.index("showWatches = true") < bar.index('"book.closed"'),
       "the top bar has an airplane button, My flights and aircraft, on the right")
@@ -419,7 +423,7 @@ check(acts.count("if WatchTracker.tailWatches {") == 2 and "case .watch where pl
       "Keep an eye on this: only with the switch on, for a record the radar itself identified")
 check('Button("Stop keeping an eye on this") {' in acts and "list?.remove(id)" in acts and "said = still ?" in acts
       and "Text(WatchWords.notIdentified)" in acts and "Text(WatchWords.cantBeWatched)" in acts
-      and '"Only aircraft your radar has identified can be watched for now."' in words
+      and '"To keep an eye on it, your radar must hear it first."' in words
       and '"This aircraft can\'t be watched."' in words, "what it says once watched, not identified, or refused")
 check("@Environment(\\.watchTracker) private var tracker" in acts and "static let defaultValue: WatchTracker? = nil" in view,
       "details shown where there is no tracker offer nothing")

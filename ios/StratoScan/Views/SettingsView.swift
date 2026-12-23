@@ -9,6 +9,7 @@ struct SettingsView: View {
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var setup: RadarSetup
     @State private var scanning = false
+    @AppStorage(SantaRide.enabledKey) private var showSanta = true
     @State private var baseURL: String = APIConfig.baseURL
     @State private var awayURL: String = APIConfig.awayURL ?? ""
 
@@ -103,6 +104,14 @@ struct SettingsView: View {
                     Toggle("Airline marks", isOn: Binding(get: { AirlineLogos.enabled }, set: { AirlineLogos.enabled = $0 }))
                 } footer: {
                     Text("Airline logos via Google and DuckDuckGo; nothing about you is sent. Logos are trademarks.")
+                }
+
+                if Santa.inSeason(Date()) {
+                    Section {
+                        Toggle("Santa", isOn: $showSanta)
+                    } footer: {
+                        Text("Worked out on your phone. Nothing is sent.")
+                    }
                 }
 
                 Section {

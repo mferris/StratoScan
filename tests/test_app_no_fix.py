@@ -128,6 +128,14 @@ check("Button(action: without)" in welcome and "Look around without my location"
       and "location.allowed = false" in without and "viewModel.lookAround()" in without and "location.start()" not in without,
       "the welcome offers going on without a location, and keeps that as a no")
 
+# ---- opened away from home (#236) ------------------------------------------------------------
+check("if viewModel.wantsLook { location.look(isAway: viewModel.isAway) }" in content
+      and "if wants { location.look(isAway: viewModel.isAway) } else if !viewModel.wantsLocation { location.endLook() }" in content,
+      "opened with a radar, it looks at once whether the phone is away")
+check("if phase == .active, viewModel.wantsLook { location.look(isAway: viewModel.isAway) }" in content
+      and "if phase == .background { location.endLook() }" in content, "and again on the way back, not going on in the background")
+check('if location.looking, viewModel.mayGoToPhone { return "FINDING YOU…" }' in where, "and the header says so while it does")
+
 # ---- the fingers -----------------------------------------------------------------------------
 radar_view = code((APP / "Views/RadarView.swift").read_text())
 check("viewModel.pinch(&pinchStart, to: Double(value.magnification)" in radar_view
@@ -183,8 +191,9 @@ final class UserDefaults { static let standard = UserDefaults()
     func data(forKey k: String) -> Data? { kept[k] as? Data }
     func removeObject(forKey k: String) { kept[k] = nil } }
 struct CLLocationCoordinate2D { var latitude: Double; var longitude: Double }
-final class CLLocation { let coordinate: CLLocationCoordinate2D
-    init(_ la: Double, _ lo: Double) { coordinate = .init(latitude: la, longitude: lo) } }
+final class CLLocation { let coordinate: CLLocationCoordinate2D; let timestamp: Date; let horizontalAccuracy: Double
+    init(_ la: Double, _ lo: Double, age: Double = 0, accuracy: Double = 10) {
+        coordinate = .init(latitude: la, longitude: lo); timestamp = Date().addingTimeInterval(-age); horizontalAccuracy = accuracy } }
 final class CLHeading { var trueHeading = -1.0, magneticHeading = 0.0, headingAccuracy = 5.0 }
 enum CLAuthorizationStatus { case notDetermined, restricted, denied, authorizedAlways, authorizedWhenInUse }
 let kCLLocationAccuracyNearestTenMeters = 10.0
@@ -200,11 +209,16 @@ final class CLLocationManager {
     var desiredAccuracy = 0.0, distanceFilter = 0.0, headingFilter = 0.0
     var headingBody: UIView?
     var running = false
+    /// Times it went from still to running: only that has iOS say where the phone is afresh.
+    var begun = 0
+    /// iOS's last fix, whoever asked for it.
+    static var cached: CLLocation?
+    var location: CLLocation? { CLLocationManager.cached }
     static weak var last: CLLocationManager?
     init() { CLLocationManager.last = self }
     var authorizationStatus: CLAuthorizationStatus { CLLocationManager.status }
     func requestWhenInUseAuthorization() { CLLocationManager.asked += 1 }
-    func startUpdatingLocation() { running = true }
+    func startUpdatingLocation() { if !running { begun += 1 }; running = true }
     func stopUpdatingLocation() { running = false }
     func startUpdatingHeading() {}
     func stopUpdatingHeading() {}
@@ -285,7 +299,7 @@ let rdu = Coordinate(lat: 35.8776, lon: -78.7875)
 let far = Coordinate(lat: 51.47, lon: -0.46)
 let d = UserDefaults.standard
 func forget() { for k in [StartPlaces.key, "stratoscan.useMyLocation", M.followKey] { d.removeObject(forKey: k) }
-    CLLocationManager.status = .notDetermined; CLLocationManager.asked = 0; DemoFeed.isOn = false }
+    CLLocationManager.status = .notDetermined; CLLocationManager.asked = 0; CLLocationManager.cached = nil; DemoFeed.isOn = false }
 func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
 
 /// A phone with the app open: the location and the model joined as
@@ -301,13 +315,21 @@ func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         vm.locationOff = location.notComing
         let wants = vm.wantsLocation, on = location.allowed, centred = vm.centreOnMe
         if wants && !wanted || on && !allowed && wants || centred && !onMe { location.start(); vm.locationOff = location.notComing }
-        (wanted, allowed, onMe) = (wants, on, centred) }
-    var wanted = false, allowed = true, onMe = false
+        (wanted, allowed, onMe) = (wants, on, centred)
+        let look = vm.wantsLook
+        if look && !looks { location.look(isAway: vm.isAway) } else if !look && looks && !vm.wantsLocation { location.endLook() }
+        looks = look }
+    /// The app away and back, as ContentView's scenePhase has it.
+    func leave() async { location.endLook(); vm.leaveScreen(); await settle() }
+    func back() async { vm.resume(); if vm.wantsLook { location.look(isAway: vm.isAway) }; await settle() }
+    /// The header says "FINDING YOU…" over the radar's sky.
+    var finding: Bool { location.looking && vm.mayGoToPhone }
+    var looks = false, wanted = false, allowed = true, onMe = false
     /// The location arrow, as ContentView has it.
     func arrow() async { if location.off { return }; location.start(); vm.locationOff = location.notComing; vm.tapLocationArrow(); await settle() }
     func open(home: Coordinate? = nil) async { vm.launch(home: home); await settle() }
     func status(_ s: CLAuthorizationStatus) async { CLLocationManager.status = s; location.locationManagerDidChangeAuthorization(CLLocationManager.last!); await settle() }
-    func fix(_ c: Coordinate) async { location.locationManager(CLLocationManager.last!, didUpdateLocations: [CLLocation(c.lat, c.lon)]); await settle() }
+    func fix(_ c: Coordinate, age: Double = 0) async { location.locationManager(CLLocationManager.last!, didUpdateLocations: [CLLocation(c.lat, c.lon, age: age)]); await settle() }
 }
 let saved = Coordinate(lat: 40.64, lon: -73.78)
 
@@ -607,6 +629,89 @@ let saved = Coordinate(lat: 40.64, lon: -73.78)
     say("AWAYMOVED", stays && near(p.vm.viewCentre, rdu))
     await p.arrow(); p.location.allowed = false; await p.settle(); p.vm.poll()
     say("AWAYOFF", near(p.vm.viewCentre, rdu) && !p.vm.centreOnMe && !p.vm.awayCentred && p.vm.startPlace == nil)
+    // ---- opened away from home (#236): no wait for the radar not to answer ----
+    func withRadar(_ status: CLAuthorizationStatus = .authorizedWhenInUse, last: CLLocation? = nil) async -> Phone {
+        forget(); CLLocationManager.status = status; CLLocationManager.cached = last
+        let q = Phone(radar: true); await q.open(home: rdu); return q
+    }
+    func onRadar(_ q: Phone) -> Bool { near(q.vm.viewCentre, rdu) && !q.vm.centreOnMe && q.vm.me == nil && !q.vm.isZoomed }
+    p = await withRadar(last: CLLocation(far.lat, far.lon, age: 60))
+    say("OPENAWAY", p.vm.connecting && near(p.vm.viewCentre, far) && p.vm.onPhone && !p.finding && CLLocationManager.last!.running)
+    p.vm.resetView(); p.vm.poll(); await p.settle()
+    say("OPENAWAYBACK", near(p.vm.viewCentre, rdu))
+    p = await withRadar(last: CLLocation(rdu.lat, rdu.lon, age: 60))
+    say("OPENHOME", onRadar(p) && !p.finding && !CLLocationManager.last!.running)
+    // iOS's last fix is old, or miles out: neither says where the phone is now
+    for (tag, old) in [("OLDAWAY", CLLocation(far.lat, far.lon, age: 7200)), ("OLDHOME", CLLocation(rdu.lat, rdu.lon, age: 7200)), ("VAGUE", CLLocation(far.lat, far.lon, accuracy: 90_000))] {
+        p = await withRadar(last: old)
+        let waits = p.vm.connecting && onRadar(p) && p.finding && CLLocationManager.last!.running
+        await p.fix(far, age: 7200)
+        let still = onRadar(p) && p.finding
+        await p.fix(tag == "OLDAWAY" ? rdu : far)
+        say(tag, waits && still && !p.finding && (tag == "OLDAWAY" ? onRadar(p) && !CLLocationManager.last!.running : near(p.vm.viewCentre, far)))
+    }
+    // the radar answers first, as at home: the look is over
+    p = await withRadar(); p.vm.connected = true; p.vm.connecting = false; p.vm.poll(); await p.settle()
+    let ended = !CLLocationManager.last!.running && !p.finding
+    await p.fix(far)
+    say("RADARFIRST", ended && onRadar(p))
+    // it doesn't answer: the look goes on as the usual wait
+    p = await withRadar(); await pause(0.3); await p.settle()
+    let goesOn = !p.vm.connecting && p.finding && CLLocationManager.last!.running
+    await p.fix(far)
+    say("RADARSILENT", goesOn && near(p.vm.viewCentre, far) && !p.finding)
+    // the person was quicker than the fix
+    for (tag, act) in [("LOOKDRAG", { $0.pan(to: saved) }), ("LOOKDETAILS", { $0.planes["a1"] = PlaneState("a1", rdu); $0.selectedHex = "a1"; $0.selectedHex = nil }),
+                       ("LOOKFOLLOW", { $0.planes["a1"] = PlaneState("a1", rdu); $0.follow("a1") })] as [(String, (M) -> Void)] {
+        p = await withRadar(); act(p.vm); let was = p.vm.viewCentre
+        await pause(0.3); await p.settle(); await p.fix(far); p.vm.poll()
+        say(tag, near(p.vm.viewCentre, was) && !p.vm.centreOnMe && !p.finding)
+    }
+    // no yes from iOS, the app's switch off, or the network off: nothing asked, nothing started
+    var quiet = true
+    for s in [CLAuthorizationStatus.notDetermined, .denied, .restricted] {
+        p = await withRadar(s, last: CLLocation(far.lat, far.lon))
+        quiet = quiet && CLLocationManager.asked == 0 && !CLLocationManager.last!.running && onRadar(p) && !p.finding
+    }
+    for off in [true, false] {
+        forget(); CLLocationManager.status = .authorizedWhenInUse; CLLocationManager.cached = CLLocation(far.lat, far.lon)
+        p = Phone(radar: true); if off { p.location.allowed = false } else { p.vm.networkOn = false }
+        await p.open(home: rdu)
+        quiet = quiet && !CLLocationManager.last!.running && onRadar(p)
+    }
+    say("LOOKQUIET", quiet)
+    // iOS's yes gone while it looked: not asked again
+    p = await withRadar(); CLLocationManager.status = .notDetermined; await p.fix(far)
+    say("LOOKREVOKED", CLLocationManager.asked == 0 && onRadar(p))
+    // left at home with an aircraft looked at and closed, opened again away
+    p = await withRadar(last: CLLocation(rdu.lat, rdu.lon)); p.vm.connected = true; p.vm.connecting = false; await p.settle()
+    p.vm.planes["a1"] = PlaneState("a1", rdu); p.vm.selectedHex = "a1"; p.vm.selectedHex = nil; p.vm.leaveScreen()
+    CLLocationManager.cached = CLLocation(far.lat, far.lon); p.vm.resume(); await p.settle()
+    say("REOPENED", near(p.vm.viewCentre, far) && p.vm.onPhone)
+    // the location on since an earlier opening, at home: that place is not
+    // taken for where the phone is now, nor is an old one iOS begins with
+    p = await withRadar(); await pause(0.3); await p.settle(); await p.fix(rdu)
+    p.vm.connected = true; p.vm.connecting = false; await p.settle(); await p.leave()
+    let before = CLLocationManager.last!.begun
+    p.vm.connected = false; await p.back()
+    let asks = p.finding && CLLocationManager.last!.begun == before + 1
+    await p.fix(rdu, age: 7200); let goes = p.finding; await p.fix(far)
+    say("STILLON", asks && goes && near(p.vm.viewCentre, far) && !p.finding)
+    p = await withRadar(); await pause(0.3); await p.settle(); await p.fix(rdu)
+    p.vm.connected = true; p.vm.connecting = false; await p.settle(); await p.leave()
+    p.vm.connected = false; await p.back(); await p.fix(far, age: 7200)
+    let home = near(p.vm.viewCentre, rdu) && !p.vm.centreOnMe
+    await p.fix(rdu)
+    say("STILLONHOME", home && near(p.vm.viewCentre, rdu) && !p.vm.centreOnMe && !p.finding && CLLocationManager.last!.running)
+    // left before the radar or a fix came: no look goes on meanwhile, and a new one on the way back
+    p = await withRadar(); await p.leave()
+    let rested = !p.location.looking && !CLLocationManager.last!.running
+    await p.back(); let anew = p.finding; await p.fix(far)
+    say("LEFTEARLY", rested && anew && near(p.vm.viewCentre, far))
+    // iOS's yes taken back while it looked, and no fix after it
+    p = await withRadar(); await p.status(.notDetermined)
+    say("LOOKLAPSED", !p.finding && !CLLocationManager.last!.running && CLLocationManager.asked == 0)
+
     // Control Center over the app, with a radar out of reach: no second grace
     forget(); StartPlaces.keep(saved)
     p = Phone(radar: true); CLLocationManager.status = .authorizedWhenInUse; await p.open()
@@ -751,6 +856,24 @@ SAID = {
     "AWAY": "away from a radar that answers: the view on the phone",
     "AWAYMOVED": "moved from there it stays, and RESET VIEW is the radar",
     "AWAYOFF": "the switch off there: the radar's sky, not a start place",
+    "OPENAWAY": "opened away from home: the map is on the phone at once, by iOS's recent fix, the radar not answered yet",
+    "OPENAWAYBACK": "RESET VIEW there is the radar, and stays",
+    "OPENHOME": "opened at home: the radar's sky, no YOU, the location not left running",
+    "OLDAWAY": "a last fix from away two hours ago, now home: the radar's sky throughout, 'finding you' meanwhile",
+    "OLDHOME": "one from home two hours ago, now away: 'finding you', then the phone at the first new fix",
+    "VAGUE": "nor is one that may be 50 miles out believed",
+    "RADARFIRST": "the radar answers before a fix: the look is over, a late fix not used",
+    "RADARSILENT": "it doesn't answer: still 'finding you', and the fix has the view at once, not at the next poll",
+    "LOOKDRAG": "dragged before the fix: the map stays",
+    "LOOKDETAILS": "an aircraft opened, and closed, before the fix: it stays",
+    "LOOKFOLLOW": "one followed before the fix: it stays",
+    "LOOKQUIET": "not allowed, switched off or without the network: iOS not asked, nothing started",
+    "LOOKREVOKED": "iOS's yes gone meanwhile: not asked again",
+    "REOPENED": "left at home and opened again away: the phone, whatever was looked at before",
+    "STILLON": "the location on since an earlier opening at home, now away: 'finding you', asked afresh, then the phone",
+    "STILLONHOME": "the same, still at home: an old fix from away moves nothing",
+    "LEFTEARLY": "left before the radar or a fix: the look stops, and starts again on the way back",
+    "LOOKLAPSED": "iOS's yes gone and no fix after: no 'finding you'",
     "NOTABSENT": "Control Center is no absence: the wait goes on; a real one starts again",
     "ALLOFTHEM": "a city's other airports after its main one",
     "COUNTRYLAST": "roma: what its country's name only begins so comes last",
@@ -823,7 +946,7 @@ else:
         return m.group(0).strip() if m else ""
     check("static let fixWaitS: TimeInterval = 10\n" in raw_vm, "a fix is waited for 10 s")
     parts = [line(s) for s in ("@Published private(set) var startPlace", "static let startRangeNm", "private var placeWaitAsleep",
-                               "private var placeNeededSince", "private var fixWaitTask", "private var keptBefore", "private var lastNear", "private(set) var personMoved", "private var wentTo: Place?")]
+                               "private var placeNeededSince", "private var fixWaitTask", "private var keptBefore", "private var lastNear", "private(set) var personMoved", "private var wentTo: Place?", "@Published private(set) var detailsShift", "private var shiftTask", "var ridingSanta = false")]
     parts.append("static let fixWaitS: TimeInterval = 0.3")       # ten seconds, hurried
     parts += [decl(s) for s in (
         "@Published var rangeNm: Double = 20", "@Published var followHex: String? {", "@Published private(set) var followCentred = false {",
@@ -837,9 +960,9 @@ else:
         "var placeName: String? {", "    func follow(_ hex: String) {", "func isHidden(_ hex: String) -> Bool {", "func recentreOnFollow() {", "func stopFollowing() {",
         "private func endFollow() {", "private func holdViewOffFollow() {", "func tapLocationArrow() {", "var onPhone: Bool {",
         "func zoom(to nm: Double, anchor: CGPoint", "private func dropWaitingArrow() {", "struct PinchStart {", "struct DragStart {", "func pinch(_ start: inout PinchStart?",
-        "func drag(_ start: inout DragStart?", "private func autoCentre() {", "var nearName: String? {", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {",
+        "func drag(_ start: inout DragStart?", "private func autoCentre() {", "var nearName: String? {", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {", "var keptCentre: Coordinate {", "private func dropDetailsShift() {",
         "private var radarPlace: Coordinate? {", "var hasViewCentre: Bool {", "var meOffset: (east: Double, north: Double)? {",
-        "var wantsLocation: Bool {", "func resume() {", "func radarChanged() {", "func setDemo(_ on: Bool) {", "func showAroundMe() {",
+        "var wantsLocation: Bool {", "var mayGoToPhone: Bool {", "var wantsLook: Bool {", "func isAway(_ c: Coordinate) -> Bool {", "func resume() {", "func radarChanged() {", "func setDemo(_ on: Bool) {", "func showAroundMe() {",
         "func followEstimate(at now: Date = Date()) -> Coordinate? {", "private func fix(of p: PlaneState) -> FollowedFix? {",
         "private func followChanged(from old: String?) {", "func keepFollow(now: Bool = true) {", "private func restoreFollow() {")]
     opened = "\n    ".join(re.sub(r"private(\(set\))? ", "", p) for p in parts)
