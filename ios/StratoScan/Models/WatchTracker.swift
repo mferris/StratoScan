@@ -11,7 +11,8 @@ import UIKit
 /// already has to the rules (WatchMatch), saves what changed, keeps each
 /// flight's trail, writes what the map draws, and raises a banner when a
 /// moment is reached. Nothing here runs with the app closed, and no system
-/// notification is raised.
+/// notification is raised. What the person's radar told of meanwhile (#159)
+/// is taken in before the first tick, so nothing is told twice.
 ///
 /// It reads no clock of its own: `tick` is given the time, and anything
 /// that happens between ticks asks `clock`. Nothing about a flight, an
@@ -67,6 +68,19 @@ final class WatchTracker: ObservableObject {
         /// Approach: the antenna hears it and the destination is within
         /// 30 nm of the radar.
         var heardNearRadar = false
+        /// The radar's own alert (#159): its line, as a notification has it.
+        var said: String? = nil
+    }
+
+    /// An alert from the radar, opened (#159): what it says for the rules
+    /// (docs/watch-rules.md, section 6), and its line.
+    struct Arrival: Identifiable, Equatable {
+        var alert: WatchMatch.Alert
+        var text: String
+        var name = ""
+        var origin: String?
+        var destination: String?
+        var id: String { alert.key }
     }
 
     /// The airline's times changed: a delay, a later landing, a new gate or
@@ -155,6 +169,15 @@ final class WatchTracker: ObservableObject {
     /// at, newest last: shown at the top of the list and on the flight's
     /// page, never over the map.
     @Published private(set) var news: [News] = []
+    /// What the radar told of that no notification showed: listed quietly
+    /// as "While you were away" until read.
+    @Published private(set) var away: [Arrival] = []
+    /// Told the keys of what was read there.
+    var awayRead: (([String]) -> Void)?
+    /// No tick runs while this is on: the app has just come to the front and
+    /// is collecting what the radar told of. Whoever sets it lets it go
+    /// within seconds, answer or none (WatchListReporter).
+    var held = false
 
     // ---- its numbers ------------------------------------------------------------
 
@@ -233,6 +256,11 @@ final class WatchTracker: ObservableObject {
     /// Watches whose aircraft is in what the app already has, lately.
     private var inSky: Set<UUID> = []
     private var queue: [Banner] = []
+    /// Moments the radar's alerts have told, by their once-only keys: never
+    /// raised here again. Memory only; the reporter keeps the record.
+    private var told: Set<String> = []
+    /// Moments raised here since the app started.
+    private var raised: Set<String> = []
     /// When "is on the map" was last said for a watch. Memory only.
     private var mapSaidAt: [UUID: Int] = [:]
     /// Whether an aircraft watch's aircraft was on the map at the last tick.
@@ -322,7 +350,7 @@ final class WatchTracker: ObservableObject {
 
     /// From the view model's `onTick`, after each poll.
     func tick(now: Int = WatchList.now()) {
-        guard let model else { return }
+        guard let model, !held else { return }
         syncFlightRadar(model)
         // A flight that is over goes while the app stays on screen too.
         if now - prunedAt >= Self.pruneEveryS {
@@ -620,8 +648,82 @@ final class WatchTracker: ObservableObject {
                 if after != nil { doubt(id, nil, nil) }
             }
         }
-        for fired in step.alerts { raise(banner(for: fired, of: new, record: records.first)) }
+        for fired in step.alerts {
+            let b = banner(for: fired, of: new, record: records.first)
+            guard !told.contains(b.id) else { continue }      // the radar's alert told it
+            raise(b)
+        }
         return urgent
+    }
+
+    // ---- what the radar told of with the app closed (#159) -----------------------
+
+    enum Telling {
+        /// A notification said it already.
+        case told
+        /// Nothing did, and it is not news any more: listed.
+        case quietly
+        /// The app is open, or it only just happened: a banner, unless this
+        /// tracker raised the moment itself.
+        case banner
+    }
+
+    /// Bring the list up to date from the radar's alerts, oldest first. Their
+    /// moments are not raised again. Returns the keys that are settled:
+    /// saved, or for no watch in the list; the rest are to be passed again.
+    /// While the list is a newer build's or could not be read, a watch that
+    /// is not in it may well exist: nothing is settled.
+    @discardableResult
+    func take(_ arrivals: [(Arrival, Telling)]) -> Set<String> {
+        guard let list, !arrivals.isEmpty else { return [] }
+        let now = clock()
+        sync()
+        var about: [String: UUID] = [:]
+        for (a, how) in arrivals.sorted(by: { ($0.0.alert.at, $0.0.id) < ($1.0.alert.at, $1.0.id) }) {
+            let id = a.alert.watch
+            var mine = true
+            if let was = live[id] {
+                if let new = WatchMatch.applying(a.alert, to: was, hmac: Self.hmac) {
+                    if new != was {
+                        live[id] = new
+                        dirty.insert(id)
+                        if hex(of: was) == nil, hex(of: new) != nil { doubt(id, nil, nil) }
+                    }
+                    about[a.id] = id
+                } else {
+                    // edited since, or the person said it is another aircraft
+                    mine = false
+                }
+            }
+            if mine {
+                switch how {
+                case .told: break
+                case .quietly: if !told.contains(a.id), !raised.contains(a.id), !away.contains(where: { $0.id == a.id }) { away.append(a) }
+                case .banner: if !told.contains(a.id), !raised.contains(a.id) { raise(banner(for: a)) }
+                }
+            }
+            told.insert(a.id)
+        }
+        save(now: now, urgent: true)
+        refresh(now: now)
+        guard !list.readOnly else { return [] }
+        return Set(arrivals.map(\.0.id).filter { key in about[key].map { !dirty.contains($0) } ?? true })
+    }
+
+    /// Alerts told before: their moments are not raised again.
+    func tell(_ keys: [String]) { told.formUnion(keys) }
+
+    private func banner(for a: Arrival) -> Banner {
+        let fired = Watch.Fired(moment: a.alert.moment, at: a.alert.at, certain: a.alert.certain,
+                                timeEstimated: a.alert.timeEstimated, etaS: a.alert.etaS)
+        return Banner(id: a.id, watch: a.alert.watch, kind: .moment(fired), hex: a.alert.hex, name: a.name,
+                      origin: a.origin, destination: a.destination, said: a.text)
+    }
+
+    func dismissAway() {
+        let keys = away.map(\.id)
+        away = []
+        awayRead?(keys)
     }
 
     /// A watch without what changes at every position: what is left is
@@ -728,7 +830,7 @@ final class WatchTracker: ObservableObject {
     }
 
     private func remove(_ id: UUID) {
-        list?.remove(id)
+        list?.remove(id, by: .itself)
         // gone from the list: said once. (A list that cannot be written
         // keeps it, and it is tried again.)
         if list?.watches.contains(where: { $0.id == id }) == false {
@@ -1037,6 +1139,7 @@ final class WatchTracker: ObservableObject {
 
     private func raise(_ b: Banner) {
         guard banner?.id != b.id, !queue.contains(where: { $0.id == b.id }) else { return }
+        if case .moment = b.kind { raised.insert(b.id) }
         if banner == nil { banner = b } else { queue.append(b) }
     }
 

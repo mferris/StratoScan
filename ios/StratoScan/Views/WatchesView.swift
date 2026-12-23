@@ -7,7 +7,8 @@ import SwiftUI
 // `news`) shows only in the list, the search and a flight's page, each with
 // its credit: never in the chip or a banner over the map.
 //
-// Everything here works only while StratoScan is on screen, and says so.
+// Everything here works only while StratoScan is on screen, and says so,
+// unless the person has turned on alerts for a closed app (#159).
 // Nothing in this file asks the network: it reads the watch list and the
 // tracker (WatchTracker), and tells the tracker what the person chose.
 
@@ -403,6 +404,7 @@ enum WatchWords {
     // ---- banners (#166): on screen only, the flight as typed, never the note ----
 
     static func bannerTitle(_ b: WatchTracker.Banner) -> String {
+        if let said = b.said { return said }      // the radar's alert, as its notification has it
         if case .onTheMap = b.kind { return "\(b.name) is on the map" }
         guard case .moment(let fired) = b.kind else { return b.name }
         switch fired.moment {
@@ -418,7 +420,7 @@ enum WatchWords {
     }
 
     static func bannerDetail(_ b: WatchTracker.Banner, spoken: Bool = false) -> String {
-        guard case .moment(let fired) = b.kind else { return "" }
+        guard b.said == nil, case .moment(let fired) = b.kind else { return "" }
         let time = clock(fired.at)
         switch fired.moment {
         case .tookOff:
@@ -613,6 +615,7 @@ struct WatchesHost: ViewModifier {
     @Binding var showing: Bool
     @EnvironmentObject private var list: WatchList
     @StateObject private var tracker = WatchTracker()
+    @State private var attached = false
     @AppStorage(Palette.storageKey) private var themeID = Palette.daylight.id
 
     func body(content: Content) -> some View {
@@ -626,7 +629,31 @@ struct WatchesHost: ViewModifier {
             .environmentObject(tracker)
             .environment(\.watchTracker, tracker)
             .environment(\.watchList, list)
-            .onAppear { tracker.attach(list: list, model: viewModel) }
+            .onAppear {
+                tracker.attach(list: list, model: viewModel)
+                // before the first tick: what the radar told of meanwhile (#159)
+                WatchListReporter.shared.attach(tracker)
+                attached = true
+                tapped(PushManager.shared.openWatch)
+            }
+            .onReceive(PushManager.shared.$openWatch) { tapped($0) }
+    }
+
+    /// A watch alert was tapped: on the map when it can be shown there, else
+    /// its page, else the list. Kept until the tracker has the list.
+    private func tapped(_ tap: PushManager.WatchTap?) {
+        guard attached, let tap else { return }
+        showing = false
+        // after any sheet has gone: one presentation at a time
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            guard PushManager.shared.openWatch == tap else { return }
+            PushManager.shared.openWatch = nil
+            if case .watch(let id) = tap {
+                if tracker.open(id) { return }
+                if list.watches.contains(where: { $0.id == id }) { tracker.pageAsked = id }
+            }
+            showing = true
+        }
     }
 }
 
@@ -849,6 +876,7 @@ private enum WatchRoute: Hashable {
 /// "My flights and aircraft": ordinary rows, in Dynamic Type.
 private struct WatchesSheet: View {
     @ObservedObject var viewModel: RadarViewModel
+    @ObservedObject private var alerts = WatchListReporter.shared
     let close: () -> Void
     @EnvironmentObject private var list: WatchList
     @EnvironmentObject private var tracker: WatchTracker
@@ -884,6 +912,7 @@ private struct WatchesSheet: View {
                         Button("OK") { tracker.dismissBanner() }
                     }
                 }
+                WatchAwaySection()
                 if !tracker.news.isEmpty {
                     // The airline's news (AeroDataBox): here and on the
                     // flight's page only, never over the map.
@@ -921,7 +950,7 @@ private struct WatchesSheet: View {
                     }
                 }
                 if list.watches.isEmpty {
-                    Section { Text(WatchWords.empty).foregroundColor(.secondary) }
+                    Section { Text(alerts.covering ? WatchAlertWords.empty : WatchWords.empty).foregroundColor(.secondary) }
                 }
                 ForEach(0..<WatchWords.sections.count, id: \.self) { i in
                     let rows = rows(i)
@@ -944,9 +973,16 @@ private struct WatchesSheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if list.readOnly { Text(WatchWords.newerFile) }
-                        Text(WatchWords.foot)
+                        if alerts.covering { Text(WatchAlertWords.foot) } else { Text(WatchWords.foot) }
                         // a new or restored phone starts with an empty list (the #150 review, F14)
-                        Text(WatchWords.keptHere)
+                        if alerts.saved.running {
+                            Text(WatchAlertWords.kept)
+                        } else if alerts.saved.withdrawal != nil {
+                            // turned off, and the relay may still have the copy
+                            Text(WatchAlertWords.ending)
+                        } else {
+                            Text(WatchWords.keptHere)
+                        }
                         // the rows show the airline's times: their credit (terms 5.4)
                         if list.watches.contains(where: { $0.schedule != nil || $0.lookup != nil }) {
                             Link(WatchWords.credit, destination: URL(string: WatchWords.creditURL)!)
@@ -994,6 +1030,8 @@ private struct WatchesSheet: View {
             .onChange(of: tracker.pageAsked) { _, _ in takePage() }
             // whether this phone may look up flight times (at most every 10 minutes)
             .task { await viewModel.flightClient.refreshStatus() }
+            // whether the radar has collected the list (#159)
+            .task { if alerts.covering { await alerts.look(unit: nil) } }
         }
     }
 
@@ -1161,6 +1199,7 @@ private struct WatchesSheet: View {
 
 private struct WatchPage: View {
     @ObservedObject var viewModel: RadarViewModel
+    @ObservedObject private var alerts = WatchListReporter.shared
     let id: UUID
     @Binding var path: [WatchRoute]
     /// Close the sheet and follow it on the map.
@@ -1189,6 +1228,13 @@ private struct WatchPage: View {
     private func turnTimes(on: Bool) {
         guard var w = watch else { return }
         w.scheduleAlerts = on
+        saved(w)
+    }
+
+    /// Told about with the app closed, or not (#159): saved at once.
+    private func turnClosed(on: Bool) {
+        guard var w = watch else { return }
+        w.alertsClosed = on ? nil : false
         saved(w)
     }
 
@@ -1400,10 +1446,11 @@ private struct WatchPage: View {
             Text("Tell me when it")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(WatchWords.onScreenOnly)
+                if !alerts.covering { Text(WatchWords.onScreenOnly) }
                 if let switchFailed { Text(switchFailed).foregroundColor(.red) }
             }
         }
+        WatchClosedSection(watch: w, locked: locked, turn: { turnClosed(on: $0) })
         Section {
             // only where it can do something: for a flight not found yet,
             // with the network or its route to ask
@@ -1431,8 +1478,9 @@ private struct WatchPage: View {
                 LabeledContent("Tell me when it", value: "is near your radar, within \(WatchWords.miles(w.place.nm ?? WatchMatch.nearDefaultNm))")
             }
         } footer: {
-            Text(WatchWords.onScreenOnly)
+            if !alerts.covering { Text(WatchWords.onScreenOnly) }
         }
+        WatchClosedSection(watch: w, locked: list.readOnly, turn: { turnClosed(on: $0) })
         if w.target.kind == .aircraft {
             Section {
                 Button("Stop keeping an eye on this", role: .destructive) { remove(w.id) }
@@ -1594,6 +1642,7 @@ private struct WatchFlightForm: View {
     @ObservedObject var viewModel: RadarViewModel
     /// The watch being edited; nil adds a flight. Editing changes the role,
     /// the switches, the note, the date and the airports, not the number.
+    @ObservedObject private var alertsClosed = WatchListReporter.shared
     let editing: Watch?
     let done: () -> Void
     /// A search's result to add, filled in: its number, day and airports
@@ -1720,7 +1769,7 @@ private struct WatchFlightForm: View {
             } header: {
                 Text("Tell me when it")
             } footer: {
-                Text(WatchWords.onScreenOnly)
+                if alertsClosed.covering { Text(WatchAlertWords.heard) } else { Text(WatchWords.onScreenOnly) }
             }
             Section("Note (stays on this phone)") {
                 TextField("Note", text: $note).focused($focus, equals: .note)
@@ -2169,7 +2218,7 @@ struct WatchDetailActions: View {
                         case .watch where plane.fromFeed:
                             // only a record the radar itself has identified
                             Button("Keep an eye on this") {
-                                say(tracker.keepAnEye(on: plane), added: "StratoScan will tell you when it is near your radar, while it is open on screen.")
+                                say(tracker.keepAnEye(on: plane), added: WatchListReporter.shared.covering ? WatchAlertWords.nearAdded : FlightScreens.watchNear)
                             }
                             .buttonStyle(.bordered)
                         case .stop(let id):

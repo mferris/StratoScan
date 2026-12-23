@@ -47,6 +47,13 @@ targets:
         com.apple.security.application-groups: [group.com.NelsonIndustries.radome]
         # Setting up a new radar (2.18): join its setup network from the app.
         com.apple.developer.networking.HotspotConfiguration: true
+        # The app's own group FIRST: the phone's identity (RelayIdentity) names
+        # no group, so it is kept in the first one, where the notification
+        # extension can't read it. The second holds only the keys for alerts
+        # about the person's flights and the alerts opened (#159).
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+          - $(AppIdentifierPrefix)stratoscan.watch-alert
     info:
       path: StratoScan/App/Info.plist
       properties:
@@ -66,7 +73,12 @@ targets:
           NSAllowsLocalNetworking: true
         UIStatusBarHidden: true
         UIRequiresFullScreen: false
-        # Kept on purpose, though nothing here uses it as Apple documents it:
+        # `fetch`: iOS's background refresh, asked for only while a watch list
+        # is owed to the radar, or is to be taken back (#159); its one task is
+        # named under BGTaskSchedulerPermittedIdentifiers.
+        #
+        # `remote-notification` is
+        # kept on purpose, though nothing here uses it as Apple documents it:
         # the mode is for silent (content-available) pushes, the relay sends
         # none, and the app has no didReceiveRemoteNotification. The one thing
         # that might lean on it is the wake after the relay starts a lock-screen
@@ -81,7 +93,12 @@ targets:
         # suspended and (b) with it not running since a restart of the phone
         # (not swiped away). If the relay gets the countdown's token both
         # times, and the countdown updates and ends, the mode can go.
-        UIBackgroundModes: [remote-notification]
+        UIBackgroundModes: [fetch, remote-notification]
+        BGTaskSchedulerPermittedIdentifiers: [stratoscan.watch-alerts]
+        # The keychain group shared with the notification extension, whose
+        # full name begins with the team's prefix: filled in when built, and
+        # read at run time (WatchAlertKeychain).
+        StratoScanWatchAlertGroup: $(AppIdentifierPrefix)stratoscan.watch-alert
         NSSupportsLiveActivities: true
         # Only HTTPS and CryptoKit signing: exempt (App Store export compliance).
         ITSAppUsesNonExemptEncryption: false
@@ -143,8 +160,9 @@ targets:
 
   # ---- Notification service extension (#60) ---------------------------------
   # Runs for each alert before it is shown and attaches the airline's logo,
-  # fetched from the airline's own site. No app group, no entitlements: it
-  # only needs the network and its own cache.
+  # fetched from the airline's own site. An alert about the person's own
+  # flight comes sealed, and is opened here (#159). No app group: it needs the
+  # network, its own cache, and the one keychain group with the alert keys.
   StratoScanNotificationService:
     type: app-extension
     platform: iOS
@@ -159,6 +177,12 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+        StratoScanWatchAlertGroup: $(AppIdentifierPrefix)stratoscan.watch-alert
+    entitlements:
+      path: StratoScanNotificationService/StratoScanNotificationService.entitlements
+      properties:
+        # Only the shared group: never the app's own, which holds its identity.
+        keychain-access-groups: [$(AppIdentifierPrefix)stratoscan.watch-alert]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.NelsonIndustries.radome.notifications

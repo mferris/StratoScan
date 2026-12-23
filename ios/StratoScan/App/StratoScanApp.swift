@@ -7,7 +7,8 @@ struct StratoScanApp: App {
     @StateObject private var pairing = PairingStore()
     @StateObject private var push = PushManager.shared
     @StateObject private var setup = RadarSetup()
-    /// The owner's watches (#153): kept on this phone only.
+    /// The owner's watches (#153), kept on this phone; with alerts for a
+    /// closed app on, WatchListReporter seals some of each for one radar.
     @StateObject private var watches = WatchList()
 
     init() {
@@ -52,6 +53,19 @@ struct StratoScanApp: App {
                 // A paired radar that has moved on the home network is found
                 // again by Bonjour, not retyped (#76).
                 .task { [pairing] in Endpoint.shared.finder = { await RadarFinder.find(pairing: pairing) } }
+                // Flight alerts with the app closed (#159): what the person's
+                // radar told of is taken in, then a list that is owed goes.
+                // After iOS has said whether notifications are allowed.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    Task {
+                        await PushManager.shared.refreshPermission()
+                        await WatchListReporter.shared.cameForward()
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                    WatchListReporter.shared.wentToBackground()
+                }
+                .onReceive(watches.changed) { WatchListReporter.shared.listChanged($0) }
                 // The widget refreshes on iOS's budget; opening the app is a good moment too.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     WidgetCenter.shared.reloadAllTimelines()

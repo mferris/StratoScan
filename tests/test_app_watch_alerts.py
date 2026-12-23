@@ -1,0 +1,1114 @@
+#!/usr/bin/env python3
+"""The app's side of flight alerts with the app closed (#159).
+
+The person's own radar gets a sealed copy of what they watch, and answers
+with sealed alerts. This covers what the app does of it:
+
+- which watches go, and which of their fields (Models/WatchAlertList.swift);
+- the keys and the record of opened alerts, and what an alert's push is
+  shown as (Shared/WatchAlertInbox.swift, StratoScanNotificationService);
+- when a list goes or is taken back, and how what the radar told of is
+  taken in (Location/WatchListReporter.swift, Models/WatchTracker.swift);
+- the switch, off unless the relay offers it, and the entitlements.
+
+The first part reads the source. Where swiftc is installed the second part
+compiles the real files for the Mac, with a relay, a keychain and a clock in
+memory, and runs them. Nothing here asks a real service, and every flight,
+aircraft and radar is made up.
+
+Run: python3 tests/test_app_watch_alerts.py
+"""
+import pathlib
+import platform
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+IOS = ROOT / "ios"
+MODELS = IOS / "StratoScan/Models"
+SHARED = IOS / "Shared"
+fails = 0
+
+
+def check(ok, what):
+    global fails
+    print(("ok   " if ok else "FAIL ") + what)
+    if not ok:
+        fails += 1
+
+
+def code(text):
+    """The Swift without its comments (a // after a colon is a URL)."""
+    return "\n".join(re.sub(r"(?<![:\"])//.*$", "", line) for line in text.splitlines())
+
+
+def body(text, start):
+    i = text.find(start)
+    if i < 0:
+        return ""
+    j = text.index("{", i)
+    depth = 0
+    for k in range(j, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[k], 0)
+        if depth == 0:
+            return text[i:k + 1]
+    return text[i:]
+
+
+def before(text, first, then):
+    return first in text and then in text and text.index(first) < text.index(then)
+
+
+inbox = code((SHARED / "WatchAlertInbox.swift").read_text())
+builder = code((MODELS / "WatchAlertList.swift").read_text())
+reporter = code((IOS / "StratoScan/Location/WatchListReporter.swift").read_text())
+glue = code((IOS / "StratoScan/Location/WatchListReporter+App.swift").read_text())
+section = code((IOS / "StratoScan/Views/WatchAlertsSection.swift").read_text())
+view = code((IOS / "StratoScan/Views/WatchesView.swift").read_text())
+settings = code((IOS / "StratoScan/Views/SettingsView.swift").read_text())
+search = code((IOS / "StratoScan/Views/FlightSearchView.swift").read_text())
+content = code((IOS / "StratoScan/Views/ContentView.swift").read_text())
+push = code((IOS / "StratoScan/Pairing/PushManager.swift").read_text())
+store = code((IOS / "StratoScan/Pairing/PairingStore.swift").read_text())
+client = code((IOS / "StratoScan/Pairing/RelayClient.swift").read_text())
+approach = code((IOS / "StratoScan/Location/ApproachReporter.swift").read_text())
+app = code((IOS / "StratoScan/App/StratoScanApp.swift").read_text())
+service = code((IOS / "StratoScanNotificationService/NotificationService.swift").read_text())
+check(re.search(r"if alerts\.saved\.running \{\s*Text\(WatchAlertWords\.kept\)\s*\} else if alerts\.saved\.withdrawal != nil \{\s*Text\(WatchAlertWords\.ending\)"
+                r"\s*\} else \{\s*Text\(WatchWords\.keptHere\)", view) is not None,
+      "\"Kept on this phone only\" is not said while the relay may still have a copy")
+identity = code((IOS / "StratoScan/Pairing/RelayIdentity.swift").read_text())
+
+# ---- the keychain groups --------------------------------------------------------------------
+GROUP = "$(AppIdentifierPrefix)stratoscan.watch-alert"
+own = plistlib.loads((IOS / "StratoScan/App/StratoScan.entitlements").read_bytes())["keychain-access-groups"]
+ext = plistlib.loads((IOS / "StratoScanNotificationService/StratoScanNotificationService.entitlements").read_bytes())
+check(own == ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)", GROUP],
+      "the app's own keychain group is first, where its identity goes; the shared one is second")
+check(ext == {"keychain-access-groups": [GROUP]}, "the extension has the shared group and nothing else")
+check("kSecAttrAccessGroup" not in identity, "the identity names no group, so it is kept in the first")
+for target in ("StratoScan/App", "StratoScanNotificationService"):
+    check(plistlib.loads((IOS / target / "Info.plist").read_bytes()).get("StratoScanWatchAlertGroup") == GROUP,
+          "%s's Info.plist holds the group's name, filled in when built" % target)
+yml = (IOS / "project.yml").read_text()
+check(yml.count("StratoScanWatchAlertGroup: " + GROUP) == 2 and "keychain-access-groups: [%s]" % GROUP in yml
+      and "- $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)\n          - " + GROUP in yml, "project.yml says the same")
+proj = (IOS / "StratoScan.xcodeproj/project.pbxproj").read_text()
+with_ent = []
+for m in re.finditer(r"buildSettings = \{\n(.*?)\n\t\t\t\};", proj, re.S):
+    info = re.search(r"INFOPLIST_FILE = (\S+);", m.group(1))
+    ent = re.search(r"CODE_SIGN_ENTITLEMENTS = (\S+);", m.group(1))
+    with_ent.append((info.group(1).split("/")[0] if info else "", ent.group(1).split("/")[-1] if ent else ""))
+check(sorted(with_ent) == sorted(2 * [("", ""), ("StratoScan", "StratoScan.entitlements"), ("StratoScanWidget", "StratoScanWidget.entitlements"),
+                                       ("StratoScanNotificationService", "StratoScanNotificationService.entitlements"),
+                                       ("StratoScanWatch", ""), ("StratoScanWatchWidget", "")]),
+      "each target is signed with its own entitlements, in both configurations: %s" % sorted(set(with_ent)))
+for name, times in (("WatchAlertInbox.swift", 3), ("WatchAlertList.swift", 1), ("WatchListReporter.swift", 1),
+                    ("WatchListReporter+App.swift", 1), ("WatchAlertsSection.swift", 1)):
+    check(proj.count("/* %s in Sources */," % name) == times, "%s is built in %d target%s" % (name, times, "" if times == 1 else "s"))
+
+keychain = body(inbox, "struct WatchAlertKeychain")
+# ---- the store --------------------------------------------------------------------------------
+check(inbox.count("SecItemAdd(") == 1 and "kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly" in body(keychain, "func add(")
+      and "kSecAttrAccessGroup as String: group" in body(keychain, "private func query("),
+      "an item is in the shared group by name, readable after the first unlock, on this phone only")
+check("case errSecItemNotFound: return .none" in body(keychain, "func read(") and "default: return .unavailable" in body(keychain, "func read("),
+      "only \"item not found\" means there is none")
+for text, what in ((inbox, "the inbox"), (builder, "the list's builder"), (reporter, "the reporter"), (glue, "its glue"), (section, "the settings")):
+    check(not re.search(r"\bprint\(|\bNSLog\b|\bos_log\b|\bLogger\b", text), "%s logs nothing" % what)
+check(not re.search(r"\bDate\(\)|URLSession|UserDefaults", inbox + builder) and "URLSession" not in reporter and "UserDefaults" not in reporter,
+      "they read no clock of their own, ask no network and keep nothing in the preferences")
+
+# ---- the extension -----------------------------------------------------------------------------
+did = body(service, "override func didReceive(")
+alert = body(service, "private func watchAlert(")
+check(before(did, "WatchAlertPush.isOne(info)", "mutableCopy()") and before(did, "WatchAlertPush.isOne(info)", "AirlineLogos"),
+      "a watch alert is taken before anything of the relay's is copied, and before any logo is fetched")
+check("UNMutableNotificationContent()" in alert and "request" not in alert and "AirlineLogos" not in alert and "attachments" not in alert
+      and before(alert, "content = made(.init())", "WatchAlertPush.shown("),
+      "its content is made from nothing, the app's fixed text first, with no logo")
+check("Task" not in alert and "URL" not in alert, "and it waits on nothing")
+
+# ---- the switch: nothing shows and nothing goes unless the relay offers it ------------------------
+check("var allowed = false" in reporter and "var on = false" in reporter and "var offered: Bool { saved.allowed }" in reporter,
+      "off, and not offered, until the relay says otherwise")
+check("if alerts.offered || alerts.saved.on || (alerts.saved.unit != nil && ending) || alerts.saved.lost == true { section }" in body(section, "struct WatchAlertsSection"),
+      "the settings section shows only then, while it is on or being ended, or to say it went off by itself")
+check(".task" not in section and ".onAppear" not in section and "if !pairing" not in body(settings, ".task(id: WatchAlertsSection.onTheMap(pairing))")
+      and re.search(r"\n            \}\s*\.task\(id: WatchAlertsSection\.onTheMap\(pairing\)\) \{\s*if let unit = WatchAlertsSection\.onTheMap\(pairing\) "
+                    r"\{ await watchAlerts\.look\(unit: unit\) \}", settings) is not None
+      and settings.count("watchAlerts.look(") == 1,
+      "the relay is asked from the settings form, which is always there, never from the section that is empty until the answer")
+check("alerts.saved.lost == true" in body(section, "private var section") and "Text(WatchAlertWords.lost)" in section and "alerts.lostRead()" in section,
+      "and the section says when it went off by itself")
+# every line that says "while it is open on screen" gives way once that is not so
+for text, line in ((view, "alerts.covering ? WatchAlertWords.empty : WatchWords.empty"),
+                   (view, "WatchListReporter.shared.covering ? WatchAlertWords.nearAdded : FlightScreens.watchNear"),
+                   (search, "WatchListReporter.shared.covering ? WatchAlertWords.nearAdded : FlightScreens.watchNear"),
+                   (view, "if alerts.covering { Text(WatchAlertWords.foot) } else { Text(WatchWords.foot) }"),
+                   (settings, "if watchAlerts.covering {")):
+    check(line in text, "a line about the open app changes with it on: " + line)
+everywhere = "".join(code(p.read_text()) for p in sorted((IOS / "StratoScan").rglob("*.swift")))
+check(len(re.findall(r'"[^"\n]*open on screen[^"\n]*"', everywhere)) == 5
+      and [len(re.findall(r"\b%s\b" % n, everywhere)) for n in ("WatchWords.empty", "WatchWords.foot", "FlightScreens.watchNear")] == [1, 1, 2]
+      and len(re.findall(r"(?:if !alerts\.covering \{ |\} else \{ )Text\(WatchWords\.onScreenOnly\)", view)) == everywhere.count("WatchWords.onScreenOnly") == 3,
+      "and no screen says it without asking first")
+words = body(builder, "enum WatchAlertWords")
+check("on screen" not in words, "the words used instead never say it")
+check("if alerts.covering," in body(section, "struct WatchClosedSection"), "a watch's own switch shows only while it runs")
+check("watch" not in body(push, "enum Kind: String").lower(), "it is not one of the relay's readable alert kinds")
+check("WatchListReporter.shared.choicesChanged()" in body(push, "private func effectiveChanged()"),
+      "the master switch and iOS's permission reach it")
+check("PushManager.shared.alertsOn && PushManager.shared.permission != .denied" in glue, "and it runs only while both allow")
+for f in ("func setShareLocation(", "func unpair(_ radar: Radar)", "func refresh()"):
+    check("WatchListReporter.shared.choicesChanged()" in body(store, f), "%s tells it" % f.split("(")[0][5:])
+check("WatchListReporter.shared.woken()" in body(approach, "private func report("), "a wake for the location tries what is owed")
+launch = body(push, "didFinishLaunchingWithOptions")
+check("WatchListReporter.shared.begin()" in launch and before(launch, "await PushManager.shared.refreshPermission()", "WatchListReporter.shared.woken()"),
+      "at launch it is woken once iOS has said whether notifications are allowed")
+check(before(app, "await PushManager.shared.refreshPermission()", "await WatchListReporter.shared.cameForward()")
+      and "WatchListReporter.shared.wentToBackground()" in app and ".onReceive(watches.changed) { WatchListReporter.shared.listChanged($0) }" in app,
+      "the app tells it when it comes forward, leaves, and the list changes")
+check("ApproachReporter.shared.vet(" in glue and "ApproachReporter.shared.boxKey(for: $0)" in glue
+      and before(body(reporter, "private func attempt()"), "await world.vetted(unit)", "WatchAlertBox.seal("),
+      "a list is sealed only to a radar this phone paired itself, its key checked")
+check("WatchFile.corruptName" in glue, "a file set aside is not taken for an emptied list")
+
+# ---- one moment, shown once --------------------------------------------------------------------------
+host = body(view, "struct WatchesHost")
+check(before(host, "tracker.attach(list: list, model: viewModel)", "WatchListReporter.shared.attach(tracker)")
+      and before(host, "WatchListReporter.shared.attach(tracker)", "tapped(PushManager.shared.openWatch)"),
+      "what the radar told of is taken in as the tracker gets its list, and a tap waits for it")
+present = body(push, "willPresent notification")
+check("!WatchListReporter.shared.arrived(info) { return [] }" in present and "[.banner, .sound, .list]" in present,
+      "a push the app tells of itself shows no banner of iOS's; any other shows as before")
+check("tracker.open(id)" in body(host, "private func tapped(") and "tracker.pageAsked = id" in body(host, "private func tapped(")
+      and "showing = true" in body(host, "private func tapped("), "a tap opens it on the map, else its page, else the list")
+check("PushManager.shared.$openWatch" in content, "and closes whatever else is open")
+check("guard let model, !held else { return }" in (MODELS / "WatchTracker.swift").read_text(), "no tick runs while the tracker is held")
+
+# ---- what is sent to the relay ----------------------------------------------------------------------------
+check('"/v1/phone/watches"' in body(client, "func watches(") and "blob ?? NSNull()" in body(client, "func watches(")
+      and '"/v1/phone/watches/status"' in body(client, "func watchStatus(") and 'reason: said?["reason"] as? String' in client,
+      "the relay's two routes, as relay/README.md has them")
+
+# ---- the compiled checks ---------------------------------------------------------------------------------------
+swiftc = shutil.which("swiftc") or (subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True, text=True).stdout.strip()
+                                    if shutil.which("xcrun") else "")
+if not swiftc or platform.system() != "Darwin":
+    print("skip the compiled checks: no swiftc here (they run on the Mac that builds the app)")
+    print("\n%d FAILED" % fails if fails else "\nall passed")
+    sys.exit(1 if fails else 0)
+
+# the tracker's stand-ins for the rest of the app are its own test's
+FAKES = re.search(r"FAKES = r'''(.*?)'''", (ROOT / "tests/test_app_watch_tracker.py").read_text(), re.S).group(1)
+
+MAIN = r'''import Combine
+import CryptoKit
+import Foundation
+
+let work = URL(fileURLWithPath: CommandLine.arguments[2])
+var failed = 0
+func check(_ ok: Bool, _ what: String) {
+    print((ok ? "ok   " : "FAIL ") + what)
+    if !ok { failed += 1 }
+}
+
+/// One clock: seconds that pass only when the test says so.
+@MainActor enum Clock {
+    static var t: Int { Int(f) }
+    static var f = 0.0
+}
+let START = 1_768_003_200 + 20_280 + 43_200
+/// Let everything that can run, run.
+@MainActor func rest() async { for _ in 0..<400 { await Task.yield() } }
+@MainActor func pass(_ s: Double) async {
+    await rest()
+    var left = s
+    while left > 0 { Clock.f += min(left, 1); left -= 1; if s < 100 { await rest() } }
+    await rest()
+}
+
+final class Memory: WatchAlertStore {
+    var items: [String: [String: Data]] = [:]
+    var locked = false
+    func read(_ service: String, _ account: String) -> WatchAlertStored {
+        if locked { return .unavailable }
+        return items[service]?[account].map { .item($0) } ?? .none
+    }
+    func add(_ service: String, _ account: String, _ data: Data) -> WatchAlertAdded {
+        if locked { return .unavailable }
+        if items[service]?[account] != nil { return .exists }
+        items[service, default: [:]][account] = data
+        return .added
+    }
+    func set(_ service: String, _ account: String, _ data: Data) -> Bool {
+        if locked { return false }
+        items[service, default: [:]][account] = data
+        return true
+    }
+    func remove(_ service: String, _ account: String) -> Bool {
+        if locked { return false }
+        items[service]?[account] = nil
+        return true
+    }
+    func all(_ service: String) -> [String: Data]? { locked ? nil : items[service] ?? [:] }
+}
+
+let O = [33.5, -84.5], D = [35.8776, -78.7875]
+let radarID = Curve25519.Signing.PrivateKey()
+let UNIT = radarID.publicKey.rawRepresentation.base64urlString
+let UNIT2 = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64urlString
+let phoneKey = Curve25519.Signing.PrivateKey()
+let PHONE = phoneKey.publicKey.rawRepresentation.base64urlString
+
+/// What the radar does with a list: the seal, then the phone's signature.
+func openList(_ blob: String, unit: String, box: Curve25519.KeyAgreement.PrivateKey) -> [String: Any]? {
+    let raw = [UInt8](Data(base64url: blob)!)
+    let eph = Data(raw[1..<33])
+    guard let shared = try? box.sharedSecretFromKeyAgreement(with: .init(rawRepresentation: eph)),
+          let sealed = try? ChaChaPoly.SealedBox(combined: Data(raw[33...])) else { return nil }
+    let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: WatchAlertBox.listInfo + eph + box.publicKey.rawRepresentation, outputByteCount: 32)
+    guard let inner = try? ChaChaPoly.open(sealed, using: key, authenticating: Data((PHONE + "\n" + unit).utf8)) else { return nil }
+    let sig = Data(inner.prefix(64)), plain = Data(inner.dropFirst(64))
+    guard phoneKey.publicKey.isValidSignature(sig, for: WatchAlertBox.signedText(unit: unit, phone: PHONE, plain: plain)) else { return nil }
+    return try? JSONSerialization.jsonObject(with: plain) as? [String: Any]
+}
+
+/// An alert as a radar seals it.
+func alertBlob(_ fields: [String: Any], key: String, unit: String = UNIT, pub: String, auth: String, at: Int, sent: Int) -> String {
+    var d = fields
+    d["v"] = 1; d["at"] = at; d["sent"] = sent
+    var json = try! JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])
+    json += Data(repeating: 0x20, count: WatchAlertBox.alertSize - json.count)
+    return try! WatchAlertBox.seal(json, to: .init(rawRepresentation: Data(base64url: pub)!), salt: Data(base64url: auth)!,
+                                   info: WatchAlertBox.alertInfo, about: unit + "\n" + key)
+}
+
+@MainActor
+final class World {
+    let dir: URL
+    let memory: Memory
+    let list: WatchList
+    let model = RadarViewModel()
+    var tracker: WatchTracker
+    var reporter: WatchListReporter!
+    var bag: Set<AnyCancellable> = []
+
+    // the rest of the app, and the relay
+    var paired: Set<String>? = [UNIT, UNIT2]
+    var may = true
+    var shares = false
+    var vetted: Bool? = true
+    let box = Curve25519.KeyAgreement.PrivateKey()
+    var answers: [WatchListReporter.Answer] = []
+    var puts: [(unit: String, blob: String)?] = []
+    var putTimes: [Int] = []
+    var rev = 1
+    var held = WatchListReporter.Held(status: 200, allowed: true)
+    var asks: [[String]] = []
+    var relayGone = false
+    var delivered: [String] = []
+    /// Runs while a list is on its way.
+    var during: (() -> Void)?
+
+    init(_ name: String, again from: World? = nil, attach: Bool = true) {
+        dir = from?.dir ?? work.appendingPathComponent(name, isDirectory: true)
+        memory = from?.memory ?? Memory()
+        list = WatchList(file: WatchFile(directory: dir), now: Clock.t)
+        tracker = World.tracker(dir)
+        if let from { inherited = from.sealTo; held = from.held; rev = from.rev; paired = from.paired }
+        reporter = make()
+        list.changed.sink { [weak self] by in MainActor.assumeIsolated { self?.reporter.listChanged(by) } }.store(in: &bag)
+        if attach { self.attach() }
+    }
+    static func tracker(_ dir: URL) -> WatchTracker {
+        let d = UserDefaults(suiteName: "stratoscan-watch-alerts-test-none")!
+        return WatchTracker(directory: dir, defaults: d, clock: { MainActor.assumeIsolated { Clock.t } })
+    }
+    func attach() { tracker.attach(list: list, model: model); reporter.attach(tracker) }
+
+    func make() -> WatchListReporter {
+        WatchListReporter(directory: dir, world: .init(
+            now: { Clock.t },
+            identity: { phoneKey },
+            paired: { [unowned self] in paired },
+            mayAlert: { [unowned self] in may },
+            sharesLocation: { [unowned self] _ in shares },
+            vetted: { [unowned self] _ in await Task.yield(); return vetted },
+            boxKey: { [unowned self] _ in box.publicKey },
+            put: { [unowned self] what in
+                await Task.yield()
+                puts.append(what)
+                putTimes.append(Clock.t)
+                let run = during
+                during = nil
+                run?()
+                await Task.yield()
+                if !answers.isEmpty {
+                    let a = answers.removeFirst()
+                    if a.status != 200 { return a }
+                }
+                guard what != nil else { held.have = false; held.rev = nil; return .init(status: 200) }
+                rev += 1
+                held.have = true; held.rev = rev; held.unit = what?.unit; held.collected = nil
+                return .init(status: 200, rev: rev)
+            },
+            held: { [unowned self] _, ack in
+                asks.append(ack)
+                await Task.yield()
+                if relayGone { return .init() }
+                held.missed.removeAll { ack.contains($0.key) }
+                return held
+            },
+            watches: { [unowned self] in WatchFile(directory: dir).load() },
+            store: memory,
+            sleep: { s in
+                let until = Clock.f + s
+                while Clock.f < until, !Task.isCancelled { await Task.yield() }
+            },
+            random: { _ in 7 },
+            delivered: { [unowned self] in delivered }))
+    }
+
+    @discardableResult
+    func flight(_ callsign: String = "XXX123", number: String = "XX123", moments: [Watch.Moment] = [.tookOff, .approach, .landed],
+                note: String? = nil) -> UUID {
+        var m = Watch.Matched(origin: "QQA", destination: "RDU")
+        m.originPos = O
+        m.destinationPos = D
+        let made = list.add(target: .init(kind: .flight, number: number, date: "2026-01-10", callsign: callsign), role: .meeting,
+                            place: .init(kind: .me), moments: moments, note: note, dbFlags: nil, rarePrivate: nil, category: nil,
+                            matched: m, groups: .shared, now: Clock.t)
+        guard case .added(let w) = made else { fatalError("not added") }
+        return w.id
+    }
+    func saved(_ id: UUID) -> Watch? { list.watches.first { $0.id == id } }
+    var lists: [[String: Any]] { puts.compactMap { $0 }.map { openList($0.blob, unit: $0.unit, box: box) ?? [:] } }
+    var last: [String: Any] { lists.last ?? [:] }
+    var lastWatches: [[String: Any]] { last["watches"] as? [[String: Any]] ?? [] }
+    /// Who the newest list says to seal to; for an app started again, an earlier run's.
+    var inherited: [String: String] = [:]
+    var sealTo: [String: String] { last["alert"] as? [String: String] ?? inherited }
+    /// The radar's answer to the newest list: an alert for one watch.
+    func alert(_ id: UUID, _ moment: Watch.Moment, at: Int, sent: Int? = nil, hex: String = "a00001", more: [String: Any] = [:],
+               secret: Data? = nil) -> (key: String, blob: String) {
+        let to = sealTo
+        let w = saved(id)
+        let key = WatchMatch.momentKey(secret: secret ?? w!.secret, moment: moment, hex: hex, at: at, hmac: WatchTracker.hmac)
+        var d: [String: Any] = ["id": id.uuidString, "kind": moment == .near ? "aircraft" : "flight", "moment": moment.rawValue,
+                                "name": moment == .near ? "N12345" : "XX123", "hex": hex]
+        if moment == .near { d["place"] = "radar" }
+        if moment == .landed { d["certain"] = false; d["timeEstimated"] = true }
+        d.merge(more) { $1 }
+        return (key, alertBlob(d, key: key, pub: to["pub"]!, auth: to["auth"]!, at: at, sent: sent ?? at))
+    }
+    func testAlert() -> (key: String, blob: String) {
+        let to = last["alert"] as! [String: String], key = (last["test"] as! [String: Any])["key"] as! String
+        return (key, alertBlob(["moment": "test"], key: key, pub: to["pub"]!, auth: to["auth"]!, at: Clock.t, sent: Clock.t))
+    }
+    func inbox() -> WatchAlertInbox { .init(store: memory) }
+    /// What the extension does with a push.
+    func push(_ a: (key: String, blob: String)) -> WatchAlertPush.Shown {
+        WatchAlertPush.shown(["kind": "watch", "key": a.key, "blob": a.blob, "title": "Invented", "body": "Invented by the relay"],
+                             now: Clock.t, inbox: inbox(), locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
+    }
+    func ready() async {
+        await reporter.look(unit: UNIT)
+        reporter.turn(on: true, unit: UNIT)
+        await rest()
+    }
+}
+
+// ---- which watches go, and what of them ------------------------------------------------------
+
+func keysIn(_ any: Any) -> Set<String> {
+    if let d = any as? [String: Any] { return d.reduce(into: Set(d.keys)) { $0.formUnion(keysIn($1.value)) } }
+    if let a = any as? [Any] { return a.reduce(into: []) { $0.formUnion(keysIn($1)) } }
+    return []
+}
+func object(_ e: WatchAlertBox.List.Entry) -> [String: Any] {
+    try! JSONSerialization.jsonObject(with: JSONEncoder().encode(e)) as! [String: Any]
+}
+
+@MainActor func choosing() {
+    let now = Clock.t
+    func made(_ target: Watch.Target, _ moments: [Watch.Moment], place: Watch.Place = .init(kind: .radar)) -> Watch {
+        WatchRules.make(target: target, role: target.kind == .flight ? .meeting : nil, place: place, moments: moments, note: "Aunt Example",
+                        now: now, secret: WatchList.randomBytes)!
+    }
+    var f = made(.init(kind: .flight, number: "XX123", date: "2026-01-10", callsign: "XXX123"), [.tookOff, .approach, .landed],
+                 place: .init(kind: .saved, name: "Home Example", lat: 1.25, lon: 2.5))
+    var m = Watch.Matched(origin: "QQA", destination: "RDU")
+    m.originPos = O; m.destinationPos = D
+    m.last = Watch.Heard(lat: 34, lon: -83, altFt: 30_000, ground: false, gs: 400, track: 60, vrate: 0, callsign: "XXX123", at: now - 60, antenna: true)
+    m.hex = "a00001"; m.state = .airborne; m.lastSeenAt = now - 60
+    m.fired = [.init(moment: .tookOff, at: now - 600)]
+    f.matched = m
+    f.scheduleAlerts = true
+    f.lookup = Watch.Lookup(at: now, result: "none")
+    f.fromSearch = true
+    func why(_ w: Watch, shares: Bool = false) -> WatchAlertList.Out? { WatchAlertList.why(w, sharesLocation: shares, now: now) }
+    check(why(f) == nil, "a flight with a callsign and a destination goes")
+
+    let sent = object(WatchAlertList.entry(f))
+    let text = String(decoding: try! JSONSerialization.data(withJSONObject: sent), as: UTF8.self)
+    check(Set(sent.keys) == ["id", "created", "expires", "target", "moments", "secret", "matched"], "with these fields and no other: \(sent.keys.sorted())")
+    check(keysIn(sent).isDisjoint(with: ["note", "schedule", "scheduleAlerts", "lookup", "role", "place", "name", "showOnRadar", "fromSearch", "alertsClosed", "unit"])
+          && !text.contains("Example") && !text.contains("1.25"), "not the note, the schedule, the role, a saved place or its name")
+
+    var w = f; w.alertsClosed = false
+    check(why(w) == .off, "one switched off stays")
+    w = f; w.target.callsign = nil
+    check(why(w) == .noRoute, "nor one with no callsign")
+    w = f; w.matched?.destinationPos = nil
+    check(why(w) == .noRoute, "or no destination")
+    w = f; w.moments = []
+    check(why(w) == .noMoments, "or nothing asked for")
+    w = f; w.matched?.fired?.append(.init(moment: .landed, at: now, certain: false))
+    check(why(w) == .over, "a flight that has landed, or probably, is out")
+    w = f; w.moments = [.tookOff]
+    check(why(w) == .over, "as is one that has told all it was asked for: its position isn't sent any more")
+    w = f; w.schedule = nil; w.matched?.over = true
+    check(why(w) == .over, "and one that is over")
+
+    var a = made(.init(kind: .aircraft, hex: "a00002", reg: "N12345"), [.near], place: .init(kind: .radar, nm: 9_999))
+    check(why(a) == nil && object(WatchAlertList.entry(a))["place"] as? [String: Double?] == nil
+          && (object(WatchAlertList.entry(a))["place"] as? [String: Any])?["nm"] as? Double == 50, "an aircraft near the radar goes, at most 50 nm")
+    a.place = .init(kind: .me, nm: 3)
+    check(why(a) == .noLocation && why(a, shares: true) == nil, "near me only while that radar is told where the phone is")
+    check((object(WatchAlertList.entry(a))["place"] as? [String: Any])?.keys.sorted() == ["kind"], "and how near is not said")
+    a.target.hex = nil
+    check(why(a, shares: true) == .notIdentified, "one with no address waits")
+    for t in [Watch.Target(kind: .type, typeCode: "A388"), .init(kind: .group, group: "display_teams")] {
+        check(why(made(t, [.near])) == .notOffered, "a \(t.kind.rawValue) does not go")
+    }
+
+    // a field no radar would read costs the whole list there: it is left out
+    var odd = f
+    odd.target.number = String(repeating: "X", count: 40)
+    odd.matched?.reg = "\u{e9}"
+    odd.matched?.last?.gs = -5
+    odd.matched?.last?.altFt = .infinity
+    odd.matched?.rejected = ["A00009", "nonsense"] + (0..<40).map { String(format: "a0%04x", $0) }
+    let o = object(WatchAlertList.entry(odd))
+    let om = o["matched"] as! [String: Any], ol = om["last"] as! [String: Any]
+    check((o["target"] as! [String: Any])["number"] == nil && om["reg"] == nil && ol["gs"] == nil && ol["altFt"] == nil
+          && (om["rejected"] as! [String]).count == 20, "fields a radar would refuse are left out")
+
+    var later = f
+    later.matched?.last?.lat = 34.5; later.matched?.last?.at = now; later.matched?.lastSeenAt = now
+    func mark(_ w: Watch) -> String { WatchAlertList.mark(WatchAlertList.entry(w)) }
+    check(mark(later) == mark(f), "a new position is no change")
+    later.matched?.state = .approach
+    check(mark(later) != mark(f), "a new state is")
+
+    var many: [Watch] = [a]
+    for i in 0..<25 { var x = f; x.id = UUID(); x.created = now - i; many.append(x) }
+    a.target.hex = "a00002"; a.place = .init(kind: .radar); many[0] = a
+    let all = WatchAlertList.make(many, sharesLocation: false, now: now)
+    check(all.entries.count == 20 && all.entries.allSatisfy { $0.target.kind == "flight" } && all.out.values.filter { $0 == .tooMany }.count == 6,
+          "twenty at most, flights first, the rest known as not covered")
+}
+
+// ---- keys, records and what a push shows ---------------------------------------------------------
+
+@MainActor func opening() async {
+    let w = World("opening")
+    let id = w.flight()
+    await w.ready()
+    let fixed = WatchAlertPush.Shown()
+    check(fixed.title == "StratoScan" && fixed.body == "A flight or aircraft has news", "the app's fixed text")
+    let took = w.alert(id, .tookOff, at: Clock.t)
+    let real = w.push(took)
+    check(real.body.hasPrefix("XX123 took off at") && !real.silent && real.watch == id.uuidString && real.moment == "took_off" && real.at == Clock.t,
+          "an alert that opens has its real words, and the watch it is about: \(real.body)")
+    check(Set(real.info.keys) == ["kind", "key", "watch", "moment", "at"], "and nothing else of the push is kept")
+    let again = w.push(took)
+    check(again.body == real.body && again.silent, "sent again at once (Apple's answer was lost), it says the same, with no second sound")
+    await pass(700)
+    let late = w.push(took)
+    check(late.body == fixed.body && late.silent && late.watch == nil, "repeated later, the fixed text")
+
+    func refused(_ blob: String, _ key: String, _ what: String) {
+        let s = w.push((key, blob))
+        check(s.body == fixed.body && s.title == fixed.title && s.watch == nil && w.inbox().record(key) == nil, what + ": the fixed text, and no record")
+    }
+    let old = w.alert(id, .approach, at: Clock.t - 21_700)
+    refused(old.blob, old.key, "over six hours old")
+    let ahead = w.alert(id, .approach, at: Clock.t, sent: Clock.t + 400)
+    refused(ahead.blob, ahead.key, "from more than five minutes ahead")
+    let good = w.alert(id, .landed, at: Clock.t)
+    refused(good.blob, "AAAAAAAAAAAAAAAAAAAAAA", "with another's key")
+    refused(String(good.blob.dropLast(2)) + (good.blob.hasSuffix("AA") ? "BB" : "AA"), good.key, "changed on the way")
+    refused("nonsense", good.key, "nonsense")
+    let none = WatchAlertPush.shown(["kind": "watch", "title": "Invented"], now: Clock.t, inbox: w.inbox())
+    check(none == fixed, "with nothing in it, the fixed text")
+    w.memory.locked = true
+    check(w.push(good).body == fixed.body, "before the first unlock, the fixed text")
+    w.memory.locked = false
+    check(w.push(good).body.contains("probably landed"), "and the same alert opens once it is unlocked")
+
+    // the pair before is good for a day
+    let kept = w.last
+    let before = w.alert(id, .heard, at: Clock.t)
+    w.reporter.turn(on: false, unit: nil); w.reporter.turn(on: true, unit: UNIT)
+    await pass(10)
+    check((w.last["alert"] as! [String: String]) != (kept["alert"] as! [String: String]), "off and on again makes a new key")
+    check(w.push(before).watch != nil, "an alert already on its way still opens with the one before")
+    let keys = WatchAlertKeys(store: w.memory)
+    check(keys.forOpening(now: Clock.t + 86_500)?.count == 1, "for a day")
+    keys.forgetOld(now: Clock.t + 86_500)
+    check(w.memory.items[WatchAlertKeys.service]?.keys.sorted() == ["current"], "and is then deleted")
+
+    // how long a record is kept
+    var box = w.inbox()
+    let n = w.memory.items[WatchAlertInbox.service]!.count
+    box.prune(now: Clock.t + 90_000)
+    check(w.memory.items[WatchAlertInbox.service]!.count == n, "a record the app hasn't used is kept past a day")
+    for r in box.records()! { box.change(r.key) { $0.applied = true } }
+    box.prune(now: Clock.t + 80_000)
+    check(!w.memory.items[WatchAlertInbox.service]!.isEmpty, "one it has used, for about a day")
+    box.prune(now: Clock.t + 90_000)
+    check(w.memory.items[WatchAlertInbox.service]!.isEmpty, "and then goes")
+    _ = w.push(w.alert(id, .tookOff, at: Clock.t))
+    box.prune(now: Clock.t + 604_801)
+    check(w.memory.items[WatchAlertInbox.service]!.isEmpty, "none is kept past seven days")
+    box = w.inbox()
+}
+
+// ---- when a list goes -----------------------------------------------------------------------------------
+
+@MainActor func off() async {
+    let w = World("off")
+    w.held = .init(status: 404)
+    w.flight()
+    w.reporter.woken()
+    await w.reporter.look(unit: UNIT)
+    await w.reporter.cameForward()
+    await w.reporter.leftScreen()
+    await pass(30)
+    check(!w.reporter.offered && !w.reporter.covering && w.puts.isEmpty, "the relay's switch off: nothing offered, nothing sent")
+    check(!FileManager.default.fileExists(atPath: w.dir.appendingPathComponent("alerts.json").path) && w.memory.items.isEmpty,
+          "and nothing kept: no state, no key")
+    check(!w.tracker.held, "and the tracker is never held")
+    w.held = .init(status: 200, allowed: false)
+    await w.reporter.look(unit: UNIT)
+    check(!w.reporter.offered, "nor is it offered to a phone the relay doesn't allow")
+    w.held.allowed = true
+    await w.reporter.look(unit: UNIT)
+    check(w.reporter.offered && w.puts.isEmpty && !w.reporter.saved.on, "allowed, it is offered, and still off")
+}
+
+@MainActor func sending() async {
+    let w = World("sending")
+    let id = w.flight(note: "Aunt Example")
+    w.answers = [.init(status: 0), .init(status: 503)]
+    await w.ready()
+    check(w.puts.count == 1 && w.reporter.saved.listOwed && w.reporter.trying, "turned on, a list goes; one that did not arrive is still owed")
+    check(w.reporter.line(w.saved(id)!) == "Not sent yet", "and the flight says so")
+    await pass(6)
+    check(w.puts.count == 2 && w.reporter.saved.listOwed, "tried again after 5 s")
+    await pass(16)
+    check(w.puts.count == 3 && !w.reporter.saved.listOwed, "and 15 s later, until it is taken")
+    let ats = w.lists.map { $0["at"] as! Int }
+    check(ats == ats.sorted() && Set(ats).count == 3 && Set(w.puts.map { $0!.blob }).count == 3, "each is signed and sealed anew, always later")
+    check(w.puts.allSatisfy { $0!.unit == UNIT } && (w.last["until"] as! Int) == ats.last! + 604_800, "for the chosen radar, for seven days")
+    check(w.lastWatches.count == 1 && (w.last["test"] as? [String: Any])?["key"] as? String == w.reporter.saved.test?.key,
+          "with the flight and the test that was asked for")
+    let onDisk = try! String(contentsOf: w.dir.appendingPathComponent("alerts.json"), encoding: .utf8)
+    check(!onDisk.contains("XX") && !onDisk.contains("a0000") && !onDisk.contains("Example"), "what is kept of it names no flight")
+    check(w.reporter.line(w.saved(id)!) == "Waiting for your radar" && w.reporter.testState == .waiting, "waiting for the radar")
+    w.held.collected = Clock.t
+    await w.reporter.look(unit: nil)
+    check(w.reporter.line(w.saved(id)!) == "Waiting for your radar", "collected alone proves nothing")
+    let test = w.testAlert()
+    check(w.push(test).body.hasPrefix("Test alert from your radar"), "the test alert comes")
+    check(w.reporter.arrived(["kind": "watch", "key": test.key]), "with the app open it is shown as it is")
+    check(w.reporter.testState == .worked && w.reporter.line(w.saved(id)!) == "Your radar has this flight", "the test worked, and the radar has the flight")
+    check(w.reporter.lasts?.hasPrefix("Lasts until ") == true, "until when is said")
+
+    // the person changes something: two seconds later
+    await pass(20)
+    let count = w.puts.count
+    w.flight("XXX124", number: "XX124")
+    await rest()
+    check(w.puts.count == count, "a flight added waits a moment")
+    await pass(3)
+    check(w.puts.count == count + 1 && w.lastWatches.count == 2, "and goes 2 s later")
+    check(w.last["test"] == nil, "a test that worked is not asked again")
+    var off = w.saved(id)!
+    off.alertsClosed = false
+    check(w.tracker.edited(off), "its own switch is turned off")
+    await pass(10)
+    check(w.puts.count == count + 2 && w.lastWatches.count == 1, "and it leaves the list")
+    check(zip(w.putTimes, w.putTimes.dropFirst()).allSatisfy { $1 - $0 >= 5 }, "never two lists within 5 s")
+
+    // what changes by itself waits for the app to leave the screen
+    let other = w.list.watches.first { $0.id != id }!
+    var moved = other
+    moved.matched?.hex = "a00001"
+    moved.matched?.state = .airborne
+    moved.matched?.last = Watch.Heard(lat: 34, lon: -83, altFt: 9_000, ground: false, gs: 300, track: 60, vrate: 900, callsign: "XXX124", at: Clock.t, antenna: false)
+    let c2 = w.puts.count
+    _ = w.list.update(all: [moved])
+    await pass(30)
+    check(w.puts.count == c2, "a match by itself sends nothing while the app is open")
+    let leaving = Task { await w.reporter.leftScreen() }
+    await pass(5)
+    check(w.puts.count == c2, "nor at the very moment the app leaves")
+    await pass(5)
+    await leaving.value
+    check(w.puts.count == c2 + 1 && (w.lastWatches[0]["matched"] as! [String: Any])["hex"] as? String == "a00001", "but once, some seconds after")
+    moved.matched?.last?.lat = 34.4
+    moved.matched?.last?.at = Clock.t
+    moved.matched?.lastSeenAt = Clock.t
+    _ = w.list.update(all: [moved])
+    let l2 = Task { await w.reporter.leftScreen() }
+    await pass(12); await l2.value
+    check(w.puts.count == c2 + 1, "a position alone never does")
+
+    // twelve hours
+    await w.reporter.cameForward(); await rest()
+    check(w.puts.count == c2 + 1, "opened soon after, nothing goes")
+    await pass(43_300)
+    await w.reporter.cameForward(); await rest()
+    check(w.puts.count == c2 + 2, "opened after 12 hours, it is renewed")
+
+    // the relay lost it
+    w.held.have = false; w.held.rev = nil
+    await w.reporter.cameForward(); await pass(10)
+    check(w.puts.count == c2 + 3, "one the relay no longer has goes again")
+
+    // changed while one is on its way
+    w.during = { w.flight("XXX125", number: "XX125") }
+    w.flight("XXX126", number: "XX126")
+    await pass(20)
+    check(w.lastWatches.count == 3 && !w.reporter.saved.listOwed, "a change made during a send goes in one more")
+}
+
+@MainActor func emptied() async {
+    let w = World("emptied")
+    let id = w.flight()
+    await w.ready()
+    let t = w.testAlert(); _ = w.push(t); _ = w.reporter.arrived(["kind": "watch", "key": t.key])
+    var landed = w.saved(id)!
+    landed.matched?.hex = "a00001"
+    landed.matched?.state = .landed
+    landed.matched?.landedAt = Clock.t
+    landed.matched?.fired = [.init(moment: .landed, at: Clock.t, certain: true)]
+    _ = w.list.update(all: [landed])
+    let leaving = Task { await w.reporter.leftScreen() }
+    await pass(12); await leaving.value
+    check(w.puts.count == 2 && w.puts[1] != nil && w.lastWatches.isEmpty && w.last["watches"] != nil, "the last flight landed: an empty signed list, not a withdrawal")
+    check(w.puts[1]!.blob.count <= w.puts[0]!.blob.count, "no longer than a small one")
+    await pass(43_300)
+    await w.reporter.cameForward()
+    w.held.have = false; w.held.rev = nil
+    await w.reporter.cameForward()
+    await pass(20)
+    check(w.puts.count == 2, "after it nothing is renewed")
+}
+
+@MainActor func takingBack() async {
+    let w = World("back")
+    w.flight()
+    await w.ready()
+    w.answers = [.init(status: 409), .init(status: 429, reason: "too_soon"), .init(status: 0)]
+    w.reporter.turn(on: false, unit: nil)
+    await rest()
+    check(w.puts.count == 2 && w.puts[1] == nil && w.reporter.saved.withdrawal != nil && !w.reporter.saved.running, "turned off, the list is taken back; a 409 leaves it owed")
+    check(WatchAlertKeys(store: w.memory).current() == .none, "and the key is no longer in use")
+    await pass(6)
+    check(w.puts.count == 3 && w.reporter.saved.withdrawal != nil, "a 429 too")
+    // the app is ended, and started again
+    let w2 = World("back", again: w, attach: false)
+    w2.reporter.woken()
+    await rest()
+    check(w2.puts.count == 1 && w2.puts[0] == nil && w2.reporter.saved.withdrawal == nil, "it goes at the next launch, and is settled")
+    w2.flight("XXX124", number: "XX124")
+    await w2.reporter.cameForward()
+    await pass(30)
+    check(w2.puts.count == 1, "off, nothing more is sent")
+    let inbox = w2.inbox()
+    _ = inbox.store.add(WatchAlertInbox.service, "AAAAAAAAAAAAAAAAAAAAAA", Data("nonsense".utf8))
+    w2.reporter.woken()
+    check(inbox.records() == [] && w2.memory.items[WatchAlertInbox.service]!.isEmpty, "off, what is past its time is still cleared away")
+
+    // back on before it went
+    w2.reporter.turn(on: true, unit: UNIT); await pass(8)
+    let n = w2.puts.count
+    w2.answers = [.init(status: 0)]
+    w2.reporter.turn(on: false, unit: nil); await rest()
+    w2.reporter.turn(on: true, unit: UNIT); await pass(20)
+    check(w2.puts.count == n + 2 && w2.puts[n] == nil && w2.puts[n + 1] != nil && w2.reporter.saved.withdrawal == nil,
+          "switched back on, the withdrawal still owed is dropped and the new list goes")
+
+    // the master switch, or iOS's
+    let m = w2.puts.count
+    w2.may = false; w2.reporter.choicesChanged(); await rest()
+    check(w2.puts.count == m + 1 && w2.puts[m] == nil && w2.reporter.saved.on, "all alerts off takes it back and leaves the switch as it was")
+    w2.may = true; w2.reporter.choicesChanged(); await pass(8)
+    check(w2.puts.count == m + 2 && w2.puts[m + 1] != nil && w2.last["test"] != nil, "on again, it goes with a new test")
+
+    // another radar
+    let k = w2.last["alert"] as! [String: String]
+    w2.reporter.turn(on: true, unit: UNIT2); await pass(8)
+    check(w2.puts.count == m + 4 && w2.puts[m + 2] == nil && w2.puts[m + 3]?.unit == UNIT2 && (w2.last["alert"] as! [String: String]) != k,
+          "another radar: taken back first, then a list for the new one with a new key")
+    // unpaired
+    w2.paired = nil; w2.reporter.choicesChanged(); await rest()
+    check(w2.reporter.saved.on && w2.puts.count == m + 4, "a list of radars that can't be read changes nothing")
+    w2.paired = [UNIT]; w2.reporter.choicesChanged(); await rest()
+    check(w2.puts.count == m + 5 && w2.puts[m + 4] == nil && !w2.reporter.saved.on && w2.reporter.saved.unit == nil
+          && (w2.memory.items[WatchAlertKeys.service] ?? [:]).isEmpty, "unpaired: taken back, the keys deleted, the switch off, and no other radar taken")
+
+    // given up when the relay must have dropped it by itself
+    let x = World("giveup")
+    x.flight()
+    await x.ready()
+    x.answers = Array(repeating: .init(status: 0), count: 500)
+    x.reporter.turn(on: false, unit: nil); await rest()
+    Clock.f += Double(9 * 86_400); await rest()
+    x.reporter.woken(); await rest()
+    check(x.reporter.saved.withdrawal == nil, "after eight days there is nothing left to take back")
+}
+
+@MainActor func unreadable() async {
+    // the phone not unlocked since a restart
+    let w = World("locked")
+    w.flight()
+    await w.ready()
+    let n = w.puts.count, keys = w.memory.items
+    let w2 = World("locked", again: w)
+    w2.memory.locked = true
+    w2.reporter.woken()
+    w2.flight("XXX124", number: "XX124")
+    await w2.reporter.cameForward()
+    await pass(100)
+    check(w2.puts.isEmpty && w2.memory.items == keys, "the keychain locked: no list, no withdrawal, no new key")
+    w2.memory.locked = false
+    w2.reporter.woken(); await pass(8)
+    check(w2.puts.count == 1 && w2.lastWatches.count == 2 && n == 1, "unlocked, what is owed goes, with the same key")
+    check((w2.last["alert"] as! [String: String]) == (w.last["alert"] as! [String: String]), "")
+
+    // the key is gone, and the keychain says so
+    w2.memory.items[WatchAlertKeys.service] = [:]
+    await w2.reporter.cameForward(); await pass(10)
+    check(w2.puts.count == 2 && (w2.last["alert"] as! [String: String]) != (w.last["alert"] as! [String: String]), "a key that is lost is made anew, and the list sent again")
+
+    // the watch file a newer build's, unreadable, or set aside
+    let file = w2.dir.appendingPathComponent("watches.json")
+    let good = try! Data(contentsOf: file)
+    try! Data("{\"v\":9,\"watches\":[]}".utf8).write(to: file)
+    let w3 = World("locked", again: w2)
+    Clock.f += 50_000
+    await w3.reporter.cameForward(); await pass(30)
+    check(w3.puts.isEmpty && w3.reporter.saved.running, "a newer build's file: no list and no withdrawal")
+    try! FileManager.default.removeItem(at: file)
+    try! good.write(to: file)
+    try! FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    await w3.reporter.cameForward(); await pass(30)
+    check(w3.puts.isEmpty && w3.reporter.saved.running, "one that can't be read: the same")
+    try! FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    await w3.reporter.cameForward(); await pass(400)
+    check(w3.puts.count == 1, "and once it can, the list goes")
+
+    // a strange radar at the relay
+    w3.list.load(now: Clock.t)
+    w3.vetted = false
+    w3.reporter.testAgain()
+    w3.reporter.testAgain(); await pass(20)
+    let s = w3.puts.count
+    w3.list.remove(w3.list.watches[0].id); await pass(20)
+    check(w3.puts.count == s && w3.reporter.notVetted && w3.reporter.saved.listOwed, "nothing is sent while the relay lists a radar this phone never paired with")
+    w3.vetted = true; w3.reporter.woken(); await pass(10)
+    check(w3.puts.count == s + 1 && !w3.reporter.notVetted, "and it goes once that is settled")
+}
+
+@MainActor func reinstalled() async {
+    let old = World("reinstall-a")
+    old.flight()
+    await old.ready()
+    _ = old.push(old.testAlert())
+    let w = World("reinstall-b", attach: false)
+    w.memory.items = old.memory.items
+    w.reporter.woken()
+    await rest()
+    check(w.puts.count == 1 && w.puts[0] == nil && w.memory.items.values.allSatisfy(\.isEmpty) && !w.reporter.saved.on,
+          "installed again: what the keychain kept is deleted, and an old list taken back")
+}
+
+/// The reporter's own file, a newer build's or damaged: neither is an app
+/// that was installed again.
+@MainActor func ownFile() async {
+    let a = World("own")
+    let id = a.flight()
+    await a.ready()
+    let took = a.alert(id, .tookOff, at: Clock.t)
+    _ = a.push(took)
+    let file = a.dir.appendingPathComponent("alerts.json")
+    let aside = a.dir.appendingPathComponent("alerts.corrupt.json")
+    let good = try! Data(contentsOf: file), items = a.memory.items
+
+    var state = try! JSONSerialization.jsonObject(with: good) as! [String: Any]
+    state["v"] = 2
+    for newer in [try! JSONSerialization.data(withJSONObject: state), Data(#"{"v":2,"on":"yes"}"#.utf8)] {
+        try! newer.write(to: file)
+        let w = World("own", again: a)
+        w.reporter.woken()
+        w.reporter.choicesChanged()
+        w.reporter.turn(on: true, unit: UNIT)
+        w.reporter.turn(on: false, unit: nil)
+        await w.reporter.look(unit: UNIT)
+        await w.reporter.cameForward()
+        w.flight("XXX124", number: "XX124")
+        await w.reporter.leftScreen()
+        await pass(30)
+        check(w.puts.isEmpty && w.asks.isEmpty && w.memory.items == items && (try? Data(contentsOf: file)) == newer
+              && !w.reporter.offered && !w.tracker.held && !FileManager.default.fileExists(atPath: aside.path),
+              "a newer build's state: nothing sent, asked, deleted or written")
+        w.list.remove(w.list.watches.last!.id)
+    }
+    try! good.write(to: file)
+    let back = World("own", again: a)
+    await back.reporter.cameForward(); await pass(10)
+    check(back.reporter.saved.on && back.reporter.saved.running, "and the newer build finds it as it was")
+
+    state["v"] = 1
+    state["on"] = "yes"
+    for (n, bad) in [Data("nonsense".utf8), Data(), Data(#"{"v":0}"#.utf8), try! JSONSerialization.data(withJSONObject: state)].enumerated() {
+        try! bad.write(to: file)
+        a.memory.items = items
+        a.memory.locked = true
+        let w = World("own", again: a)
+        w.reporter.woken(); await rest()
+        check(w.puts.isEmpty && (try? Data(contentsOf: file)) == bad, "damaged (\(n)), and the keychain locked: nothing yet")
+        w.memory.locked = false
+        w.answers = [.init(status: 0)]
+        w.reporter.woken(); await rest()
+        check(w.puts.count == 1 && w.puts[0] == nil && w.reporter.saved.withdrawal != nil && !w.reporter.saved.on && w.reporter.saved.lost == true
+              && (try? Data(contentsOf: aside)) == bad, "damaged: set aside, the list taken back, and the person is told it went off")
+        check(w.inbox().record(took.key) != nil && WatchAlertKeys(store: w.memory).current() == .none
+              && w.push(w.alert(id, .approach, at: Clock.t)).watch != nil, "what was opened is kept, and what is on its way still opens")
+        let w2 = World("own", again: w)
+        w2.reporter.woken(); await pass(8)
+        check(w2.puts.count == 1 && w2.reporter.saved.withdrawal == nil && w2.reporter.saved.lost == true, "both hold across a launch")
+        if n == 0 { w2.reporter.lostRead() } else { w2.reporter.turn(on: true, unit: UNIT); await pass(10) }
+        check(w2.reporter.saved.lost == nil && w2.reporter.saved.on == (n != 0), "until read, or turned on again")
+    }
+
+    // damaged on a phone that never turned it on
+    let never = World("own-never")
+    await never.reporter.look(unit: UNIT)
+    let its = never.dir.appendingPathComponent("alerts.json")
+    check(FileManager.default.fileExists(atPath: its.path), "")
+    try! Data("nonsense".utf8).write(to: its)
+    let n2 = World("own-never", again: never)
+    n2.reporter.woken(); await rest()
+    check(n2.reporter.saved.lost == nil && !n2.reporter.saved.on, "a phone that never turned it on is told nothing")
+}
+
+/// An alert opened while the watch file can't be read is not used up.
+@MainActor func applyLater() async {
+    for (n, what) in ["a newer build's", "one that can't be read"].enumerated() {
+        let a = World("later-\(n)")
+        let id = a.flight()
+        await a.ready()
+        let landed = a.alert(id, .landed, at: Clock.t, more: ["certain": true, "timeEstimated": false])
+        _ = a.push(landed)
+        let file = a.dir.appendingPathComponent("watches.json")
+        let good = try! Data(contentsOf: file)
+        if n == 0 {
+            try! Data("{\"v\":9,\"watches\":[]}".utf8).write(to: file)
+        } else {
+            try! FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        }
+        var w = World("later-\(n)", again: a)
+        check(w.list.readOnly && w.list.watches.isEmpty, "")
+        await w.reporter.cameForward()
+        check(w.inbox().record(landed.key)?.applied == false, "the watch file \(what): an opened alert is not marked as used")
+        if n == 0 {
+            try! good.write(to: file)
+            w = World("later-\(n)", again: w)       // the newer build again
+        } else {
+            try! FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            // turned off meanwhile: what was opened is taken in all the same
+            w.reporter.turn(on: false, unit: nil); await rest()
+            w.list.becameActive(now: Clock.t)
+            await w.reporter.cameForward()
+        }
+        check(w.saved(id)?.matched?.state == .landed && w.saved(id)?.matched?.fired?.map(\.moment) == [.landed]
+              && w.inbox().record(landed.key)?.applied == true, "and once it can be read, the flight has landed")
+        check(WatchAlertList.why(w.saved(id)!, sharesLocation: false, now: Clock.t) == .over, "so it leaves the radar's list")
+        check(w.tracker.banner == nil, "with no banner: the notification said it")
+    }
+}
+
+// ---- what the radar told of ----------------------------------------------------------------------------------
+
+@MainActor func catchingUp() async {
+    let w = World("catch")
+    let id = w.flight()
+    await w.ready()
+    let t = w.testAlert(); _ = w.push(t); _ = w.reporter.arrived(["kind": "watch", "key": t.key])
+    let l = Task { await w.reporter.leftScreen() }; await pass(10); await l.value
+    check(w.tracker.held, "with the app away the tracker is held")
+    let t0 = Clock.t
+    let took = w.alert(id, .tookOff, at: t0)
+    _ = w.push(took)
+    await pass(1_200)
+    let near = w.alert(id, .approach, at: t0 + 300, more: ["etaS": 600])
+    w.held.missed = [.init(key: took.key, at: t0, blob: took.blob), .init(key: near.key, at: t0 + 300, blob: near.blob),
+                     .init(key: "AAAAAAAAAAAAAAAAAAAAAA", at: t0, blob: "nonsense")]
+    w.asks = []
+
+    // the app was ended meanwhile: the order at a fresh start
+    let w2 = World("catch", again: w, attach: false)
+    w2.held = w.held
+    w2.model.viewNetwork["a00001"] = { let p = PlaneState(hex: "a00001"); p.cs = "XXX123"; p.lat = 34; p.lon = -83; p.alt = .feet(20_000)
+        p.speed = 400; p.isNetwork = true; p.dbFlags = 0; p.realHdg = 60; p.lastSeen = Date(timeIntervalSince1970: Double(Clock.t)); p.fixAt = p.lastSeen; return p }()
+    w2.attach()
+    check(w2.saved(id)?.matched?.hex == "a00001" && w2.saved(id)?.matched?.airborneAt == t0, "an alert that was shown is taken in before the first tick")
+    check(w2.tracker.held && w2.tracker.banner == nil, "and the tracker is held until the rest is")
+    w2.tracker.tick(now: Clock.t)
+    check(w2.tracker.banner == nil && w2.model.watchMarks.isEmpty, "a tick meanwhile does nothing")
+    await w2.reporter.cameForward()
+    check(!w2.tracker.held, "then it is let go")
+    check(w2.asks.first?.contains(took.key) == true && w2.held.missed.isEmpty && w2.asks.flatMap { $0 }.contains(near.key)
+          && w2.asks.flatMap { $0 }.contains("AAAAAAAAAAAAAAAAAAAAAA"), "what was opened is acknowledged, and what can't be")
+    check(w2.tracker.away.map(\.id) == [near.key] && w2.tracker.away[0].text.hasPrefix("XX123 was on approach at"), "a missed one is listed, in its later words")
+    check(w2.tracker.banner == nil && w2.saved(id)?.matched?.fired?.map(\.moment) == [.tookOff, .approach], "with no banner, and taken in")
+    w2.tracker.tick(now: Clock.t); w2.tracker.tick(now: Clock.t + 5)
+    check(w2.tracker.banner == nil, "nothing told is raised again by the tracker")
+
+    // the push of a missed one comes after all
+    check(w2.push(near).silent, "its push, still on the way, makes no second sound")
+    check(!w2.reporter.arrived(["kind": "watch", "key": near.key]) && w2.tracker.banner == nil && w2.tracker.away.count == 1, "nor a banner")
+    let w3 = World("catch", again: w2)
+    check(w3.tracker.away.count == 1, "it stays listed across launches")
+    w3.tracker.dismissAway()
+    let w4 = World("catch", again: w3)
+    check(w4.tracker.away.isEmpty && w4.tracker.banner == nil, "until read")
+
+    // with the app open
+    let landed = w4.alert(id, .landed, at: Clock.t)
+    let secret = w4.saved(id)!.secret
+    _ = w4.push(landed)
+    check(!w4.reporter.arrived(["kind": "watch", "key": landed.key]) && w4.tracker.banner?.said?.contains("probably landed") == true,
+          "with the app open there is only the app's banner, in the notification's words")
+    w4.tracker.dismissBanner()
+    check(!w4.reporter.arrived(["kind": "watch", "key": landed.key]) && w4.tracker.banner == nil, "once")
+    check(w4.reporter.arrived(["kind": "watch", "key": "BBBBBBBBBBBBBBBBBBBBBB"]), "one that did not open is shown as it came")
+
+    // a fresh missed one is a banner; a delivered one with no record is not
+    let id5 = w4.flight("XXX777", number: "XX777")
+    let fresh = w4.alert(id5, .heard, at: Clock.t - 30, hex: "a00007")
+    w4.held.missed = [.init(key: fresh.key, at: Clock.t, blob: fresh.blob)]
+    await w4.reporter.cameForward()
+    check(w4.tracker.banner?.said?.contains("picked up by your radar") == true && w4.tracker.away.isEmpty, "a missed one under ten minutes old is a banner")
+    w4.tracker.dismissBanner()
+
+    // the person says it is not that aircraft, or edits the flight
+    check(w4.tracker.reject(id5), "")
+    let wrong = w4.alert(id5, .approach, at: Clock.t, hex: "a00007")
+    _ = w4.push(wrong)
+    check(!w4.reporter.arrived(["kind": "watch", "key": wrong.key]) && w4.tracker.banner == nil && w4.saved(id5)?.matched?.hex == nil,
+          "an alert about an aircraft the person turned down changes nothing and says nothing")
+    let stale = w4.alert(id5, .tookOff, at: Clock.t, hex: "a00008", secret: Data(repeating: 7, count: 32))
+    _ = w4.push(stale)
+    check(!w4.reporter.arrived(["kind": "watch", "key": stale.key]) && w4.tracker.banner == nil, "nor one for the flight as it was before an edit")
+
+    // the flight is gone from the list
+    w4.list.remove(id)
+    let gone = w4.alert(id, .landed, at: Clock.t - 3_000, more: ["certain": true], secret: secret)
+    w4.memory.items[WatchAlertInbox.service]?[gone.key] = nil
+    w4.held.missed = [.init(key: gone.key, at: Clock.t, blob: gone.blob)]
+    let w5 = World("catch", again: w4); w5.held = w4.held
+    await w5.reporter.cameForward()
+    check(w5.tracker.away.count == 1, "one about a flight that has left the list is listed all the same")
+
+    // no answer: let go after five seconds
+    let w6 = World("catch", again: w5)
+    check(w6.tracker.held, "held at the start")
+    await pass(6)
+    check(!w6.tracker.held, "and let go after five seconds, answer or none")
+
+    // over 24 hours: too old
+    let ancient = w6.alert(id5, .landed, at: Clock.t - 87_000, hex: "a00009")
+    w6.held.missed = [.init(key: ancient.key, at: Clock.t, blob: ancient.blob)]
+    let away = w6.tracker.away.count
+    await w6.reporter.cameForward()
+    check(w6.tracker.away.count == away && w6.held.missed.isEmpty, "one over a day old is not shown, and is cleared at the relay")
+}
+
+@MainActor func testing() async {
+    let w = World("testing")
+    await w.ready()
+    check(w.puts.count == 1 && w.lastWatches.isEmpty && w.last["test"] != nil, "a list with only a test is sent")
+    w.flight(); await pass(10)
+    check((w.last["test"] as? [String: Any])?["key"] as? String == w.reporter.saved.test?.key && w.puts.count == 2, "the test goes in every list until it is answered")
+    let first = w.reporter.saved.test?.key
+    w.reporter.testAgain()
+    check(w.reporter.saved.test?.key == first, "one at a time")
+    await pass(7_300)
+    check(w.reporter.testState == .failed, "after two hours the radar didn't answer")
+    w.flight("XXX124", number: "XX124"); await pass(10)
+    check(w.last["test"] == nil, "and it is no longer asked")
+    w.reporter.testAgain(); await pass(10)
+    check(w.reporter.testState == .waiting && w.reporter.saved.test?.key != first && w.last["test"] != nil, "until asked again")
+    let from = w.saved(w.list.watches[0].id)!
+    check(w.reporter.line(from) == "Waiting for your radar", "")
+}
+
+setvbuf(stdout, nil, _IOLBF, 0)
+Clock.f = Double(START); choosing()
+Clock.f = Double(START); await opening()
+Clock.f = Double(START); await off()
+Clock.f = Double(START); await sending()
+Clock.f = Double(START); await emptied()
+Clock.f = Double(START); await takingBack()
+Clock.f = Double(START); await unreadable()
+Clock.f = Double(START); await reinstalled()
+Clock.f = Double(START); await ownFile()
+Clock.f = Double(START); await applyLater()
+Clock.f = Double(START); await catchingUp()
+Clock.f = Double(START); await testing()
+print(failed == 0 ? "DONE" : "DONE with \(failed) failed")
+exit(failed == 0 ? 0 : 1)
+'''
+
+with tempfile.TemporaryDirectory() as tmp:
+    work = pathlib.Path(tmp)
+    (work / "fakes.swift").write_text(FAKES)
+    (work / "main.swift").write_text(MAIN)
+    sources = [str(MODELS / n) for n in ("Watch.swift", "WatchRules.swift", "WatchFile.swift", "WatchList.swift", "NotableGroups.swift",
+                                         "WatchMatch.swift", "FlightSearch.swift", "WatchTracker.swift", "WatchAlertList.swift")]
+    sources += [str(SHARED / n) for n in ("Aircraft.swift", "Geo.swift", "LocationBox.swift", "WatchAlertBox.swift", "WatchAlertInbox.swift")]
+    sources += [str(IOS / "StratoScan/Location/WatchListReporter.swift"), str(work / "fakes.swift"), str(work / "main.swift")]
+    built = subprocess.run([swiftc, "-swift-version", "5", *sources, "-o", str(work / "run")], capture_output=True, text=True)
+    check(built.returncode == 0, "it compiles for the Mac" + ("" if built.returncode == 0 else ": " + built.stderr[-4000:]))
+    if built.returncode == 0:
+        (work / "store").mkdir()
+        try:
+            ran = subprocess.run([str(work / "run"), str(ROOT / "shared/notable-groups.json"), str(work / "store")],
+                                 capture_output=True, text=True, timeout=300)
+            out, err = ran.stdout, ran.stderr
+        except subprocess.TimeoutExpired as e:
+            out, err = (e.stdout or b"").decode(), "timed out"
+        lines = out.splitlines()
+        check(bool(lines) and lines[-1].startswith("DONE"), "and runs to the end" + ("" if lines and lines[-1].startswith("DONE") else ": " + err[-1500:]))
+        seen = 0
+        for line in lines:
+            if line.startswith(("ok   ", "FAIL ")):
+                seen += 1
+                if line[5:].strip() or line.startswith("FAIL "):
+                    check(line.startswith("ok   "), line[5:])
+        check(seen >= 110, "%d checks ran" % seen)
+
+print("\n%d FAILED" % fails if fails else "\nall passed")
+sys.exit(1 if fails else 0)

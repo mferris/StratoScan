@@ -59,10 +59,15 @@ final class PairingStore: ObservableObject {
     /// location report, which may run in the background with no store about,
     /// and for the public address learned at home (2026-10-26). The relay
     /// never adds to this list; refresh() only takes from it.
-    nonisolated static func savedUnits() -> Set<String> {
+    nonisolated static func savedUnits() -> Set<String> { savedUnitsIfKnown() ?? [] }
+
+    /// The same, or nothing when there is no saved list to read: never
+    /// paired, or the phone has not been unlocked since a restart. The two
+    /// can't be told apart, so neither is taken for "unpaired" (#159).
+    nonisolated static func savedUnitsIfKnown() -> Set<String>? {
         struct Saved: Decodable { let unit: String }
         guard let data = UserDefaults.standard.data(forKey: storeKey),
-              let saved = try? JSONDecoder().decode([Saved].self, from: data) else { return [] }
+              let saved = try? JSONDecoder().decode([Saved].self, from: data) else { return nil }
         return Set(saved.map(\.unit))
     }
 
@@ -92,6 +97,7 @@ final class PairingStore: ObservableObject {
         radars[i].shareLocation = on
         save()
         ApproachReporter.shared.sharingChanged(unit: unit, on: on)
+        WatchListReporter.shared.choicesChanged()
     }
 
     struct Link: Equatable {
@@ -245,6 +251,9 @@ final class PairingStore: ObservableObject {
             try await relay.unpair(unit: radar.unit)
             radars.removeAll { $0.unit == radar.unit }
             save()
+            // the relay deleted this phone's watch list with the pairing;
+            // the keys and the switch go here (#159)
+            WatchListReporter.shared.choicesChanged()
             message = "Unpaired from \(radar.name)."
             // Any unpairing: everything from AeroDataBox goes from every
             // watch (docs/flight-lookups.md); a later lookup brings it back
@@ -343,6 +352,7 @@ final class PairingStore: ObservableObject {
             radars.removeAll { !live.contains($0.unit) }
             if radars.count != before { save() }
             ApproachReporter.shared.vet(listed)
+            if radars.count != before { WatchListReporter.shared.choicesChanged() }
             // Unpaired from a radar (here or at the radar), or paired with
             // none: everything from AeroDataBox goes from every watch (the
             // tracker).

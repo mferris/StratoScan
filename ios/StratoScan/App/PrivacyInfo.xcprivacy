@@ -13,6 +13,10 @@
   - The phone's name as its radars list it: its model ("iPhone 16 Pro"), or
     one its owner typed in Settings, which could be anything, a person's
     name included: Other User Content.
+  - Only with alerts for a closed app turned on (off until then): the flights
+    and aircraft the person watches, sealed so that only the radar they chose
+    can read them, never the relay: Other User Content. Kept until it is
+    turned off, or seven days.
   - The alert choices (which kinds of alert, and whether the nearby ones are
     about the radar or where the phone is): Other Usage Data, the nearest
     type Apple has for a saved setting.

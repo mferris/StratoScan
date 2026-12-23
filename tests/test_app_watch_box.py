@@ -70,7 +70,8 @@ for target in ("StratoScanApp.swift", "NotificationService.swift", "StratoScanWi
     part = next((p for p in re.findall(r"isa = PBXSourcesBuildPhase;.*?\);", proj, re.S) if "/* %s in Sources */" % target in p), "")
     check("/* WatchAlertBox.swift in Sources */" in part and "/* LocationBox.swift in Sources */" in part, "it is built where %s is, as project.yml's Shared is" % target)
 users = [p.name for p in sorted(IOS.rglob("*.swift")) if p != BOX and "WatchAlertBox" in p.read_text()]
-check(not users, "nothing uses it yet: %s" % users)
+check(users == ["WatchAlertInbox.swift", "WatchListReporter.swift", "WatchAlertList.swift", "RelayClient.swift"],
+      "only the list's sender and the alerts' record use it: %s" % users)
 
 MAIN = r'''import CryptoKit
 import Foundation

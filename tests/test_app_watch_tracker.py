@@ -188,7 +188,7 @@ check('nonisolated static func noticeID(_ watch: UUID) -> String { "landing-due-
       "the notice has an identifier of its own")
 LOCAL = [p for d in ("StratoScan", "Shared", "StratoScanNotificationService") for p in sorted((IOS / d).rglob("*.swift"))]
 asked = [(p.name, a) for p in LOCAL for a in re.findall(r"UNNotificationRequest\(identifier: ([^,]+),", code(p.read_text()))]
-check(("WatchTracker.swift", "d.id") in asked and src.count("momentKey(") == 1 and "momentKey(" in body(src, "private func banner(")
+check(("WatchTracker.swift", "d.id") in asked and src.count("momentKey(") == 1 and "momentKey(" in body(src, "private func banner(for fired: Watch.Fired")
       and not any(re.search(r"key|fired|banner", a, re.I) for _, a in asked),
       "no local notification is asked for under a moment's bare key: %s" % asked)
 

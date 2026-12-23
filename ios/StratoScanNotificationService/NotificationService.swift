@@ -6,6 +6,9 @@ import UIKit
 /// airline's (#60). The mark comes from the airline's own site, fetched by
 /// AirlineLogos and kept in this extension's cache; nothing about the owner
 /// is sent. Anything that fails leaves the alert as it came.
+///
+/// An alert for a watched flight or aircraft (#159) is the exception: it
+/// comes sealed, is opened here, and nothing the relay wrote is ever shown.
 final class NotificationService: UNNotificationServiceExtension {
     private let lock = NSLock()
     private var handler: ((UNNotificationContent) -> Void)?
@@ -19,10 +22,11 @@ final class NotificationService: UNNotificationServiceExtension {
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         lock.withLock { handler = contentHandler }
+        let info = request.content.userInfo["stratoscan"] as? [String: Any]
+        if let info, WatchAlertPush.isOne(info) { return watchAlert(info) }
         let c = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         content = c
-        guard let info = request.content.userInfo["stratoscan"] as? [String: Any],
-              let airline = AirlineLogos.airline(forCallsign: info["flight"] as? String),
+        guard let info, let airline = AirlineLogos.airline(forCallsign: info["flight"] as? String),
               let domain = airline.domain else { deliver(c); return }
         Task {
             let logo = await withTaskGroup(of: UIImage?.self) { g in
@@ -45,6 +49,25 @@ final class NotificationService: UNNotificationServiceExtension {
             }
             deliver(out)
         }
+    }
+
+    /// A sealed alert from the person's own radar. Built from nothing: the
+    /// app's fixed text first, which is what shows if time runs out, then
+    /// the real words when it opens. No logo is fetched, which would tell
+    /// another site that this phone has news.
+    private func watchAlert(_ info: [String: Any]) {
+        func made(_ shown: WatchAlertPush.Shown) -> UNMutableNotificationContent {
+            let c = UNMutableNotificationContent()
+            c.title = shown.title
+            c.body = shown.body
+            c.threadIdentifier = WatchAlertPush.kind
+            c.interruptionLevel = .active
+            if !shown.silent { c.sound = .default }
+            c.userInfo = ["stratoscan": shown.info]
+            return c
+        }
+        content = made(.init())
+        deliver(made(WatchAlertPush.shown(info, now: Int(Date().timeIntervalSince1970), inbox: WatchAlertInbox())))
     }
 
     /// Out of time: show what there is.

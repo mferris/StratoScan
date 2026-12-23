@@ -114,9 +114,18 @@ if info.get("UIBackgroundModes"):
     while above and above[-1].lstrip().startswith("#"):
         note.insert(0, above.pop().lstrip("# "))
     note = " ".join(note)
-    check(info["UIBackgroundModes"] == ["remote-notification"]
+    check(info["UIBackgroundModes"] == ["fetch", "remote-notification"]
           and "watchLiveActivities" in note and "To remove it" in note and "real phone" in note,
-          "remote-notification is the only one, kept for the countdown's wake, with the test that would let it go")
+          "remote-notification is kept for the countdown's wake, with the test that would let it go")
+    # fetch: iOS's background refresh, one named task, asked for only while a
+    # watch list is owed to the radar or is to be taken back (#159)
+    task = (ROOT / "ios/StratoScan/Location/WatchListReporter+App.swift").read_text()
+    later = task[task.index("func askForLater("):]
+    named = re.search(r"^\s*BGTaskSchedulerPermittedIdentifiers: \[(.*)\]$", app_yml, re.M)
+    check("`fetch`" in note and named is not None and [named.group(1)] == info.get("BGTaskSchedulerPermittedIdentifiers")
+          and 'static let refreshID = "%s"' % named.group(1) in task
+          and later.index("guard reporter.owes else { return }") < later.index("BGTaskScheduler.shared.submit("),
+          "fetch is for one named task, asked for only while something is owed")
     check("pushTokenUpdates" in push and "activityUpdates" in push,
           "the app still reports a countdown's token after that wake")
 else:

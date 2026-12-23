@@ -17,7 +17,8 @@ import Foundation
 ///
 /// Its types are its own, never the app's `Watch`: what is left out of them
 /// (the note, the schedule, a saved place, its name) cannot be sent by
-/// mistake. Nothing uses this yet. It asks no network and logs nothing.
+/// mistake. WatchListReporter seals the list, and WatchAlertInbox opens the
+/// alerts. It asks no network and logs nothing.
 enum WatchAlertBox {
     static let format: UInt8 = 1
     static let listInfo = Data("stratoscan-watch-list-v1".utf8)
@@ -180,13 +181,14 @@ enum WatchAlertBox {
 
     // ---- the alert, radar to phone ------------------------------------------
 
-    enum Moment: String, Decodable, CaseIterable { case tookOff = "took_off", heard, near, approach, landed, test }
+    enum Moment: String, Codable, CaseIterable { case tookOff = "took_off", heard, near, approach, landed, test }
 
-    /// What a radar says it heard. Only `open` makes one. Fields, never any
-    /// wording: that is the app's own.
-    struct Alert: Decodable, Equatable {
-        enum Kind: String, Decodable { case flight, aircraft }
-        enum Place: String, Decodable { case radar, me }
+    /// What a radar says it heard. Only `open` makes one; it is written down
+    /// only in this phone's record of what it opened (WatchAlertInbox).
+    /// Fields, never any wording: that is the app's own.
+    struct Alert: Codable, Equatable {
+        enum Kind: String, Codable { case flight, aircraft }
+        enum Place: String, Codable { case radar, me }
         let v: Int
         /// Nothing for a test, as are `kind`, `name` and `hex`.
         let id: UUID?

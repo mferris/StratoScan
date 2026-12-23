@@ -197,8 +197,8 @@ check("func update(_ watch: Watch, dbFlags: Int? = nil, rarePrivate: Bool? = nil
 app = code((IOS / "StratoScan/App/StratoScanApp.swift").read_text())
 check("@StateObject private var watches = WatchList()" in app and ".environmentObject(watches)" in app,
       "StratoScanApp makes the list and hands it to the views")
-active = body(app, ".onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification))")
-check("watches.becameActive()" in active, "and tells it when the app comes to the front")
+front = ".onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification))"
+check("watches.becameActive()" in body(app[app.rindex(front):], front), "and tells it when the app comes to the front")
 i = app.find("watches.seedIfAsked()")
 check(i > 0 and app.rfind("#if DEBUG", 0, i) > app.rfind("#endif", 0, i), "the seed is asked for in a debug build only")
 

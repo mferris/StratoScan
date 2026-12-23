@@ -2,7 +2,9 @@ import Foundation
 
 /// One thing the owner asked to be told about: a flight on a date, one
 /// aircraft, a type, or a group of notable aircraft (#153). Kept on this
-/// phone only (WatchFile); nothing here is sent anywhere.
+/// phone (WatchFile) and never sent as it is: with alerts for a closed app
+/// turned on, the few fields WatchAlertList picks go, sealed, to the one
+/// radar the person chose (#159).
 ///
 /// Not the Apple Watch: that is ios/StratoScan/Watch and StratoScanWatch.
 /// All times are Unix seconds.
@@ -48,6 +50,11 @@ struct Watch: Codable, Identifiable, Equatable {
     /// It is treated as never seen instead. Missing in older files: no.
     /// The phone's own, never read by the rules.
     var fromSearch: Bool? = nil
+    /// Told about by the radar while the app is closed (#159), once that is
+    /// turned on in Settings. Nothing means yes. The phone's own, never read
+    /// by the rules and never sent: a watch switched off is left out of the
+    /// list the radar gets.
+    var alertsClosed: Bool? = nil
 
     struct Target: Codable, Equatable {
         enum Kind: String, Codable, CaseIterable { case flight, aircraft, type, group }
