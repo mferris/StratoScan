@@ -181,6 +181,16 @@ notice = body(src, "private func planNotices(")
 check('content.title = "Your flight should be landing about now"' in notice and "name(of:" not in notice and "callsign" not in notice
       and re.findall(r"content\.userInfo = \[([^\]]*)\]", notice) == ['"watch": d.watch.uuidString'],
       "the notice names no flight, and carries only the watch's id (F17)")
+# an alert from the radar is shown under the moment's own key: a request with
+# that identifier here would replace it, or be replaced by it (#158)
+check('nonisolated static func noticeID(_ watch: UUID) -> String { "landing-due-" + watch.uuidString }' in src
+      and "due.append((Self.noticeID(id), id," in notice and "clearNotices([Self.noticeID(w.id)])" in body(src, "private func dropNotice("),
+      "the notice has an identifier of its own")
+LOCAL = [p for d in ("StratoScan", "Shared", "StratoScanNotificationService") for p in sorted((IOS / d).rglob("*.swift"))]
+asked = [(p.name, a) for p in LOCAL for a in re.findall(r"UNNotificationRequest\(identifier: ([^,]+),", code(p.read_text()))]
+check(("WatchTracker.swift", "d.id") in asked and src.count("momentKey(") == 1 and "momentKey(" in body(src, "private func banner(")
+      and not any(re.search(r"key|fired|banner", a, re.I) for _, a in asked),
+      "no local notification is asked for under a moment's bare key: %s" % asked)
 
 # ---- every member it reads is one the real files have ---------------------------------------
 vm = code((IOS / "StratoScan/ViewModels/RadarViewModel.swift").read_text())
@@ -590,6 +600,46 @@ func moment(_ b: WatchTracker.Banner?) -> Watch.Fired? {
     return nil
 }
 
+// ---- a flight known from the radar's alert alone, never heard by the phone -----------------------
+@MainActor
+func fromAnAlert() async {
+    Clock.t = NOON
+    let w = World("alerted")
+    func told(_ moment: Watch.Moment, secret: String) -> UUID {
+        var x = Watch.Matched(origin: "QQA", destination: "RDU")
+        x.originPos = O
+        x.destinationPos = D
+        x.hex = "a00001"
+        x.state = moment == .approach ? .approach : moment == .landed ? .probablyLanded : .airborne
+        x.firstMatchedAt = NOON
+        if moment == .landed { x.landedAt = NOON } else { x.airborneAt = NOON; x.lastSeenAt = NOON }
+        x.fired = [.init(moment: moment, at: NOON)]
+        let made = w.list.add(target: .init(kind: .flight, number: secret, date: "2026-01-10", callsign: secret), role: .meeting,
+                              place: .init(kind: .me), moments: [.landed], dbFlags: nil, rarePrivate: nil, category: nil,
+                              matched: x, groups: .shared, now: Clock.t)
+        guard case .added(let made) = made else { fatalError("the watch was not added") }
+        return made.id
+    }
+    let id = told(.tookOff, secret: "XXX123")
+    for _ in 0..<70 {
+        await w.tick()
+        Clock.t += 1
+    }
+    check((w.model.looks.contains { near($0.lat, D[0], 0.001) } || !WatchTracker.asksNetwork) && w.tracker.current(id)?.matched?.state == .airborne,
+          "in the air by an alert's word, it is looked for at its destination too, not at its origin alone (\(w.model.looks.map(\.lat)))")
+    check(w.tracker.canLookAgain(id) == WatchTracker.asksNetwork, "'Look again' is offered while where it is is not known")
+    let down = told(.landed, secret: "XXX124")
+    Clock.t = NOON + 1800
+    await w.tick()
+    check(w.tracker.current(id)?.matched?.state == .airborne, "it is in the air for as long as it takes to fly there")
+    Clock.t = NOON + 3000
+    await w.tick()
+    check(w.tracker.current(down)?.matched?.state == .probablyLanded, "a probable landing stays one, tick after tick")
+    Clock.t = NOON + WatchMatch.round(L / 450 * 3600) + 1801
+    await w.tick()
+    check(w.tracker.current(id)?.matched?.state == .lost, "and lost half an hour after that, by the clock, though no position of it was ever heard")
+}
+
 // ---- a flight, start to finish, from what the map already shows ---------------------------------
 @MainActor
 func wholeFlight() async {
@@ -621,7 +671,7 @@ func wholeFlight() async {
     check(moment(b)?.moment == .tookOff && moment(b)?.at == Clock.t - 2 && moment(b)?.timeEstimated != true
           && b?.name == "XX 123" && b?.origin == "QQA" && b?.destination == "RDU" && b?.hex == "a00001" && b?.watch == id,
           "taking off raises a banner, with the flight as typed and where it flies")
-    let key = WatchMatch.momentKey(secret: w.saved(id)!.secret, moment: .tookOff, visit: nil, hmac: WatchTracker.hmac)
+    let key = WatchMatch.momentKey(secret: w.saved(id)!.secret, moment: .tookOff, hex: "a00001", at: Clock.t - 2, hmac: WatchTracker.hmac)
     check(b?.id == key && key.count == 22, "the banner's id is the moment's bare key")
     check(w.saved(id)?.matched?.fired?.map(\.moment) == [.tookOff] && w.saved(id)?.matched?.state == .airborne,
           "the moment is saved at once")
@@ -839,16 +889,27 @@ func editing() async {
     note.note = "placeholder note"
     note.moments = [.landed]
     check(w.tracker.edited(note), "an edit is saved")
+    check(w.saved(id)?.secret == stale.secret, "with the secret it had")
     check(w.saved(id)?.note == "placeholder note" && w.saved(id)?.moments == [.landed] && w.saved(id)?.matched?.hex == "a00001",
           "a new note and switches keep the aircraft, though the screen's copy was older")
     var date = w.saved(id)!
     date.target.date = "2026-01-11"
     check(w.tracker.edited(date), "a new date is saved")
+    let fresh = w.saved(id)!.secret
+    check(fresh.count == 32 && fresh != stale.secret, "with a new secret: nothing told of the old day's flight counts for this one")
     let m = w.saved(id)?.matched
     check(m?.hex == nil && m?.last == nil && m?.origin == "QQA" && m?.destinationPos == D && w.tracker.mark(of: id) == nil,
           "a new date drops the aircraft and keeps the route")
     await w.tick()
     check(w.saved(id)?.matched?.hex == nil, "and the aircraft of the old day is not matched to the new one")
+    var late = w.saved(id)!
+    late.note = "placeholder"
+    late.secret = stale.secret            // a screen's copy from before the new date
+    check(w.tracker.edited(late) && w.saved(id)?.secret == fresh, "a screen's older copy does not bring the old secret back")
+    var airport = w.saved(id)!
+    airport.matched?.origin = "QQB"
+    airport.matched?.originPos = [35.0, -81.0]
+    check(w.tracker.edited(airport) && w.saved(id)?.secret != fresh && w.saved(id)?.secret.count == 32, "and a new airport makes a new secret too")
 }
 
 // ---- an aircraft watch ----------------------------------------------------------------------------
@@ -2432,6 +2493,7 @@ func fromSearch() async {
 check(WatchTracker.silentAfterS == 720 && WatchTracker.pruneEveryS == 300,
       "a flight in the air unheard for 12 minutes is silent by the clock, as the rules page says; the list is pruned every five minutes")
 Clock.t = NOON
+await fromAnAlert()
 await wholeFlight()
 await picking()
 await turnsOutHidden()

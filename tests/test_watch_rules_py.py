@@ -11,7 +11,7 @@ test. It runs every list:
 - `cases` (sections 3 to 6): every frame's `expect`, each frame starting
   from the watch the frame before left;
 - `search` (section 10) and `budget` (section 11);
-- `keys` (section 6; not pinned yet), `numbers` and `scheduled` (section 12);
+- `keys` and `apply` (section 6), `numbers` and `scheduled` (section 12);
 - the trail and the projected path (sections 13 and 5), by direct calls;
 - section 14 (the airline's schedule): what the cases leave open, by direct
   calls.
@@ -57,7 +57,7 @@ TOL_NM, TOL_S = K["TOL_NM"], K["TOL_S"]
 for name, value in K.items():
     check(getattr(wr, name, None) == value, "constant %s is %r, the fixture says %r" % (name, getattr(wr, name, None), value))
 mine = {n for n in dir(wr) if re.fullmatch(r"[A-Z][A-Z0-9_]*", n) and isinstance(getattr(wr, n), (int, float))}
-extra = mine - set(K) - {"DAY_S", "PATH_STEP_NM"}
+extra = mine - set(K) - {"DAY_S", "PATH_STEP_NM", "KEY_HOUR_S"}
 check(not extra, "no number of the rules is missing from the fixture: %s" % sorted(extra))
 check(wr.HIDDEN_MASK == table["hiddenMask"], "the hidden mask is the shared table's")
 
@@ -280,13 +280,51 @@ b5.refused("quota", None, 1768066680)
 check(b5.quiet_until == 1768066680 + wr.BUDGET_QUOTA_MAX_S, "budget: a used-up allowance with no time named waits the longest wait")
 
 
-# ---- the once-only key (not pinned) -------------------------------------------------------------
-check(doc["keys"]["pinned"] is False, "the once-only key is still marked not pinned")
+# ---- the once-only key -----------------------------------------------------------------------------
+check(doc["keys"]["pinned"] is True, "the once-only key is pinned")
 for c in doc["keys"]["cases"]:
-    got = wr.moment_key(c["secret"], c["moment"], c["visit"])
-    check(got == c["expect"], "key, %s visit %r: %s, expected %s" % (c["moment"], c["visit"], got, c["expect"]))
-zero = doc["keys"]["cases"][0]["secret"]  # notsecret: 32 zero bytes
-check(wr.moment_key(zero, "probably_landed") == wr.moment_key(zero, "landed"), "key: probably landed uses landed")
+    got = wr.moment_key(c["secret"], c["moment"], c["hex"], c["at"])
+    check(got == c["expect"], "key, %s of %s at %d: %s, expected %s" % (c["moment"], c["hex"], c["at"], got, c["expect"]))
+zero, T = doc["keys"]["cases"][0]["secret"], doc["keys"]["cases"][0]["at"]  # notsecret: 32 zero bytes
+check(wr.moment_key(zero, "probably_landed", "a00001", T) == wr.moment_key(zero, "landed", "a00001", T), "key: probably landed uses landed")
+check(wr.moment_key(zero, "landed", "A00001", T) == wr.moment_key(zero, "landed", "a00001", T + 9999),
+      "key: capitals in the address, and a flight's time, change nothing")
+check(T % 3600 == 0 and wr.moment_key(zero, "near", "a00001", T) == wr.moment_key(zero, "near", "a00001", T + 3599)
+      != wr.moment_key(zero, "near", "a00001", T + 3600), "key: near counts by the hour")
+
+
+# ---- an alert applied to the watch -------------------------------------------------------------------
+for c in doc["apply"]:
+    w, before, applied, e = json.loads(json.dumps(c["watch"])), None, [], c["expect"]
+    ok = True
+    for a in c["alerts"]:
+        before = json.dumps(w, sort_keys=True)
+        got = wr.apply_alert(w, a["alert"], a["key"])
+        ok = ok and json.dumps(w, sort_keys=True) == before          # what it is given is left alone
+        applied.append(got is not None)
+        if got is not None:
+            w = got
+            again = wr.apply_alert(w, a["alert"], a["key"])
+            ok = ok and again == w                                    # twice is once
+    m = w.get("matched") or {}
+    check(ok, "apply: %s [the watch given is changed, or twice is not once]" % c["name"])
+    check(applied == c["applied"], "apply: %s [applied %s]" % (c["name"], applied))
+    check(any(c["applied"]) or w == c["watch"], "apply: %s [an ignored alert changed the watch]" % c["name"])
+    got = {"state": m.get("state") or "waiting", "hex": m.get("hex"), "fired": m.get("fired"),
+           "reached": [f["moment"] for f in m.get("fired") or []]}
+    for k in ("state", "hex", "fired", "reached"):
+        check(k not in e or got[k] == e[k], "apply: %s [%s is %r, not %r]" % (c["name"], k, got[k], e.get(k)))
+    for k, v in (e.get("matched") or {}).items():
+        check(m.get(k) == v, "apply: %s [matched.%s is %r, not %r]" % (c["name"], k, m.get(k), v))
+    for n, f in enumerate(e.get("then", [])):
+        s = wr.step(w, f.get("aircraft", []), f.get("places") or {}, table, f["now"])
+        w = s["watch"]
+        m = w["matched"]
+        got = {"state": m.get("state") or "waiting", "etaS": s["etaS"], "estimate": s["estimate"], "raised": s["raised"],
+               "reached": [x["moment"] for x in m.get("fired") or []]}
+        bad = [k for k in got if k in f and not same(got[k], f[k])]
+        bad += ["matched." + k for k, v in (f.get("matched") or {}).items() if not same(m.get(k), v)]
+        check(not bad, "apply: %s [then, frame %d, %s: %s, %s]" % (c["name"], n + 1, ", ".join(bad), got, m))
 
 
 # ---- flight numbers ---------------------------------------------------------------------------------

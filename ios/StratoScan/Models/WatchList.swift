@@ -155,7 +155,7 @@ final class WatchList: ObservableObject {
     nonisolated static func now() -> Int { Int(Date().timeIntervalSince1970) }
 
     /// The system's random bytes, for a watch's secret.
-    private nonisolated static func randomBytes(_ count: Int) -> Data? {
+    nonisolated static func randomBytes(_ count: Int) -> Data? {
         var bytes = [UInt8](repeating: 0, count: count)
         guard SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess else { return nil }
         return Data(bytes)
