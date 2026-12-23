@@ -142,6 +142,7 @@ The rules are pure: everything they use is passed in, the time included.
 | `schedule` | a flight: the airline's schedule, from the relay's flight lookup, when the phone has one (section 14). Only `status`, `from.sched`, `from.revised`, `to.sched` and `to.revised` are read by the rules |
 | `scheduleAlerts`, `lookup` | the phone's own: never read by the rules |
 | `fromSearch` | an aircraft made by "Keep an eye on" after a search that did not see it (#219; missing means no). The phone's own: never read by the rules. On the phone a hidden or private aircraft is never seen for it, and the watch is never removed for that (docs/flight-lookups.md) |
+| `alertsClosed` | tell of it with the app closed too, once that is on in Settings (#159; missing means yes). The phone's own: never read by the rules, and never sent; a watch switched off is left out of the radar's list (section 15) |
 
 `matched`, every key optional:
 
@@ -979,6 +980,27 @@ not read, and goes at the next save.
 A hidden aircraft is never a candidate, whatever its callsign: rule 1 comes
 first.
 
+## 15. The list the radar gets
+
+With alerts for a closed app turned on (off until then, and offered only when
+the relay allows the phone), the phone seals some of its watches for the one
+radar the person chose, and that radar runs the rules above on what its own
+antenna hears. `ios/StratoScan/Models/WatchAlertList.swift` picks them. A
+watch goes when it is not switched off (`alertsClosed`) and is
+
+- a flight with a callsign and a destination, not over, cancelled or landed
+  (certain or probable), and with a moment it asked for still to come; or
+- one aircraft with an address and `near`, about the radar, or about the
+  phone while that radar is told where the phone is.
+
+At most twenty go, flights first, then by date. The note, the role, the
+airline's times, a saved place and who added it never do, and a field the
+radar could not read is left out, since it refuses a whole list for one. A
+position alone never causes a new list.
+
+An alert that opened is applied (section 6) before the phone's own rules run
+again, and its moment is not raised a second time.
+
 ## The fixtures
 
 They use placeholders only: hexes `a000xx` (civil), `ae00xx` (inside the
@@ -1065,7 +1087,7 @@ unreadable, and that an address in capital letters is the same address.
 How a watch list and an alert are sealed, so that the relay that carries them
 can read neither: one of each, byte for byte, with made-up keys.
 `deploy/watchbox.py` says what each part is; `ios/Shared/WatchAlertBox.swift`
-is the phone's side. Neither is used yet.
+is the phone's side.
 
 ### `tests/fixtures/notable-cases.json`
 

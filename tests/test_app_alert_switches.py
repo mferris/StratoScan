@@ -208,7 +208,7 @@ check("if !wantsCountdown { endApproachActivities() }" in push
       "with no countdown wanted, one already on the lock screen comes down at once")
 
 # 7. an older relay
-check("var status = 0" in client and "status: status)" in client
+check("var status = 0" in client and "status: status," in client
       and "syncError = (error as? RelayClient.Failure)?.status == 404 ? nil : error.localizedDescription" in attempt
       and "syncFailed = true" in attempt,
       "a relay without the route (404) is a failure that is retried, shown without a raw error")

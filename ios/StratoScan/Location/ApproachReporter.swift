@@ -196,6 +196,8 @@ final class ApproachReporter: NSObject, ObservableObject, CLLocationManagerDeleg
         // false) and the relay is told to send nothing.
         await PushManager.shared.refreshPermission()
         PushManager.shared.sync()
+        // a watch list still owed to the radar, or to be taken back (#159)
+        WatchListReporter.shared.woken()
         guard enabled, Date().timeIntervalSince(lastSent) > 30, backgroundTask == .invalid else { return }
         lastSent = Date()
         // Woken in the background for a move, the app has a few seconds before
@@ -327,8 +329,9 @@ final class ApproachReporter: NSObject, ObservableObject, CLLocationManagerDeleg
     }
 
     /// A radar's box key: remembered once its signature has checked out.
-    /// Only for a radar paired here (2026-10-26).
-    private func boxKey(for unit: String) async -> Curve25519.KeyAgreement.PublicKey? {
+    /// Only for a radar paired here (2026-10-26). The watch list is sealed to
+    /// it too (WatchListReporter).
+    func boxKey(for unit: String) async -> Curve25519.KeyAgreement.PublicKey? {
         guard PairingStore.savedUnits().contains(unit) else { return nil }
         var cache = UserDefaults.standard.dictionary(forKey: boxKeysKey) as? [String: String] ?? [:]
         if let raw = cache[unit], let data = Data(base64url: raw),

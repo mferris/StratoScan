@@ -103,7 +103,7 @@ check("cache.filter { paired.contains($0.key) }" in vet, "box keys kept for rada
 rec = body(box, "static func recipients(")
 check("listed.allSatisfy(paired.contains) ? listed : nil" in rec,
       "with any such radar listed, no radar gets the location")
-bk = body(ar, "private func boxKey(")
+bk = body(ar, "func boxKey(")
 check(before(bk, "guard PairingStore.savedUnits().contains(unit) else { return nil }", "cache[unit]")
       and before(bk, "PairingStore.savedUnits()", "relay.boxKey(unit: unit)"),
       "a box key is used, or asked for, only for a radar paired here")
@@ -113,8 +113,8 @@ wd = body(ar, "private func withdraw()")
 check(before(wd, "for u in units {", "try await relay.location(unit: u.unit, blob: nil)") and "vet(" not in wd,
       "turning it off still withdraws it from every radar the relay lists (a withdrawal carries nothing)")
 
-saved = body(ps, "nonisolated static func savedUnits()")
-check("UserDefaults.standard.data(forKey: storeKey)" in saved and 'storeKey = "radome.pairedRadars"' in ps,
+saved = body(ps, "nonisolated static func savedUnitsIfKnown()")
+check("savedUnitsIfKnown() ?? []" in body(ps, "nonisolated static func savedUnits()") and "UserDefaults.standard.data(forKey: storeKey)" in saved and 'storeKey = "radome.pairedRadars"' in ps,
       "the phone's own list is what pairing saved, readable in the background")
 pair = body(ps, "func pair(_ link: Link, fromOutside: Bool)")
 adopt = body(ps, "func adopt(")

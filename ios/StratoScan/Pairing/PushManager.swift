@@ -14,6 +14,11 @@ final class PushManager: ObservableObject {
     /// The aircraft an alert was tapped for (#61): the radar opens on it.
     @Published var openHex: String?
 
+    /// A watch alert was tapped (#159): the flight or aircraft it is about,
+    /// or the list. Kept until the main screen can take it.
+    enum WatchTap: Equatable { case watch(UUID), list }
+    @Published var openWatch: WatchTap?
+
     enum Kind: String, CaseIterable, Identifiable {
         case emergency, notable, low_overhead, helicopter, approach, approach_me
         var id: String { rawValue }
@@ -170,6 +175,8 @@ final class PushManager: ObservableObject {
         if ApproachReporter.shared.enabled != want { ApproachReporter.shared.setEnabled(want) }
         if !wantsCountdown { endApproachActivities() }
         sync()
+        // the watch list at the relay goes with the master switch (#159)
+        WatchListReporter.shared.choicesChanged()
     }
 
     /// The app came to the front. Notifications may have been switched in
@@ -475,6 +482,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // iOS wants background tasks registered before this returns
+        WatchListReporter.shared.begin()
         Task { @MainActor in
             PushManager.shared.watchLiveActivities()
             // Approaching me: iOS may have relaunched the app for a location
@@ -482,6 +491,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             // allowed: refused, the phone's location isn't sent.
             await PushManager.shared.refreshPermission()
             ApproachReporter.shared.resumeIfEnabled()
+            WatchListReporter.shared.woken()
         }
         return true
     }
@@ -496,13 +506,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        let info = notification.request.content.userInfo["stratoscan"] as? [String: Any]
+        // A watch alert that opened is told by the app's own banner (#159).
+        if let info, WatchAlertPush.isOne(info), !WatchListReporter.shared.arrived(info) { return [] }
+        return [.banner, .sound, .list]
     }
 
     /// Tapped: the app opens on the aircraft the alert is about (#61). The
-    /// relay puts its hex in the payload (stratoscan.hex).
+    /// relay puts its hex in the payload (stratoscan.hex). A watch alert
+    /// opens on its flight, whose id only this phone's extension puts there.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let info = response.notification.request.content.userInfo["stratoscan"] as? [String: Any],
+        let said = response.notification.request.content.userInfo["stratoscan"] as? [String: Any]
+        if let said, WatchAlertPush.isOne(said) {
+            let id = (said["watch"] as? String).flatMap(UUID.init(uuidString:))
+            await MainActor.run { PushManager.shared.openWatch = id.map { .watch($0) } ?? .list }
+            return
+        }
+        guard let info = said,
               let hex = info["hex"] as? String, !hex.isEmpty else { return }
         await MainActor.run { PushManager.shared.openHex = hex.lowercased() }
     }

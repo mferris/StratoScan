@@ -16,6 +16,8 @@ struct RelayClient {
         let message: String
         /// The relay's HTTP status; 0 when it never answered.
         var status = 0
+        /// The relay's own word for why, where it gives one ("not_allowed").
+        var reason: String? = nil
         var errorDescription: String? { message }
     }
 
@@ -78,6 +80,38 @@ struct RelayClient {
     func location(unit: String, blob: String?) async throws {
         let value: Any = blob ?? NSNull()      // JSON null withdraws it
         _ = try await send("POST", "/v1/phone/location", ["unit": unit, "blob": value])
+    }
+
+    /// This phone's watch list for one radar, sealed (WatchAlertBox); with
+    /// no list, the one the relay holds is deleted (#159). Answers the
+    /// list's number at the relay.
+    @discardableResult
+    func watches(unit: String?, blob: String?) async throws -> Int? {
+        struct Reply: Decodable { let rev: Int? }
+        var body: [String: Any] = ["blob": blob ?? NSNull()]
+        if let unit { body["unit"] = unit }
+        let data = try await send("POST", "/v1/phone/watches", body)
+        return (try? JSONDecoder().decode(Reply.self, from: data))?.rev
+    }
+
+    /// Whether this phone may have watch alerts, what the relay holds of its
+    /// list, and the sealed alerts not collected yet. `ack`: the alerts this
+    /// phone has opened, which the relay then deletes.
+    func watchStatus(unit: String, ack: [String]) async throws -> WatchListReporter.Held {
+        struct Reply: Decodable {
+            struct Missed: Decodable { let key: String; let at: Int; let blob: String }
+            let allowed: Bool?
+            let have: Bool?
+            let unit: String?
+            let rev: Int?
+            let collected: Int?
+            let missed: [Missed]?
+        }
+        var body: [String: Any] = ["unit": unit]
+        if !ack.isEmpty { body["ack"] = ack }
+        let r = try JSONDecoder().decode(Reply.self, from: try await send("POST", "/v1/phone/watches/status", body))
+        return .init(status: 200, allowed: r.allowed ?? false, have: r.have ?? false, unit: r.unit, rev: r.rev, collected: r.collected,
+                     missed: (r.missed ?? []).map { .init(key: $0.key, at: $0.at, blob: $0.blob) })
     }
 
     func testPush() async throws {
@@ -215,8 +249,9 @@ struct RelayClient {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-            throw Failure(message: msg ?? "The StratoScan service said no (HTTP \(status)).", status: status)
+            let said = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            throw Failure(message: said?["error"] as? String ?? "The StratoScan service said no (HTTP \(status)).", status: status,
+                          reason: said?["reason"] as? String)
         }
         return data
     }

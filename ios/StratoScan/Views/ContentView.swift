@@ -445,6 +445,10 @@ struct ContentView: View {
             }
             viewModel.selectedHex = hex
         }
+        // A watch alert was tapped (#159): WatchesHost opens what it is about.
+        .onReceive(PushManager.shared.$openWatch) { tap in
+            if tap != nil { showSky = false; showLogbook = false; showSettings = false; viewModel.selectedHex = nil }
+        }
         .onDisappear { viewModel.stop() }
         .animation(.easeOut(duration: 0.2), value: viewModel.selectedHex)
         .animation(.easeOut(duration: 0.2), value: viewModel.followHex)

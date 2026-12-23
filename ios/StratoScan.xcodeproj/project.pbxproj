@@ -127,6 +127,13 @@
 		FB7AB38C2AE6D7474636A7CD /* APIConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A098FF92E33AB26325CE095F /* APIConfig.swift */; };
 		FBFA73F23B10FB7172058A19 /* StratoScanApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05F2836A599D89EADA657F2A /* StratoScanApp.swift */; };
 		FEB5C90D895AF061295872C1 /* AircraftFeedClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B370E5F234924A16BBBDC64A /* AircraftFeedClient.swift */; };
+		A1590A00000000000000B001 /* WatchAlertInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1590A00000000000000F001 /* WatchAlertInbox.swift */; };
+		A1590A00000000000000B101 /* WatchAlertInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1590A00000000000000F001 /* WatchAlertInbox.swift */; };
+		A1590A00000000000000B201 /* WatchAlertInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1590A00000000000000F001 /* WatchAlertInbox.swift */; };
+		A1590A00000000000000B002 /* WatchAlertList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1590A00000000000000F002 /* WatchAlertList.swift */; };
+		A1590A00000000000000B003 /* WatchListReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1590A00000000000000F003 /* WatchListReporter.swift */; };
+		A1590A00000000000000B004 /* WatchListReporter+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1590A00000000000000F004 /* WatchListReporter+App.swift */; };
+		A1590A00000000000000B005 /* WatchAlertsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1590A00000000000000F005 /* WatchAlertsSection.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -285,6 +292,12 @@
 		F1A6C0D3E4B5A69788990A04 /* FlightLookupClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightLookupClient.swift; sourceTree = "<group>"; };
 		F1A6C0D3E4B5A69788990A06 /* FlightSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlightSearchView.swift; sourceTree = "<group>"; };
 		FA0BC8C34AFAE9D21BA9E106 /* StratoScanWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StratoScanWidget.entitlements; sourceTree = "<group>"; };
+		A1590A00000000000000F001 /* WatchAlertInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAlertInbox.swift; sourceTree = "<group>"; };
+		A1590A00000000000000F002 /* WatchAlertList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAlertList.swift; sourceTree = "<group>"; };
+		A1590A00000000000000F003 /* WatchListReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchListReporter.swift; sourceTree = "<group>"; };
+		A1590A00000000000000F004 /* WatchListReporter+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WatchListReporter+App.swift"; sourceTree = "<group>"; };
+		A1590A00000000000000F005 /* WatchAlertsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAlertsSection.swift; sourceTree = "<group>"; };
+		A1590A00000000000000F006 /* StratoScanNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StratoScanNotificationService.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -304,6 +317,7 @@
 			children = (
 				B35541D42F9E00B1B1A39885 /* Info.plist */,
 				27835EEC2F101125FFDA7EEA /* NotificationService.swift */,
+				A1590A00000000000000F006 /* StratoScanNotificationService.entitlements */,
 			);
 			path = StratoScanNotificationService;
 			sourceTree = "<group>";
@@ -330,6 +344,7 @@
 			children = (
 				28FCD46FE2608CE9258051EE /* AircraftDetailView.swift */,
 				D1B79868BB0AA5534FBCB28F /* AlertsSection.swift */,
+				A1590A00000000000000F005 /* WatchAlertsSection.swift */,
 				B0768A46D367C8E1385694D4 /* BodyAnchor.swift */,
 				3DB756F4C0E00A8B80A67B26 /* CompassView.swift */,
 				532F388099584CEEA9C0299C /* ContentView.swift */,
@@ -391,6 +406,7 @@
 				28C85BB401E9702BDB063818 /* Watch.swift */,
 				5B202530CFB9C7F8640757A4 /* WatchFile.swift */,
 				6D4CFAE810FA15879BB1D716 /* WatchList.swift */,
+				A1590A00000000000000F002 /* WatchAlertList.swift */,
 				AD4AB33EF3C9A3E9D63DD1C4 /* WatchMatch.swift */,
 				17E5793CFC442FC24B51ACA5 /* WatchRules.swift */,
 				5A17A000000000000000F001 /* Santa.swift */,
@@ -426,6 +442,7 @@
 				7D0F437E1386BDC802A4663A /* NetLattice.swift */,
 				A576CEA30DD8149E5883D1B4 /* NetworkFeed.swift */,
 				A1587A000000000000000F01 /* WatchAlertBox.swift */,
+				A1590A00000000000000F001 /* WatchAlertInbox.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -488,6 +505,8 @@
 			isa = PBXGroup;
 			children = (
 				65A687C4494E483CEDA48297 /* ApproachReporter.swift */,
+				A1590A00000000000000F003 /* WatchListReporter.swift */,
+				A1590A00000000000000F004 /* WatchListReporter+App.swift */,
 				5C1C328F0DCD1520DDBD41B1 /* PhoneLocation.swift */,
 			);
 			path = Location;
@@ -759,6 +778,7 @@
 				D679323A58232150307D4D11 /* NetworkFeed.swift in Sources */,
 				1FF8E6AF970A64DBEEDDACDC /* StratoScanWidget.swift in Sources */,
 				A1587A000000000000000B01 /* WatchAlertBox.swift in Sources */,
+				A1590A00000000000000B001 /* WatchAlertInbox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -834,6 +854,11 @@
 				5D712035BF69F68E7FAFEEFA /* Sun.swift in Sources */,
 				D84AD0F3ABF3D9D6C0126136 /* Watch.swift in Sources */,
 				A1587A000000000000000B02 /* WatchAlertBox.swift in Sources */,
+				A1590A00000000000000B101 /* WatchAlertInbox.swift in Sources */,
+				A1590A00000000000000B002 /* WatchAlertList.swift in Sources */,
+				A1590A00000000000000B003 /* WatchListReporter.swift in Sources */,
+				A1590A00000000000000B004 /* WatchListReporter+App.swift in Sources */,
+				A1590A00000000000000B005 /* WatchAlertsSection.swift in Sources */,
 				90C12F1DF06D585AACF9E1BE /* WatchFile.swift in Sources */,
 				1174AA6F7D106AA7F7F320DE /* WatchList.swift in Sources */,
 				02BF5471DD74456EAFD595CC /* WatchMatch.swift in Sources */,
@@ -876,6 +901,7 @@
 				E190B6C439D8CDE0C7DFB766 /* NetworkFeed.swift in Sources */,
 				D7B12E42E96B13FE5E97E333 /* NotificationService.swift in Sources */,
 				A1587A000000000000000B03 /* WatchAlertBox.swift in Sources */,
+				A1590A00000000000000B201 /* WatchAlertInbox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1097,6 +1123,7 @@
 		ACBA2D593019C6B8A29288A5 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = StratoScanNotificationService/StratoScanNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = StratoScanNotificationService/Info.plist;
@@ -1173,6 +1200,7 @@
 		BC298545C4515B5E3DA22C8D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = StratoScanNotificationService/StratoScanNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = StratoScanNotificationService/Info.plist;

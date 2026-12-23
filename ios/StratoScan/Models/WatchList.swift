@@ -2,14 +2,20 @@ import Foundation
 import Combine
 
 /// The owner's watches, loaded from the phone and saved back on every
-/// change (#153). Nothing here is sent anywhere: this build only keeps the
-/// list. Flights that are over are dropped when the list is loaded and each
+/// change (#153). Nothing is sent from here: it only says that the list
+/// changed (`changed`). Flights that are over are dropped when the list is loaded and each
 /// time the app comes to the front.
 @MainActor
 final class WatchList: ObservableObject {
     @Published private(set) var watches: [Watch] = []
     /// The file is a newer build's, or could not be read: nothing is saved.
     @Published private(set) var readOnly = false
+
+    /// Who made a change: the person, or the app by itself (a match, a
+    /// moment, a flight that is over).
+    enum By { case person, itself }
+    /// Each change, once it is saved.
+    let changed = PassthroughSubject<By, Never>()
 
     private let file: WatchFile
     private var retry = false
@@ -108,13 +114,13 @@ final class WatchList: ObservableObject {
             next[i] = WatchRules.normalized(watch)
         }
         guard next != watches else { return !readOnly }
-        return save(next)
+        return save(next, by: .itself)
     }
 
     /// Remove a watch, and its secret with it.
-    func remove(_ id: UUID) {
+    func remove(_ id: UUID, by: By = .person) {
         guard watches.contains(where: { $0.id == id }) else { return }
-        save(watches.filter { $0.id != id })
+        save(watches.filter { $0.id != id }, by: by)
     }
 
     /// Drop the flights that are over, and what came from AeroDataBox six
@@ -135,16 +141,17 @@ final class WatchList: ObservableObject {
         print("watches: \(over.count) over and dropped [\(Self.kinds(over))], \(kept.count) kept")
         #endif
         // Dropped from the list shown even where the file cannot be written.
-        if !save(kept) { watches = kept }
+        if !save(kept, by: .itself) { watches = kept }
     }
 
     /// The list as it is shown is only ever what was saved.
     @discardableResult
-    private func save(_ next: [Watch]) -> Bool {
+    private func save(_ next: [Watch], by: By = .person) -> Bool {
         guard !readOnly else { return false }
         do {
             try file.save(next)
             watches = next
+            changed.send(by)
             return true
         } catch {
             if (error as? WatchFile.SaveError) == .newerFile { readOnly = true }

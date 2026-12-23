@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var setup: RadarSetup
+    @ObservedObject private var watchAlerts = WatchListReporter.shared
     @State private var scanning = false
     @AppStorage(SantaRide.enabledKey) private var showSanta = true
     @State private var baseURL: String = APIConfig.baseURL
@@ -25,6 +26,7 @@ struct SettingsView: View {
                 PairedRadarsSection(scanning: $scanning)
                 if !pairing.radars.isEmpty {
                     AlertsSection()
+                    WatchAlertsSection()
                 } else {
                     // Alerts used to be a section that wasn't there: nothing
                     // said they exist, or what they need.
@@ -42,7 +44,12 @@ struct SettingsView: View {
                     Section {
                         Button("My flights and aircraft") { dismiss(); openWatches() }
                     } footer: {
-                        Text("A flight you are taking or meeting, followed on the map. For now StratoScan can only tell you about it while it is open on screen.")
+                        // told of with the app closed too, once that is on (#159)
+                        if watchAlerts.covering {
+                            Text("A flight you are taking or meeting, followed on the map.")
+                        } else {
+                            Text("A flight you are taking or meeting, followed on the map. For now StratoScan can only tell you about it while it is open on screen.")
+                        }
                     }
                 }
                 FlightTimesSection()
@@ -123,6 +130,12 @@ struct SettingsView: View {
                 Section {
                     NavigationLink("About & credits") { CreditsView() }
                 }
+            }
+            // Whether alerts with the app closed (#159) may be offered. On the
+            // form, which is always there: their section is empty until then.
+            // Asked again when a radar is paired under this screen.
+            .task(id: WatchAlertsSection.onTheMap(pairing)) {
+                if let unit = WatchAlertsSection.onTheMap(pairing) { await watchAlerts.look(unit: unit) }
             }
             // Saved however the sheet closes, Done or a swipe down.
             .onDisappear { save() }

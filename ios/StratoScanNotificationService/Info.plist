@@ -27,5 +27,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).NotificationService</string>
 	</dict>
+	<key>StratoScanWatchAlertGroup</key>
+	<string>$(AppIdentifierPrefix)stratoscan.watch-alert</string>
 </dict>
 </plist>

@@ -1146,7 +1146,9 @@ struct FlightSearchView: View {
     /// not say otherwise. The watch itself never sees a hidden one (#219).
     private func keepAnEye(_ ask: Ask) {
         switch tracker.keepAnEye(reg: ask.tail, hex: ask.hex) {
-        case .added: watchSaid = viewModel.hasRadar ? FlightScreens.watchNear : FlightScreens.watchNoRadar
+        case .added:
+            let near = WatchListReporter.shared.covering ? WatchAlertWords.nearAdded : FlightScreens.watchNear
+            watchSaid = viewModel.hasRadar ? near : FlightScreens.watchNoRadar
         case .refused: watchSaid = WatchWords.cantBeWatched
         case .failed: watchSaid = list.readOnly ? WatchWords.newerFile : WatchWords.notSaved
         }

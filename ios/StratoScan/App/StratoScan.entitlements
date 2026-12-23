@@ -12,5 +12,10 @@
 	<array>
 		<string>group.com.NelsonIndustries.radome</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<string>$(AppIdentifierPrefix)stratoscan.watch-alert</string>
+	</array>
 </dict>
 </plist>
