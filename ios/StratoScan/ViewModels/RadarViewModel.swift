@@ -77,7 +77,7 @@ final class RadarViewModel: ObservableObject {
     /// The follow goes on, with the view on the phone (#147 follow-up).
     @Published var centreOnMe = false { didSet { touched(); if centreOnMe { followCentred = false }; if centreOnMe != oldValue { dropDetailsShift() } } }
     /// Where this phone is, when the owner has asked to be shown. Stays on the phone.
-    @Published var me: Coordinate? { didSet { phoneFound(was: oldValue) } }
+    @Published var me: Coordinate? { didSet { phoneFound(was: oldValue); autoCentre() } }
     /// Where the owner has dragged or pinched the view to; nil means the
     /// radar (or the phone, when there is no radar). Anywhere in the world
     /// (roadmap 2.23): the view is a map, the radar's own aircraft cover its
@@ -630,6 +630,22 @@ final class RadarViewModel: ObservableObject {
         networkOn && !isDemo && (!hasRadar || viaAway || (!connecting && !connected) || centreOnMe)
     }
 
+    /// The view is at rest on the radar, and would go to the phone if that
+    /// turned out to be away (#236, 2026-12-23). Where it was found last may
+    /// be from an earlier opening, so `me` has no say.
+    var mayGoToPhone: Bool {
+        networkOn && !isDemo && hasRadar && home != nil && !awayCentred
+            && panCentre == nil && !followCentred && !personMoved
+    }
+    /// The app has just opened: worth a look at where the phone is, if that
+    /// is already allowed, without waiting for the radar to answer or not.
+    var wantsLook: Bool { connecting && mayGoToPhone }
+    /// Out of the radar's ring.
+    func isAway(_ c: Coordinate) -> Bool {
+        guard let h = home else { return false }
+        return Geo.haversineBearingRange(lat1: h.lat, lon1: h.lon, lat2: c.lat, lon2: c.lon).range > ringNm
+    }
+
     let fetchInterval: TimeInterval = 1.0
     /// Away from home the app reads the radar's public page, through its
     /// tunnel: every 4 s is plenty for a map whose blips move on their own
@@ -835,6 +851,8 @@ final class RadarViewModel: ObservableObject {
             connecting = true
             connectingSince = Date()
             needTrails = true       // back after a while: the radar's trails again
+            // an aircraft looked at before that has no say in where it opens (#236)
+            if hasRadar, panCentre == nil, followHex == nil, selectedHex == nil { personMoved = false }
             // The grace is kept by the clock (#86, 2026-10-26): it was only
             // checked when a fetch came back, so "connecting" lasted as long
             // as the slowest look-up, half a minute with the radar down.
@@ -1139,10 +1157,12 @@ final class RadarViewModel: ObservableObject {
     /// once; back within the ring, put it back on the radar, once. In
     /// between the owner can move it wherever they like.
     private func autoCentre() {
-        guard networkOn, !DemoFeed.isOn, hasRadar, let m = me, let h = home else { return }
-        let far = Geo.haversineBearingRange(lat1: h.lat, lon1: h.lon, lat2: m.lat, lon2: m.lon).range > ringNm
+        guard networkOn, !DemoFeed.isOn, hasRadar, let m = me, home != nil else { return }
+        let far = isAway(m)
         if far && !awayCentred {
             awayCentred = true
+            // nor from under someone looking at an aircraft (#236)
+            guard !personMoved else { return }
             // never a view the owner keeps on a followed aircraft
             if panCentre == nil && !followCentred { centreOnMe = true }
         } else if !far && awayCentred {
