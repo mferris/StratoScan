@@ -238,7 +238,7 @@ final class RadarViewModel: ObservableObject {
     /// The app has left the screen: where the map is is kept, and a wait for
     /// a fix starts again when it is back.
     func leaveScreen() {
-        keepPlace()
+        if !ridingSanta { keepPlace() }
         placeWaitAsleep = true
         endPlaceWait()
     }
@@ -266,6 +266,7 @@ final class RadarViewModel: ObservableObject {
         personMoved = true
         followCentred = false
         centreOnMe = false
+        ridingSanta = false
         panCentre = p.coordinate
         rangeNm = ringNm
         wentTo = p
@@ -389,6 +390,9 @@ final class RadarViewModel: ObservableObject {
         guard othersHidden else { return nil }
         return Set([followHex, selectedHex].compactMap { $0 } + WatchMapShape.live(watchMarks).compactMap(\.hex))
     }
+    /// The view is riding along with Santa (SantaRide): the network is not
+    /// asked about the places he passes, nor is where he is kept as the map's.
+    var ridingSanta = false
     /// A follow ended by the owner or given up: the view kept on it stays
     /// where the aircraft was (or should be by now), the same either way
     /// (#147 follow-up review, 2026-12-17). Another radar and the demo end
@@ -1119,6 +1123,7 @@ final class RadarViewModel: ObservableObject {
     /// The network's aircraft around the middle of the view: again when the
     /// time is up, or soon after the view has left what was asked for.
     private func pollNetworkAroundView() async {
+        if ridingSanta { connecting = false; return }
         // only the followed aircraft wants the network (pollNetworkAroundFollow)
         guard wantsViewNetwork else { return }
         let centre = viewCentre

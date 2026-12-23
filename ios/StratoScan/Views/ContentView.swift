@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = RadarViewModel()
     @StateObject private var location = PhoneLocation()
+    @StateObject private var santa = SantaRide()
     @State private var showSky = false
     /// The aircraft Sky view was opened to find, if any.
     @State private var skyFocus: String?
@@ -121,7 +122,7 @@ struct ContentView: View {
                 .mapFilter(pal.mapFilter)
                 .ignoresSafeArea()
 
-                RadarView(viewModel: viewModel, uiScale: ui, keepOut: keepOut, safeArea: geo.safeAreaInsets)
+                RadarView(viewModel: viewModel, santa: santa, uiScale: ui, keepOut: keepOut, safeArea: geo.safeAreaInsets)
                     .ignoresSafeArea()
 
                 // The logo and the lines under it move with the buttons, and
@@ -143,6 +144,9 @@ struct ContentView: View {
                                 .offset(x: isPad && viewModel.selectedHex != nil ? -(panelW + 16) / 2 : 0)
                                 .padding(.top, 4)
                                 .transition(.opacity)
+                        }
+                        if !inWallMode && (santa.riding || viewModel.followHex == nil && viewModel.selectedHex == nil) {
+                            SantaChip(santa: santa, viewModel: viewModel, ui: ui).keepsTagsOut().padding(.top, 4)
                         }
                         // A watched flight's moment, or the flight in the air (#161, #166).
                         WatchChip(viewModel: viewModel, showing: $showWatches).keepsTagsOut().padding(.top, 4)
@@ -333,6 +337,7 @@ struct ContentView: View {
             // screen is read by people who never open Settings.
             if !showWelcome { colorKey }
         }
+        .task { await santa.run(viewModel) }
         .onPreferenceChange(KeepOutKey.self) { rects in keepOut = rects }
         .onPreferenceChange(FooterBoxKey.self) { box in footerBox = box; liftColorKey() }
         .onPreferenceChange(ColorKeyBoxKey.self) { box in colorKeyBox = box; liftColorKey() }
@@ -867,6 +872,7 @@ struct ContentView: View {
     }
 
     private var countText: String {
+        if santa.riding { return "1 SLEIGH" }
         if viewModel.othersHidden { return "OTHERS HIDDEN" }
         // With the radar out of reach long enough for its own to be gone,
         // what is there is the network's, heard by the radar or not.
@@ -886,6 +892,7 @@ struct ContentView: View {
 
     /// Where the view is, and what it is looking at.
     private var locationText: String {
+        if santa.riding { return "RIDING WITH SANTA · \(rangeText)" }
         // Missing, it is looked for where it should be by now, and the line
         // says the place is an estimate (#147, 2026-12-17).
         // With the view moved off it, the line says where the view is, and
