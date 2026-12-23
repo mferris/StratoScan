@@ -58,6 +58,8 @@ AP_AFTER_FAILS = 4         # only then fall back to the setup hotspot
 # directory whose lifetime belongs to somebody else.
 FAILCOUNT = "/run/stratoscan-net/failcount"
 HOTSPOT_SINCE = "/run/stratoscan-net/hotspot-since"
+WIFI_WORKED_MARK = "/run/stratoscan-net/wifi-worked"      # the WiFi has worked since the last restart
+WIFI_REFUSED_MARK = "/run/stratoscan-net/wifi-refused"    # setupd's (#240)
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 NMCLI = "/usr/bin/nmcli"
 SYSTEMCTL = "/usr/bin/systemctl"
@@ -430,7 +432,21 @@ def saved_wifi_networks():
 # the retry: one already running makes the retry wait five minutes, and one
 # asked for during it is answered busy. Trying four networks can take
 # several minutes when none answers, hence the long wait for the answer.
-RETRY_TIMEOUT_S = 900
+RETRY_TIMEOUT_S = 1800              # longer than setupd.wifi_retry_worst_s (the test checks)
+
+
+def note_wifi_working():
+    """With the network up: note that the WiFi itself has worked since the last
+    restart (a cable doesn't count), and forget that a reload was no help,
+    however the radar got back on (#240)."""
+    if os.path.lexists(WIFI_WORKED_MARK) and not os.path.lexists(WIFI_REFUSED_MARK):
+        return
+    p = run([NMCLI, "-t", "-f", "IP4.ADDRESS", "device", "show", "wlan0"], timeout=15)
+    if b"/" not in p.stdout or hotspot_active():
+        return
+    touch_runtime(WIFI_WORKED_MARK)
+    if os.path.lexists(WIFI_REFUSED_MARK):
+        os.unlink(WIFI_REFUSED_MARK)
 
 
 def retry_known_networks(unclaimed=False):
@@ -451,6 +467,8 @@ def retry_known_networks(unclaimed=False):
                   flush=True)
         return None
     res = r.get("result") or {}
+    if res.get("joined") and res.get("reset"):
+        print("net-watchdog: the WiFi chip was refusing to join; reloaded its driver (#240)", flush=True)
     if res.get("joined"):
         print(f"net-watchdog: joined saved network {res['joined']!r}", flush=True)
         return True
@@ -458,6 +476,17 @@ def retry_known_networks(unclaimed=False):
         print(f"net-watchdog: no saved network tried ({res.get('why')})", flush=True)
         return None
     print(f"net-watchdog: none of {res['tried']} saved network(s) answered", flush=True)
+    if res.get("refused"):
+        why = "" if res.get("reset") else f" ({res.get('why')})"
+        print("net-watchdog: the WiFi chip refuses to join a network it can see; "
+              + ("reloading its driver did not help" if res.get("reset") else "not reset") + why
+              + " (#240)", flush=True)
+    if res.get("stuck") and os.path.lexists(WIFI_WORKED_MARK):
+        # A restart is what cleared it on 2026-12-22. Only when the WiFi
+        # has worked since the last one: whatever a restart did not cure,
+        # another would not either, so this can never become a loop. The
+        # reboot brake holds it as well.
+        watchdog_reboot("the WiFi chip refuses to join, and reloading its driver did not help (#240)")
     return False
 
 
@@ -1252,6 +1281,10 @@ def main():
     if have_connectivity():
         write_failcount(0)
         try:
+            note_wifi_working()
+        except Exception as e:
+            print(f"net-watchdog: could not note the WiFi as working: {e}", flush=True)
+        try:
             maybe_build_offline_map()
         except Exception as e:
             print(f"health: offline map check failed ({type(e).__name__}: {e})",
@@ -1325,6 +1358,14 @@ def main():
     # Then the AP comes up at once, as for a new unit, so the owner can rejoin
     # from the panel or a phone.
     saved = saved_wifi_networks() if is_claimed() else None
+    if saved in (None, 0) and os.path.lexists(WIFI_DRIVER_MARK) and not wlan0_present():
+        # A join from the screen or a phone reloaded the driver and it left no
+        # WiFi device (#240): on a radar nobody has set up, or with nothing
+        # saved, the setup network is the only way in and needs one too.
+        res = reset_wifi()
+        if res and res.get("reset") in ("driver", "load") and not wlan0_present():
+            watchdog_reboot("the WiFi driver did not come back after a reload (#111)")
+            return 0
     if saved == 0:
         print("net-watchdog: no saved WiFi network to rejoin (lost in a power cut? #80)",
               flush=True)

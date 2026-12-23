@@ -1568,7 +1568,7 @@ JOIN_OFFER_GAP_S = 10
 # call, and records the outcome in the state as "join": whoever started it,
 # or a page reloaded later, reads it from /onboard, /setup/api/hello or
 # /setup/api/status. setupd's worst case, every command at its limit, is
-# about 39 minutes since the longer DHCP wait (#139, 2026-12-13;
+# nearly 40 minutes since the longer DHCP wait (#139, 2026-12-13;
 # setupd.wifi_connect_worst_s, with a chip reset after
 # each wedged try); a real join takes seconds to a minute, two to five with
 # a chip reset.
