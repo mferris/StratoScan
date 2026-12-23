@@ -19,7 +19,9 @@ database_id = "00000000-0000-0000-0000-000000000000"
 # records, expired pairing codes, alerts past 48 h, reports past 30 days, and
 # keys silent for 30 days. Any time of day works; once a day is enough.
 [triggers]
-crons = ["17 4 * * *"]
+# The second, hourly, deletes only sealed watch lists and alerts past their time
+# (#156, src/watches.js); it must stay exactly this.
+crons = ["17 4 * * *", "47 * * * *"]
 
 # Request rate limits (SR-04), counted by Cloudflare in each data center.
 # Each namespace_id is any number you choose, unique in your account; the
@@ -54,6 +56,13 @@ simple = { limit = 300, period = 60 }
 APNS_KEY_ID = "XXXXXXXXXX"
 APNS_TEAM_ID = "XXXXXXXXXX"
 APNS_TOPIC = "com.example.stratoscan"
+
+# Watch alerts with the app closed (#156; src/watches.js, README "Watch
+# alerts"). Off unless set. Run migrations/2026-12-23-watch-alerts.sql first.
+# "owner": only your own phones (marked "Mine" at /fleet). "all" is any paired
+# phone: do not use it yet, a radar can't check for itself who paired with it.
+# Removing the line stops the alerts at once.
+# WATCH_ALERTS = "owner"
 
 # Secrets are never stored here. Set them with:
 #   npx wrangler secret put FLEET_TOKEN

@@ -252,6 +252,22 @@ export const PUSHES_PER_HOUR_HARD = 60; // per phone, everything: emergencies an
 export const PUSHES_PER_BATCH = 3;      // per phone per request; the rest become one summary. Bounds the
                                         // outbound requests one invocation makes (Workers free plan: 50)
 
+// Watch alerts with the app closed (#156; watches.js). A sealed list is
+// padded by the phone to a multiple of 2 KB, so it has one of eight lengths,
+// and a sealed alert always has one: a size says next to nothing.
+export const WATCH_BLOB_LENGTHS = [2898, 5628, 8359, 11090, 13820, 16551, 19282, 22012];
+export const WATCH_BODY_MAX = 22_528;        // POST /v1/phone/watches only; everything else keeps MAX_BODY
+export const WATCH_TTL_S = 7 * 86400;        // from each write; a request can't name another
+export const WATCH_MIN_GAP_S = 5;
+export const WATCH_ALERT_BLOB = 764;
+export const WATCH_ALERTS_PER_HOUR = 20;     // per phone, a try Apple didn't accept included
+export const WATCH_ALERTS_PER_HOUR_YOUNG = 5;   // while the pairing is under YOUNG_PAIRING_S
+export const WATCH_SENT_KEEP_S = 86400;      // an alert's opaque key, and its sealed part if not collected; then unused,
+                                             // and deleted by the hourly cleanup
+export const WATCH_MISSED_MAX = 10;          // sealed alerts in one answer, newest first
+export const WATCH_ACK_MAX = 20;
+export const WATCH_PUSH_TTL_S = 6 * 3600;    // how long Apple keeps trying
+
 export function cleanKinds(v) {
   if (v === undefined) return [...PUSH_KINDS];
   if (!Array.isArray(v)) return null;

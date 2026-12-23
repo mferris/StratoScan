@@ -32,6 +32,7 @@
 import { budgetDay } from './budget.js';
 import { readCapped } from './auth.js';
 import { fetchOf, USER_AGENT } from './netcache.js';
+import { ownersPhone } from './owners.js';
 
 // ---- the numbers (docs/flight-lookups.md) ------------------------------------
 
@@ -478,22 +479,15 @@ export function flightRoutes({ json, signedJson, nowS, esc, ago }) {
   // ---- the gate (docs/flight-lookups.md, "Who may ask") ----
 
   // True only for one of the maintainer's own phones: marked "Mine" on
-  // /fleet (owner_phones), still paired with a radar, and not a radar's key.
+  // /fleet (owner_phones), still paired with a radar, and not a radar's key
+  // (owners.js).
   // Nothing else is read: no switch anywhere opens this to another phone.
   async function isOwnersPhone(env, phone) {
     const now = Date.now();
     // Only a refusal is remembered; a yes is read again on every request.
     const memo = memory.gate.get(phone);
     if (memo && memo.until > now) return false;
-    const row = await env.DB.prepare(
-      `SELECT 1 AS ok FROM owner_phones o
-         JOIN pairings p ON p.phone = o.phone
-        WHERE o.phone = ?1
-          AND p.unit <> ?1
-          AND NOT EXISTS (SELECT 1 FROM units x WHERE x.id = ?1)
-        LIMIT 1`
-    ).bind(phone).first();
-    if (row) { memory.gate.delete(phone); return true; }
+    if (await ownersPhone(env.DB, phone)) { memory.gate.delete(phone); return true; }
     if (memory.gate.size > 1000) memory.gate.clear();
     memory.gate.set(phone, { until: now + GATE_MEMO_MS });
     return false;

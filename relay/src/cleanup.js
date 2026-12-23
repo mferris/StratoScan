@@ -19,12 +19,14 @@
 // and hasn't republished it in a month (a radar republishes it daily).
 // The flight counters (src/flights.js; no answer is ever stored) go here in
 // a batch of their own: yesterday's day shares, and cycles over a year old.
+// So do the sealed watch lists and alerts (src/watches.js), last.
 import {
   ACTIVE_UNIT_S, HEARTBEAT_RETENTION_S, EVENT_RETENTION_S, LOCATION_TTL_S, PAIRING_IDLE_S,
   TAILNET_WAITING_KEEP_S,
 } from './limits.js';
 import { budgetDay } from './budget.js';
 import { flightCleanupStatements } from './flights.js';
+import { cleanupWatches } from './watches.js';
 
 export function cleanupStatements(db, now) {
   return [
@@ -77,14 +79,17 @@ export function cleanupStatements(db, now) {
 // The flight counters are deleted in their own batch, first. A batch is one
 // transaction, so a statement failing in one of the two (the counter tables
 // not made yet, say) cannot roll back the other, and the second still runs
-// when the first fails.
+// when the first fails. The watch alerts' batch (#156) is apart for the same
+// reason, and comes after the main one, which deletes the pairings that keep
+// a list. Its tables not being there yet is no failure.
 export async function cleanup(db, now) {
   let failed = null;
-  try {
-    await db.batch(flightCleanupStatements(db, now));
-  } catch (e) {
-    failed = e;
+  for (const part of [
+    () => db.batch(flightCleanupStatements(db, now)),
+    () => db.batch(cleanupStatements(db, now)),
+    () => cleanupWatches(db, now),
+  ]) {
+    try { await part(); } catch (e) { failed = e; }
   }
-  await db.batch(cleanupStatements(db, now));
   if (failed) throw failed;
 }
