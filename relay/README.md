@@ -237,8 +237,11 @@ each alert to the phone. The relay passes both along and can open neither.
   deletes both. A push Apple didn't
   accept leaves only the time of the try.
 
-So the relay does see which phone and radar use this, when a list is
-written, and when an alert is sent. The push it hands Apple has the same words, priority
+So the relay does see which phone and radar use this, roughly how big a list
+is, when it is written and collected, and when an alert is sent. It could
+also tell which flight a phone cares about: adding one asks this relay for its
+route, for areas along it and, on the maintainer's phones, for its times, all
+signed by the same phone ([docs/privacy.md](../docs/privacy.md)). The push it hands Apple has the same words, priority
 and lifetime every time; the app opens the sealed part on the phone. None
 of this is logged.
 
