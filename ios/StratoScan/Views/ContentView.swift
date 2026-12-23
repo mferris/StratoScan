@@ -382,6 +382,12 @@ struct ContentView: View {
             }
             viewModel.start()
             if viewModel.wantsLocation && !showWelcome { location.start() }
+            if viewModel.wantsLook { location.look(isAway: viewModel.isAway) }
+        }
+        // Away from home the map opens where the phone is (#236). The look
+        // ends when the radar answers; without it, start() takes it on.
+        .onChange(of: viewModel.wantsLook) { _, wants in
+            if wants { location.look(isAway: viewModel.isAway) } else if !viewModel.wantsLocation { location.endLook() }
         }
         .onChange(of: pairing.radars.count) { _, _ in syncHasRadar() }
         // The network's view of the sky around you needs the phone's location.
@@ -393,6 +399,9 @@ struct ContentView: View {
         // back from the background: say "connecting" until the radar answers
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { syncHasRadar(); viewModel.resume(); if inWallMode { wallHintTick += 1 } }
+            // left before the radar answered, nothing above changes: a look of its own (#236)
+            if phase == .active, viewModel.wantsLook { location.look(isAway: viewModel.isAway) }
+            if phase == .background { location.endLook() }
             // a follow outlives iOS ending the app in the background (#147)
             if phase == .background { viewModel.keepFollow() }
             // and so does where the map is (#211)
@@ -938,6 +947,7 @@ struct ContentView: View {
             if viewModel.me != nil { return "AROUND YOU · " + rangeText }
             return "FINDING YOU…"
         }
+        if location.looking, viewModel.mayGoToPhone { return "FINDING YOU…" }
         guard let home = viewModel.home else { return "LOCATING…" }
         return place(home)
     }
