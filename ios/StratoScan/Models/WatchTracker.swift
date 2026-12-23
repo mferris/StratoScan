@@ -539,7 +539,12 @@ final class WatchTracker: ObservableObject {
                 }
                 // Not in this answer. Silent only when the answer looked
                 // where it should be by now.
-                guard let last, !last.ground else { return false }
+                guard let last, !last.ground else {
+                    // In the air by an alert's word alone: no place to look
+                    // at, so only the clock counts.
+                    return take(WatchMatch.step(w, aircraft: [], places: places, groups: groups, now: now),
+                                was: w, records: [], now: now)
+                }
                 let place = WatchMatch.estimate(last: last, destination: w.matched?.destinationPos,
                                                 turnedAway: WatchMatch.turnedAway(w), now: now)
                 guard missed(w, place) else { return false }
@@ -864,11 +869,12 @@ final class WatchTracker: ObservableObject {
         return budget.lookAgain(watch, now: now) || routes
     }
 
-    /// Whether "Look again" can do anything for this flight: it is not
-    /// found yet, and the network may be asked about it or for its route.
+    /// Whether "Look again" can do anything for this flight: where it is
+    /// is not known yet, and the network may be asked about it or for its route.
     /// With both switches off it never can, and the button is not shown.
     func canLookAgain(_ watch: UUID) -> Bool {
-        guard let model, let w = current(watch), w.target.kind == .flight, hex(of: w) == nil, isScheduled(w) else { return false }
+        guard let model, let w = current(watch), w.target.kind == .flight, hex(of: w) == nil || w.matched?.last == nil,
+              isScheduled(w) else { return false }
         if asks(model), !WatchSearch.firstLook(w, now: clock()).isEmpty { return true }
         guard w.matched?.destinationPos == nil, w.matched?.originPos == nil, let callsign = w.target.callsign else { return false }
         return routesAsked(for: WatchMatch.normalCallsign(callsign))
@@ -922,8 +928,9 @@ final class WatchTracker: ObservableObject {
     }
 
     /// Save a watch the person edited. A change of number, date or airports
-    /// drops its aircraft, and it is looked for again. False when it could
-    /// not be saved.
+    /// drops its aircraft, and it is looked for again, with a new secret: a
+    /// moment of the flight it was never counts as one of the flight it is
+    /// now. False when it could not be saved.
     @discardableResult
     func edited(_ watch: Watch) -> Bool {
         guard let old = current(watch.id) else { return false }
@@ -935,9 +942,13 @@ final class WatchTracker: ObservableObject {
         if again {
             // looked for afresh: the route as edited, and nothing else
             w.matched = w.matched.map(Self.routeAlone)
+            guard let secret = WatchList.randomBytes(WatchRules.secretBytes),
+                  secret.count == WatchRules.secretBytes else { return false }
+            w.secret = secret
         } else {
             // what the rules know is newer than the screen's copy
             w.matched = old.matched
+            w.secret = old.secret
         }
         if w.target != old.target {
             // another flight: the old one's schedule says nothing of it
@@ -997,9 +1008,9 @@ final class WatchTracker: ObservableObject {
 
     private func banner(for fired: Watch.Fired, of w: Watch, record: WatchAircraft?) -> Banner {
         let m = w.matched
-        let key = WatchMatch.momentKey(secret: w.secret, moment: fired.moment, visit: fired.visit, hmac: Self.hmac)
-        var b = Banner(id: key, watch: w.id, kind: .moment(fired),
-                       hex: w.target.kind == .flight ? m?.hex : w.target.hex?.lowercased(), name: name(of: w),
+        let hex = w.target.kind == .flight ? m?.hex : w.target.hex?.lowercased()
+        let key = WatchMatch.momentKey(secret: w.secret, moment: fired.moment, hex: hex ?? "", at: fired.at, hmac: Self.hmac)
+        var b = Banner(id: key, watch: w.id, kind: .moment(fired), hex: hex, name: name(of: w),
                        origin: m?.origin, destination: m?.destination)
         let radar = radarPlace
         // where it is: a flight's last position, an aircraft's record
@@ -2008,13 +2019,12 @@ final class WatchTracker: ObservableObject {
 
     // ---- the timed landing notice (owner question 4: off) -------------------------
 
-    /// The notices asked for, by their identifiers: each a flight's bare
-    /// `landed` key.
+    /// The notices asked for, by their identifiers.
     private var notices: Set<String> = []
 
-    private func noticeKey(_ w: Watch) -> String {
-        WatchMatch.momentKey(secret: w.secret, moment: .landed, visit: nil, hmac: Self.hmac)
-    }
+    /// A notice's own identifier, never a moment's once-only key: an alert
+    /// from the radar carries that, and the two must not replace each other.
+    nonisolated static func noticeID(_ watch: UUID) -> String { "landing-due-" + watch.uuidString }
 
     /// One notification at the time a flight in the air should land, for
     /// when the app is not on screen to say so. It names no flight (the
@@ -2022,17 +2032,17 @@ final class WatchTracker: ObservableObject {
     /// when the app comes back.
     private func planNotices(now: Int) {
         guard Self.timedLandingNotice else { return }
-        var due: [(key: String, watch: UUID, after: Int)] = []
+        var due: [(id: String, watch: UUID, after: Int)] = []
         for id in order {
             guard let w = live[id], w.target.kind == .flight, w.moments.contains(.landed), let m = w.matched,
                   let last = m.last, !last.ground,
                   m.state == .airborne || m.state == .approach || m.state == .estimated,
                   let eta = WatchMatch.eta(from: [last.lat, last.lon], gs: last.gs, destination: m.destinationPos),
                   last.at + eta > now else { continue }
-            due.append((noticeKey(w), id, last.at + eta - now))
+            due.append((Self.noticeID(id), id, last.at + eta - now))
         }
         guard !due.isEmpty else { return }
-        for d in due { notices.insert(d.key) }
+        for d in due { notices.insert(d.id) }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
             guard granted else { return }
             let center = UNUserNotificationCenter.current()
@@ -2042,14 +2052,14 @@ final class WatchTracker: ObservableObject {
                 content.body = "Estimated from when StratoScan was last open. Open it to check."
                 content.userInfo = ["watch": d.watch.uuidString]
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(max(1, d.after)), repeats: false)
-                center.add(UNNotificationRequest(identifier: d.key, content: content, trigger: trigger))
+                center.add(UNNotificationRequest(identifier: d.id, content: content, trigger: trigger))
             }
         }
     }
 
-    private func clearNotices(_ keys: [String]? = nil) {
+    private func clearNotices(_ only: [String]? = nil) {
         guard Self.timedLandingNotice else { return }
-        let ids = keys ?? Array(notices)
+        let ids = only ?? Array(notices)
         guard !ids.isEmpty else { return }
         notices.subtract(ids)
         let center = UNUserNotificationCenter.current()
@@ -2061,6 +2071,6 @@ final class WatchTracker: ObservableObject {
     /// waiting or shown.
     private func dropNotice(of w: Watch) {
         guard Self.timedLandingNotice, w.target.kind == .flight else { return }
-        clearNotices([noticeKey(w)])
+        clearNotices([Self.noticeID(w.id)])
     }
 }

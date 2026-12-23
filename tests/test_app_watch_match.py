@@ -14,7 +14,7 @@ aircraft.js, read here as text).
 Where swiftc is installed the second part compiles the real files for the Mac
 (Watch.swift, WatchRules.swift, NotableGroups.swift and WatchMatch.swift, with
 the shared Aircraft.swift and Geo.swift) and runs every list of the fixture:
-cases, search, budget, keys, numbers and scheduled. It also holds the
+cases, search, budget, keys, apply, numbers and scheduled. It also holds the
 engine's callsign form to RouteCallsign's (cut out of RouteLookupClient.swift
 as text), a flight's trail, and a number typed with a real airline's code
 against the app's own airline table.
@@ -164,10 +164,11 @@ check(K["BUDGET_RADAR_AIRBORNE_S"] >= K["BUDGET_RADAR_REFILL_S"] and K["BUDGET_A
 check(len(fixture["cases"]) >= 40 and len(fixture["search"]) >= 12 and len(fixture["budget"]) >= 8
       and len(fixture["numbers"]["cases"]) >= 10 and len(fixture["scheduled"]["cases"]) >= 6,
       "the fixture has its lists: %d cases, %d search, %d budget" % (len(fixture["cases"]), len(fixture["search"]), len(fixture["budget"])))
-check(fixture["keys"]["pinned"] is False, "the once-only key is not pinned yet (#150)")
+check(fixture["keys"]["pinned"] is True and len(fixture["apply"]) >= 30, "the once-only key is pinned, and the fixture says what an alert changes")
 lines = FIXTURE.read_text().splitlines()
 check(all("notsecret" in line for line in lines if '"secret"' in line), "every line with a placeholder secret says notsecret")
 held = [c["watch"] for c in fixture["cases"] + fixture["search"]] + [w for c in fixture["budget"] for w in c["watches"]]
+held += [c["watch"] for c in fixture["apply"]]
 flights = {w["target"].get(k) for w in held for k in ("number", "callsign")} | {(w.get("matched") or {}).get("callsign") for w in held}
 flights |= {a.get("flight") for c in fixture["cases"] for f in c["frames"] for a in f["aircraft"]}
 check(all(re.fullmatch(r"(N12345|XX0?123|XX12AB|XXX0?123 ?|XXX12AB?|XXX456)", f) for f in flights - {None}),
@@ -307,7 +308,44 @@ func hmac(_ key: Data, _ message: Data) -> Data {
 for (i, k) in ((fx["keys"] as! [String: Any])["cases"] as! [[String: Any]]).enumerated() {
     let moment = Watch.Moment(rawValue: k["moment"] as! String)!
     emit(["t": "key", "i": i, "key": WatchMatch.momentKey(secret: Data(base64Encoded: k["secret"] as! String)!, moment: moment,
-                                                          visit: k["visit"] as? Int, hmac: hmac)])
+                                                          hex: k["hex"] as! String, at: k["at"] as! Int, hmac: hmac)])
+}
+let zero = Data(count: 32), hour = 1_768_075_200
+func some(_ m: Watch.Moment, _ hex: String, _ at: Int) -> String { WatchMatch.momentKey(secret: zero, moment: m, hex: hex, at: at, hmac: hmac) }
+emit(["t": "keyrules", "capitals": some(.landed, "A00001", hour) == some(.landed, "a00001", hour + 9999),
+      "hour": some(.near, "a00001", hour) == some(.near, "a00001", hour + 3599) && some(.near, "a00001", hour) != some(.near, "a00001", hour + 3600)])
+
+// ---- an alert applied to the watch ----
+for c in fx["apply"] as! [[String: Any]] {
+    let given = watch(c["watch"]!)
+    var w = given, applied: [Bool] = [], once = true
+    for a in c["alerts"] as! [[String: Any]] {
+        let d = a["alert"] as! [String: Any]
+        let alert = WatchMatch.Alert(key: a["key"] as! String, watch: UUID(uuidString: d["id"] as! String)!,
+                                     moment: Watch.Moment(rawValue: d["moment"] as! String)!, at: d["at"] as! Int, hex: d["hex"] as! String,
+                                     reg: d["reg"] as? String, callsign: d["callsign"] as? String, certain: d["certain"] as? Bool,
+                                     timeEstimated: d["timeEstimated"] as? Bool, etaS: d["etaS"] as? Int)
+        let next = WatchMatch.applying(alert, to: w, hmac: hmac)
+        applied.append(next != nil)
+        if let next {
+            w = next
+            once = once && WatchMatch.applying(alert, to: w, hmac: hmac) == w
+        }
+    }
+    var out: [String: Any] = ["t": "apply", "name": c["name"]!, "applied": applied, "once": once, "same": w == given,
+                              "state": (w.matched?.state ?? .waiting).rawValue, "hex": orNull(w.matched?.hex),
+                              "fired": (w.matched?.fired ?? []).map { object($0) }, "reached": (w.matched?.fired ?? []).map(\.moment.rawValue),
+                              "matched": w.matched.map { object($0) } ?? [String: Any]()]
+    out["then"] = ((c["expect"] as! [String: Any])["then"] as? [[String: Any]] ?? []).map { f -> [String: Any] in
+        let now = f["now"] as! Int, p = f["places"] as? [String: Any] ?? [:]
+        let s = WatchMatch.step(w, aircraft: (f["aircraft"] as? [Any] ?? []).map { aircraft($0, now: now) },
+                                places: WatchPlaces(radar: p["radar"] as? [Double], me: p["me"] as? [Double]), groups: groups, now: now)
+        w = s.watch
+        return ["state": (w.matched?.state ?? .waiting).rawValue, "etaS": orNull(s.etaS), "estimate": orNull(s.estimate),
+                "raised": s.alerts.map { object($0) }, "reached": (w.matched?.fired ?? []).map(\.moment.rawValue),
+                "matched": w.matched.map { object($0) } ?? [String: Any]()]
+    }
+    emit(out)
 }
 
 // ---- numbers ----
@@ -514,11 +552,35 @@ else:
         check("init(radar: Bool, now: Int, day: Int? = nil, used: Int = 0, last: Int? = nil)" in block(wm, "struct WatchBudget"),
               "the budget is made again from a day, a count and the last question's time alone: nothing else of it need be kept (the privacy review, F8)")
 
-        # ---- keys (not pinned: held to the proposal, so a change is seen) ----
+        # ---- keys ----
         got = {r["i"]: r["key"] for r in rows if r["t"] == "key"}
         keys = fixture["keys"]["cases"]
-        check(all(got.get(i) == k["expect"] for i, k in enumerate(keys)), "keys: the proposed once-only key, for every case (not pinned)")
-        check(len({k["expect"] for k in keys}) == len(keys), "keys: a moment, a visit and a secret each change it")
+        check(all(got.get(i) == k["expect"] for i, k in enumerate(keys)), "keys: the once-only key, for every case")
+        check(len({k["expect"] for k in keys}) == len(keys), "keys: a moment, an aircraft, an hour and a secret each change it")
+        r = next((r for r in rows if r["t"] == "keyrules"), {})
+        check(r.get("capitals") is True and r.get("hour") is True, "keys: capitals and a flight's time change nothing, and near counts by the hour")
+
+        # ---- an alert applied to the watch ----
+        got = {r["name"]: r for r in rows if r["t"] == "apply"}
+        for c in fixture["apply"]:
+            r, e = got.get(c["name"]) or {}, c["expect"]
+            wrong = [k for k in ("state", "hex", "fired", "reached") if k in e and r.get(k) != (e[k])]
+            wrong += ["matched." + k for k, v in (e.get("matched") or {}).items() if k != "fired" and (r.get("matched") or {}).get(k) != v]
+            if r.get("applied") != c["applied"]:
+                wrong.append("applied")
+            if not r.get("once"):
+                wrong.append("twice is not once")
+            if not any(c["applied"]) and not r.get("same"):
+                wrong.append("an ignored alert changed the watch")
+            then = r.get("then") or []
+            for n, f in enumerate(e.get("then", [])):
+                s = then[n] if n < len(then) else {}
+                bad = [k for k in ("state", "estimate", "raised", "reached") if k in f and s.get(k, "missing") != f[k]]
+                bad += ["matched." + k for k, v in (f.get("matched") or {}).items() if (s.get("matched") or {}).get(k) != v]
+                if "etaS" in f and not (s.get("etaS") is None if f["etaS"] is None else near_time(s.get("etaS"), f["etaS"])):
+                    bad.append("etaS")
+                wrong += ["then, frame %d, %s" % (n + 1, k) for k in bad]
+            check(not wrong, "apply: %s%s" % (c["name"], " [%s: %s]" % (", ".join(wrong), json.dumps(r)[:400]) if wrong else ""))
 
         # ---- numbers ----
         got = {r["i"]: r for r in rows if r["t"] == "number"}

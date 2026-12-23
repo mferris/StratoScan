@@ -62,6 +62,7 @@ ETA_FINAL_NM = 10
 ETA_FINAL_KT = 150
 NEAR_DEFAULT_NM = 10
 NEAR_REARM_S = 3600
+NEAR_ALERT_KEEP_S = 86400
 TOOK_OFF_NM = 10
 TOOK_OFF_LATE_S = 1800
 APPROACH_NM = 50
@@ -110,7 +111,8 @@ TOL_S = 1                         # comparison only
 
 DAY_S = 86400
 PATH_STEP_NM = 20                 # the projected path is drawn through points this far apart
-KEY_PREFIX = "stratoscan-watch-moment-v1:"
+KEY_PREFIX = "stratoscan-watch-moment-v2:"
+KEY_HOUR_S = 3600
 MOMENT_ORDER = ("took_off", "heard", "approach", "landed")
 FINAL_ROUTE_KEYS = ("origin", "destination", "originPos", "destinationPos", "routeUnconfirmed", "rejected")
 SPACES = " \t\n\r"               # the spaces the rules know; any other character is kept
@@ -557,6 +559,15 @@ def _is_final(matched):
     return bool(matched) and (matched.get("state") == "landed" or matched.get("over") is True)
 
 
+def _due(matched, last, flying_s):
+    """When a flight last heard at `last`, with `flying_s` to go, should be
+    down. An alert from the radar (apply_alert) can put lastSeenAt later than
+    `last`; it is never down before that."""
+    due = last["at"] + (flying_s or 0)
+    seen = _num(matched.get("lastSeenAt"))
+    return due if seen is None else max(due, seen)
+
+
 def _reached(matched, moment):
     return any(f.get("moment") == moment for f in (matched.get("fired") or []) if isinstance(f, dict))
 
@@ -686,7 +697,7 @@ def _flight_step(watch, aircraft, now):
 
         # Over: the flight had time to arrive and be gone, and this is a later one.
         if (dest is not None and m.get("airborneAt") is not None and eta_prev is not None
-                and gap > eta_prev + LOST_AFTER_S):
+                and heard["at"] > _due(m, prev, eta_prev) + LOST_AFTER_S):
             now_cs = normal_callsign(heard["flight"]) if heard["flight"] else None
             other = bool(now_cs and prev.get("callsign") and now_cs != normal_callsign(prev["callsign"]))
             leaving = not heard["ground"] and from_dest > TURNED_AWAY_OUTSIDE_NM and off_course
@@ -695,12 +706,17 @@ def _flight_step(watch, aircraft, now):
                 m["over"] = True
                 m["state"] = "probably_landed"
                 if not _reached(m, "landed"):
-                    m["landedAt"] = prev["at"] + eta_prev
+                    m["landedAt"] = _due(m, prev, eta_prev)
                     reach("landed", m["landedAt"], certain=False, timeEstimated=True)
                 return finish()
 
+        due_prev = None if eta_prev is None else _due(m, prev, eta_prev)
+        # An alert may know of something later than this position.
+        landed_at, seen = _num(m.get("landedAt")), _num(m.get("lastSeenAt"))
+        behind = seen is not None and heard["at"] < seen
+        before_landing = state_before == "probably_landed" and landed_at is not None and heard["at"] <= landed_at
         m["last"] = _heard(heard)
-        m["lastSeenAt"] = heard["at"]
+        m["lastSeenAt"] = heard["at"] if seen is None else max(seen, heard["at"])
 
         # Turned away, kept up to date on every position well outside the destination.
         if dest is not None and from_dest > TURNED_AWAY_OUTSIDE_NM:
@@ -710,7 +726,9 @@ def _flight_step(watch, aircraft, now):
             else:
                 m.pop("awaySince", None)
 
-        if heard["ground"]:
+        if heard["ground"] and (_num(m.get("airborneAt")) or 0) > heard["at"]:
+            pass                                      # still at its gate: it has taken off since
+        elif heard["ground"]:
             at_dest = dest is not None and from_dest <= LANDED_NM
             flown = m.get("airborneAt") is not None
             if at_dest and (flown or origin is None or distance_nm(heard["pos"], origin) > LANDED_NM):
@@ -720,7 +738,7 @@ def _flight_step(watch, aircraft, now):
                         m["landedAt"] = heard["at"]
                         reach("landed", heard["at"], certain=True)
                     else:
-                        when = heard["at"] if eta_prev is None else min(heard["at"], prev["at"] + eta_prev)
+                        when = heard["at"] if due_prev is None else min(heard["at"], due_prev)
                         m["landedAt"] = when
                         reach("landed", when, certain=True, timeEstimated=True)
             elif flown:
@@ -740,14 +758,15 @@ def _flight_step(watch, aircraft, now):
                         when = heard["at"] - rnd(out_nm / MATCH_CRUISE_KT * 3600)
                         reach("took_off", when, told=now - when <= TOOK_OFF_LATE_S, timeEstimated=True)
             m.pop("elsewhere", None)
-            if state_before in ("probably_landed", "lost"):
-                m.pop("landedAt", None)
-            if dest is not None and from_dest <= APPROACH_NM and (
-                    _descending(heard["vrate"]) or state_before == "approach"):
-                m["state"] = "approach"
-            else:
-                m["state"] = "airborne"
-            out["etaS"] = eta(heard["pos"], heard["gs"], dest)
+            if not before_landing:                    # else it was in the air before it landed: nothing new
+                if state_before in ("probably_landed", "lost"):
+                    m.pop("landedAt", None)
+                if (behind and state_before == "approach") or dest is not None and from_dest <= APPROACH_NM and (
+                        _descending(heard["vrate"]) or state_before == "approach"):
+                    m["state"] = "approach"
+                else:
+                    m["state"] = "airborne"
+                out["etaS"] = eta(heard["pos"], heard["gs"], dest)
 
         if heard["antenna"] and not _reached(m, "heard"):
             reach("heard", heard["at"])
@@ -755,6 +774,21 @@ def _flight_step(watch, aircraft, now):
             reach("approach", heard["at"], etaS=eta(heard["pos"], heard["gs"], dest))
         if dest is not None:
             out["leftNm"] = from_dest
+
+    elif state_before == "probably_landed" and _num(m.get("landedAt")) is not None \
+            and (prev is None or m["landedAt"] > prev["at"]):
+        pass                                          # silence is what a landed flight does
+
+    elif state_before in ("airborne", "approach") and m.get("elsewhere") is not True \
+            and (prev is None or prev.get("ground")):
+        # In the air by an alert's word alone, and where is not known: no
+        # estimate, but it does not fly for ever.
+        flown_at = _num(m.get("airborneAt"))
+        due = max([t for t in (_num(m.get("lastSeenAt")), flown_at) if t is not None], default=now)
+        if state_before == "airborne" and flown_at is not None and origin is not None and dest is not None:
+            due = max(due, flown_at + rnd(distance_nm(origin, dest) / MATCH_CRUISE_KT * 3600))
+        if now > due + LOST_AFTER_S:
+            m["state"] = "lost"
 
     elif prev is not None and not prev.get("ground") and m.get("lastSeenAt") is not None \
             and now - m["lastSeenAt"] > ESTIMATE_AFTER_S:
@@ -770,17 +804,19 @@ def _flight_step(watch, aircraft, now):
             if not _reached(m, "landed"):
                 m["landedAt"] = m["lastSeenAt"] + PROBABLY_LANDED_AFTER_S
                 reach("landed", m["landedAt"], certain=False)
-        elif silence <= (LOST_AFTER_S + (eta_last or 0) if dest is not None else LOST_AFTER_S):
+        elif now <= _due(m, prev, eta_last) + LOST_AFTER_S:
             m["state"] = "estimated"
         else:
             m["state"] = "lost"
 
-    if m.get("state") in ("estimated", "lost") and isinstance(m.get("last"), dict) and heard is None:
-        last = m["last"]
+    if m.get("state") in ("estimated", "lost") and prev is not None and not prev.get("ground") and heard is None:
+        last = prev
         out["estimate"] = estimate(last, dest, turned_away(m), now)
         eta_last = eta([last["lat"], last["lon"]], _num(last.get("gs")), dest)
         if eta_last is not None:
-            out["etaS"] = max(0, eta_last - (now - m["lastSeenAt"]))
+            # from the position it was worked out from: an alert from the
+            # radar (apply_alert) can put lastSeenAt later than that
+            out["etaS"] = max(0, eta_last - (now - last["at"]))
         if dest is not None:
             out["leftNm"] = distance_nm(out["estimate"], dest)
 
@@ -814,7 +850,11 @@ def _aircraft_step(watch, aircraft, places, now):
         if a["pos"] is None or now - a["at"] > MATCH_STALE_S or distance_nm(a["pos"], where) > reach_nm:
             continue
         near_at = _num(m.get("nearAt"))
-        if near_at is None or a["at"] - near_at >= NEAR_REARM_S:
+        told = next((f for f in m.get("fired") or [] if f.get("moment") == "near"), None)
+        if told is not None and told.get("visit") is None and near_at == told["at"] <= a["at"] \
+                and a["at"] - near_at <= NEAR_ALERT_KEEP_S:
+            pass                                      # the visit an alert has told of goes on
+        elif near_at is None or a["at"] - near_at >= NEAR_REARM_S:
             m["visit"] = int(_num(m.get("visit")) or 0) + 1
             entry = {"moment": "near", "at": a["at"], "visit": m["visit"]}
             m["fired"] = [entry]                      # only the newest is kept
@@ -826,17 +866,113 @@ def _aircraft_step(watch, aircraft, places, now):
     return out
 
 
-# ---- section 6: the once-only key (not pinned yet) -----------------------------------------
+# ---- section 6: the once-only key, and applying an alert ----------------------------------
 
-def moment_key(secret_b64, moment, visit=None):
-    """The proposed once-only key of a moment. Not pinned: it waits for the
-    privacy review (#150)."""
+def _address(text):
+    """An aircraft's address as it is compared: lower case, no spaces."""
+    return _unspaced(text).lower()
+
+
+def moment_key(secret_b64, moment, address, at):
+    """The once-only key of a moment (#156): one moment of one aircraft for
+    one watch has one key, on the phone and on the radar alike. `address` is
+    the aircraft's; `at` is the moment's time, and counts for `near` alone,
+    by its hour."""
     secret = base64.b64decode(secret_b64)
     if moment == "probably_landed":
         moment = "landed"
-    text = KEY_PREFIX + moment + (":%d" % visit if visit is not None else "")
+    text = KEY_PREFIX + moment + ":" + _address(address)
+    if moment == "near":
+        text += ":%d" % (at // KEY_HOUR_S)
     mac = hmac.new(secret, text.encode("utf-8"), hashlib.sha256).digest()
     return base64.urlsafe_b64encode(mac[:16]).decode("ascii").rstrip("=")
+
+
+def apply_alert(watch, alert, key):
+    """What an alert from the radar tells the phone's own copy of the watch:
+    the watch brought up to date, or None when the alert is not for it (it
+    was edited since, or this is not its aircraft). `alert` holds `id`,
+    `moment`, `at`, `hex`, and where they apply `reg`, `callsign`, `certain`,
+    `timeEstimated` and `etaS`; `key` is the once-only key it came with.
+    Applying one twice changes nothing more. Several go in oldest first."""
+    target = watch.get("target") or {}
+    kind, moment, at = target.get("kind"), alert.get("moment"), alert.get("at")
+    address = _address(alert.get("hex"))
+    if str(alert.get("id")).lower() != str(watch.get("id")).lower() or not address:
+        return None
+    if moment not in (MOMENT_ORDER if kind == "flight" else ("near",) if kind == "aircraft" else ()):
+        return None
+    if not hmac.compare_digest(moment_key(watch["secret"], moment, address, at).encode(), str(key).encode()):
+        return None
+    out = copy.deepcopy(watch)
+    m = out.get("matched") or {}
+
+    if kind == "aircraft":
+        if _address(target.get("hex")) != address:
+            return None
+        near_at = _num(m.get("nearAt"))
+        told = any(f.get("moment") == "near" for f in m.get("fired") or [])
+        if not told or near_at is None or at > near_at:
+            m["fired"] = [{"moment": "near", "at": at}]     # only the newest is kept; no visit: it is an alert's
+        m["nearAt"] = at if near_at is None else max(near_at, at)
+        out["matched"] = m
+        return out
+
+    mine = _address(m.get("hex"))
+    if address in [_address(h) for h in m.get("rejected") or []] or (mine and mine != address):
+        return None
+    if not mine:
+        m["hex"] = address
+        m["firstMatchedAt"] = at
+        if alert.get("reg"):
+            m["reg"] = alert["reg"]
+        if alert.get("callsign"):
+            m["callsign"] = normal_callsign(alert["callsign"])
+
+    state = _state(m)
+    fired = list(m.get("fired") or [])
+    old = next((f for f in fired if f.get("moment") == moment), None)
+    seen, landed_at = _num(m.get("lastSeenAt")), _num(m.get("landedAt"))
+    newer = seen is None or at > seen
+    sure = state == "landed" or (moment == "landed" and old is not None and old.get("certain") is True)
+    certain = alert.get("certain") is True
+    worked_out = alert.get("timeEstimated") is True
+
+    entry = {"moment": moment, "at": at}
+    if moment == "landed":
+        entry["certain"] = certain
+    if worked_out:
+        entry["timeEstimated"] = True
+    if moment == "approach" and alert.get("etaS") is not None:
+        entry["etaS"] = alert["etaS"]
+    if old is None:
+        fired.append(entry)
+    elif moment == "landed" and certain and not sure:
+        fired[fired.index(old)] = entry
+    m["fired"] = fired
+
+    if moment == "landed":
+        if certain and not sure:
+            m["state"], m["landedAt"] = "landed", at
+        elif not certain and not sure and m.get("over") is not True and newer \
+                and not (state == "probably_landed" and landed_at is not None):
+            m["state"], m["landedAt"] = "probably_landed", at
+    else:
+        # `heard` may have been on the ground: it says nothing of flying.
+        if moment != "heard" and m.get("airborneAt") is None:
+            m["airborneAt"] = at
+        if newer and (landed_at is None or at > landed_at) and not _is_final(m):
+            if moment != "heard":
+                m["state"] = "approach" if moment == "approach" else "airborne"
+                m.pop("landedAt", None)
+                m.pop("elsewhere", None)
+            elif state in ("estimated", "lost"):
+                m["state"] = "airborne"
+    # The time of a position that was heard, never one worked out.
+    if newer and not worked_out and (moment != "landed" or certain):
+        m["lastSeenAt"] = at
+    out["matched"] = m
+    return out
 
 
 # ---- section 10: where to look for a flight ---------------------------------------------------
@@ -893,9 +1029,19 @@ def search(watch, now):
 
     if not m.get("hex"):
         out["firstLook"] = once()
-    if not m.get("hex") or last is None:
         if origin is not None:
             out["waiting"].append(area(origin, "origin"))
+        return out
+    if last is None:
+        # Known from an alert alone, and not heard here yet: it may be
+        # anywhere on its way, or near its destination when on approach.
+        if m.get("state") == "approach":
+            out["waiting"] = [area(dest, "destination")]
+            out["firstLook"] = [area(dest, "destination")]
+            return out
+        out["firstLook"] = once()
+        for a in once():
+            out["waiting"] += ([area(origin, "origin")] if origin is not None else []) + [a]
         return out
     here = [last["lat"], last["lon"]]
     if last.get("ground"):

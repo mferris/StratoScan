@@ -112,6 +112,9 @@
 		EEE12213C8DA5F899E964ADD /* MapBackgroundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CA3876EBB75F3DB2B38D2A4 /* MapBackgroundView.swift */; };
 		EF30B2F476FFFFAE03E658F5 /* AirlineLogos.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD92F606AFE2E18D2B0D041D /* AirlineLogos.swift */; };
 		F14EEBD43626C281A4908B6A /* LocationBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA2499CEE4298B39243830CF /* LocationBox.swift */; };
+		A1587A000000000000000B01 /* WatchAlertBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1587A000000000000000F01 /* WatchAlertBox.swift */; };
+		A1587A000000000000000B02 /* WatchAlertBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1587A000000000000000F01 /* WatchAlertBox.swift */; };
+		A1587A000000000000000B03 /* WatchAlertBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1587A000000000000000F01 /* WatchAlertBox.swift */; };
 		F1A6C0D3E4B5A69788990A01 /* FlightSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A6C0D3E4B5A69788990A02 /* FlightSearch.swift */; };
 		F1A6C0D3E4B5A69788990A03 /* FlightLookupClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A6C0D3E4B5A69788990A04 /* FlightLookupClient.swift */; };
 		F1A6C0D3E4B5A69788990A05 /* FlightSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A6C0D3E4B5A69788990A06 /* FlightSearchView.swift */; };
@@ -264,6 +267,7 @@
 		B370E5F234924A16BBBDC64A /* AircraftFeedClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AircraftFeedClient.swift; sourceTree = "<group>"; };
 		B58ED1F8B15582C0D6DADA1D /* RouteLookupClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteLookupClient.swift; sourceTree = "<group>"; };
 		BA2499CEE4298B39243830CF /* LocationBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationBox.swift; sourceTree = "<group>"; };
+		A1587A000000000000000F01 /* WatchAlertBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAlertBox.swift; sourceTree = "<group>"; };
 		BD92F606AFE2E18D2B0D041D /* AirlineLogos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirlineLogos.swift; sourceTree = "<group>"; };
 		BDFEB58F51F452F250E97B40 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BF585A4164DCE73E0A7A5475 /* WatchRadarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRadarView.swift; sourceTree = "<group>"; };
@@ -421,6 +425,7 @@
 				BA2499CEE4298B39243830CF /* LocationBox.swift */,
 				7D0F437E1386BDC802A4663A /* NetLattice.swift */,
 				A576CEA30DD8149E5883D1B4 /* NetworkFeed.swift */,
+				A1587A000000000000000F01 /* WatchAlertBox.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -753,6 +758,7 @@
 				381C88F564F0B984FF6ECD87 /* NetLattice.swift in Sources */,
 				D679323A58232150307D4D11 /* NetworkFeed.swift in Sources */,
 				1FF8E6AF970A64DBEEDDACDC /* StratoScanWidget.swift in Sources */,
+				A1587A000000000000000B01 /* WatchAlertBox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -827,6 +833,7 @@
 				FBFA73F23B10FB7172058A19 /* StratoScanApp.swift in Sources */,
 				5D712035BF69F68E7FAFEEFA /* Sun.swift in Sources */,
 				D84AD0F3ABF3D9D6C0126136 /* Watch.swift in Sources */,
+				A1587A000000000000000B02 /* WatchAlertBox.swift in Sources */,
 				90C12F1DF06D585AACF9E1BE /* WatchFile.swift in Sources */,
 				1174AA6F7D106AA7F7F320DE /* WatchList.swift in Sources */,
 				02BF5471DD74456EAFD595CC /* WatchMatch.swift in Sources */,
@@ -868,6 +875,7 @@
 				ED939F9799C8EA175FAFD405 /* NetLattice.swift in Sources */,
 				E190B6C439D8CDE0C7DFB766 /* NetworkFeed.swift in Sources */,
 				D7B12E42E96B13FE5E97E333 /* NotificationService.swift in Sources */,
+				A1587A000000000000000B03 /* WatchAlertBox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -264,8 +264,10 @@ if None in (cases_doc, hidden_doc, rules_doc):
 AIRPORTS = {"RDU": [35.8776, -78.7875], "QQA": [33.5, -84.5], "QQB": [35.0, -81.0], "QQG": [22.0, -134.5], "QQF": [19.5, -139.0]}
 ALONG_A_ROUTE = [
     r"cases\.\[\]\.frames\.\[\]\.aircraft\.\[\]\.(lat|lon|track)",
+    r"apply\.\[\]\.expect\.then\.\[\]\.aircraft\.\[\]\.(lat|lon|track)",
     r"cases\.\[\]\.frames\.\[\]\.expect\.estimate\.\[\]",
-    r"(cases|search|budget)\.\[\](\.watches\.\[\])?(\.watch)?\.matched\.last\.(lat|lon|track)",
+    r"(cases|search|budget|apply)\.\[\](\.watches\.\[\])?(\.watch)?\.matched\.last\.(lat|lon|track)",
+    r"apply\.\[\]\.expect\.matched\.last\.(lat|lon|track)",
     r"cases\.\[\]\.frames\.\[\]\.expect\.matched\.last\.(lat|lon|track)",
     r"search\.\[\]\.expect\.(waiting|firstLook)\.\[\]\.\[\]",
     r"constants\.(EARTH_NM|TOL_NM)",

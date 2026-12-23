@@ -212,6 +212,8 @@ DEPLOY_ALLOWED = {
     # runs it yet: it goes out a release before the first thing that does,
     # so that thing never arrives on a unit without it.
     "watchrules.py",
+    # The seals of watch alerts (#158). Nothing runs it yet, for the same reason.
+    "watchbox.py",
     # ota-auto.sh decides whether an unattended update may proceed, running as
     # root on a timer on a device in someone else's house. Omitting it would
     # ship it in the bundle and then refuse to install it -- which is the same
