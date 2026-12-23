@@ -690,10 +690,14 @@ struct WatchChip: View {
     }
 
     /// Something is shown over the map (a sheet), so the line under the top
-    /// bar is out of sight.
+    /// bar is out of sight. A sheet at half height (an aircraft's details,
+    /// #224) leaves it in sight.
     private static var covered: Bool {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController?.presentedViewController != nil
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .flatMap(\.windows).first(where: { $0.isKeyWindow }),
+              let over = window.rootViewController?.presentedViewController else { return false }
+        guard over.sheetPresentationController != nil, over.presentedViewController == nil else { return true }
+        return over.view.convert(over.view.bounds, to: nil).minY < window.bounds.height / 3
     }
 
     private func bannerView(_ b: WatchTracker.Banner) -> some View {

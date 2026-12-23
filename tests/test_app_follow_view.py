@@ -119,7 +119,7 @@ check("if panCentre == nil && !followCentred { centreOnMe = true }" in body(vm, 
 check("followCentred" in body(vm, "var isZoomed: Bool") and "followHex" not in body(vm, "var isZoomed: Bool"),
       "RESET VIEW shows while the view is off the radar, not for a follow alone")
 check("!followCentred" in body(vm, "var onPhone: Bool"), "and the location arrow reads the same")
-centre = body(vm, "var viewCentre: Coordinate {")
+centre = body(vm, "var keptCentre: Coordinate {")
 check("if followCentred, let h = followHex {" in centre, "the middle is the aircraft only while the view is kept on it")
 # with the start place open (#211) that is somewhere to be, and wins
 check("if panCentre == nil, radarPlace == nil, me == nil, startPlace == nil, followHex != nil, let e = followEstimate() { return e }" in centre
@@ -133,8 +133,8 @@ check(content.count("viewModel.stopFollowing()") == 1 and detail.count("viewMode
       "the chip's cross and Stop following in the details end it")
 check("viewModel.followHex = nil" not in content and "viewModel.followHex = nil" not in detail
       and "viewModel.followHex = " not in content, "nothing else on the screen does")
-sheet = content.split(".sheet(item: Binding(")[1].split("})) { sel in")[0]
-check("viewModel.selectedHex = sel?.id" in sheet and "follow" not in sheet.lower(),
+sheet = content.split("get: { detailsInSheet },")[1].split("})) {")[0]
+check("viewModel.selectedHex = nil" in sheet and "follow" not in sheet.lower(),
       "closing the details changes only what is selected")
 
 # ---- still kept track of with the view off it ------------------------------------------------
@@ -324,11 +324,11 @@ else:
     parts = [decl(s) for s in (
         "@Published var rangeNm: Double = 20", "@Published var followHex: String? {",
         "@Published private(set) var followCentred = false {", "@Published var centreOnMe = false {",
-        "@Published var panCentre: Coordinate? {", "var isZoomed: Bool {", "var restsOnPhone: Bool {",
+        "@Published var panCentre: Coordinate? {", "@Published private(set) var detailsShift", "private func dropDetailsShift() {", "var isZoomed: Bool {", "var restsOnPhone: Bool {",
         "var centreIsLocked: Bool {", "func setRange(_ nm: Double) {", "func resetView() {", "    func follow(_ hex: String) {",
         "func recentreOnFollow() {", "func stopFollowing() {", "private func endFollow() {", "private func holdViewOffFollow() {",
         "func tapLocationArrow() {", "var onPhone: Bool {",
-        "func zoom(to nm: Double, anchor: CGPoint", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {",
+        "func zoom(to nm: Double, anchor: CGPoint", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {", "var keptCentre: Coordinate {",
         "var hasViewCentre: Bool {", "private func followChanged(from old: String?) {",
         "func isHidden(_ hex: String) -> Bool {", "private func followSeen(_ p: PlaneState) {")]
     work = pathlib.Path(tempfile.mkdtemp())
