@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""docs/privacy.md on watch alerts with the app closed (#181) agrees with the
+code: how long things are kept, what the relay sees, and that it is off.
+
+The radar's and the app's halves (#157, #159) are checked where they are in
+the tree; each says "not here yet" until then.
+
+Run: python3 tests/test_privacy_watch_alerts.py
+"""
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+fails = 0
+
+
+def check(ok, what):
+    global fails
+    print(("ok   " if ok else "FAIL ") + what)
+    if not ok:
+        fails += 1
+
+
+page = (ROOT / "docs/privacy.md").read_text()
+flat = " ".join(page.split())
+part = flat[flat.index("### Watch alerts with the app closed"):flat.index("### Setting up a radar from the app")]
+relay = flat[flat.index("## The relay "):]
+limits = (ROOT / "relay/src/limits.js").read_text()
+watches = (ROOT / "relay/src/watches.js").read_text()
+apns = (ROOT / "relay/src/apns.js").read_text()
+
+# ---- it is off, and the exception is said wherever the list is said to stay ----
+check("WATCH_ALERTS === 'owner' || env.WATCH_ALERTS === 'all' ? env.WATCH_ALERTS : null" in watches
+      and re.search(r'^# WATCH_ALERTS = "owner"$', (ROOT / "relay/wrangler.example.toml").read_text(), re.M) is not None
+      and "**This is off, except where the StratoScan maintainer is trying it first**" in part,
+      "it is off unless the relay is told otherwise, and the page says so")
+link = "(#watch-alerts-with-the-app-closed)"
+short = flat[flat.index("## The short version"):flat.index("## The radar ")]
+flights = flat[flat.index("**Flights you watch**"):flat.index("**Flight times.**")]
+check(link in short and "One exception, off unless you turn it on" in short and link in flights
+      and "never leaves your phone" not in flat,
+      "the short version and the watched flights both name the exception")
+
+# ---- the relay ------------------------------------------------------------------
+check("WATCH_TTL_S = 7 * 86400;" in limits and "7 days after its last update, then deleted within the hour" in part
+      and "7 days from its last update, then deleted within the hour" in relay, "a list: 7 days, then within the hour")
+check("WATCH_SENT_KEEP_S = 86400;" in limits and "Unused after 24 hours, then deleted within the hour" in part
+      and "| 24 hours, then deleted within the hour |" in part and relay.count("24 hours, then deleted within the hour |") == 2,
+      "an alert and its code: 24 hours, then within the hour")
+check("WATCH_CRON = '47 * * * *'" in watches, "the hourly cleanup is what makes it within the hour")
+check("WATCH_PUSH_TTL_S = 6 * 3600;" in limits and "Apple may hold the alert for up to 6 hours" in part
+      and "body: 'A flight or aircraft has news'" in apns and '"A flight or aircraft has news"' in part
+      and "stratoscan: { kind: 'watch', key, blob }" in apns, "what Apple gets, and for how long")
+check("phone_watches (phone, unit, blob, rev, expires, updated, collected)" in watches
+      and "when it changes, when the radar collected it, and the time of each alert" in part,
+      "what the relay can see")
+check("**Our relay can probably work out which flight it is.**" in part and "Those questions come from the same phone" in part,
+      "and that its other questions can connect a flight to a phone")
+check("asks it for missed alerts each time you open the app" in part
+      and "UPDATE watch_sent SET blob = NULL WHERE phone = ? AND blob IS NOT NULL AND key IN" in watches,
+      "the relay sees when the app is opened and which alerts it has")
+check("DELETE FROM watch_sent WHERE phone NOT IN (SELECT phone FROM pairings)" in watches
+      and "If you unpair at the radar and your phone has another radar" in part,
+      "unpaired at the radar with another radar left: the alerts go later than the list")
+check(part.count("history for up to 30 days") == 1 and relay.count("history for up to 30 days") == 1,
+      "deleted rows stay in Cloudflare's own history of the database, and the page says so")
+
+# ---- the radar --------------------------------------------------------------------
+events = (ROOT / "deploy/events.py").read_text()
+if "WATCH_SWITCH" in events:
+    check("WATCH_LIFE_S = 7 * 86400" in events and "7 days after that list was made" in part, "the radar's note: 7 days")
+    check('WATCH_COPY = os.path.join(RUN_DIR, "watches.json")' in events and "The radar, in memory only" in part,
+          "the open list is in memory only")
+    check("for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN):" in events and "_events().forget_watches()" in (ROOT / "deploy/pairing.py").read_text()
+          and "Until this is turned off on the radar, or the radar is reset" in part,
+          "the accepted phones' ids: until turned off or reset")
+else:
+    print("--   the radar's half is not here yet")
+check("The ids of the phones it accepts | The radar's card" in part, "the page says the radar's card keeps the phones' ids")
+
+# ---- the app ----------------------------------------------------------------------
+listed = ROOT / "ios/StratoScan/Models/WatchAlertList.swift"
+if listed.exists():
+    box = (ROOT / "ios/Shared/WatchAlertBox.swift").read_text()
+    entry = box[box.index("struct List: Encodable"):box.index("static func seal(_ list: List")]
+    names = set(re.findall(r"^\s*(?:var|let) (\w+)", entry, re.M))
+    check(names and not names & {"note", "schedule", "lookup", "role", "trail", "name"} and {"last", "rejected", "fired", "reg", "callsign", "created"} <= names,
+          "the list has no field for a note, a role, a trail or the airline's times")
+    check("listMostWatches = 20" in box and "up to 20 at a time" in part, "at most 20 go")
+    inbox = (ROOT / "ios/Shared/WatchAlertInbox.swift").read_text()
+    check("usedKeepS = 87_000" in inbox and "keepS = 604_800" in inbox and "previousKeepS = 86_400" in inbox
+          and "AfterFirstUnlockThisDeviceOnly" in inbox and "otherwise 7 days" in part,
+          "what the phone keeps: about a day, 7 days at most, never in a backup")
+    reporter = (ROOT / "ios/StratoScan/Location/WatchListReporter.swift").read_text()
+    check("renewAfterS = 43_200" in reporter and "at most every 12 hours" in part and "var on = false" in reporter,
+          "off until turned on, and renewed at most every 12 hours")
+else:
+    print("--   the app's half is not here yet")
+
+print("%d failed" % fails if fails else "all ok")
+sys.exit(1 if fails else 0)
