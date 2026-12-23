@@ -109,7 +109,7 @@ check("if let p = planes[h] { followSeen(p) }" in up and "else if plane(h) == ni
       "and the same for the radar's own aircraft")
 
 # ---- looked for where it should be by now ---------------------------------------------------
-centre = body(vm, "var viewCentre: Coordinate {")
+centre = body(vm, "var keptCentre: Coordinate {")
 check(centre.index("if followSearching, let e = followEstimate() { return e }") < centre.index("planes[h] ?? viewNetwork[h]")
       < centre.rindex("if let e = followEstimate() { return e }") < centre.index("panCentre ??"),
       "while it is missing the view's middle is the estimate, not its last blip, and never 0°N 0°E")
@@ -237,7 +237,7 @@ check("isHidden" not in rs2 and "followSearching = true" in rs2,
 check("followHex = nil" not in body(vm, "func resetView()") and "followCentred = false" in body(vm, "func resetView()"),
       "RESET VIEW takes the view off it, and the follow goes on")
 check("followHex = nil" not in body(vm, "func pan(to c: Coordinate)"), "a drag does not end the follow")
-check("@Published var centreOnMe = false { didSet { touched(); if centreOnMe { followCentred = false } } }" in vm
+check("@Published var centreOnMe = false { didSet { touched(); if centreOnMe { followCentred = false }; if centreOnMe != oldValue" in vm
       and "if panCentre == nil && !followCentred { centreOnMe = true }" in body(vm, "private func autoCentre()"),
       "centring on the phone takes the view off it, and the app never does that by itself to a view kept on it")
 check("followHex = nil" not in body(vm, "func tapLocationArrow()"), "the location arrow does not end the follow")
