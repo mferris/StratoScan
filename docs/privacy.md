@@ -248,6 +248,10 @@ zone and region, on the phone. The screen then says it isn't using your
 location, or hasn't found it yet. The public network is asked about the area
 round that place exactly as for anywhere else you move the map to (below).
 
+**What you use it for** (flight tracking or aircraft spotting) is kept on the
+phone and in its backups. It never goes to the StratoScan service. If you set
+up a radar from the phone, that radar gets the answer and keeps it.
+
 **Go to a place.** The search for an airport or a city runs on your phone, in a
 list that is part of the app. What you type is not kept or sent anywhere. Once
 the map is there, the app asks for the aircraft in that area, as below.

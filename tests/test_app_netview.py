@@ -530,7 +530,10 @@ let none = await NetworkFeed.fetch(around: me)
 print("NORELAY", none.busy, names(none))
 UserDefaults.standard.removeObject(forKey: "stratoscan.networkSource")
 ''' % {"rdu_lat": RDU[0], "rdu_lon": RDU[1], "near_lat": NEAR[0], "near_lon": NEAR[1], "far_lat": FAR[0], "far_lon": FAR[1]})
-    srcs = [str(IOS / "Shared" / n) for n in ["APIConfig.swift", "Aircraft.swift", "AircraftFeedClient.swift", "DemoFeed.swift",
+    # Settings of this test's own: tests run side by side shared the app's on this Mac.
+    (work / "APIConfig.swift").write_text(re.sub(r'(static let appGroup = )"[^"]*"', r'\1"stratoscan.test.netview"',
+                                                 (IOS / "Shared" / "APIConfig.swift").read_text(encoding="utf-8")), encoding="utf-8")
+    srcs = [str(work / "APIConfig.swift")] + [str(IOS / "Shared" / n) for n in ["Aircraft.swift", "AircraftFeedClient.swift", "DemoFeed.swift",
                                               "Geo.swift", "NetLattice.swift", "NetworkFeed.swift"]]
     arch = "arm64" if platform.machine() == "arm64" else "x86_64"
     built = subprocess.run([swiftc, "-target", arch + "-apple-macos14", "-o", str(work / "netview"), *srcs, str(work / "main.swift")],

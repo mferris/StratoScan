@@ -361,7 +361,10 @@ for step in ["exact", "near", "far", "none"] {
     print("RUNWAYS", step, got == nil ? "nil" : (doc?.keys.sorted().joined(separator: ",") ?? "?"), (doc?["features"] as? [Any])?.count ?? 0)
 }
 """)
-    srcs = [str(IOS / "Shared" / n) for n in ["APIConfig.swift", "Aircraft.swift", "AircraftFeedClient.swift", "DemoFeed.swift", "Geo.swift"]]
+    # Settings of this test's own: tests run side by side shared the app's on this Mac.
+    (work / "APIConfig.swift").write_text(re.sub(r'(static let appGroup = )"[^"]*"', r'\1"stratoscan.test.timeouts"',
+                                                 (IOS / "Shared" / "APIConfig.swift").read_text(encoding="utf-8")), encoding="utf-8")
+    srcs = [str(work / "APIConfig.swift")] + [str(IOS / "Shared" / n) for n in ["Aircraft.swift", "AircraftFeedClient.swift", "DemoFeed.swift", "Geo.swift"]]
     if radar_first:
         srcs.append(str(IOS / "StratoScan" / "Networking" / "RunwayClient.swift"))
     arch = "arm64" if platform.machine() == "arm64" else "x86_64"

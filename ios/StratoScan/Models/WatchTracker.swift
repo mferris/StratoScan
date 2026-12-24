@@ -161,6 +161,9 @@ final class WatchTracker: ObservableObject {
     /// could not show its flight on the map (it is over, or cannot be
     /// followed). The list takes it and clears it.
     @Published var pageAsked: UUID?
+    /// "Add a flight" was chosen outside the list (#242): the list opens on
+    /// adding one, and clears it.
+    @Published var addAsked = false
     /// A flight whose airline schedule brought another callsign, and that
     /// callsign: the flight's page says so once ("Air traffic control calls
     /// it ..."), then calls `sawCallsignNews`. Memory only.
@@ -1478,6 +1481,17 @@ final class WatchTracker: ObservableObject {
                 || (state == .waiting && TimeInterval(clock() - (w.matched?.last?.at ?? 0)) < RadarViewModel.followMaxS)
         else { return }
         _ = model.followWatched(fix)
+    }
+
+    /// Whether the app opens on the list (#242): by each flight as it is by
+    /// now, not as it was when the app was last open.
+    func opensList() -> Bool {
+        guard let list else { return false }
+        let now = clock()
+        let places = WatchPlaces(radar: radarPlace, me: model?.me.map { [$0.lat, $0.lon] })
+        let flights = list.watches.map { live[$0.id] ?? $0 }.filter { $0.target.kind == .flight }
+            .map { WatchMatch.step($0, aircraft: [], places: places, groups: groups, now: now).watch }
+        return WatchRules.opensList(watches: flights, now: now)
     }
 
     // ---- the route of a flight (#162) -------------------------------------------

@@ -27,7 +27,7 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var allowed: Bool = UserDefaults.standard.object(forKey: PhoneLocation.allowedKey) as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(allowed, forKey: Self.allowedKey)
-            if !allowed { stop(); coordinate = nil }
+            if allowed { letGo() } else { stop(); coordinate = nil }
         }
     }
     private static let allowedKey = "stratoscan.useMyLocation"
@@ -40,7 +40,20 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
     /// say, or the app is opened afresh (#211 review, 2026-12-17).
     @Published private(set) var lapsed = false
     /// No location is on its way, by a no or because nothing is asking.
-    var notComing: Bool { off || lapsed }
+    var notComing: Bool { off || lapsed || onHold }
+    /// The first launch went past the words about location (#242), to "Add a
+    /// flight" or with a radar arriving under the question: iOS isn't asked
+    /// until the owner does something that needs it (start()). Not a no: `allowed` stays as it was.
+    @Published private(set) var held = UserDefaults.standard.object(forKey: PhoneLocation.heldKey) as? Bool ?? false
+    static let heldKey = "stratoscan.locationHeld"
+    /// Held, and iOS has still not been asked, by anything.
+    var onHold: Bool { held && undecided }
+    /// The switch in Settings: off while held, so that one tap turns it on
+    /// and asks iOS. Otherwise `allowed` and nothing more (#242).
+    var inUse: Bool {
+        get { allowed && !onHold }
+        set { if newValue && onHold { turnOn() } else { allowed = newValue } }
+    }
 
     private let manager = CLLocationManager()
     private var started = false
@@ -67,7 +80,27 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
         manager.distanceFilter = 20
     }
 
+    func hold() {
+        guard undecided, !started, !held else { return }
+        UserDefaults.standard.set(true, forKey: Self.heldKey)
+        held = true
+    }
+    private func letGo() {
+        guard held else { return }
+        UserDefaults.standard.removeObject(forKey: Self.heldKey)
+        held = false
+    }
+
+    /// The app would like the location, and nobody asked for it just now:
+    /// not while it is held (#242).
+    func startByItself() {
+        if !onHold { start() }
+    }
+
+    /// Someone did something that needs it (or startByItself): asks iOS if
+    /// it has not been asked.
     func start() {
+        if allowed { letGo() }
         guard allowed, !started else { return }
         started = true
         if lapsed { lapsed = false }
@@ -183,6 +216,8 @@ final class PhoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate
     nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
         let status = m.authorizationStatus
         Task { @MainActor in
+            // asked elsewhere, by a radar's setup say: nothing left to hold
+            if status != .notDetermined { letGo() }
             switch status {
             case .authorizedWhenInUse, .authorizedAlways:
                 if denied { denied = false }

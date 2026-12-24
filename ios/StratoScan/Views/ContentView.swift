@@ -14,6 +14,16 @@ struct ContentView: View {
     @State private var showInvite = false
     /// "My flights and aircraft" (#161).
     @State private var showWatches = false
+    /// It is up, or still sliding away; and "Add a flight" was tapped on the
+    /// welcome or the map (#242). WatchesHost sees to both.
+    @State private var watchesUp = false
+    @State private var addFlight = false
+    @EnvironmentObject private var watches: WatchList
+    /// What the person uses the app for (#242), as stored: nothing until said.
+    @AppStorage(Use.key) private var storedUse: String?
+    private var use: Use? { Use.read(storedUse) }
+    /// The "Add a flight" pill, put away by its owner.
+    @AppStorage("stratoscan.addPillDismissed") private var addPillDismissed = false
     /// The addresses the radar view last read, to notice when they change.
     @State private var radarRead: String?
     /// The invitation on the radar screen, put away by its owner. What a
@@ -35,6 +45,7 @@ struct ContentView: View {
     /// coordinates: the open key's card stops below them (#222).
     @State private var topBox: CGRect = .zero
     @State private var showWelcome = false
+    @State private var welcome = Welcome()
     /// Where the screen's controls and words are, for the tags to keep
     /// clear of (#121): they slid under the header and hid RESET VIEW.
     @State private var keepOut: [CGRect] = []
@@ -102,9 +113,9 @@ struct ContentView: View {
     /// Text and controls, scaled up on the bigger screen.
     private var ui: CGFloat { isPad ? 1.4 : 1 }
 
-    // In four parts, each adding to the one before: as one chain the older
+    // In five parts, each adding to the one before: as one chain the older
     // Xcode that GitHub's scan uses gives up on its types (#228).
-    var body: some View { dialogs }
+    var body: some View { withWatches }
 
     private var screen: some View {
         GeometryReader { geo in
@@ -169,7 +180,7 @@ struct ContentView: View {
                     // Measured as one, so the color key sits above these
                     // words wherever it would be over them (#222).
                     VStack {
-                        if wantsInvite { invitePill.keepsTagsOut() }
+                        if wantsAddPill { addPill.keepsTagsOut() } else if wantsInvite { invitePill.keepsTagsOut() }
                         footer(geo).keepsTagsOut()
                     }
                     .background(GeometryReader { g in
@@ -372,7 +383,16 @@ struct ContentView: View {
         }
         .overlay {
             if showWelcome {
-                WelcomeView(pal: pal, ui: ui,
+                WelcomeView(page: welcome.page, pal: pal, ui: ui,
+                            answer: answerWelcome,
+                            addFlight: {
+                                // Past the words about location, so iOS isn't
+                                // asked yet: held, and not a no (#242).
+                                location.hold()
+                                finishWelcome()
+                                viewModel.lookAround()
+                                addFlight = true
+                            },
                             live: { finishWelcome(); location.start() },
                             without: {
                                 // a no, kept as one: iOS is never asked (#211)
@@ -396,12 +416,13 @@ struct ContentView: View {
             // app already.
             if !welcomed {
                 if !viewModel.hasRadar && !viewModel.isDemo && location.undecided && location.allowed {
+                    welcome = Welcome(use: use)
                     showWelcome = true
                     viewModel.placeWaitHeld = true
                 } else { welcomed = true }
             }
             viewModel.start()
-            if viewModel.wantsLocation && !showWelcome { location.start() }
+            if viewModel.wantsLocation && !showWelcome { location.startByItself() }
             if viewModel.wantsLook { location.look(isAway: viewModel.isAway) }
         }
         // Away from home the map opens where the phone is (#236). The look
@@ -410,11 +431,12 @@ struct ContentView: View {
             if wants { location.look(isAway: viewModel.isAway) } else if !viewModel.wantsLocation { location.endLook() }
         }
         .onChange(of: pairing.radars.count) { _, _ in syncHasRadar() }
+        .onChange(of: pairing.radars.count) { was, now in if now > was { radarCame() } }
         // The network's view of the sky around you needs the phone's location.
-        .onChange(of: viewModel.wantsLocation) { _, wants in if wants && !showWelcome { location.start() } }
+        .onChange(of: viewModel.wantsLocation) { _, wants in if wants && !showWelcome { location.startByItself() } }
         // "I have a radar" from the welcome, and Settings closed unpaired:
         // the sky around the phone, which needs its location
-        .onChange(of: showSettings) { _, open in if !open && viewModel.wantsLocation && !showWelcome { location.start() } }
+        .onChange(of: showSettings) { _, open in if !open && viewModel.wantsLocation && !showWelcome { location.startByItself() } }
         .onChange(of: viewModel.centreOnMe) { _, on in if on { location.start() } }
         // back from the background: say "connecting" until the radar answers
         .onChange(of: scenePhase) { _, phase in
@@ -555,7 +577,7 @@ struct ContentView: View {
                  : "“Use my location” is off in the app's Settings. With it on, this button shows the aircraft around you.")
         }
         .confirmationDialog("Pair with this radar?", isPresented: Binding(
-            get: { pairing.pendingLink != nil },
+            get: { pairing.pendingLink != nil && watchesGone },
             set: { if !$0 { pairing.pendingLink = nil } }), titleVisibility: .visible) {
             Button("Pair") { pairing.confirmPending() }
             Button("Cancel", role: .cancel) { pairing.pendingLink = nil }
@@ -569,7 +591,7 @@ struct ContentView: View {
         // (RadarSetup.handle, 2026-11-15). The certificate keeps the setup
         // private to whatever holds it; it doesn't say whose radar that is.
         .confirmationDialog("Set up a new radar?", isPresented: Binding(
-            get: { setup.pendingLink != nil },
+            get: { setup.pendingLink != nil && watchesGone },
             set: { if !$0 { setup.pendingLink = nil } }), titleVisibility: .visible) {
             Button("Set up") { setup.confirmPending() }
             Button("Cancel", role: .cancel) { setup.pendingLink = nil }
@@ -580,7 +602,7 @@ struct ContentView: View {
         // before certificates): asked once before anything is sent
         // (2026-11-15).
         .confirmationDialog("This radar has no certificate", isPresented: Binding(
-            get: { setup.unprotectedLink != nil },
+            get: { setup.unprotectedLink != nil && watchesGone },
             set: { if !$0 { setup.unprotectedLink = nil } }), titleVisibility: .visible) {
             Button("Continue") { setup.confirmUnprotected() }
             Button("Cancel", role: .cancel) { setup.unprotectedLink = nil }
@@ -588,13 +610,50 @@ struct ContentView: View {
             Text(RadarSetup.unprotectedQuestion(onSetupNetwork: setup.unprotectedLink?.onSetupNetwork ?? true))
         }
         .alert(pairing.message ?? "", isPresented: Binding(
-            get: { pairing.message != nil && !showSettings },
+            get: { pairing.message != nil && !showSettings && watchesGone },
             set: { if !$0 { pairing.message = nil } })) {
             Button("OK", role: .cancel) { pairing.message = nil }
         }
+    }
+
+    private var withWatches: some View {
+        dialogs
         // The watched flights and aircraft (#161): their tracker, for every
         // screen above, and their list.
-        .modifier(WatchesHost(viewModel: viewModel, showing: $showWatches))
+        .modifier(WatchesHost(viewModel: viewModel, showing: $showWatches, up: $watchesUp, adding: $addFlight,
+                              mayOpen: { listOpening.allowed }))
+        // A link opened from outside the app: its question can't show over
+        // the list, so the list goes (#242).
+        .onChange(of: linksWaiting) { was, now in
+            if zip(was, now).contains(where: { !$0 && $1 }) { closeWatches() }
+        }
+    }
+
+    /// The questions and words a link brings, each waiting or not.
+    private var linksWaiting: [Bool] {
+        [pairing.pendingLink != nil, setup.pendingLink != nil, setup.unprotectedLink != nil, pairing.message != nil]
+    }
+    private var watchesGone: Bool { !showWatches && !watchesUp }
+    private func closeWatches() {
+        guard !watchesGone else { return }
+        showWatches = false
+        // never a question that can't come up, should the sheet's end go unsaid
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if !showWatches { watchesUp = false } }
+    }
+
+    /// Whether anything but the flights keeps a launch on the map (#242).
+    private var listOpening: ListOpening {
+        ListOpening(use: use, following: viewModel.followHex != nil, welcome: showWelcome,
+                    demo: viewModel.isDemo, wall: inWallMode,
+                    tapped: PushManager.shared.openHex != nil || PushManager.shared.openWatch != nil,
+                    link: linksWaiting.contains(true), setup: setup.active,
+                    sheet: anySheet, selected: viewModel.selectedHex != nil,
+                    // not the environment's phase: read long after this view was made
+                    background: UIApplication.shared.applicationState == .background)
+    }
+    private var anySheet: Bool {
+        showSky || showLogbook || showSettings || showInvite || showGoTo || showCredits || showLocationOff
+            || detailsUp || addFlight || !watchesGone
     }
 
     // The two dialogs' messages, built step by step: as one expression they
@@ -729,6 +788,43 @@ struct ContentView: View {
         withAnimation(.easeOut(duration: 0.2)) { showWelcome = false }
     }
 
+    /// The first launch's question, or Skip (nil), which writes nothing (#242).
+    private func answerWelcome(_ answer: Use?) {
+        if let answer { storedUse = answer.rawValue }
+        if welcome.answer(answer) { finishWelcomeWithRadar() }
+    }
+
+    /// A radar paired or set up while the welcome is up (#242). A setup's own
+    /// answer becomes this phone's too; not one given on a phone in use.
+    private func radarCame() {
+        guard showWelcome else { return }
+        if case .setUp(let asked?) = pairing.arrival, use == nil { storedUse = asked.rawValue }
+        // The words about location may never be seen now: iOS isn't asked by
+        // itself, at the first opening away from home say. Here and not at
+        // the welcome's end, which closing the app would skip.
+        if !welcome.explained { location.hold() }
+        if welcome.came(pairing.arrival) { finishWelcomeWithRadar() }
+    }
+
+    /// Nothing is asked of iOS here. The map opens without waiting for a
+    /// fix, until the radar answers.
+    private func finishWelcomeWithRadar() {
+        finishWelcome()
+        if location.undecided { viewModel.lookAround() }
+    }
+
+    /// Someone who follows flights, with none to come and none in the air:
+    /// the way to add one (#242), where the invitation goes, radar or not.
+    private var wantsAddPill: Bool {
+        use == .flights && !addPillDismissed && !viewModel.isDemo && !inWallMode && !watches.readOnly
+            && !WatchRules.hasFlightAhead(watches: watches.watches, now: WatchList.now())
+    }
+
+    private var addPill: some View {
+        pill(WatchWords.addFlight, symbol: "plus", open: { overDetails { addFlight = true } },
+             close: { addPillDismissed = true })
+    }
+
     /// Without a radar, on the sky around the phone, until its owner puts it
     /// away: the way to what a radar adds. Not over the demo, wall mode, or
     /// the words about location being off.
@@ -738,14 +834,20 @@ struct ContentView: View {
     }
 
     private var invitePill: some View {
+        pill("See what a StratoScan radar adds", symbol: "antenna.radiowaves.left.and.right",
+             open: { overDetails { showInvite = true } }, close: { inviteDismissed = true })
+    }
+
+    /// One thing to tap above the words at the bottom, and a cross.
+    private func pill(_ words: String, symbol: String, open: @escaping () -> Void, close: @escaping () -> Void) -> some View {
         HStack(spacing: 0) {
-            Button { overDetails { showInvite = true } } label: {
-                Label("See what a StratoScan radar adds", systemImage: "antenna.radiowaves.left.and.right")
+            Button(action: open) {
+                Label(words, systemImage: symbol)
                     .font(.system(size: 13 * ui, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .padding(.leading, 14).padding(.vertical, 10)
             }
-            Button { withAnimation { inviteDismissed = true } } label: {
+            Button { withAnimation { close() } } label: {
                 Image(systemName: "xmark").font(.system(size: 11 * ui, weight: .bold))
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
@@ -1436,9 +1538,15 @@ private struct KeyArrow: Shape {
 /// real planes overhead are the point; the demo for anyone who would
 /// rather not share a location, or is somewhere without aircraft. And the
 /// live map without a location at all, for which iOS is never asked (#211).
+///
+/// Before it, one question (#242): what the app is for. For flights it then
+/// begins with adding one; Skip and "Aircraft spotting" see it as it was.
 private struct WelcomeView: View {
+    let page: Welcome.Page
     let pal: Palette
     let ui: CGFloat
+    let answer: (Use?) -> Void
+    let addFlight: () -> Void
     let live: () -> Void
     let without: () -> Void
     let demo: () -> Void
@@ -1449,69 +1557,115 @@ private struct WelcomeView: View {
             pal.bg.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 22) {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 54 * ui, weight: .light))
-                        .foregroundColor(pal.mid)
-                        .accessibilityHidden(true)
-                    Text("The aircraft flying around you")
-                        .font(.system(size: 28 * ui, weight: .bold))
-                        .foregroundColor(pal.text)
-                        .multilineTextAlignment(.center)
-                    Text("StratoScan shows the aircraft overhead on a radar, with where each one is going and how high it is.")
-                        .font(.system(size: 18 * ui))
-                        .foregroundColor(pal.text.opacity(0.85))
-                        .multilineTextAlignment(.center)
-                    VStack(spacing: 10) {
-                        Button(action: live) {
-                            Label("See live aircraft around you", systemImage: "location.fill")
-                                .font(.system(size: 19 * ui, weight: .semibold))
-                                .frame(maxWidth: .infinity, minHeight: 52 * ui)
-                                .foregroundColor(pal.bg)
-                                .background(pal.mid, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        Text("iOS will ask to use your location. To find the aircraft near you, the app asks StratoScan's service about an area within about 30 miles of you. You can turn this off in Settings.")
-                            .font(.system(size: 15 * ui))
-                            .foregroundColor(pal.textDim)
-                            .multilineTextAlignment(.center)
+                    switch page {
+                    case .question: question
+                    case .everyone:
+                        opening("dot.radiowaves.left.and.right", "The aircraft flying around you",
+                                "StratoScan shows the aircraft overhead on a radar, with where each one is going and how high it is.")
+                        choices
+                    case .flights:
+                        opening("airplane", "Follow a flight", "Add a flight and it's followed while the app is open.")
+                        Button(action: addFlight) { filled(Label(WatchWords.addFlight, systemImage: "plus")) }
+                            .buttonStyle(.plain)
+                        choices
                     }
-                    Button(action: without) {
-                        Text("Look around without my location")
-                            .font(.system(size: 19 * ui, weight: .semibold))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: .infinity, minHeight: 52 * ui)
-                            .foregroundColor(pal.mid)
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.mid, lineWidth: 1.5))
-                    }
-                    .buttonStyle(.plain)
-                    Text("Live aircraft too. The map opens on a big airport, and you can go anywhere from there.")
-                        .font(.system(size: 15 * ui))
-                        .foregroundColor(pal.textDim)
-                        .multilineTextAlignment(.center)
-                    Button(action: demo) {
-                        Text("Try the demo")
-                            .font(.system(size: 19 * ui, weight: .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 52 * ui)
-                            .foregroundColor(pal.mid)
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.mid, lineWidth: 1.5))
-                    }
-                    .buttonStyle(.plain)
-                    Text("Recorded traffic near Raleigh-Durham. No location needed.")
-                        .font(.system(size: 15 * ui))
-                        .foregroundColor(pal.textDim)
-                        .multilineTextAlignment(.center)
-                    Button("I have a StratoScan radar", action: haveRadar)
-                        .font(.system(size: 17 * ui, weight: .medium))
-                        .foregroundColor(pal.mid)
-                        .frame(minHeight: 44)
-                        .padding(.top, 6)
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 40)
                 .frame(maxWidth: 520 * ui)
                 .frame(maxWidth: .infinity)
             }
+            .id(page)       // each begins at its top
+        }
+        // VoiceOver goes to the new page
+        .onChange(of: page) { _, _ in AccessibilityNotification.ScreenChanged().post() }
+    }
+
+    private func opening(_ symbol: String, _ title: String, _ line: String) -> some View {
+        Group {
+            Image(systemName: symbol)
+                .font(.system(size: 54 * ui, weight: .light))
+                .foregroundColor(pal.mid)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(size: 28 * ui, weight: .bold))
+                .foregroundColor(pal.text)
+                .multilineTextAlignment(.center)
+            Text(line)
+                .font(.system(size: 18 * ui))
+                .foregroundColor(pal.text.opacity(0.85))
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private func filled(_ label: some View) -> some View {
+        label
+            .font(.system(size: 19 * ui, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 52 * ui)
+            .foregroundColor(pal.bg)
+            .background(pal.mid, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+    private func outlined(_ label: some View) -> some View {
+        label
+            .font(.system(size: 19 * ui, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 52 * ui)
+            .foregroundColor(pal.mid)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.mid, lineWidth: 1.5))
+            .contentShape(Rectangle())
+    }
+
+    private var question: some View {
+        Group {
+            Text(Use.question)
+                .font(.system(size: 28 * ui, weight: .bold))
+                .foregroundColor(pal.text)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 60 * ui)
+            ForEach(Use.allCases, id: \.self) { u in
+                Button { answer(u) } label: { outlined(Text(u.title)) }.buttonStyle(.plain)
+            }
+            Button("Skip") { answer(nil) }
+                .font(.system(size: 17 * ui, weight: .medium))
+                .foregroundColor(pal.mid)
+                .frame(minHeight: 44)
+        }
+    }
+
+    /// The four ways on, each with what it means (#119, #211).
+    private var choices: some View {
+        Group {
+            VStack(spacing: 10) {
+                Button(action: live) {
+                    let label = Label("See live aircraft around you", systemImage: "location.fill")
+                    // one filled button to a page
+                    if page == .flights { outlined(label) } else { filled(label) }
+                }
+                .buttonStyle(.plain)
+                Text("iOS will ask to use your location. To find the aircraft near you, the app asks StratoScan's service about an area within about 30 miles of you. You can turn this off in Settings.")
+                    .font(.system(size: 15 * ui))
+                    .foregroundColor(pal.textDim)
+                    .multilineTextAlignment(.center)
+            }
+            Button(action: without) { outlined(Text("Look around without my location")) }
+                .buttonStyle(.plain)
+            Text("Live aircraft too. The map opens on a big airport, and you can go anywhere from there.")
+                .font(.system(size: 15 * ui))
+                .foregroundColor(pal.textDim)
+                .multilineTextAlignment(.center)
+            Button(action: demo) { outlined(Text("Try the demo")) }
+                .buttonStyle(.plain)
+            Text("Recorded traffic near Raleigh-Durham. No location needed.")
+                .font(.system(size: 15 * ui))
+                .foregroundColor(pal.textDim)
+                .multilineTextAlignment(.center)
+            Button("I have a StratoScan radar", action: haveRadar)
+                .font(.system(size: 17 * ui, weight: .medium))
+                .foregroundColor(pal.mid)
+                .frame(minHeight: 44)
+                .padding(.top, 6)
         }
     }
 }

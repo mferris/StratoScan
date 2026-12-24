@@ -52,6 +52,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                UseSection()
                 FlightTimesSection()
                 ThemeSection()
                 WeatherSection()
@@ -85,7 +86,7 @@ struct SettingsView: View {
                 // One switch for the app's own use of the location (#211,
                 // 2026-12-17). The alerts' and the setup's are theirs.
                 Section {
-                    Toggle("Use my location", isOn: $location.allowed)
+                    Toggle("Use my location", isOn: $location.inUse)
                     if location.allowed && location.denied {
                         Button("Turn it on in this device's Settings") { location.turnOn() }
                     }
@@ -229,6 +230,24 @@ extension SettingsView {
 #Preview {
     SettingsView(viewModel: RadarViewModel(), location: PhoneLocation()).environmentObject(PairingStore()).environmentObject(PushManager.shared)
         .environmentObject(RadarSetup())
+}
+
+
+/// What the person uses StratoScan for (#242): asked on the first launch,
+/// and changed here. A phone already in use has said nothing until it does.
+private struct UseSection: View {
+    @AppStorage(Use.key) private var stored: String?
+
+    var body: some View {
+        Section {
+            Picker(Use.settingsTitle, selection: Binding(get: { Use.read(stored) }, set: { if let u = $0 { stored = u.rawValue } })) {
+                if Use.read(stored) == nil { Text("Not set").tag(Use?.none) }
+                ForEach(Use.allCases, id: \.self) { Text($0.title).tag(Use?.some($0)) }
+            }
+        } footer: {
+            Text(Use.settingsFoot)
+        }
+    }
 }
 
 
