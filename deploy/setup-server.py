@@ -298,6 +298,44 @@ HEALTH_UNSAVED_MSG = ("The radar couldn't save your answer about health reports,
                       "Wait a moment and try again.")
 
 
+# ---- What the radar is used for (#242) --------------------------------------
+# Asked at first setup, with a way past, and sent with the claim, never
+# before it: setup.json's "use" is written in the same save as "claimed". Not
+# said is no "use" at all, and then the radar is as it always was, as it is
+# with "aircraft". Only "flights" changes anything, and only on the radar's
+# own screen (index.html: the line about the next arrival). So the chosen
+# value is told to that screen alone, in /onboard; hello, which anyone at
+# home can read, says only that there is a question, while there is one.
+USES = ("flights", "aircraft")
+
+
+def clean_use(v):
+    """A known use, or None: not said, or a word this radar doesn't know."""
+    return v if isinstance(v, str) and v in USES else None
+
+
+def first_use(st, body):
+    """Put the first-setup answer in `st`, for the save that claims the
+    radar. An unknown value is ignored and never blocks a claim; Skip, or an
+    older client, leaves none."""
+    st.pop("use", None)
+    use = clean_use((body or {}).get("use"))
+    if use:
+        st["use"] = use
+
+
+def set_use(v):
+    """Change it later, from the radar's screen: the stored value, or None
+    when the radar is not set up yet (it goes with the claim then)."""
+    with _state_mutex:
+        st = load_state()
+        if not st.get("claimed"):
+            return None
+        st["use"] = v
+        save_state(st)
+    return v
+
+
 # ------------------------------------------------------------ who is asking
 # Both listeners are on loopback, so every caller is 127.0.0.1 and the
 # address says nothing about who it is: the kiosk browser, lighttpd passing a
@@ -714,7 +752,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/setup", "/setup/index.html"):
             return self._serve_ui()
         if path == "/setup/api/hello":
-            return self._send(200, {
+            hello = {
                 "product": "StratoScan",
                 "claimed": bool(st.get("claimed")),
                 "steps": st.get("steps", {}),
@@ -748,7 +786,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # Before setup only (#136): whether first setup asks about
                 # health reports, and whether this is a given radar.
                 "health": first_health_offer(st),
-            })
+            }
+            # Before setup only (#242): the app may ask what the radar is
+            # for and send the answer with the claim. Never the answer.
+            if not st.get("claimed"):
+                hello["uses"] = list(USES)
+            return self._send(200, hello)
         if path == "/setup/api/visits":
             # The public page's visitor counts (1.12), for the owner's app at
             # home. Counts only, and this route is refused on the Funnel.
@@ -913,6 +956,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             cur.update({"schema": 1, "claimed": True, "password": rec,
                         "passwordSource": source,
                         "steps": cur.get("steps", {})})
+            first_use(cur, b)               # #242, in the same save
             save_state(cur)
         out = {"token": new_session(), "expiresIn": SESSION_TTL}
         if health is not None:
@@ -1075,6 +1119,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cur.pop("location", None)
                 cur.pop("airport", None)
                 cur.pop("name", None)
+                cur.pop("use", None)        # #242
                 cur["steps"] = {k: v for k, v in (cur.get("steps") or {}).items()
                                 if k in ("password", "wifi", "remote")}
         return self._send(200, {"result": r["result"]})
@@ -2142,6 +2187,15 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             if r is None:
                 return self._json(400, {"error": {"message": f"Use 1-{NAME_MAX} letters, numbers or spaces."}})
             return self._json(200, {"ok": True, "result": r})
+        if path == "/onboard/use":
+            # What the radar is for (#242), changed from its own screen.
+            use = clean_use(body.get("use"))
+            if use is None:
+                return self._json(400, {"error": {"code": "bad_use", "message": "Say flights or aircraft."}})
+            if set_use(use) is None:
+                return self._json(409, {"error": {"code": "not_claimed",
+                                                  "message": "This device has not been set up yet."}})
+            return self._json(200, {"result": {"use": use}})
         if path == "/onboard/airport":
             return self._verb("set_airport", {"code": body.get("code"),
                                               "atcMount": body.get("atcMount", "")})
@@ -2171,6 +2225,7 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                     # radar already set up leaves its health reports as they are.
                     if not was_claimed:
                         health_out = first_health_save(health)
+                        first_use(st, body)        # and what it is for (#242)
                     st.update({"schema": 1, "claimed": True, "password": rec,
                                "passwordSource": "screen"})       # #142
                     st.setdefault("steps", {})["password"] = True
@@ -2362,6 +2417,8 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             "airport": actual_airport() or st.get("airport"),
             "name": radar_name(st),
             "nameIsOwn": "name" in st,
+            # What it is for (#242): told to this screen and nowhere else.
+            "use": clean_use(st.get("use")) if st.get("claimed") else None,
             "network": net,
             "remote": rem,
             "publicAddress": public_address_check(),

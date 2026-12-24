@@ -687,7 +687,7 @@ poll = page[page.index("function pollWifiJoin("):]
 poll = poll[:poll.index("\n}\n")]
 check("deviceApi('/onboard'" in poll and "j.state !== 'joining'" in poll and "joinOutcome(" in poll,
       "and said on the screen when it comes")
-pw = js_block("  if (act === 'set-password' || act === 'health-ask-next') {")   # #136: after the health question
+pw = js_block("  if (toPassword || act === 'health-ask-next') {")   # #136: after the health question; #242: and what it is for
 check(pw.count("openKeyboard(") == 1 and "NEW ADMIN PASSWORD" in pw, "a new admin password is one prompt")
 nudge = page[page.index("function showWifiNudge("):]
 nudge = nudge[:nudge.index("\n}\n")]
