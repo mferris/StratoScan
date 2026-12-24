@@ -606,8 +606,15 @@ before you do:
   previous owner's house — and the history now carries each aircraft's
   callsign and classification alongside its counts, which makes it more
   identifying than a bare tally, not less — so a full reset clears them
-  along with the credentials and coordinates. A settings-only reset keeps them, and keeps
-  the network, so it is safe to run remotely.
+  along with the credentials and coordinates. It also deletes the kiosk
+  browser's whole profile and cache (its page keeps the radar's position and
+  the settings chosen on the screen) and the public page's visitor counts, and
+  the system log, which names the owner's WiFi (the fault history goes with it),
+  then restarts the screen. If the power goes half way, the radar finishes the erase
+  when it next starts; if something can't be cleared, the answer, the journal
+  and the setup screen say so. A settings-only reset keeps the accumulated data
+  and the network, so it is safe to run remotely; it does clear the kiosk
+  browser, for the position and settings kept there.
 - **The network comparison is on by default and sends only a rounded
   position.** The radar asks the StratoScan relay, never an aircraft network
   itself, and only with health reports on. It names a place rounded to half

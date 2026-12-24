@@ -341,8 +341,8 @@
     <h2>Reset</h2>
     <button class="sec" id="resetToggle">Show reset options</button>
     <div id="resetBits" class="hide">
-      <p class="note"><b>Reset settings</b> clears the location and home airport;
-        WiFi stays.</p>
+      <p class="note"><b>Reset settings</b> clears the location, home airport and what was
+        chosen on the radar's screen; WiFi stays.</p>
       <p class="note" style="margin-top:10px"><b>Erase everything</b> is for giving
         the radar away. It removes WiFi, Tailscale, your password, the location,
         and the flight history and heatmap, then starts setup for the next person.</p>
@@ -1115,11 +1115,18 @@ $('rsBtn').onclick = async () => {
     return show($('rsMsg'), 'err', `Type ${want} to confirm.`);
   $('rsBtn').disabled = true;
   try {
-    await api('reset', { timeoutMs: API_SLOW_MS, method: 'POST', body: JSON.stringify({
+    const r = await api('reset', { timeoutMs: API_SLOW_MS, method: 'POST', body: JSON.stringify({
       scope: full ? 'full' : 'settings',
       confirm: want,
       currentPassword: $('rsPw').value }) });
-    if (full) {
+    // What could not be cleared (2026-12-23): `left` lists it, and a browser
+    // folder that was a link is only in screenData.
+    const left = r.result && (r.result.screenData === 'kept' || (r.result.left || []).length > 0);
+    if (left) {
+      show($('rsMsg'), 'err', full ? 'Not everything was erased. Erase it again on the radar\u2019s screen.'
+        : 'Not everything was cleared. Reset it again.');
+      if (full) TOKEN = null; else refresh();
+    } else if (full) {
       show($('rsMsg'), 'ok',
         'Erased. This radar is starting its own setup network — the next person ' +
         'can set it up from its screen. You are now signed out.');

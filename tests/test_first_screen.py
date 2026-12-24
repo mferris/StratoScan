@@ -134,6 +134,13 @@ const out = {};
              hotspot: { ssid: 'StratoScan-Setup', active: false }, addresses: ['192.168.1.23'] };
   await refreshOnboarding();
   out.cable = text();
+  // an erase left something behind: both screens say so
+  answer.eraseLeft = true;
+  await refreshOnboarding();
+  out.leftCable = text();
+  answer = { claimed: false, claimCode: 'ABCD2345', hotspot: { active: false }, addresses: [], eraseLeft: true };
+  await refreshOnboarding();
+  out.leftWaiting = text();
   // claimed: hidden
   answer = { claimed: true };
   await refreshOnboarding();
@@ -170,6 +177,10 @@ const out = {};
         check("192.168.1.23/setup" in o["cable"] and "ABCD2345" in o["cable"]
               and "Starting this radar" not in o["cable"],
               "a radar on a cable keeps its own steps and code")
+        check("Not everything was erased. Erase it again." in o["leftCable"]
+              and "Not everything was erased. Erase it again." in o["leftWaiting"]
+              and "erased" not in up + w + o["cable"],
+              "an erase that left something behind says so, and no other radar does")
         check(not o["claimedShown"], "a claimed radar shows no overlay")
         check(o["keptRing"], "an unchanged wait is not rewritten, so the ring keeps turning")
         check("Joining your WiFi network" in o["joining"]

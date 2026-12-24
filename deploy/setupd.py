@@ -29,12 +29,15 @@ appliance:
 """
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
+import secrets
 import select
 import shutil
 import shlex
+import signal
 import socket
 import socketserver
 import stat
@@ -67,6 +70,9 @@ HOTSPOT_PSK = os.path.join(PRIVATE_DIR, "hotspot-psk")
 # an address (#109, 2026-12-04): it says the same place is home, so it is
 # kept and cleared exactly as the address is.
 LOCATION_ADDRESS = os.path.join(PRIVATE_DIR, "location-address.json")
+# An erase that has begun, and what one could not clear (2026-12-23); see
+# "what the radar's own screen keeps" by reset_settings.
+ERASE_MARK = os.path.join(PRIVATE_DIR, "erase-pending.json")
 CONFIG_JSON = "/var/www/html/config.json"
 OFFLINE_MAP_DIR = "/var/www/html/offline-map"
 OFFLINE_MAP = "/opt/stratoscan/offline-map.py"
@@ -1572,6 +1578,8 @@ WIFI_SCAN_TRIES = 4
 WIFI_SCAN_RETRY_S = 3
 WIFI_IFACE_WAIT_S = 30
 JOURNALCTL = "/usr/bin/journalctl"
+JOURNAL_DIRS = ("/var/log/journal", "/run/log/journal")
+FIRSTBOOT_LOG = "/var/log/stratoscan-firstboot.log"
 MODPROBE = "/usr/sbin/modprobe"
 SYS_MODULE = "/sys/module"
 SYS_NET = "/sys/class/net"
@@ -3210,6 +3218,467 @@ def tailnet_enrol_forget():
 
 # ------------------------------------------------------------------- reset
 
+# What the radar's own screen keeps (2026-12-23). The kiosk's Chromium has a
+# profile of its own in its user's home. The page keeps the radar's position
+# there (so the map stays up while the receiver is down), with the alert
+# settings and quiet hours chosen on the screen, and Chromium adds its history,
+# caches and session files. All of it was the last owner's, and neither reset
+# touched it.
+#
+# It goes whole, not key by key: the page's own list of keys would have to be
+# kept right here for ever, and the rest of the profile says as much.
+#
+#   * Chromium is stopped first, and killed if it will not stop: it writes its
+#     files as it exits, and holds the page's storage in memory. The kiosk unit
+#     only starts it; the browser runs in a scope outside the unit, so what
+#     says it is gone is /proc, not systemd.
+#   * The profile is renamed aside before it is deleted. The rename is one
+#     step, so a browser that something else starts meanwhile (the frozen-screen
+#     watchdog, an update) finds no old profile, and a power cut leaves either
+#     the profile or a folder whose name says it is to be deleted.
+#   * Root deletes inside a folder its user can write, so everything goes
+#     through open directories, no link is followed, and nothing on another
+#     filesystem is entered.
+#   * ERASE_MARK is on the card before the first thing goes. If the power goes
+#     half way, setupd finishes the job when it next starts (finish_erase).
+#     It says whose radar it was, so it is never carried out on another
+#     owner's (_owner).
+#   * Whatever could not be cleared is said: in the answer, in the journal, and
+#     on the setup screen (erase_state).
+KIOSK_UNIT = "stratoscan-kiosk.service"
+PROC = "/proc"
+RUN_USER = "/run/user"
+RECEIVER_JSON = "/run/readsb/receiver.json"
+WAKE_URL = "http://127.0.0.1:8084/wake?why=erase"
+ASIDE = ".stratoscan-erase-"
+BROWSER_STOP_S = 15             # for systemd's stop, before the kill
+BROWSER_KILL_S = 5
+BROWSER_ROUNDS = 3
+POSITION_GONE_S = 10
+PANEL_LIT_S = 2                 # as shm-guard.sh: Chromium started on a dark panel comes up windowed
+ERASE_TRIES = 3
+ERASE_RETRY_S = 5
+OTA_LOCK = "/var/lib/stratoscan-ota/ota.lock"       # ota.py's LOCK
+TAILSCALE_STATE = "/var/lib/tailscale/tailscaled.state"
+# The services that keep the owner's data. They hold it in memory and write it
+# back as they stop. The gateway counts the public page's visitors.
+STORES = ("stratoscan-sighting-store.service",
+          "stratoscan-network.service",
+          "stratoscan-approach-store.service",
+          "stratoscan-funnel-gateway.service")
+WAS_LINK = "the browser's folder was a link to another place, which was left alone"
+
+
+def kiosk_users():
+    """The users whose screens this radar runs: ota.py's answer first (the
+    desktop's automatic login), then anyone else the kiosk was installed for."""
+    import importlib.util
+    import pwd
+    first = None
+    if os.path.exists(OTA):
+        with contextlib.suppress(Exception):
+            spec = importlib.util.spec_from_file_location("ota", OTA)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            first = mod.detect_kiosk_user()
+    users = [e for e in pwd.getpwall() if e.pw_uid != 0 and (
+        e.pw_name == first or (1000 <= e.pw_uid < 60000 and os.path.lexists(
+            os.path.join(e.pw_dir, ".config/systemd/user", KIOSK_UNIT))))]
+    return sorted(users, key=lambda e: (e.pw_name != first, e.pw_uid))
+
+
+def _kiosk_systemctl(user, *args, timeout=30):
+    """systemctl for the kiosk's own user manager. None when that is not
+    running (nobody logged in yet): asking would start one, and the kiosk
+    starts by itself at the login."""
+    if not os.path.exists(os.path.join(RUN_USER, str(user.pw_uid), "systemd", "private")):
+        return None
+    return run([SYSTEMCTL, "--user", "-M", f"{user.pw_name}@", *args], timeout=timeout)
+
+
+def browser_pids(uid):
+    """The Chromium processes of `uid`, its crash handler included."""
+    pids = []
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return pids
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            exe = os.readlink(os.path.join(PROC, name, "exe"))
+            # status, not the folder's owner: a sandboxed process's belongs to root
+            with open(os.path.join(PROC, name, "status")) as f:
+                owner = re.search(r"^Uid:\s+(\d+)", f.read(), re.M)
+        except OSError:
+            continue            # it has just gone, or is a kernel thread
+        if owner and int(owner.group(1)) == uid and "/chromium" in exe:
+            pids.append(int(name))
+    return pids
+
+
+def _kill_browser(uid):
+    """Kill every Chromium of `uid`. Through a pidfd, looked at again once it
+    is open, so a number the kernel has given to something else is left alone."""
+    for pid in browser_pids(uid):
+        with contextlib.suppress(OSError):
+            fd = os.pidfd_open(pid)
+            try:
+                if pid in browser_pids(uid):
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+            finally:
+                os.close(fd)
+
+
+def _stop_browser(user):
+    """Stop the kiosk and see its browser gone. True when none is left."""
+    with contextlib.suppress(Exception):
+        _kiosk_systemctl(user, "stop", KIOSK_UNIT, timeout=BROWSER_STOP_S)
+    deadline = time.monotonic() + BROWSER_KILL_S
+    while browser_pids(user.pw_uid):
+        if time.monotonic() >= deadline:
+            return False
+        _kill_browser(user.pw_uid)
+        time.sleep(0.2)
+    return True
+
+
+def _remove_tree(dfd, name, errors):
+    """Delete `name` in the open directory `dfd`, whatever it is, following no
+    link and entering no other filesystem. Goes on past what it cannot delete
+    and adds it to `errors`."""
+    try:
+        st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+        if not stat.S_ISDIR(st.st_mode):
+            os.unlink(name, dir_fd=dfd)
+            return
+        if st.st_dev != os.fstat(dfd).st_dev:
+            errors.append("part of it is on another disk")
+            return
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dfd)
+        try:
+            for n in os.listdir(fd):
+                _remove_tree(fd, n, errors)
+        finally:
+            os.close(fd)
+        os.rmdir(name, dir_fd=dfd)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        errors.append(e.strerror or type(e).__name__)
+
+
+def _clear_place(top, below, name, errors, delete):
+    """Rename the folder `name` in top/below aside and, with `delete`, delete
+    it with any an earlier erase left; only those when `name` is None. `below`
+    is one name or None; the user owns it, so a link there is not followed but
+    reported."""
+    fds = []
+    try:
+        fds.append(os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC))
+        if below:
+            fds.append(os.open(below, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                               dir_fd=fds[-1]))
+        dfd = fds[-1]
+        with contextlib.suppress(FileNotFoundError):
+            if name is None:
+                raise FileNotFoundError
+            st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            if stat.S_ISDIR(st.st_mode):
+                os.rename(name, f"{ASIDE}{name}-{secrets.token_hex(6)}", src_dir_fd=dfd, dst_dir_fd=dfd)
+            else:
+                # The link itself goes, so the next owner's browser starts
+                # clean; where it led is not this radar's to delete.
+                os.unlink(name, dir_fd=dfd)
+                if stat.S_ISLNK(st.st_mode):
+                    errors.append(WAS_LINK)
+        if delete:
+            for n in os.listdir(dfd):
+                if n.startswith(ASIDE):
+                    _remove_tree(dfd, n, errors)
+        os.fsync(dfd)
+    except FileNotFoundError:
+        pass                    # no such folder: nothing kept there
+    except OSError as e:
+        errors.append(e.strerror or type(e).__name__)
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+def _browser_places(user):
+    return ((user.pw_dir, ".config", "chromium"),
+            (user.pw_dir, ".cache", "chromium"),
+            (os.path.join(RUN_USER, str(user.pw_uid)), None, "chromium-cache"))   # --disk-cache-dir
+
+
+def _clear_browser(user):
+    """Delete everything this user's Chromium keeps. Returns what went wrong,
+    a link that was met last: there, nothing is left on this radar to clear."""
+    places = _browser_places(user)
+    errors = []
+    for _ in range(BROWSER_ROUNDS):
+        _stop_browser(user)
+        for place in places:
+            _clear_place(*place, errors, delete=False)
+        # One that started in between may have read the old files; go round.
+        if not browser_pids(user.pw_uid):
+            break
+    # The last pass meets again whatever went wrong before it, but not a link:
+    # that went when it was found.
+    was_link = WAS_LINK in errors
+    errors = ["the browser would not stop"] if browser_pids(user.pw_uid) else []
+    for place in places:
+        _clear_place(*place, errors, delete=True)
+    return errors + ([WAS_LINK] if was_link else [])
+
+
+def clear_screen_data():
+    """Delete what the radar's own screen keeps. None once it is gone, else
+    why not. Leaves the kiosk stopped: start_screen puts it back."""
+    try:
+        users = kiosk_users()
+        if not users:
+            # No ota.py either: not an installed radar, so no screen of ours.
+            return "the user its screen runs as could not be found" if os.path.exists(OTA) else None
+        errors = [e for u in users for e in _clear_browser(u)]
+        return next((e for e in errors if e != WAS_LINK), errors[0]) if errors else None
+    except Exception as e:
+        return type(e).__name__
+
+
+def clear_set_aside():
+    """Delete only what an erase had already renamed aside, with the browser
+    running: its own profile is not touched. None once that is gone."""
+    try:
+        errors = []
+        for u in kiosk_users():
+            for top, below, _ in _browser_places(u):
+                _clear_place(top, below, None, errors, delete=True)
+        return errors[0] if errors else None
+    except Exception as e:
+        return type(e).__name__
+
+
+def start_screen():
+    """Light the panel and start the kiosk again. Never raises, and does not
+    wait: the kiosk's own start waits for the radar's page."""
+    with contextlib.suppress(Exception):
+        import urllib.request
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(urllib.request.Request(WAKE_URL, data=b"", method="POST"), timeout=10):
+            time.sleep(PANEL_LIT_S)
+    with contextlib.suppress(Exception):
+        users = kiosk_users()
+        if users:
+            _kiosk_systemctl(users[0], "--no-block", "start", KIOSK_UNIT)
+
+
+def _holds_position(path):
+    """Does this file of readsb's options name a position? One that can't be
+    read may."""
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    return any(re.search(r"--l(at|on)\b", line) for line in lines if not line.lstrip().startswith("#"))
+
+
+def position_gone(wait_s=None):
+    """After readsb restarts without a position: True once receiver.json has
+    none and readsb's options hold none. The page saves whatever that file
+    says, so the screen must not come back before. No file yet proves nothing
+    by itself: readsb writes it as it starts, from its options. If a position
+    stays, the file goes, so that at least nothing reads it from there."""
+    deadline = time.monotonic() + (POSITION_GONE_S if wait_s is None else wait_s)
+    while True:
+        try:
+            with open(RECEIVER_JSON) as f:
+                d = json.load(f)
+            if isinstance(d, dict) and "lat" not in d and "lon" not in d and not _holds_position(READSB_DEFAULT):
+                return True
+        except FileNotFoundError:
+            if not _holds_position(READSB_DEFAULT):
+                return True
+        except (OSError, ValueError):
+            pass                # being written
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.5)
+    with contextlib.suppress(OSError):
+        os.unlink(RECEIVER_JSON)
+    return False
+
+
+def erase_mark():
+    """{"erase": n} while the nth try at an erase runs, {"left": [...]} for
+    what one could not clear ("screen", "location", "wifi", ...; "erase" for
+    one given up on), else {}. "of" is the owner it was for (_owner), and
+    "cut" is there while a settings reset clears the screen."""
+    try:
+        with open(ERASE_MARK) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def set_erase_mark(d):
+    try:
+        if d:
+            atomic_write(ERASE_MARK, json.dumps(d) + "\n", mode=0o600)
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(ERASE_MARK)
+    except OSError as e:
+        print(f"<4>setupd: erase: its mark could not be saved ({e.strerror})", flush=True)
+        # Better none than an old one: {"erase": n} left behind by a full card
+        # would erase the next owner's radar at its next start.
+        with contextlib.suppress(OSError):
+            os.unlink(ERASE_MARK)
+
+
+def _owner():
+    """Which owner this radar has, or None before setup: a hash of their
+    password's record, whose salt is new each time one is chosen, so two
+    owners never have the same."""
+    try:
+        st = json.loads(read_shared(os.path.join(STATE_DIR, "setup.json")) or "{}")
+        if not st.get("claimed"):
+            return None
+        return hashlib.sha256(json.dumps(st.get("password"), sort_keys=True).encode()).hexdigest()
+    except Exception:
+        return None             # unreadable is not set up, as everywhere else
+
+
+def set_left(left, owner=None):
+    """Note what could not be cleared; nothing left, no mark."""
+    set_erase_mark(dict({"left": left}, **({"of": owner} if owner else {})) if left else None)
+
+
+def erase_state():
+    """For the radar's screen: whether an erase left something behind. Not
+    while one runs, or is about to be finished. Once the radar is set up only
+    an erase that was given up on counts, and only for the owner it was for."""
+    mark = erase_mark()
+    left, owner = mark.get("left") or [], _owner()
+    if owner:
+        return {"left": "erase" in left and mark.get("of") == owner}
+    return {"left": bool(left)}
+
+
+def _note_screen_kept(out, why):
+    out["screenData"] = "kept" if why else "cleared"
+    if why:
+        out["screenDataKept"] = why
+        print(f"<4>setupd: erase kept what the screen's browser had saved: {why}", flush=True)
+    return out
+
+
+@contextlib.contextmanager
+def updates_held(refuse):
+    """No update starts while the erase runs: ota.py finds its lock taken and
+    does nothing. With `refuse`, no erase starts while an update waits to see
+    the screen paint: the erase stops the screen, the update would be rolled
+    back, and the older setupd it brings back may not know ERASE_MARK."""
+    fd = None
+    try:
+        with contextlib.suppress(OSError):          # no ota.py: nothing to hold
+            fd = os.open(OTA_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                state = None
+                with contextlib.suppress(Exception):
+                    state = ota_status().get("state")
+                if refuse and state == "applying":
+                    raise Err("ota_busy", "an update is being installed")
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def start_stores():
+    with contextlib.suppress(Exception):
+        run([SYSTEMCTL, "start", *STORES], timeout=60)
+
+
+def finish_erase(began):
+    """At start: finish an erase the power, or a restart, cut short, or try
+    again at the screen's data."""
+    whole = isinstance(erase_mark().get("erase"), int)
+    try:
+        with state_lock():
+            began.set()
+            _finish_whole() if whole else _finish_screen()
+    except Exception as e:      # the mark stays, for the next start
+        print(f"<4>setupd: an erase could not be finished: {e or type(e).__name__}", flush=True)
+    finally:
+        began.set()
+        if whole and not os.path.exists(os.path.join(RUN_DIR, "claim-code")):
+            with contextlib.suppress(Exception):
+                ensure_claim_code()
+
+
+def _finish_whole():
+    """The whole erase again: every step of it can be repeated. ERASE_TRIES
+    times at most, in case it is the erase that stops this service. Never on a
+    radar somebody has set up since: that can happen when an update is rolled
+    back half way through, to a setupd that does not know the mark."""
+    while True:
+        mark = erase_mark()
+        tries, owner = mark.get("erase"), _owner()
+        if not isinstance(tries, int):
+            return
+        if owner and owner != mark.get("of"):
+            print("<4>setupd: an erase was cut short, and the radar has been set up since; not erasing it", flush=True)
+            set_left(["screen"])        # what was set aside was not this owner's
+            start_stores()
+            _finish_screen()
+            return
+        if tries >= ERASE_TRIES:
+            print(f"<4>setupd: an erase was cut short {tries} times; not trying again", flush=True)
+            set_left(["erase"], mark.get("of"))
+            start_stores()
+            start_screen()
+            return
+        print("setupd: an erase was cut short; finishing it", flush=True)
+        with contextlib.suppress(Exception):    # the logout needs it up
+            run([SYSTEMCTL, "start", "tailscaled"], timeout=60)
+        try:
+            reset_full()
+        except Exception as e:
+            print(f"<4>setupd: an erase could not be finished: {e or type(e).__name__}", flush=True)
+            if erase_mark().get("erase") == tries:
+                set_erase_mark(dict(mark, erase=tries + 1))
+            time.sleep(ERASE_RETRY_S)
+
+
+def _finish_screen():
+    """The screen's data again. On a radar in use only what was already set
+    aside, with the screen left running: what its browser has now was chosen
+    since. All of it before setup, or when this owner's own settings reset was
+    cut short."""
+    mark, owner = erase_mark(), _owner()
+    rest = [w for w in mark.get("left") or [] if w != "screen"]
+    if owner and not (mark.get("cut") and mark.get("of") == owner):
+        why = clear_set_aside()
+        if why:
+            _note_screen_kept({}, why)
+        else:
+            set_left(rest, mark.get("of"))
+        return
+    why = clear_screen_data()
+    set_left(rest + ([] if why in (None, WAS_LINK) else ["screen"]), mark.get("of"))
+    _note_screen_kept({}, why)
+    start_screen()
+
+
 def reset_settings():
     """Undo configuration, keep the device on the network.
 
@@ -3227,7 +3696,101 @@ def reset_settings():
         atomic_write(READSB_DEFAULT, pristine, mode=0o644)
         os.chown(READSB_DEFAULT, 0, 0)
         run([SYSTEMCTL, "restart", "readsb"], timeout=30)
-    return {"reset": "settings"}
+    # What was chosen on the screen, and the position its page remembers,
+    # which would go on drawing a map round the place just cleared. After
+    # readsb: the page saves whatever the receiver says.
+    mark, owner = erase_mark(), _owner()
+    # An earlier erase's leftovers stay noted only while they are this owner's.
+    left = [w for w in mark.get("left") or [] if w != "screen"] if owner and mark.get("of") == owner else []
+    set_erase_mark({"left": left + ["screen"], "of": owner, "cut": True})
+    why = clear_screen_data()
+    set_left(left + ([] if why in (None, WAS_LINK) else ["screen"]), owner)
+    start_screen()
+    return _note_screen_kept({"reset": "settings"}, why)
+
+
+def _wifi_profiles():
+    """(uuid, name) of every saved WiFi network; raises when nmcli can't say."""
+    p = run([NMCLI, "-t", "-f", "UUID,TYPE,NAME", "connection", "show"], timeout=20)
+    if p.returncode != 0:
+        raise Err("command_failed", "nmcli")
+    rows = [line.split(":", 2) for line in p.stdout.decode("utf-8", "replace").splitlines()]
+    return [(r[0], r[2] if len(r) > 2 else "") for r in rows if len(r) > 1 and r[1] == "802-11-wireless"]
+
+
+def _wifi_left():
+    """After the erase deleted them: is one of the owner's networks still
+    saved? What is gets one more try. The setup network is not the owner's
+    (its password has its own check, step 5a)."""
+    def left():
+        return [uuid for uuid, name in _wifi_profiles() if name != HOTSPOT_PROFILE]
+    try:
+        for uuid in left():
+            nm_delete_profile(uuid)
+        return bool(left())
+    except Exception:
+        return True
+
+
+def _leave_tailnet():
+    """Log out of Tailscale. True once this radar has no identity there.
+
+    The logout has to reach Tailscale. When it can't, tailscaled's own state
+    goes instead, with the key in it: the radar is then nobody's, though the
+    owner's list of machines still shows it."""
+    with contextlib.suppress(Exception):
+        if run([TAILSCALE, "logout"], timeout=60).returncode == 0:
+            return True
+    if not os.path.lexists(TAILSCALE_STATE):
+        return True             # not installed, or never joined
+    print("setupd: erase: tailscale logout failed; removing its state", flush=True)
+    gone = False
+    with contextlib.suppress(Exception):
+        if run([SYSTEMCTL, "stop", "tailscaled"], timeout=60).returncode == 0:
+            os.unlink(TAILSCALE_STATE)
+            gone = True
+    with contextlib.suppress(Exception):
+        run([SYSTEMCTL, "start", "tailscaled"], timeout=60)
+    return gone
+
+
+def _empty_stores():
+    """Stop the services that keep the owner's data and delete it, with the
+    rest of what the radar saved. Leaves them stopped. True if any stayed."""
+    with contextlib.suppress(Exception):
+        run([SYSTEMCTL, "stop", *STORES], timeout=60)
+    paths = (os.path.join(STATE_DIR, "setup.json"),
+             # the sign-in throttle's list of the owner's devices (setup-server.py)
+             os.path.join(STATE_DIR, "throttle-good.json"),
+             CONFIG_JSON,
+             "/var/lib/stratoscan-sightings/sightings.json",
+             *APPROACH_FILES,
+             "/var/lib/stratoscan-visits/visits.json",
+             "/var/lib/stratoscan-network/coverage.json")
+    for path in paths:
+        with contextlib.suppress(Exception):
+            os.unlink(path)
+    return any(os.path.lexists(p) for p in paths)
+
+
+def _clear_logs():
+    """Delete the system's log, all of it: it names the owner's WiFi, their
+    sign-ins and their devices for a month (2026-12-23). The fault history
+    goes with it. Rotated first, since only closed files can be deleted, and
+    by size: by age, the lines of the last second would stay. True if it, or
+    the first start's own log, is still there."""
+    ok = True
+    for argv in (["--rotate"], ["--vacuum-size=1"]):
+        try:
+            ok = run([JOURNALCTL, *argv], timeout=60).returncode == 0 and ok
+        except Exception:
+            ok = False
+    with contextlib.suppress(OSError):
+        os.unlink(FIRSTBOOT_LOG)
+    # A closed file is named system@....journal, or ends in ~ if it was cut short.
+    closed = [f for top in JOURNAL_DIRS for _, _, files in os.walk(top) for f in files
+              if ("@" in f and f.endswith(".journal")) or f.endswith(".journal~")]
+    return not ok or bool(closed) or os.path.lexists(FIRSTBOOT_LOG)
 
 
 def reset_full():
@@ -3245,25 +3808,43 @@ def reset_full():
                               or that it came from their phone (#109)
       * sighting counts    -- which aircraft have passed over their house
       * approach heatmap   -- accumulated tracks around their home airport
+      * the screen's own browser -- its page keeps the receiver's position and
+                              what was chosen on the screen (2026-12-23)
+      * the public page's visitor counts (2026-12-23)
+      * the system's log   -- their WiFi's name, sign-ins and devices (2026-12-23)
 
     The device is left UNCLAIMED with a fresh claim code, and the hotspot is
     raised so the next owner can reach it with no network of their own. The
     reachability pieces -- hotspot, watchdog, setup service -- are never
     removed, or the unit would arrive dead.
     """
-    # 1. network identity
-    p = run([NMCLI, "-t", "-f", "UUID,TYPE", "connection", "show"], timeout=20)
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        parts = line.split(":")
-        if len(parts) >= 2 and parts[1] == "802-11-wireless":
-            with contextlib.suppress(Exception):
-                nm_delete_profile(parts[0])
+    with updates_held(refuse=not isinstance(erase_mark().get("erase"), int)):
+        return _erase_everything()
 
-    # 2. tailscale. `funnel 443 off` is the CLI before 1.5x and newer ones
+
+def _erase_everything():
+    mark = erase_mark()
+    again = isinstance(mark.get("erase"), int)      # finishing one that was cut short
+    profiles = b""
+    try:
+        profiles = run([NMCLI, "-t", "-f", "UUID,TYPE", "connection", "show"], timeout=20).stdout
+    except Exception:
+        if not again:
+            raise
+    # From here nothing raises, so an erase that answers with an error erased
+    # nothing, and one the power cuts short is finished at the next start.
+    # What did not go is added to `left`.
+    set_erase_mark({"erase": mark["erase"] + 1, "of": mark.get("of")} if again
+                   else {"erase": 1, "of": _owner()})
+    left = []
+
+    # 1. tailscale. `funnel 443 off` is the CLI before 1.5x and newer ones
     # refuse it, so the public page stayed published until the logout below
     # (#48, 2026-12-05): reset both. A given radar's public address is
     # finished with as well: the relay is told while this radar still has
-    # its id (step 4a1 retires it), and its state goes.
+    # its id (step 4a1 retires it), and its state goes. Before the WiFi
+    # (2026-12-23): both have to reach the internet, and until then a radar
+    # on WiFi had just lost it.
     for argv in ([TAILSCALE, "funnel", "reset"], [TAILSCALE, "serve", "reset"]):
         with contextlib.suppress(Exception):
             p = run(argv, timeout=30)
@@ -3271,31 +3852,25 @@ def reset_full():
                 print(f"setupd: erase: {' '.join(argv[1:])} exited {p.returncode}", flush=True)
     with contextlib.suppress(Exception):
         tailnet_enrol_forget()
-    with contextlib.suppress(Exception):
-        run([TAILSCALE, "logout"], timeout=60)
+    if not _leave_tailnet():
+        left.append("tailscale")
+
+    # 2. the saved WiFi networks. Looked at again before step 5.
+    for line in profiles.decode("utf-8", "replace").splitlines():
+        parts = line.split(":")
+        if len(parts) >= 2 and parts[1] == "802-11-wireless":
+            with contextlib.suppress(Exception):
+                nm_delete_profile(parts[0])
 
     # 3. owner-specific data. The stores are geolocated to their house.
     # The sighting and network stores keep their data in memory and write it
     # back on a timer and on shutdown, so deleting the file under a running
     # store erases nothing: its next flush puts the old owner's history
     # straight back. Stop first (the stop's own flush lands BEFORE the
-    # delete), delete, then start them empty.
-    stores = ("stratoscan-sighting-store.service",
-              "stratoscan-network.service",
-              "stratoscan-approach-store.service")
-    with contextlib.suppress(Exception):
-        run([SYSTEMCTL, "stop", *stores], timeout=60)
-    for path in (os.path.join(STATE_DIR, "setup.json"),
-                 # the sign-in throttle's list of the owner's devices (setup-server.py)
-                 os.path.join(STATE_DIR, "throttle-good.json"),
-                 CONFIG_JSON,
-                 "/var/lib/stratoscan-sightings/sightings.json",
-                 *APPROACH_FILES,
-                 "/var/lib/stratoscan-network/coverage.json"):
-        with contextlib.suppress(Exception):
-            os.unlink(path)
-    with contextlib.suppress(Exception):
-        run([SYSTEMCTL, "start", *stores], timeout=60)
+    # delete), then delete. They stay stopped until the screen's browser is
+    # gone too (step 4c, 2026-12-23): its page still holds the old airport and
+    # half-seen landings there, and would send them to a store that listens.
+    _empty_stores()
 
     # 4. receiver position: gone, not "back to the shipped default". The
     # saved original only exists if the location was ever set through setup
@@ -3310,6 +3885,20 @@ def reset_full():
                 original = f.read()
         atomic_write(READSB_DEFAULT, strip_readsb_location(original), mode=0o644)
         os.chown(READSB_DEFAULT, 0, 0)
+    # The two copies kept beside it hold positions as well (2026-12-23): the
+    # file as it was before the last change of location, and the saved
+    # original, which the next owner's "Reset settings" puts back.
+    # One that can't be stripped is of no use to anyone, and goes.
+    try:
+        original = saved_readsb_original()
+        if original is None:
+            raise ValueError
+        atomic_write(READSB_ORIG, strip_readsb_location(original), mode=0o600)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(READSB_ORIG)
+    with contextlib.suppress(OSError):
+        os.unlink(READSB_BACKUP)
     # The address the location was set from, if it was (#108, 2026-12-04).
     with contextlib.suppress(Exception):
         forget_location_address()
@@ -3321,9 +3910,13 @@ def reset_full():
 
     # 4a0. feeding: stop, and forget the feeder id -- it is claimed by the
     # previous owner's FlightAware account.
-    with contextlib.suppress(Exception):
-        if os.path.exists(FEEDING):
-            run(["/usr/bin/python3", FEEDING, "reset"], timeout=120)
+    if os.path.exists(FEEDING):
+        try:
+            ok = run(["/usr/bin/python3", FEEDING, "reset"], timeout=120).returncode == 0
+        except Exception:
+            ok = False
+        if not ok:
+            left.append("feeding")
 
     # 4a. health reports were agreed to by the previous owner, not this one.
     # Off; on a given radar nobody's choice at all (#135), so that its next
@@ -3339,10 +3932,12 @@ def reset_full():
     # 4a1. phones paired with this unit are the previous owner's. Unpair
     # them, and retire the unit's identity so that even if the relay could
     # not be reached just now, nothing this unit sends can reach them again.
-    with contextlib.suppress(Exception):
+    try:
         pr = _pairing()
         if pr:
             pr.forget_everything()
+    except Exception:
+        left.append("phones")
     with contextlib.suppress(Exception):
         ev = _events()
         if ev:
@@ -3360,7 +3955,26 @@ def reset_full():
         with contextlib.suppress(Exception):
             shutil.rmtree(d)
 
-    clear_pending()
+    # 4c. what the screen's browser keeps. Only once the receiver no longer
+    # gives the old position, or its page would save it again; until then the
+    # screen says it is working. It goes dark here, and comes back at 5b.
+    # The stores start only now, emptied once more: nothing that knew the old
+    # place is left to write to them, nor the web tier to save its state.
+    location_kept = (not position_gone() or any(
+        _holds_position(p) for p in (READSB_ORIG, READSB_BACKUP)) or os.path.lexists(LOCATION_ADDRESS))
+    screen_kept = clear_screen_data()
+    if _empty_stores() or any(os.path.lexists(OFFLINE_MAP_DIR + e) for e in ("", ".new", ".old")):
+        left.append("data")
+    start_stores()
+    if _wifi_left():
+        left.append("wifi")
+    # 4d. the log, now that all that names the owner in it has been written.
+    # What this erase has to report is logged after this.
+    if _clear_logs():
+        left.append("log")
+
+    with contextlib.suppress(Exception):
+        clear_pending()
 
     # 5. a fresh claim code. Without this the device is unclaimABLE after a
     # reset: ensure_claim_code() only ran at daemon startup, and the previous
@@ -3397,6 +4011,18 @@ def reset_full():
     if kept:
         print(f"<4>setupd: erase kept the old setup-network password: {kept}", flush=True)
 
+    # 5b. what was looked at has gone, or is noted: from here the radar can be
+    # set up again, so this erase must never be run again by itself. A browser
+    # folder that was a link is only answered: nothing of it is left to retry.
+    # The screen comes back now, with the code from step 5, and shows the setup
+    # network as step 6 raises it.
+    if left:
+        print(f"<4>setupd: erase could not clear: {', '.join(left)}", flush=True)
+    left += ["screen"] if screen_kept and screen_kept != WAS_LINK else []
+    left += ["location"] if location_kept else []
+    set_left(left)
+    start_screen()
+
     # 6. leave it reachable and claimable by its next owner
     hs = None
     with contextlib.suppress(Exception):
@@ -3405,7 +4031,12 @@ def reset_full():
            "claimCode": code, "hotspotPassword": "kept" if kept else "new"}
     if kept:
         out["hotspotPasswordKept"] = kept
-    return out
+    if left:
+        out["left"] = left
+    if location_kept:
+        out["locationKept"] = "the old location is still in the receiver's settings"
+        print("<4>setupd: erase: the old location is still in the receiver's settings", flush=True)
+    return _note_screen_kept(out, screen_kept)
 
 
 # ------------------------------------------------------------------- verbs
@@ -3456,6 +4087,7 @@ VERBS = {
     "net_status": lambda p: net_status(),
     "reset_settings": lambda p: reset_settings(),
     "reset_full": lambda p: reset_full(),
+    "erase_state": lambda p: erase_state(),
     "health_status": lambda p: health_status(),
     "set_health_report": lambda p: set_health_report(p.get("enabled")),
     "pair_status": lambda p: pair_status(),
@@ -3557,7 +4189,15 @@ def ensure_claim_code():
     # Crockford-style alphabet: no I/L/O/U, so nothing is misread off a screen
     alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
     code = "".join(_s.choice(alphabet) for _ in range(8))
-    atomic_write(os.path.join(RUN_DIR, "claim-code"), code, mode=0o640)
+    path = os.path.join(RUN_DIR, "claim-code")
+    atomic_write(path, code, mode=0o640)
+    # The web tier reads it for the screen. Only main() gave it the group, so
+    # the code made by an erase could not be read, and the setup screen had
+    # none to show until setupd next started (2026-12-23).
+    gid = resolve_gid()
+    if gid:
+        with contextlib.suppress(OSError):
+            os.chown(path, 0, gid)
     # Unclaimed: a given radar's health reports start on at setup (#135).
     with contextlib.suppress(Exception):
         health_default_mark()
@@ -3653,7 +4293,16 @@ def main():
     # watchdog is about to ask for the network to be raised.
     with contextlib.suppress(Exception):
         hotspot_psk()
-    code = ensure_claim_code()
+    # An erase cut short is finished before anything else can change the
+    # radar: it has the change lock before there is a socket to ask on. A whole
+    # one makes the setup code itself, at its end.
+    mark = erase_mark()
+    whole = isinstance(mark.get("erase"), int)
+    if whole or "screen" in (mark.get("left") or []):
+        began = threading.Event()
+        threading.Thread(target=finish_erase, args=(began,), daemon=True).start()
+        began.wait(10)
+    code = None if whole else ensure_claim_code()
     if code:
         # Where the code is, never the code: the journal is readable by the
         # adm group and by the maintainer's journalctl (security review
