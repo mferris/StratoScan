@@ -327,6 +327,7 @@ async function fetch(url) {
 }
 async function loadAirportConfig() { loads.push(served.airport.code); AIRPORT = { code: served.airport.code }; }
 function loadApproachPoints() { heatmaps++; }
+function noteAirportGiven() {}   // #242: tests/test_radar_use.py covers it
 """ + recheck_block + """
 (async () => {
   const out = {};

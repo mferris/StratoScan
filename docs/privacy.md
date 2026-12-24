@@ -65,6 +65,9 @@ turn on:
   stays on your home network. It's in the pairing code on the radar's
   screen, so a phone you pair shows it, and a paired phone reads it again
   when it's home. It's not on the public page and doesn't go to the relay.
+- **What the radar is used for** (flight tracking or aircraft spotting, if
+  you say): kept on the radar and shown only on its own screen. It isn't
+  sent anywhere, and erasing the radar or resetting its settings clears it.
 - **Visitor counts for the public page** (when the radar has one): how many
   page views and visitors, by hour, device type and referring site, kept
   90 days on the radar for its owner. No cookies. A visitor is recognized

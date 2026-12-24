@@ -314,6 +314,13 @@ check(r.status == 415 and ss.verify_password("newpassword2", ss.load_state()["pa
 verbs.clear()
 code, _, _ = ask("POST", "/onboard/name", {"name": "Den"})
 check(code == 200, "claimed: the panel names the radar with no password")
+code, body, _ = ask("POST", "/onboard/use", {"use": "flights"})
+check(code == 200 and body["result"] == {"use": "flights"} and ss.load_state().get("use") == "flights",
+      "and says what it is for (#242)")
+code, _, _ = ask("POST", "/onboard/use", {"use": "aircraft"}, uid=OTHER)
+check(code == 403 and ss.load_state().get("use") == "flights", "which another program on the radar can't")
+code, _, _ = ask("POST", "/onboard/use", {"use": "aircraft"}, origin="http://localhost:8085")
+check(code == 403 and ss.load_state().get("use") == "flights", "nor another loopback page")
 code, _, _ = ask("POST", "/onboard/radios", {"1090": True})
 check(code == 200 and "set_radios" in verbs, "and switches its radios")
 # Health reports, from the screen too (2026-12-11): since #128 they bring the
