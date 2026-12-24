@@ -152,6 +152,58 @@ enum WatchRules {
         return (era * 146_097 + doe - 719_468) * 86_400
     }
 
+    // ---- what opens first (#242) ------------------------------------------------
+    //
+    // The phone's own, for someone who uses the app for flights: the radar's
+    // copy of these rules has no such thing.
+
+    /// Whether the app opens on the list: a watched flight is in the air, or
+    /// leaves within a day and should not be long down. Without the airline's
+    /// time, one dated today or tomorrow here, or with no date. `offset` is
+    /// this phone's seconds from GMT.
+    static func opensList(watches: [Watch], now: Int, offset: Int = TimeZone.current.secondsFromGMT()) -> Bool {
+        watches.contains { w in
+            guard isAhead(w, now: now) else { return false }
+            if isFlying(w) { return true }
+            let departs = w.schedule?.departs
+            if let end = w.schedule?.arrives.map({ $0 + lateS }) ?? departs.map({ $0 + daySeconds }), now >= end { return false }
+            if let departs { return departs <= now + daySeconds }
+            guard let day = w.target.date.flatMap(dayStart) else { return true }
+            let today = floorDay(now + offset)
+            return day == today || day == today + daySeconds
+        }
+    }
+
+    /// Whether any watched flight is still to come or in the air, as the
+    /// list's own sections have it.
+    static func hasFlightAhead(watches: [Watch], now: Int) -> Bool {
+        watches.contains { isAhead($0, now: now) }
+    }
+
+    /// In the air, heard or worked out. Not one that is lost: it has had
+    /// time to arrive.
+    private static func isFlying(_ w: Watch) -> Bool {
+        guard let m = w.matched, m.hex != nil, m.over != true, m.elsewhere != true else { return false }
+        return m.state == .airborne || m.state == .estimated || m.state == .approach
+    }
+
+    /// A flight that nothing has said is over: neither what was heard nor
+    /// the airline. Its times passing say nothing: they were kept when the
+    /// app was last open, and the flight may have been delayed since.
+    private static func isAhead(_ w: Watch, now: Int) -> Bool {
+        guard w.target.kind == .flight, !isExpired(w, now: now) else { return false }
+        if isFlying(w) { return true }
+        if let m = w.matched, m.over == true || m.elsewhere == true || m.state == .landed || m.state == .probablyLanded {
+            return false
+        }
+        return w.schedule?.status != "cancelled" && w.schedule?.status != "arrived"
+    }
+
+    /// How late a flight may be, by the arrival time last kept, and still
+    /// open the list.
+    static let lateS = 6 * 3_600
+    private static let daySeconds = 86_400
+
     private static func floorDay(_ t: Int) -> Int {
         t - ((t % 86_400) + 86_400) % 86_400
     }

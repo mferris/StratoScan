@@ -263,7 +263,10 @@ if not swiftc or platform.system() != "Darwin":
 else:
     work = pathlib.Path(tempfile.mkdtemp())
     (work / "main.swift").write_text(MAIN)
-    srcs = [str(IOS / "Shared" / n) for n in ["APIConfig.swift", "Aircraft.swift", "AircraftFeedClient.swift", "DemoFeed.swift",
+    # Settings of this test's own: tests run side by side shared the app's on this Mac.
+    (work / "APIConfig.swift").write_text(re.sub(r'(static let appGroup = )"[^"]*"', r'\1"stratoscan.test.tail"',
+                                                 (IOS / "Shared" / "APIConfig.swift").read_text(encoding="utf-8")), encoding="utf-8")
+    srcs = [str(work / "APIConfig.swift")] + [str(IOS / "Shared" / n) for n in ["Aircraft.swift", "AircraftFeedClient.swift", "DemoFeed.swift",
                                               "Geo.swift", "NetLattice.swift", "NetworkFeed.swift"]]
     arch = "arm64" if platform.machine() == "arm64" else "x86_64"
     built = subprocess.run([swiftc, "-target", arch + "-apple-macos14", "-o", str(work / "find"), *srcs, str(work / "main.swift")],

@@ -160,7 +160,7 @@ users = [p.name for p in IOS.rglob("*.swift") if "StartPlaces" in p.read_text() 
 check(sorted(users) == ["PhoneLocation.swift", "RadarViewModel.swift"], "the kept place is read only by the map")
 
 # ---- the switch -----------------------------------------------------------------------------
-check('Toggle("Use my location", isOn: $location.allowed)' in settings, "Settings has the switch")
+check('Toggle("Use my location", isOn: $location.inUse)' in settings, "Settings has the switch")
 part = settings.split('Toggle("Use my location"')[1].split("Aircraft from the public network")[0]
 check("Alerts about where you are" in part and "setting up a radar" in part and "doesn't change" in part,
       "and says it leaves the alerts and the radar's setup alone")
@@ -298,7 +298,7 @@ func near(_ x: Coordinate, _ y: Coordinate, _ by: Double = 1e-6) -> Bool { abs(x
 let rdu = Coordinate(lat: 35.8776, lon: -78.7875)
 let far = Coordinate(lat: 51.47, lon: -0.46)
 let d = UserDefaults.standard
-func forget() { for k in [StartPlaces.key, "stratoscan.useMyLocation", M.followKey] { d.removeObject(forKey: k) }
+func forget() { for k in [StartPlaces.key, "stratoscan.useMyLocation", PhoneLocation.heldKey, M.followKey] { d.removeObject(forKey: k) }
     CLLocationManager.status = .notDetermined; CLLocationManager.asked = 0; CLLocationManager.cached = nil; DemoFeed.isOn = false }
 func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
 
@@ -314,7 +314,8 @@ func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
     func settle() async { for _ in 0..<3 { await Task.yield() }; await pause(0.01)
         vm.locationOff = location.notComing
         let wants = vm.wantsLocation, on = location.allowed, centred = vm.centreOnMe
-        if wants && !wanted || on && !allowed && wants || centred && !onMe { location.start(); vm.locationOff = location.notComing }
+        if wants && !wanted { location.startByItself(); vm.locationOff = location.notComing }      // held or not (#242)
+        if on && !allowed && wants || centred && !onMe { location.start(); vm.locationOff = location.notComing }
         (wanted, allowed, onMe) = (wants, on, centred)
         let look = vm.wantsLook
         if look && !looks { location.look(isAway: vm.isAway) } else if !look && looks && !vm.wantsLocation { location.endLook() }
@@ -518,6 +519,58 @@ let saved = Coordinate(lat: 40.64, lon: -73.78)
     say("NOTAGAIN", CLLocationManager.asked == 0 && !p.vm.centreOnMe)
     CLLocationManager.status = .denied; await p.status(.denied); p.location.turnOn()
     say("TOSETTINGS", UIApplication.opened == 1 && CLLocationManager.asked == 0)
+
+    // ---- "Add a flight" on the first launch: held, not refused (#242) ----
+    forget(); StartPlaces.keep(saved); UIApplication.opened = 0
+    p = Phone(); p.vm.placeWaitHeld = true
+    p.location.hold(); p.vm.placeWaitHeld = false; p.vm.lookAround()        // the welcome's button
+    await p.open()
+    say("HELD", CLLocationManager.asked == 0 && !CLLocationManager.last!.running && p.vm.atStartPlace && near(p.vm.viewCentre, start))
+    say("HELDNOTNO", p.location.allowed && !p.location.off && d.object(forKey: "stratoscan.useMyLocation") == nil)
+    p = Phone(); await p.open()
+    say("HELDLATER", CLLocationManager.asked == 0 && p.vm.atStartPlace && p.location.notComing)
+    await p.leave(); await p.back()
+    say("HELDBACK", CLLocationManager.asked == 0)
+    await p.arrow()
+    say("HELDARROW", CLLocationManager.asked == 1 && !p.location.held && !p.location.notComing && d.object(forKey: PhoneLocation.heldKey) == nil)
+    await p.status(.authorizedWhenInUse); await p.fix(rdu)
+    say("HELDFOUND", near(p.vm.viewCentre, rdu) && p.vm.onPhone)
+    for act in 0..<4 {
+        forget(); StartPlaces.keep(saved)
+        p = Phone(); p.location.hold(); await p.open()
+        let none = CLLocationManager.asked == 0
+        switch act {
+        case 0: p.location.startHeading()                                       // the Compass
+        case 1: p.location.start()                                              // Sky view
+        case 2: p.location.allowed = false; await p.settle(); p.location.allowed = true     // the switch
+        default: p.location.turnOn()                                            // the offers
+        }
+        await p.settle()
+        say("HELDACT\(act)", none && CLLocationManager.asked == 1 && !p.location.held)
+    }
+    // a radar paired under the question: nothing asks later, away from it (#242)
+    forget(); p = Phone(); p.location.hold(); p.vm.hasRadar = true; p.vm.connecting = false; p.vm.connected = true; await p.settle()
+    let atHome = !p.vm.wantsLocation
+    p.vm.connected = false; await p.settle()
+    say("HELDAWAY", atHome && p.vm.wantsLocation && CLLocationManager.asked == 0 && p.location.held)
+    // the switch in Settings: off while held, and one tap asks
+    let shown = p.location.inUse
+    p.location.inUse = true; await p.settle()
+    say("HELDSWITCH", !shown && p.location.inUse && p.location.allowed && !p.location.held && CLLocationManager.asked == 1)
+    // not held, it is the plain switch it was: iOS's Settings don't open
+    forget(); UIApplication.opened = 0; CLLocationManager.status = .denied; p = Phone(); await p.open(); await p.status(.denied)
+    let isOn = p.location.inUse
+    p.location.inUse = false; let isOff = !p.location.allowed && !p.location.inUse
+    p.location.inUse = true; await p.settle()
+    say("SWITCHPLAIN", isOn && isOff && p.location.allowed && UIApplication.opened == 0 && CLLocationManager.asked == 0)
+    // iOS asked by a radar's setup: nothing is held any more
+    forget(); p = Phone(); p.location.hold(); await p.open(); await p.status(.authorizedWhenInUse)
+    say("HELDELSE", !p.location.held && !p.location.notComing)
+    p = Phone(); await p.open()
+    say("HELDELSENEXT", CLLocationManager.last!.running)
+    // a phone that has answered iOS has nothing to hold
+    forget(); CLLocationManager.status = .authorizedWhenInUse; p = Phone(); p.location.hold(); await p.open()
+    say("HELDNEVER", !p.location.held && CLLocationManager.last!.running)
     // and allowed there, it starts by itself on the way back
     await p.status(.authorizedWhenInUse)
     say("FROMSETTINGS", CLLocationManager.last!.running && !p.location.off)
@@ -894,6 +947,22 @@ SAID = {
     "OFFFORGETS": "turned off: the location is gone at once and iOS's stopped",
     "OFFMAP": "and the map is at its last place, coarse, with no YOU",
     "OFFLATE": "a fix on its way then is not used",
+    "HELD": "'Add a flight' on the first launch asks iOS nothing, and the map opens at the start place",
+    "HELDNOTNO": "and is not kept as a no: Use my location stays on",
+    "HELDLATER": "nor does a later launch ask, or wait for a fix that isn't coming",
+    "HELDBACK": "nor coming back to the app",
+    "HELDARROW": "the location arrow asks, and nothing is held after it",
+    "HELDFOUND": "and once found the map goes to the phone, as ever",
+    "HELDACT0": "the Compass asks too",
+    "HELDACT1": "and Sky view",
+    "HELDACT2": "and Use my location, turned on again",
+    "HELDACT3": "and the offers to turn it on",
+    "HELDAWAY": "with a radar that came under the question, nor does being away from it later",
+    "HELDSWITCH": "while held, Settings' switch shows off, and one tap turns it on and asks iOS",
+    "SWITCHPLAIN": "not held, the switch is the one it was",
+    "HELDELSE": "iOS's question answered somewhere else lets it go",
+    "HELDELSENEXT": "and the next launch uses the location as on any phone",
+    "HELDNEVER": "a phone iOS has already asked is never held",
     "NOTAGAIN": "with it off nothing asks iOS again, at a launch, a return or 'See aircraft'",
     "TOSETTINGS": "refused in iOS, turning it on opens iOS's Settings",
     "AWAYWAIT": "the app away during the wait: the wait starts again on its return",

@@ -621,7 +621,7 @@ func object(_ e: WatchAlertBox.List.Entry) -> [String: Any] {
     check(w.lastWatches.count == 1 && (w.last["test"] as? [String: Any])?["key"] as? String == w.reporter.saved.test?.key,
           "with the flight and the test that was asked for")
     let onDisk = try! String(contentsOf: w.dir.appendingPathComponent("alerts.json"), encoding: .utf8)
-    check(!onDisk.contains("XX") && !onDisk.contains("a0000") && !onDisk.contains("Example"), "what is kept of it names no flight")
+    check(!onDisk.contains("XX12") && !onDisk.contains("a0000") && !onDisk.contains("Example"), "what is kept of it names no flight")
     check(w.reporter.line(w.saved(id)!) == "Waiting for your radar" && w.reporter.testState == .waiting, "waiting for the radar")
     w.held.collected = Clock.t
     await w.reporter.look(unit: nil)

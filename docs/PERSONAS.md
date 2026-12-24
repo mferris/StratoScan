@@ -166,7 +166,10 @@ Built, and working only while the app is open on screen: entering a
 flight by hand (#163); matching it to the live aircraft among those the
 app already shows, or by tapping the aircraft and choosing "This is my
 flight" (#154, #164); its trail for the time the app was open, and a
-dashed estimated path to the destination (#171, #165).
+dashed estimated path to the destination (#171, #165). Built, not yet
+tried on a phone: the first launch asks what StratoScan is for, and with
+"Flight tracking" it begins with adding a flight, and the app opens on the
+list on a day that has one (#242).
 
 **What's missing.** Most of what happens with the app closed, and:
 - entering a flight from pasted text (#187) or from a boarding-pass

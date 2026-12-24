@@ -47,7 +47,7 @@ final class RadarSetup: ObservableObject {
     }
 
     enum Step: Equatable {
-        case joining, health, claiming, details, name, wifi, switching, pairing, finding, done
+        case joining, use, health, claiming, details, name, wifi, switching, pairing, finding, done
         case failed(String)
     }
 
@@ -250,6 +250,16 @@ final class RadarSetup: ObservableObject {
     /// Why the answer couldn't be saved; the claim was refused, so the
     /// question stays up to try again.
     @Published private(set) var healthProblem: String?
+    /// What the radar is told it is for, with the claim (#242): this phone's
+    /// own answer, or the one given here. Nil when it was skipped, or the
+    /// radar doesn't take one.
+    @Published private(set) var use: Use?
+    /// The answer given here, for a phone that has none of its own yet.
+    private var usedHere: Use?
+    /// Both, as the radar this phone claimed last was told them: a setup of
+    /// it begun again asks nothing, and goes on with these. Until it is
+    /// paired, and in memory only.
+    private var told: (unit: String, use: Use?, here: Use?)?
     /// Why the last join didn't work, or why Join was refused, for the WiFi
     /// step (#112, 2026-12-05).
     @Published private(set) var wifiProblem: String?
@@ -447,6 +457,7 @@ final class RadarSetup: ObservableObject {
         sharingWithRadar = false
         retakeFix = false
         sendHealthReports = true; healthAvailable = false; healthGiven = false; healthProblem = nil
+        use = nil; usedHere = nil
         work?.cancel()
         run += 1
         work = Task { await connect() }
@@ -510,10 +521,35 @@ final class RadarSetup: ObservableObject {
         if first.health?.available == true {
             healthAvailable = true
             healthGiven = first.health?.given == true
+        }
+        // What the radar is for (#242), before that: asked only when the
+        // radar takes it and this phone has not said, else sent as it is. A
+        // radar from before the question offers nothing and is told nothing.
+        if Use.asks(offered: first.uses, mine: Use.current) {
+            step = .use
+            return
+        }
+        use = Use.sent(offered: first.uses, mine: Use.current)
+        if healthAvailable {
             step = .health
             return
         }
         await claim()
+    }
+
+    /// The answer to what the radar is for, or nil for Skip (#242): on to
+    /// the health reports question, or the claim.
+    func answerUse(_ answer: Use?) {
+        guard step == .use, !busy else { return }
+        use = answer
+        usedHere = answer
+        if healthAvailable {
+            step = .health
+            return
+        }
+        step = .claiming                 // at once, so a second tap finds no question
+        work?.cancel()
+        work = Task { await claim() }
     }
 
     /// The owner's answer to the health reports question: claim with it.
@@ -534,15 +570,20 @@ final class RadarSetup: ObservableObject {
         let password = Self.randomToken(18)
         var body: [String: Any] = ["claimCode": l.code, "password": password]
         if healthAvailable { body["healthReports"] = sendHealthReports }
+        if let use { body["use"] = use.rawValue }
         // Who made the password (#142, 2026-12-13): this app, which keeps it
         // in the Keychain and never shows it, so the radar's screen can say
         // where it came from. A radar from before #142 ignores the field.
         body["source"] = "app"
+        let use = use, here = usedHere       // another setup may begin meanwhile
         do {
             struct Claimed: Decodable { struct H: Decodable { let saved: Bool? }; let token: String; let health: H? }
             let r: Claimed = try await api("POST", "claim", body)
             token = r.token
-            if let u = unit { AdminPassword.save(password, unit: u, certificate: l.fingerprint) }
+            if let u = unit {
+                AdminPassword.save(password, unit: u, certificate: l.fingerprint)
+                told = (u, use, here)
+            }
             if healthAvailable && r.health?.saved == false {
                 healthProblem = "Health reports couldn\u{2019}t be saved; check them on the radar\u{2019}s screen under Device setup."
             }
@@ -597,6 +638,7 @@ final class RadarSetup: ObservableObject {
         }
         guard !Task.isCancelled else { return }
         name = first.name ?? ""
+        if let t = told, t.unit == u { use = t.use; usedHere = t.here }
         if let j = first.join, j.state == "failed", let m = j.message { wifiProblem = m }
         if l.onSetupNetwork {
             step = .wifi
@@ -890,6 +932,7 @@ final class RadarSetup: ObservableObject {
         guard let u = unit, let s = secret, let store = pairing else {
             return fail("Something went missing during setup. Start again from the radar's screen.")
         }
+        let asked = usedHere            // this setup's, should another begin meanwhile
         step = .pairing
         detail = "Waiting for the radar to come online…"
         let relay = RelayClient()
@@ -917,7 +960,8 @@ final class RadarSetup: ObservableObject {
             do {
                 try await relay.pair(unit: u, secret: s, name: PhoneName.current)
                 // paired at the relay: the phone keeps it even if canceled now
-                store.adopt(unit: u, name: PairingStore.cleanName(name) ?? "StratoScan", host: nil)
+                store.adopt(unit: u, name: PairingStore.cleanName(name) ?? "StratoScan", host: nil, asked: asked)
+                if told?.unit == u { told = nil }
                 sharingWithRadar = store.radars.first(where: { $0.unit == u })?.shareLocation != false
                 if !Task.isCancelled { await find() }
                 return
@@ -1168,6 +1212,8 @@ final class RadarSetup: ObservableObject {
         /// Before setup only (#136): whether first setup asks about health
         /// reports, and whether this is a given radar (#135).
         let health: HealthOffer?
+        /// Before setup only (#242): the uses this radar can be told, by id.
+        let uses: [String]?
     }
 
     struct HealthOffer: Decodable {

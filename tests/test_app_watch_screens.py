@@ -376,7 +376,7 @@ check("AccessibilityNotification.Announcement(" in chip
       "the banner is announced, and is a button that shows it on the map, or opens its page when it cannot")
 tapped = block(chip, "private func bannerView(")
 check("if tracker.open(b.watch) {" in tapped and "tracker.pageAsked = b.watch" in tapped and "showing = true" in tapped
-      and "path = [.page(id)]" in block(sheet, "private func takePage(") and ".onAppear { takePage() }" in sheet,
+      and "path = [.page(id)]" in block(sheet, "private func takePage(") and ".onAppear { takePage(); takeAdd() }" in sheet,
       "a tap follows it and opens its details; a flight that is over, or cannot be followed, opens its page")
 check(".transition(.opacity)" in chip and ".transition(.move" not in chip, "it fades, as the follow chip does")
 check('"\\(n), lands in about \\(duration(eta)) (estimated)"' in words
@@ -386,7 +386,7 @@ check('"An aircraft was removed from your list because it can no longer be watch
       and "tracker.dismissRemovedNote()" in chip, "an aircraft removed from the list is said once")
 
 # ---- the main screen: three lines ----------------------------------------------
-check(content.count(".modifier(WatchesHost(viewModel: viewModel, showing: $showWatches))") == 1,
+check(content.count(".modifier(WatchesHost(viewModel: viewModel, showing: $showWatches, up: $watchesUp, adding: $addFlight,") == 1,
       "the main screen hangs the watches on with one modifier")
 check(content.count("WatchChip(viewModel: viewModel, showing: watchesOverDetails)") == 1
       and content.index("followChip\n") < content.index("WatchChip(viewModel:") < content.index("if wantsInvite"),
@@ -403,7 +403,7 @@ check("private func showsWatchButton(_ width: CGFloat) -> Bool { width >= 360 }"
 check("showSky = false; showLogbook = false; showSettings = false; showWatches = false" in content,
       "an alert that was tapped closes the list as it closes the other sheets")
 host = block(view, "struct WatchesHost")
-check(".sheet(isPresented: $showing)" in host and ".environmentObject(tracker)" in host
+check(".sheet(isPresented: $showing, onDismiss: {" in host and ".environmentObject(tracker)" in host
       and "tracker.attach(list: list, model: viewModel)" in host and "@StateObject private var tracker = WatchTracker()" in host,
       "the host makes the one tracker, hands it down, and shows the list")
 check('Button("My flights and aircraft") { dismiss(); openWatches() }' in settings

@@ -167,8 +167,11 @@ print("TAKEN", APIConfig.awayURL ?? "nil", APIConfig.awayOffered ?? "nil")
 await mode("same"); await look("SAME")
 """)
     arch = "arm64" if platform.machine() == "arm64" else "x86_64"
+    # Settings of this test's own: tests run side by side shared the app's on this Mac.
+    (work / "APIConfig.swift").write_text(re.sub(r'(static let appGroup = )"[^"]*"', r'\1"stratoscan.test.away"',
+                                                 (IOS / "Shared" / "APIConfig.swift").read_text(encoding="utf-8")), encoding="utf-8")
     built = subprocess.run([swiftc, "-target", arch + "-apple-macos14", "-o", str(work / "away"),
-                            str(IOS / "Shared" / "APIConfig.swift"), str(work / "main.swift")],
+                            str(work / "APIConfig.swift"), str(work / "main.swift")],
                            capture_output=True, text=True, timeout=300)
     check(built.returncode == 0, "the shared address code compiles on its own" + ("" if built.returncode == 0 else ": " + built.stderr[-600:]))
     if built.returncode == 0:
