@@ -16,6 +16,8 @@ bounded length is accepted: this is a CPU-heavy endpoint and has no business
 reading arbitrary input aloud.
 """
 import collections
+import contextlib
+import ctypes
 import http.server
 import io
 import os
@@ -38,11 +40,47 @@ _lock = threading.Lock()          # one synthesis at a time: it is CPU-bound any
 _cache = collections.OrderedDict()
 
 
+@contextlib.contextmanager
+def lean_sessions():
+    """While Piper loads its model: no memory arena. onnxruntime's arena keeps
+    the most every phrase ever needed, and phrases differ in length, so it
+    only grows: 534 MB after two days on RDU, 390 MB after ten phrases.
+    Without it the service stays at 138 MB and a phrase takes about 0.3 s
+    longer (both measured there, 2026-12-25). One thread, since the unit gives
+    it one core; onnxruntime otherwise logs an error for each it can't pin.
+    Piper has no setting for either, so its session is made here."""
+    import onnxruntime
+    made = onnxruntime.InferenceSession
+
+    def lean(*args, **kwargs):
+        options = kwargs.get("sess_options") or onnxruntime.SessionOptions()
+        options.enable_cpu_mem_arena = False
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        kwargs["sess_options"] = options
+        return made(*args, **kwargs)
+
+    onnxruntime.InferenceSession = lean
+    try:
+        yield
+    finally:
+        onnxruntime.InferenceSession = made
+
+
+def give_back():
+    """Return the memory a phrase used to the system; glibc keeps it otherwise."""
+    try:
+        ctypes.CDLL(None).malloc_trim(0)
+    except (OSError, AttributeError):       # not glibc: nothing to do
+        pass
+
+
 def load_voice():
     global _voice, _voice_error
     try:
         from piper import PiperVoice
-        _voice = PiperVoice.load(VOICE)
+        with lean_sessions():
+            _voice = PiperVoice.load(VOICE)
     except Exception as e:          # missing venv or voice: the page falls back to chimes
         _voice_error = f"{type(e).__name__}: {e}"
         print(f"tts: voice unavailable ({_voice_error})", file=sys.stderr, flush=True)
@@ -57,6 +95,7 @@ def synthesize(text):
         with wave.open(buf, "wb") as w:
             _voice.synthesize_wav(text, w)
         data = buf.getvalue()
+        give_back()
         _cache[text] = data
         while len(_cache) > CACHE_SIZE:
             _cache.popitem(last=False)

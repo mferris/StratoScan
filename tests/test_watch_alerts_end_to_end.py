@@ -639,7 +639,7 @@ try:
     shown = phone("push", info=got[0][1])
     check(shown["body"] == "Test alert from your radar, " + clock(now()) and not shown["silent"], "and shown: " + shown["body"])
     s = phone("forward")
-    check(s["test"] == "worked" and s["watches"]["XX123"]["line"] == "Your radar has this flight", "the app says the test worked and the radar has the flight")
+    check(s["test"] == "worked" and s["watches"]["XX123"]["line"] == "Sent to your radar", "the app says the test worked and the flight was sent")
     old_test = got[0][1]["key"]
     s = phone("test")
     check(s["test"] == "waiting", "the test button asks again")
