@@ -893,6 +893,18 @@ check(W.spokenTime(us.from) == FW.time(now + 4_560, end: us.from) + ", was " + F
 check(W.city(.init(code: "RDU")) == "Raleigh" && W.city(.init(code: "QQZ")) == "QQZ" && W.city(us.from) == "Exampleton",
       "an airport is named by its city")
 
+// an aircraft's row says the later of the two times
+var eyed = tail
+eyed.matched = nil
+func eyedLine() -> String { WatchWords.line(eyed, status: nil, mark: nil, hasRadar: true, now: 1_798_100_000) }
+check(eyedLine() == "Not seen yet", "an aircraft never heard")
+eyed.matched = Watch.Matched(); eyed.matched?.nearAt = 1_797_900_000
+check(eyedLine().hasPrefix("Last near your radar on "), "one that was near")
+eyed.heardAt = 1_797_900_000
+check(eyedLine().hasPrefix("Last near your radar on "), "heard at the same moment: near says more")
+eyed.heardAt = 1_798_000_000
+check(eyedLine().hasPrefix("Last heard by your radar on "), "heard since, farther out or with the app closed")
+
 print(failed == 0 ? "DONE" : "DONE with \(failed) failed")
 exit(failed == 0 ? 0 : 1)
 '''

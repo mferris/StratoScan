@@ -50,6 +50,10 @@ struct Watch: Codable, Identifiable, Equatable {
     /// It is treated as never seen instead. Missing in older files: no.
     /// The phone's own, never read by the rules.
     var fromSearch: Bool? = nil
+    /// Aircraft watches: when the radar last heard it, at any distance: by
+    /// its feed, its own record, or an alert it sent. For the list to say;
+    /// the rules never read it, and it never leaves this phone.
+    var heardAt: Int? = nil
     /// Told about by the radar while the app is closed (#159), once that is
     /// turned on in Settings. Nothing means yes. The phone's own, never read
     /// by the rules and never sent: a watch switched off is left out of the

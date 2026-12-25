@@ -1112,6 +1112,40 @@ func fromDetails() async {
           "nothing is said of an aircraft that was already near when the watch was made")
 }
 
+// ---- when the radar last heard an aircraft ------------------------------------------------------------
+@MainActor
+func lastHeard() async {
+    guard WatchTracker.tailWatches else { return }
+    Clock.t = NOON
+    let w = World("last-heard", attach: false)
+    w.model.hasRadar = true
+    w.model.connected = true
+    w.model.home = Coordinate(lat: D[0], lon: D[1])
+    w.attach()
+    let p = plane("a00002", "N12345", at: [D[0] + 25 / 60, D[1]], alt: .feet(5000), gs: 140, track: 180, network: false, fromFeed: true)
+    guard case .added(let seen) = w.tracker.keepAnEye(on: p),
+          case .added(let searched) = w.tracker.keepAnEye(reg: nil, hex: "a00008") else { return check(false, "two aircraft are kept an eye on") }
+    let id = seen.id, found = searched.id
+    check(w.tracker.aircraftKept == ["a00002", "a00008"], "their addresses are known")
+    w.tracker.heard(["a00002": NOON - 500, "a00008": NOON - 500, "a00009": NOON], cleared: false)
+    check(w.saved(id)?.heardAt == NOON - 500 && w.saved(id)?.matched == nil, "an alert's time is kept at once, and the rules see nothing of it")
+    check(w.saved(found)?.heardAt == nil, "a watch made from a search doesn't take it from one that may be about a private aircraft")
+    w.tracker.heard(["a00002": NOON - 900, "a00008": NOON - 900], cleared: true)
+    check(w.saved(id)?.heardAt == NOON - 500, "an earlier time never replaces a later one")
+    check(w.saved(found)?.heardAt == NOON - 900, "the radar's own record, which leaves hidden aircraft out, counts for both")
+    w.tracker.heard(["a00002": NOON + 9000], cleared: true)
+    check(w.saved(id)?.heardAt == NOON, "and never in the future")
+    check(w.tracker.banner == nil, "nothing is raised")
+    Clock.t += 600
+    w.model.planes["a00002"] = plane("a00002", "N12345", at: [D[0] + 25 / 60, D[1]], alt: .feet(5000), gs: 140, track: 180, network: false, fromFeed: true)
+    await w.tick()
+    check(w.tracker.current(id)?.heardAt == Clock.t, "heard by the antenna 25 nm out, with the app open: that counts too")
+    Clock.t += 600
+    w.model.planes["a00002"] = plane("a00002", "N12345", at: [D[0] + 25 / 60, D[1]], alt: .feet(5000), gs: 140, track: 180, network: true, fromFeed: true)
+    await w.tick()
+    check(w.tracker.current(id)?.heardAt == Clock.t - 600, "reported by the network alone does not")
+}
+
 // ---- heard by the radar, and the radar's trail ------------------------------------------------------
 @MainActor
 func heardByRadar() async {
@@ -2501,6 +2535,7 @@ await hiddenAfterLanding()
 await editing()
 await aircraftWatch()
 await fromDetails()
+await lastHeard()
 await heardByRadar()
 await leaving()
 await following()

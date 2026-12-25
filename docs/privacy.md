@@ -455,8 +455,12 @@ which they are unless you turn them on. What changes when you do is
   comes within 10 nm of your radar, once each visit, and with a quieter
   note when your antenna hears it farther out. Nothing is asked of the
   network for it and nothing about it is sent. The list keeps its address
-  and registration, when it was last near and how many visits there have
-  been; never a position, and no trail. It stays until you delete it. An
+  and registration, when it was last near, when your radar last heard it and
+  how many visits there have been; never a position, and no trail. When your
+  radar last heard it comes from the alerts your radar sent this phone and,
+  at home only, from the radar itself. The app asks it for a whole block of
+  65,536 addresses and picks out its own, so the question doesn't say which
+  aircraft is on your list. It stays until you delete it. An
   aircraft whose operator asked not to be tracked, or one in a category
   about private people, can't be watched; if one you watch becomes either,
   it is taken off your list, and the app says only that an aircraft was

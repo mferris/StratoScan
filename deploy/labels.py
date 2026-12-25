@@ -282,6 +282,11 @@ def _flag_number(v):
     return v if isinstance(v, int) and v > 0 else 0
 
 
+def is_private_category(category):
+    """Whether a listing's category is one about private people."""
+    return category in _PRIVATE
+
+
 def is_hidden(flags):
     return bool(_flag_number(flags) & HIDDEN_MASK)
 

@@ -34,6 +34,11 @@ resolved; this end only stores and aggregates what it is told.
                             the radar draws blip shapes from), so this is what
                             lets a history collected before classification
                             existed be filled in rather than written off.
+  GET  /heard?prefix=a2  -> {"heard": {"<hex>": <unix time>, ...}} -- when the
+                            antenna last picked up each aircraft whose address
+                            starts so. Outside /sightings on purpose: lighttpd
+                            passes only that on, so this is for programs on
+                            the radar (core-feed.py's /api/watch-heard).
   POST /sightings        -> body {"hex": "..."} plus any of:
                               "kind":  "total" | "nearby" | "network"
                                        -- increments that counter by one
@@ -95,6 +100,7 @@ FLUSH_INTERVAL = 1800
 # limit is the second line, not the first.
 MAX_BODY_BYTES = 2000
 HEX_RE = re.compile(r"^[0-9a-fA-F]{6}$")
+PREFIX_RE = re.compile(r"[0-9a-f]{2}")
 
 # Closed sets, not free text. Everything stored here is rendered back into the
 # page, and an attacker who reached this endpoint should not be able to park
@@ -312,6 +318,38 @@ def legacy_view(store):
     """The v1 shape, rebuilt from the current store."""
     return {h: {"total": e.get("t", 0), "nearby": e.get("n", 0)}
             for h, e in store["ac"].items()}
+
+
+def note_time(entry, kind, now):
+    """When an aircraft was last on file (`l`), and when the antenna last
+    heard it. The two differ only for one the network has also reported
+    (`g`), so only those carry the second (`h`): on the rest it would be the
+    same number twice, in a file that is written whole."""
+    if kind == "network":
+        if entry.get("l") and not entry.get("g") and entry.get("t"):
+            entry["h"] = entry["l"]
+    elif entry.get("g"):
+        entry["h"] = now
+    entry.setdefault("f", now)
+    entry["l"] = now
+
+
+def heard_at(entry):
+    """When the antenna last picked it up, or None when that isn't known:
+    never, before times were kept, or before `h` was."""
+    if not entry.get("t") and not entry.get("n"):
+        return None
+    return entry.get("h") if entry.get("g") else entry.get("l")
+
+
+def heard_view(store, prefix):
+    out = {}
+    for h, e in store["ac"].items():
+        if h.startswith(prefix):
+            at = heard_at(e)
+            if at:
+                out[h] = at
+    return out
 
 
 YEARS_KEPT = 12
@@ -598,6 +636,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 hexes = [h for h, e in current()["ac"].items() if not e.get("k")]
             return self._json(200, {"hexes": hexes[:MAX_UNCLASSIFIED],
                                     "remaining": max(0, len(hexes) - MAX_UNCLASSIFIED)})
+        if path == "/heard":
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            prefix = (q.get("prefix") or [""])[0].lower()
+            if not PREFIX_RE.fullmatch(prefix):
+                return self._json(400, {"error": "a prefix of two hex digits"})
+            with lock:
+                payload = {"heard": heard_view(current(), prefix)}
+            return self._json(200, payload)
         if path != "/sightings":
             self.send_response(404)
             self.end_headers()
@@ -687,9 +733,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if store.get("since") is None:
                 store["since"] = now   # first moment we can actually date
             if kind is not None:
+                note_time(entry, kind, now)
                 entry[COUNTERS[kind]] = entry.get(COUNTERS[kind], 0) + 1
-                entry.setdefault("f", now)
-                entry["l"] = now
                 if kind == "total":
                     local = time.localtime(now)
                     store["hours"][local.tm_hour] += 1

@@ -93,8 +93,7 @@ PUBLIC_RECEIVER_REFUSED = ("address",)
 # shown on the owner's own screens, never on the public page.
 # /data/power.json is the unit's own power health: nobody else's business.
 # /api/watch- is kept for the flights and aircraft the household watches (#160).
-# Nothing answers there yet: the refusal ships first, so that no radar is ever
-# without it once something does.
+# /api/watch-heard (core-feed.py) answers there: when each aircraft was last heard.
 LOCAL_ONLY_PATHS = ("/wake", "/setup", "/tts", "/photo", "/data/notable-people", "/data/power", "/api/watch-")
 
 # Paths that may be READ publicly but must not be WRITTEN publicly.

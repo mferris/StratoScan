@@ -94,8 +94,25 @@ class NetworkServer(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def get(port, path, method="GET"):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method)
+class SightingServer(http.server.BaseHTTPRequestHandler):
+    """The sighting store's /heard: three hidden aircraft, one in a private
+    category, and three anybody may be told of."""
+    HEARD = {"a000a1": 11, "a000d4": 12, "a0f0a1": 13, "a0beef": 14, "a01234": 15, "a0ffff": 16, "a1b2c3": 17}
+
+    def do_GET(self):
+        path, _, prefix = self.path.partition("?prefix=")
+        raw = json.dumps({"heard": {h: t for h, t in self.HEARD.items() if h.startswith(prefix)}} if path == "/heard" else {}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, *a):
+        pass
+
+
+def get(port, path, method="GET", headers=None):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method, headers=headers or {})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, r.read()
@@ -117,15 +134,20 @@ with tempfile.TemporaryDirectory() as t:
         f.write(sample)
     net = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NetworkServer)
     threading.Thread(target=net.serve_forever, daemon=True).start()
+    store = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SightingServer)
+    threading.Thread(target=store.serve_forever, daemon=True).start()
+    with open(os.path.join(t, "notable.json"), "w") as f:
+        json.dump({"ac": {"a0beef": ["Oligarch", "", "", ""]}}, f)
     port = free_port()
     env = dict(os.environ,
+               STRATOSCAN_SIGHTINGS_URL=f"http://127.0.0.1:{store.server_address[1]}/sightings",
                STRATOSCAN_CORE_PORT=str(port), STRATOSCAN_CORE_LOOKUPS="0",
                STRATOSCAN_AIRCRAFT_JSON=os.path.join(t, "aircraft.json"),
                STRATOSCAN_RECEIVER_JSON=os.path.join(t, "receiver.json"),
                STRATOSCAN_NETWORK_URL=f"http://127.0.0.1:{net.server_address[1]}/network",
                STRATOSCAN_TAR1090_DB=os.path.join(t, "db-*"),
                STRATOSCAN_FLAGS_JSON=os.path.join(t, "hidden.json"),
-               STRATOSCAN_NOTABLE_JSON=os.path.join(t, "no-notable.json"))
+               STRATOSCAN_NOTABLE_JSON=os.path.join(t, "notable.json"))
     proc = subprocess.Popen([sys.executable, CORE], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         for _ in range(50):
@@ -217,6 +239,21 @@ with tempfile.TemporaryDirectory() as t:
         check(get(port, "/api/flags?hex=a000a1", "POST")[0] == 405, "and it is read-only like the rest")
         text = raw.decode() + get(port, "/api/flags?hex=a000a1")[1].decode()
         check("N12345" not in text and "A388" not in text, "it says nothing about an aircraft but its flags")
+
+        # /api/watch-heard: when the antenna last heard a block of aircraft
+        code, raw = get(port, "/api/watch-heard?prefix=A0")
+        ans = json.loads(raw)
+        live = ans["heard"].pop("a00001", 0)             # in the antenna's list, and not hidden
+        check(code == 200 and ans["now"] - 5 <= live <= ans["now"] and ans["heard"] == {"a01234": 15, "a0ffff": 16},
+              "/api/watch-heard leaves out hidden aircraft and private categories, as if never heard")
+        ans = json.loads(get(port, "/api/watch-heard?prefix=a1")[1])
+        check(ans["now"] - 5 <= ans["heard"]["a1b2c3"] <= ans["now"], "one being heard now says now, not when its visit began")
+        check([get(port, "/api/watch-heard" + q)[0] for q in ("", "?prefix=a01234", "?prefix=zz")] == [400] * 3,
+              "only a whole block is answered: nobody has to name an aircraft")
+        check(get(port, "/api/watch-heard?prefix=a0", headers={"X-FR-Public": "1"})[0] == 404, "never for the public address")
+        store.shutdown()
+        store.server_close()
+        check(get(port, "/api/watch-heard?prefix=a0")[0] == 503, "with the store away it says so, and names nobody")
 
         # The receiver stops: readsb's list is gone (its folder goes with it).
         # The answer still comes, with no aircraft, and heardAt stands where

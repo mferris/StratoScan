@@ -32,6 +32,17 @@ alerts use -- and the lookups are made once and cached.
                                   aircraft no longer in the list: a screen's
                                   rewind rows. At most FLAGS_MAX_HEXES
 
+    GET /api/watch-heard?prefix=a2
+                                  when the antenna last heard each aircraft
+                                  whose address starts so, for the app's list
+                                  of aircraft to keep an eye on. A block of
+                                  65,536 addresses, never one, so the question
+                                  doesn't say which aircraft is on the list.
+                                  Hidden aircraft and those in a category
+                                  about private people are left out, as if
+                                  never heard. At home only, like everything
+                                  under /api/watch-
+
 Hidden aircraft (#151, #152). An operator can ask the FAA to limit its
 aircraft's tracking data (LADD) or fly under a privacy address (PIA). Every
 aircraft here carries "dbFlags": 0, 4 (PIA), 8 (LADD) or 12, joined from its
@@ -555,6 +566,8 @@ class UatHeard:
 # time here" reason (#77): the app shows them as the kiosk does. Its legacy
 # view is the whole store, so it is asked at most once a minute.
 SIGHTINGS_URL = os.environ.get("STRATOSCAN_SIGHTINGS_URL", "http://127.0.0.1:8083/sightings")
+HEARD_URL = SIGHTINGS_URL.rsplit("/", 1)[0] + "/heard"
+HEARD_PREFIX = re.compile(r"[0-9a-f]{2}")
 SIGHTINGS_CACHE_S = 60.0
 # index.html's RARE_FIRST_MIN_CATALOGUE: until the radar has seen this many
 # aircraft, "never seen here before" is true of nearly everything.
@@ -937,6 +950,31 @@ class Feed:
                  for h in sorted(hexes)}
         return {"flags": {h: flags[h] for h in hexes}, "source": source}
 
+    def heard_for(self, prefix):
+        """{"now", "heard": {hex: when the antenna last heard it}} for the
+        addresses starting with `prefix`. None when the store can't be asked.
+        Without a way to tell who is hidden, nobody is in it."""
+        now = int(_now())
+        try:
+            with urllib.request.urlopen(f"{HEARD_URL}?prefix={prefix}", timeout=3) as r:
+                heard = {h: int(at) for h, at in json.load(r)["heard"].items() if FLAGS_HEX.match(h)}
+        except Exception:
+            return None
+        own = {}
+        for a in self._antenna_raw():
+            h = a["hex"].lower()                # a "~" address is not an aircraft's own
+            if h.startswith(prefix):
+                own[h] = a.get("dbFlags")
+                heard[h] = now - int(a.get("seen") or 0)
+        if self.flag_source() == "none":
+            return {"now": now, "heard": {}}
+
+        def left_out(h):
+            nb = self.notable.get(h)
+            return (labels.hidden_flags(h, own.get(h), self.types.lookup(h, remember=False), self.hidden)
+                    or (isinstance(nb, list) and nb and labels.is_private_category(nb[0])))
+        return {"now": now, "heard": {h: heard[h] for h in sorted(heard) if not left_out(h)}}
+
     def label(self, a, source, counts=None, flags_known=None):
         hex_ = a["hex"].lower().lstrip("~")
         info = self.types.lookup(hex_)
@@ -1075,10 +1113,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         public = self.headers.get(PUBLIC_MARKER) is not None
-        # The flights the household watches (#160) are never for the public.
-        # Nothing is served here yet; the gateway and lighttpd refuse it too.
+        # What the household watches (#160) is never for the public; the
+        # gateway and lighttpd refuse it too.
         if public and url.path.casefold().startswith("/api/watch-"):
             return self._send(404, {"error": "not found"})
+        if url.path == "/api/watch-heard":
+            return self._heard(url.query)
         if url.path == "/api/trails":
             return self._send(200, FEED.trails.payload(_now(), None if public else FEED.network_trails))
         if url.path == "/api/runways":
@@ -1093,6 +1133,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:  # never a traceback to a client
             print(f"core: build failed: {e}", flush=True)
             self._send(500, {"error": "unavailable"})
+
+    def _heard(self, query):
+        prefix = (urllib.parse.parse_qs(query).get("prefix") or [""])[0].lower()
+        if not HEARD_PREFIX.fullmatch(prefix):
+            return self._send(400, {"error": "a prefix of two hex digits"})
+        try:
+            got = FEED.heard_for(prefix)
+        except Exception as e:  # never a traceback to a client
+            print(f"core: last heard failed: {e}", flush=True)
+            got = None
+        return self._send(200, got) if got else self._send(503, {"error": "unavailable"})
 
     def _hidden_flags(self, query):
         asked = [h.strip().lower() for v in urllib.parse.parse_qs(query).get("hex", []) for h in v.split(",")]
