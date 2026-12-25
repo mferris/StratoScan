@@ -195,7 +195,6 @@ for the Phase 4 rows until 4.33 is read.
 | 2.65 | Share your flights: one flight or the whole trip, expiring and revocable (#176; stage F) | After revoke or expiry a test follower's next check removes the flight and the link opens to "this share has ended"; a proxy log shows no flight detail and no phone id |
 | 2.66 | Open a shared flight: follow it, get its moments, send it to your radar (#177; stage F) | A second test phone follows the flight while its app is open; the flight reaches the follower's own radar and stays off its screen until chosen; a long follow with no radar is measured against the relay's allowance |
 | 2.67 | Audit: watches privacy before release (#181; stage G) | Written up with no personal details; each finding fixed or filed; the privacy declarations updated wherever the app is distributed |
-| 2.68 | Say what StratoScan is for, flight tracking or aircraft spotting: asked once at first setup, with a way past, and changed later in the app's Settings or the radar's Device setup (#242) | With nothing said, or "Aircraft spotting", the app and the radar are as before; on a test radar set to "Flight tracking" the screen names the next arrival at the home airport, and the line fits the round screen |
 
 ## Phase 3: the wrist
 

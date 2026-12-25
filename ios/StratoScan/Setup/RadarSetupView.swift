@@ -16,7 +16,6 @@ struct RadarSetupView: View {
         NavigationStack {
             Group {
                 switch setup.step {
-                case .use: useStep
                 case .health: healthStep
                 case .name: nameStep
                 case .wifi: wifiStep
@@ -60,7 +59,7 @@ struct RadarSetupView: View {
     private var stepCaption: String {
         switch setup.step {
         case .joining: return "Step 1 of 5"
-        case .use, .health, .claiming, .details: return "Step 2 of 5"
+        case .health, .claiming, .details: return "Step 2 of 5"
         case .switching, .pairing: return "Step 4 of 5"
         case .finding: return "Step 5 of 5"
         default: return ""
@@ -71,23 +70,6 @@ struct RadarSetupView: View {
     /// setup page (#136).
     static let healthConsent = "A short check every few hours to the maintainer, never your location, network or what flew overhead. While on, the radar also gets the network\u{2019}s aircraft (from FlyItalyADSB), routes and owners through StratoScan\u{2019}s service, which is told only places rounded to about 30 miles and keeps nothing about who asked."
     static let healthGivenLine = "On from setup, because this radar was built to be given. Reports go to the StratoScan maintainer. Switch them off here; the radar won\u{2019}t turn them back on unless it is erased."
-
-    /// What the radar is for (#242), asked before the claim it goes with.
-    private var useStep: some View {
-        Form {
-            Section {
-                ForEach(Use.allCases, id: \.self) { u in
-                    Button(u.title) { setup.answerUse(u) }
-                }
-            } header: {
-                // a question, not a heading in capitals
-                Text(Use.radarQuestion).font(.headline).foregroundStyle(.primary).textCase(nil)
-            }
-            Section {
-                Button("Skip") { setup.answerUse(nil) }
-            }
-        }
-    }
 
     /// Health reports, asked before the radar is claimed (#136, 2026-12-12),
     /// with on pre-selected: the answer goes with the claim.
@@ -280,7 +262,6 @@ struct RadarSetupView: View {
                      ? "It's on your WiFi and paired with this phone. Its alerts will come here."
                      : setup.detail)
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                if let use = setup.use { Text(use.setLine) }
                 // The radar's place as its settings have it (#108, 2026-12-04):
                 // the address it was picked from, when it was, beside the
                 // coordinates. Only here, on the owner's own phone during

@@ -640,36 +640,6 @@ func fromAnAlert() async {
     check(w.tracker.current(id)?.matched?.state == .lost, "and lost half an hour after that, by the clock, though no position of it was ever heard")
 }
 
-// ---- what a launch opens on (#242) --------------------------------------------------------------
-@MainActor
-func openingOnTheList() async {
-    Clock.t = NOON
-    let w = World("opening", capped: true)
-    check(!w.tracker.opensList(), "with no flights the app opens on the map")
-    w.tail("a00009")
-    check(!w.tracker.opensList(), "and with an aircraft alone")
-    // saved in the air when the app was last open, on a flight dated days before
-    var x = Watch.Matched(origin: "QQA", destination: "RDU")
-    x.originPos = O
-    x.destinationPos = D
-    x.hex = "a00001"
-    x.state = .airborne
-    x.firstMatchedAt = NOON
-    x.airborneAt = NOON
-    x.lastSeenAt = NOON
-    x.last = .init(lat: along(5)[0], lon: along(5)[1], altFt: 9000, ground: false, gs: 450, at: NOON, antenna: false)
-    let made = w.list.add(target: .init(kind: .flight, number: "XX123", date: "2026-01-07", callsign: "XXX123"), role: .meeting,
-                          place: .init(kind: .me), moments: [.landed], dbFlags: nil, rarePrivate: nil, category: nil,
-                          matched: x, groups: .shared, now: Clock.t)
-    guard case .added(let f) = made else { fatalError("the watch was not added") }
-    Clock.t = NOON + 1800
-    check(w.tracker.opensList(), "a flight still in the air by the clock opens the list, before any tick")
-    Clock.t = NOON + 86_400
-    check(w.saved(f.id)?.matched?.state == .airborne && !w.tracker.opensList(),
-          "one saved as in the air a day ago has landed by now: the map, whatever the file says")
-    check(w.saved(f.id)?.matched?.state == .airborne && w.tracker.banner == nil, "and looking changes nothing and tells nothing")
-}
-
 // ---- a flight, start to finish, from what the map already shows ---------------------------------
 @MainActor
 func wholeFlight() async {
@@ -2524,7 +2494,6 @@ check(WatchTracker.silentAfterS == 720 && WatchTracker.pruneEveryS == 300,
       "a flight in the air unheard for 12 minutes is silent by the clock, as the rules page says; the list is pruned every five minutes")
 Clock.t = NOON
 await fromAnAlert()
-await openingOnTheList()
 await wholeFlight()
 await picking()
 await turnsOutHidden()

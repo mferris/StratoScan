@@ -613,30 +613,15 @@ extension EnvironmentValues {
 struct WatchesHost: ViewModifier {
     @ObservedObject var viewModel: RadarViewModel
     @Binding var showing: Bool
-    /// The list is up, or still sliding away (#242): a link's question waits
-    /// for it, one presentation at a time.
-    @Binding var up: Bool
-    /// "Add a flight" from the welcome or the map (#242): opens the list on
-    /// adding one, and is cleared.
-    @Binding var adding: Bool
-    /// Whether the app may open on the list instead of the map (#242),
-    /// flights aside: asked once, a moment after launch.
-    let mayOpen: () -> Bool
     @EnvironmentObject private var list: WatchList
     @StateObject private var tracker = WatchTracker()
     @State private var attached = false
-    /// Decided for this launch, whichever way: coming back from the
-    /// background never opens the list.
-    private static var decided = false
-    /// Long enough for the link or the alert that launched the app to arrive.
-    static let openAfterS = 0.6
     @AppStorage(Palette.storageKey) private var themeID = Palette.daylight.id
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $showing, onDismiss: { up = false; tracker.addAsked = false }) {
+            .sheet(isPresented: $showing) {
                 WatchesSheet(viewModel: viewModel, close: { showing = false })
-                    .onAppear { up = true }
                     .environmentObject(list)
                     .environmentObject(tracker)
                     .preferredColorScheme(Palette.named(themeID).dark ? .dark : .light)
@@ -650,25 +635,8 @@ struct WatchesHost: ViewModifier {
                 WatchListReporter.shared.attach(tracker)
                 attached = true
                 tapped(PushManager.shared.openWatch)
-                openForToday()
             }
             .onReceive(PushManager.shared.$openWatch) { tapped($0) }
-            .onChange(of: adding) { _, on in
-                guard on else { return }
-                adding = false
-                tracker.addAsked = true
-                showing = true
-            }
-    }
-
-    /// The app has just been launched: on the list, for someone who follows
-    /// flights and has one today (#242); else the map, as always.
-    private func openForToday() {
-        guard !Self.decided else { return }
-        Self.decided = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.openAfterS) {
-            if mayOpen(), tracker.opensList() { showing = true }
-        }
     }
 
     /// A watch alert was tapped: on the map when it can be shown there, else
@@ -1058,9 +1026,8 @@ private struct WatchesSheet: View {
                 }
             }
             // a banner's tap that could not show its flight on the map
-            .onAppear { takePage(); takeAdd() }
+            .onAppear { takePage() }
             .onChange(of: tracker.pageAsked) { _, _ in takePage() }
-            .onChange(of: tracker.addAsked) { _, _ in takeAdd() }
             // whether this phone may look up flight times (at most every 10 minutes)
             .task { await viewModel.flightClient.refreshStatus() }
             // whether the radar has collected the list (#159)
@@ -1142,13 +1109,6 @@ private struct WatchesSheet: View {
         guard let id = tracker.pageAsked else { return }
         tracker.pageAsked = nil
         if list.watches.contains(where: { $0.id == id }) { path = [.page(id)] }
-    }
-
-    /// "Add a flight" was chosen on the welcome or the map (#242).
-    private func takeAdd() {
-        guard tracker.addAsked else { return }
-        tracker.addAsked = false
-        if path.isEmpty && !list.readOnly { openAdd() }
     }
 
     /// The rows of one section. "Aircraft" is there only with the tail

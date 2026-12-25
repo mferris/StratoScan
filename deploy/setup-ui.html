@@ -38,8 +38,6 @@
   .net small{color:var(--dim)}
   .hide{display:none}
   .note{font-size:.8rem;color:var(--dim);margin-top:8px}
-  .pick { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 0; color: var(--text); font-size: 1rem }
-  .pick input { width: 20px; height: 20px; flex: none; accent-color: var(--accent) }
   .coordrow { display: flex; gap: 8px; align-items: stretch; }
   .coordrow input { flex: 1 1 auto; min-width: 0; }
   .coordrow select { flex: 0 0 auto; width: 4.5em; }
@@ -78,13 +76,6 @@
        then choose a password.</p>
     <label>Code on the screen</label>
     <input id="claimCode" autocomplete="off" autocapitalize="characters" placeholder="ABCD1234">
-    <!-- What it is for (#242), sent with the claim. None selected: no
-         choice means it was skipped. Only on a radar whose hello has "uses". -->
-    <div id="claimUseBits" class="hide" role="radiogroup" aria-labelledby="claimUseLabel">
-      <label id="claimUseLabel">What will you use this radar for?</label>
-      <label class="pick"><input type="radio" name="claimUse" value="flights"> Flight tracking</label>
-      <label class="pick"><input type="radio" name="claimUse" value="aircraft"> Aircraft spotting</label>
-    </div>
     <!-- Asked at first setup, on pre-selected (#136); the same words as the
          Health reports card below. Saved with the claim either way. -->
     <div id="claimHealthBits">
@@ -464,7 +455,6 @@ async function boot() {
       const hh = h.health || null;
       $('claimHealthBits').classList.toggle('hide', !!hh && hh.available === false);
       $('claimHealthGiven').classList.toggle('hide', !(hh && hh.given));
-      $('claimUseBits').classList.toggle('hide', !Array.isArray(h.uses));   // #242
       if (!h.hasScreen) show($('authMsg'), 'warn',
         'The device could not show a setup code on its screen. Check the display is connected.');
     }
@@ -490,8 +480,6 @@ $('authBtn').onclick = async () => {
   const askHealth = claiming && !$('claimHealthBits').classList.contains('hide');
   const body = claiming ? { password: pw, claimCode: code } : { password: pw };
   if (askHealth) body.healthReports = $('claimHealth').checked;
-  const use = claiming && document.querySelector('input[name="claimUse"]:checked');
-  if (use) body.use = use.value;          // #242
   try {
     const r = await api(claiming ? 'claim' : 'login', {
       method: 'POST',

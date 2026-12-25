@@ -65,9 +65,6 @@ turn on:
   stays on your home network. It's in the pairing code on the radar's
   screen, so a phone you pair shows it, and a paired phone reads it again
   when it's home. It's not on the public page and doesn't go to the relay.
-- **What the radar is used for** (flight tracking or aircraft spotting, if
-  you say): kept on the radar and shown only on its own screen. It isn't
-  sent anywhere, and erasing the radar or resetting its settings clears it.
 - **Visitor counts for the public page** (when the radar has one): how many
   page views and visitors, by hour, device type and referring site, kept
   90 days on the radar for its owner. No cookies. A visitor is recognized
@@ -250,10 +247,6 @@ there is no such place, and the app picks a large airport from the phone's time
 zone and region, on the phone. The screen then says it isn't using your
 location, or hasn't found it yet. The public network is asked about the area
 round that place exactly as for anywhere else you move the map to (below).
-
-**What you use it for** (flight tracking or aircraft spotting) is kept on the
-phone and in its backups. It never goes to the StratoScan service. If you set
-up a radar from the phone, that radar gets the answer and keeps it.
 
 **Go to a place.** The search for an airport or a city runs on your phone, in a
 list that is part of the app. What you type is not kept or sent anywhere. Once

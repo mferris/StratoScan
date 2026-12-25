@@ -149,9 +149,7 @@ the policy never meets a gift.
    on or off; it makes its key then, on the radar (the image carries none).
    First setup (#136) shows the question with on already chosen, on the
    screen, the setup page and the app; whoever sets it up may turn it off
-   there, and that answer is kept. First setup also asks what the radar
-   is for, flight tracking or aircraft spotting (#242), and Skip passes it.
-   A new owner's answer counts: an erase clears yours.
+   there, and that answer is kept.
    Check the screen's Device setup row "Health reports": it says On, and
    within a few minutes "last report" with a time (or the setup page's
    card, ticked). Tell the giftee: they can turn them off on the screen or

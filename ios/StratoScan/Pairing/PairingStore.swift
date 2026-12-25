@@ -28,8 +28,6 @@ final class PairingStore: ObservableObject {
     }
 
     @Published private(set) var radars: [Radar] = []
-    /// How the last radar added came here, for the welcome (#242).
-    private(set) var arrival: Welcome.Radar = .paired
     @Published var busy = false
     @Published var message: String?
 
@@ -175,7 +173,6 @@ final class PairingStore: ObservableObject {
         do {
             try await relay.pair(unit: link.unit, secret: link.secret, name: PhoneName.current)
             let name = link.name ?? "Radar \(radars.count + 1)"
-            arrival = .paired
             var withheld = false
             if let i = radars.firstIndex(where: { $0.unit == link.unit }) {
                 radars[i].host = link.host ?? radars[i].host
@@ -210,9 +207,7 @@ final class PairingStore: ObservableObject {
     /// A radar new to this phone starts without the phone's location
     /// (SR-06, 2026-11-15): the setup flow takes the radar's id from whatever
     /// answered, so the owner turns that on for it afterwards, by name.
-    /// `asked` is what setup's own question was answered, if it was (#242).
-    func adopt(unit: String, name: String, host: String?, asked: Use? = nil) {
-        arrival = .setUp(asked)
+    func adopt(unit: String, name: String, host: String?) {
         if let i = radars.firstIndex(where: { $0.unit == unit }) {
             radars[i].host = host ?? radars[i].host
             if radars[i].ownName != true { radars[i].name = name }

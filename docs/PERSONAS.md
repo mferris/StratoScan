@@ -166,10 +166,7 @@ Built, and working only while the app is open on screen: entering a
 flight by hand (#163); matching it to the live aircraft among those the
 app already shows, or by tapping the aircraft and choosing "This is my
 flight" (#154, #164); its trail for the time the app was open, and a
-dashed estimated path to the destination (#171, #165). Built, not yet
-tried on a phone: the first launch asks what StratoScan is for, and with
-"Flight tracking" it begins with adding a flight, and the app opens on the
-list on a day that has one (#242).
+dashed estimated path to the destination (#171, #165).
 
 **What's missing.** Most of what happens with the app closed, and:
 - entering a flight from pasted text (#187) or from a boarding-pass
@@ -221,10 +218,7 @@ one aircraft anywhere (#147); alerts that lead with type and destination.
 Built, and working only while the app is open on screen: watching a
 known flight, with a banner in the app for took off, heard by my radar,
 on approach and landed (#166), and the flight kept on the map as an
-estimate through a gap in coverage (#170). Built, not yet seen on a real
-radar: a radar set to "Flight tracking" names on its screen the next
-aircraft its antenna hears arriving at the home airport, with where it is
-from and how far it has to go (#242).
+estimate through a gap in coverage (#170).
 
 **What's missing.**
 - Those moments as alerts with the app closed (#166, through the
@@ -445,7 +439,6 @@ Status: **today** = shipped or built; **partial** = some of it exists;
 | Match to the live aircraft (#154, #164: built, among the aircraft the app already shows, and searching beyond them within a budget while the app is open) | partial | useful | core | core | — | useful | — | — | — |
 | Whole-flight trail and projected path (#171, #165: built, for the time the app is open; #194 and the radar's part to come) | partial | useful | core | core | — | core | — | useful | useful |
 | Took off, heard by my radar, on approach, landed (#166: built, as banners while the app is open; closed-app alerts to come) | partial | useful | useful | core | — | useful | — | — | useful |
-| The next arrival at the home airport on the radar's screen, when it is set to "Flight tracking" (#242: built, not yet seen on a real radar) | partial | — | — | core | — | — | — | — | useful |
 | Your chosen radar watches for your flights (#159, #167) | planned | useful | useful | core | — | useful | — | — | core |
 | Watched flight on the radar's screen (#168, #169) | planned | useful | useful | core | — | — | — | useful | core |
 | Sky view and Compass point at the flight (#173) | planned | useful | — | core | useful | — | — | — | — |

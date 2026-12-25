@@ -374,8 +374,7 @@ check(card is not None and page_words is not None and flat(card.group(1)) == fla
 idx = (ROOT / "index.html").read_text()
 check("deviceView === 'healthAsk'" in idx and "let firstHealth = true;" in idx and "firstHealth = true; deviceMsg = ''; deviceView = 'healthAsk'" in idx,
       "screen: first setup's password step asks first, on pre-selected each time")
-check("toPassword && firstSetup && !(offer && offer.available === false)" in idx
-      and "const toPassword = act === 'set-password' || act === 'use-ask';" in idx
+check("act === 'set-password' && firstSetup && !(offer && offer.available === false)" in idx
       and "const offer = deviceStatus && deviceStatus.firstHealth;" in idx,
       "   unless the radar says it has no health reporting, whatever /onboard/health answered")
 check("healthReports: firstHealth" in idx and "'/onboard/password'" in idx, "   and sends the answer with the password")
