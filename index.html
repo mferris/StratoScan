@@ -330,15 +330,6 @@
     letter-spacing: 0.05em;
   }
 
-  /* The next arrival, on a radar used for flight tracking (#242). */
-  .hud .arrive {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.68rem;
-    letter-spacing: 0.05em;
-    color: var(--text);
-    margin-top: 4px;
-  }
-
   /* Empty-sky screen: a clock, the weather and today's tally in the middle
      of the radar when nothing is in range, instead of an empty disc. Behind
      every panel and the HUD, and never catches taps. */
@@ -1643,7 +1634,6 @@
   <div class="hud">
     <div class="loc" id="loc">LOCATING…</div>
     <div class="count" id="count">0 AIRCRAFT</div>
-    <div class="arrive" id="arrive" hidden></div>
   </div>
   <div id="emptySky" aria-live="polite">
     <div class="es-brand"><!--brand:logo--><svg class="ss-logo" viewBox="0 0 473 100" role="img" aria-label="StratoScan"><rect width="100" height="100" rx="22" fill="#0a1a3a"/><g transform="translate(10 10) scale(0.8)"><circle cx="50" cy="50" r="36" fill="none" stroke="#274a86" stroke-width="4"/><path d="M50 50 L50 14 A36 36 0 0 1 81.2 32 Z" fill="#5ee7ff" opacity="0.32"/><line x1="50" y1="50" x2="81.2" y2="32" stroke="#5ee7ff" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="50" r="3.4" fill="#5ee7ff"/><circle cx="27" cy="67" r="3.4" fill="#3ddc97"/><circle cx="35" cy="53" r="4.2" fill="#5ee7ff"/><circle cx="46" cy="36" r="5" fill="#ffffff"/></g><g transform="translate(116 71)"><path class="ss-strato" d="M3.3 -6.18V-11.459999999999999H10.139999999999999V-8.28L12.42 -6.0H25.5L27.9 -8.4V-16.14L25.56 -18.48H9.6L3.42 -24.599999999999998V-35.82L9.6 -42.0H28.08L34.26 -35.82V-30.48H27.419999999999998V-33.72L25.08 -36.0H12.6L10.26 -33.72V-26.759999999999998L12.6 -24.48H28.56L34.74 -18.3V-6.3L28.439999999999998 0.0H9.48ZM44.34 -5.9399999999999995V-24.119999999999997H38.940000000000005V-29.88H44.46V-39.6H51.120000000000005V-29.88H60.3V-24.119999999999997H51.120000000000005V-8.1L53.46 -5.76H60.3V0.0H50.28ZM66.0 -29.88H72.3V-24.779999999999998L77.28 -29.88H85.56V-24.06H78.78L72.78 -17.939999999999998V0.0H66.0ZM89.16 -5.34V-12.42L94.5 -17.7H109.91999999999999V-22.14L107.69999999999999 -24.36H98.28L96.06 -22.14V-20.22H89.39999999999999V-23.7L95.52 -29.88H110.46L116.58 -23.7V0.0H110.39999999999999V-4.62L105.6 0.0H94.5ZM104.94 -5.34 109.91999999999999 -10.139999999999999V-12.66H97.74L95.82 -10.799999999999999V-7.14L97.61999999999999 -5.34ZM126.77999999999999 -5.9399999999999995V-24.119999999999997H121.38V-29.88H126.89999999999999V-39.6H133.56V-29.88H142.73999999999998V-24.119999999999997H133.56V-8.1L135.89999999999998 -5.76H142.73999999999998V0.0H132.72ZM147.84 -6.0V-23.88L153.78 -29.88H170.34L176.33999999999997 -23.88V-6.0L170.34 0.0H153.78ZM167.16 -5.7 169.56 -8.1V-21.779999999999998L167.16 -24.18H157.01999999999998L154.62 -21.779999999999998V-8.1L157.01999999999998 -5.7Z"/><path class="ss-scan" d="M182.94 -6.18V-11.459999999999999H189.77999999999997V-8.28L192.05999999999997 -6.0H205.14L207.54 -8.4V-16.14L205.2 -18.48H189.23999999999998L183.05999999999997 -24.599999999999998V-35.82L189.23999999999998 -42.0H207.71999999999997L213.89999999999998 -35.82V-30.48H207.05999999999997V-33.72L204.71999999999997 -36.0H192.23999999999998L189.89999999999998 -33.72V-26.759999999999998L192.23999999999998 -24.48H208.2L214.38 -18.3V-6.3L208.07999999999998 0.0H189.11999999999998ZM220.68 -5.9399999999999995V-23.939999999999998L226.56 -29.88H242.34L248.28 -23.88V-18.96H241.5V-21.72L239.1 -24.06H229.85999999999999L227.46 -21.72V-8.16L229.85999999999999 -5.819999999999999H239.1L241.5 -8.16V-10.92H248.28V-6.0L242.34 0.0H226.56ZM253.38 -5.34V-12.42L258.71999999999997 -17.7H274.14V-22.14L271.92 -24.36H262.5L260.28 -22.14V-20.22H253.62V-23.7L259.74 -29.88H274.68L280.8 -23.7V0.0H274.62V-4.62L269.82 0.0H258.71999999999997ZM269.15999999999997 -5.34 274.14 -10.139999999999999V-12.66H261.96L260.04 -10.799999999999999V-7.14L261.84 -5.34ZM288.29999999999995 -29.88H294.59999999999997V-24.419999999999998L300.06 -29.88H309.53999999999996L315.84 -23.58V0.0H309.06V-21.72L306.71999999999997 -24.06H301.32L295.08 -17.759999999999998V0.0H288.29999999999995Z"/><path class="ss-strato" d="M326.2923782234957 -38.230830945558736H321.96V-42.0H335.08710601719196V-38.230830945558736H330.7114040114613V-26.880000000000003H326.2923782234957ZM336.6900859598854 -42.0H341.02246418338103L344.87828080229224 -34.375014326647566H344.9216045845272L348.82074498567334 -42.0H353.153123209169V-26.880000000000003H348.90739255014324V-35.11151862464183H348.82074498567334L345.78808022922635 -29.436103151862465H344.0118051575931L341.02246418338103 -35.11151862464183H340.93581661891113V-26.880000000000003H336.6900859598854Z"/></g></svg><!--/brand:logo--></div>
@@ -2653,23 +2643,12 @@ let AIRPORT = {
   elevFt: 435,
 };
 
-// The code /config.json itself gave (#242): null until it has answered, or
-// when it gave an airport with no code to go by; '' when the radar has none
-// set. AIRPORT can't say, since RDU stands in for "none".
-let airportGiven = null;
-function noteAirportGiven(a) {
-  airportGiven = !a ? ''
-    : typeof a.lat === 'number' && typeof a.lon === 'number' && typeof a.code === 'string'
-      ? a.code.trim().toUpperCase() || null : null;
-}
-
 async function loadAirportConfig() {
   try {
     const res = await fetch('/config.json', { cache: 'no-store', signal: timeLimit(LOCAL_TIMEOUT_MS) });
-    if (!res.ok) { if (res.status === 404) noteAirportGiven(null); return; } // no config deployed -- defaults stand
+    if (!res.ok) return; // no config deployed -- defaults stand
     const cfg = await res.json();
     const a = cfg && cfg.airport;
-    noteAirportGiven(a);
     if (!a) return;
     if (typeof a.lat === 'number' && typeof a.lon === 'number') {
       AIRPORT = {
@@ -6800,9 +6779,8 @@ function recheckAirport() {
   airportRecheck = (async () => {
     try {
       const res = await fetch('/config.json', { cache: 'no-store', signal: timeLimit(LOCAL_TIMEOUT_MS) });
-      if (!res.ok) { if (res.status === 404) noteAirportGiven(null); drain(res); return; }
+      if (!res.ok) { drain(res); return; }
       const cfg = await res.json();
-      noteAirportGiven(cfg && cfg.airport);
       const code = cfg && cfg.airport && cfg.airport.code;
       if (typeof code !== 'string' || code === AIRPORT.code) return;
       await loadAirportConfig();
@@ -7019,7 +6997,6 @@ function applyUpdate(list) {
       const c = raw._core, pl = planes.get(n.hex);
       if (c.route && n.hasCallsign) routeCache.set(n.cs, c.route);
       if (pl) pl.band = c.band || '1090';
-      if (pl) pl.feedRoute = (n.hasCallsign && c.route) || null;   // this poll's, for the arrival line (#242)
       if (c.owner && pl) {
         pl.owner = c.owner.name;
         pl.ownerCountry = c.owner.country || null;
@@ -7347,28 +7324,6 @@ function tagClearOf(lx, ly, w, h, boxes, margin, stageW, stageH, placed, dial) {
     if (!hitsAny(parts, c.x, c.y) && !hitsAny(tags, c.x, c.y) && inDial(c.x, c.y)) return c;
   }
   return { x: lx, y: ly };
-}
-
-// Where a tag whose own spot is under the HUD goes while the arrival line is
-// up (#242): straight down to just below it, as ever, unless a tag `placed`
-// already this frame is there. Then the nearest place to that, down or to a
-// side, clear of the HUD and every such tag and inside the `dial`. With none
-// it stays just below the HUD. `hud` is {l, r, b} in stage pixels, its margin
-// included.
-function tagBelowHud(lx, ly, w, h, hud, margin, stageW, stageH, placed, dial) {
-  const y0 = Math.max(2, Math.min(stageH - h - 2, hud.b));
-  const tags = placed.map(b => ({ l: b.x - margin, t: b.y - margin, r: b.x + b.w + margin, b: b.y + b.h + margin }));
-  const hits = (q, x, y) => x < q.r - 0.01 && x + w > q.l + 0.01 && y < q.b - 0.01 && y + h > q.t + 0.01;
-  const clear = (x, y) => !tags.some(q => hits(q, x, y));
-  if (clear(lx, y0)) return { x: lx, y: y0 };
-  const fits = (x, y) => x >= 2 && y >= 2 && x + w <= stageW - 2 && y + h <= stageH - 2
-    && !(y < hud.b && x < hud.r && x + w > hud.l)
-    && [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].every(([px, py]) => Math.hypot(px - dial.cx, py - dial.cy) <= dial.r);
-  const tries = [{ x: hud.l - w, y: ly }, { x: hud.r, y: ly }];
-  for (const q of tags) tries.push({ x: lx, y: q.b }, { x: q.l - w, y: y0 }, { x: q.r, y: y0 });
-  for (const t of tries) t.cost = Math.hypot(t.x - lx, t.y - y0);
-  tries.sort((a, b) => a.cost - b.cost);
-  return tries.find(t => fits(t.x, t.y) && clear(t.x, t.y)) || { x: lx, y: y0 };
 }
 
 // How far up the open key's card goes so the followed aircraft's tag, its
@@ -7703,9 +7658,31 @@ function drawPlanes(dt) {
   const offKey = (p, lx, ly) => tagClearOf(lx, ly, p.labelW, p.labelH, keyBoxes, LABEL_MARGIN, stageRect.width, stageRect.height, placed, dial);
   let badges = false;
 
-  // A tag's own spot on the ring, before it makes way for anything.
-  const ringSpot = (p) => {
+  for (const p of inRange) {
     const hw = p.labelW / 2, hh = p.labelH / 2;
+    // Looking beyond the ring, a label for an aircraft whose blip is off the
+    // dial would sit on the rim pointing at nothing: hidden until it is back.
+    const offDial = p.anchorX < 0 || p.anchorY < 0 || p.anchorX > stageRect.width || p.anchorY > stageRect.height;
+    // Zoomed out past 80 nm the labels would all crowd the rim pointing at a
+    // dot in the middle (the app hides its labels there too).
+    if (viewFeedOn && (offDial || RANGE_NM / view.scale > 80) && p.hex !== followHex) {
+      setStyle(p.node, p.node, 'opacity', '0', false);
+      const line = leaderNodes.get(p.hex);
+      if (line) setStyle(line, line, 'opacity', '0', false);
+      continue;
+    }
+    if (p.hex === followHex) {
+      // Its own spot, always (followSpot): the key's card moved off it.
+      const { x: lx, y: ly } = followSpot(p);
+      placed.push({ x: lx, y: ly, w: p.labelW, h: p.labelH });
+      if (hasAirlineBadge(p)) badges = true;
+      p.labelX = lx;
+      p.labelY = ly;
+      setStyle(p.node, p.node, 'transform', `translate(${Math.round(lx)}px, ${Math.round(ly)}px)`, false);
+      setStyle(p.node, p.node, 'opacity', String(p.opacity), false);
+      placeLeader(p, lx, ly);
+      continue;
+    }
     const ringPt = ringPointForAngle(p.labelAngle, scale);
     let cxBox = ringPt.x, cyBox = ringPt.y; // box center
 
@@ -7731,54 +7708,11 @@ function drawPlanes(dt) {
     // final defensive clamp against the square stage bounds themselves
     lx = Math.max(2, Math.min(stageRect.width - p.labelW - 2, lx));
     ly = Math.max(2, Math.min(stageRect.height - p.labelH - 2, ly));
-    return { x: lx, y: ly };
-  };
-  const underHud = (p, lx, ly) => ly < hudBottom && lx < hudRight && lx + p.labelW > hudLeft;
-  // The arrival line makes the HUD taller and wider, so more tags are moved
-  // from under it: those go last, to keep off the tags that stay (#242).
-  const arrivalUp = !arriveEl.hidden;
-  let order = inRange;
-  if (arrivalUp) {
-    const last = new Set(inRange.filter(p => {
-      if (p.hex === followHex) return false;
-      const { x, y } = ringSpot(p);
-      return underHud(p, x, y);
-    }));
-    order = inRange.filter(p => !last.has(p)).concat([...last]);
-  }
-
-  for (const p of order) {
-    // Looking beyond the ring, a label for an aircraft whose blip is off the
-    // dial would sit on the rim pointing at nothing: hidden until it is back.
-    const offDial = p.anchorX < 0 || p.anchorY < 0 || p.anchorX > stageRect.width || p.anchorY > stageRect.height;
-    // Zoomed out past 80 nm the labels would all crowd the rim pointing at a
-    // dot in the middle (the app hides its labels there too).
-    if (viewFeedOn && (offDial || RANGE_NM / view.scale > 80) && p.hex !== followHex) {
-      setStyle(p.node, p.node, 'opacity', '0', false);
-      const line = leaderNodes.get(p.hex);
-      if (line) setStyle(line, line, 'opacity', '0', false);
-      continue;
-    }
-    if (p.hex === followHex) {
-      // Its own spot, always (followSpot): the key's card moved off it.
-      const { x: lx, y: ly } = followSpot(p);
-      placed.push({ x: lx, y: ly, w: p.labelW, h: p.labelH });
-      if (hasAirlineBadge(p)) badges = true;
-      p.labelX = lx;
-      p.labelY = ly;
-      setStyle(p.node, p.node, 'transform', `translate(${Math.round(lx)}px, ${Math.round(ly)}px)`, false);
-      setStyle(p.node, p.node, 'opacity', String(p.opacity), false);
-      placeLeader(p, lx, ly);
-      continue;
-    }
-    let { x: lx, y: ly } = ringSpot(p);
 
     // clear the HUD text block rather than sit underneath it -- only
     // triggers for labels whose ring position lands near due north
-    if (underHud(p, lx, ly)) {
-      if (arrivalUp) ({ x: lx, y: ly } = tagBelowHud(lx, ly, p.labelW, p.labelH, { l: hudLeft, r: hudRight, b: hudBottom },
-        LABEL_MARGIN, stageRect.width, stageRect.height, placed, dial));
-      else ly = Math.max(2, Math.min(stageRect.height - p.labelH - 2, hudBottom));
+    if (ly < hudBottom && lx < hudRight && lx + p.labelW > hudLeft) {
+      ly = Math.max(2, Math.min(stageRect.height - p.labelH - 2, hudBottom));
     }
     ({ x: lx, y: ly } = offKey(p, lx, ly));
     placed.push({ x: lx, y: ly, w: p.labelW, h: p.labelH });
@@ -7818,80 +7752,6 @@ function drawPlanes(dt) {
     + (missed ? ` · ${missed} NOT HEARD` : '')
     + (fromView ? ` · ${fromView} FROM THE NETWORK` + (viewFeedCovered && viewFeedCovered < RANGE_NM / view.scale ? ` WITHIN ${viewFeedCovered}NM` : '') : ''));
 }
-
-// ---- The next arrival, for flight tracking (#242) --------------------------
-// A radar whose owner said "Flight tracking" names, under the aircraft count,
-// the one aircraft its own antenna hears that is arriving at the home
-// airport. Nothing else differs: no alert, chime or wake reads any of this,
-// and with "Aircraft spotting", or nothing said, the line never shows. Nor
-// does it in a browser at home or on the public page: only the radar's own
-// screen is told what the radar is for (noteOnboard). Worked out once a
-// second, not per frame.
-const arriveEl = document.getElementById('arrive');
-const ARRIVAL_TICK_MS = 1000;
-const ARRIVAL_MIN_ABOVE_FT = 500;           // above the field: lower, it is landing or has landed
-const ARRIVAL_HEALTH_MS = 60 * 1000;
-let arrivalHex = null;                      // the one named, kept until it no longer qualifies
-// Routes come with health reports, and the feed keeps those it already has
-// once they are off, so the radar is asked. null until it has said.
-let arrivalHealthOn = null;
-let arrivalHealthAt = -1e9;
-let arrivalHealthAsking = false;
-
-async function askArrivalHealth() {
-  if (arrivalHealthAsking || performance.now() - arrivalHealthAt < ARRIVAL_HEALTH_MS) return;
-  arrivalHealthAsking = true;
-  arrivalHealthAt = performance.now();
-  try {
-    const h = await deviceApi('/onboard/health');
-    // "Not available" is also what a busy radar answers: the last word stands.
-    if (h && h.available !== false) arrivalHealthOn = !!h.enabled;
-  } catch (e) {
-    // asked again in a minute
-  } finally {
-    arrivalHealthAsking = false;
-  }
-}
-
-// { cs, from, nm } for an aircraft arriving at the home airport, else null.
-function arrivalOf(pl) {
-  if (!pl || !flagsKnown(pl) || hiddenOf(pl)) return null;
-  const route = pl.feedRoute;
-  if (!route || route.plausible !== true || !Array.isArray(route.stops) || route.stops.length !== 2) return null;
-  const [from, to] = route.stops.map(s => (s && typeof s.code === 'string' ? s.code.trim().toUpperCase() : ''));
-  if (!from || to !== airportGiven) return null;
-  if (typeof pl.alt !== 'number' || pl.alt <= AIRPORT.elevFt + ARRIVAL_MIN_ABOVE_FT) return null;
-  if (typeof pl.lat !== 'number' || typeof pl.lon !== 'number') return null;
-  const nm = haversineBearingRange(AIRPORT.lat, AIRPORT.lon, pl.lat, pl.lon).range;
-  return onApproachLeg(pl, pl.lat, pl.lon, nm) ? { cs: pl.cs, from, nm } : null;
-}
-
-function arrivalText() {
-  const kept = arrivalHex;
-  arrivalHex = null;
-  if (!ON_DEVICE || radarUse !== 'flights' || arrivalHealthOn !== true) return '';
-  if (airportGiven === '') return 'SET YOUR HOME AIRPORT TO SEE ARRIVALS';
-  if (!airportGiven || airportGiven !== AIRPORT.code.toUpperCase()) return '';
-  if (!connected || performance.now() - lastGoodFetch > STALE_MS) return '';   // NO SIGNAL (updateStatus): where they are is a guess
-  let hex = kept, best = kept ? arrivalOf(planes.get(kept)) : null;
-  if (!best) {
-    for (const pl of planes.values()) {
-      const a = arrivalOf(pl);
-      if (a && (!best || a.nm < best.nm)) { best = a; hex = pl.hex; }
-    }
-  }
-  if (!best) return '';
-  arrivalHex = hex;
-  return `ARRIVING AT ${airportGiven}: ${best.cs} FROM ${best.from}, ${Math.max(1, Math.round(best.nm))} NM TO GO`;
-}
-
-function arrivalTick() {
-  if (ON_DEVICE && radarUse === 'flights') askArrivalHealth();
-  const text = arrivalText();
-  setText(arriveEl, arriveEl, text);
-  if (arriveEl.hidden !== !text) arriveEl.hidden = !text;
-}
-// ---- end of the next arrival
 
 let lastNetPillState = null;
 function updateStatus() {
@@ -8927,16 +8787,8 @@ function renderSettingsPanel() {
 const DEVICE_API = 'http://127.0.0.1:8090';
 let deviceClaimCode = null;   // the screen's setup code while the radar is unclaimed, from /onboard
 
-// What the radar is used for (#242): 'flights', 'aircraft', or null for not
-// said. Only /onboard says, so only the radar's own screen ever knows it, and
-// this is its latest answer, kept nowhere.
-let radarUse = null;
-const USE_NAMES = { flights: 'Flight tracking', aircraft: 'Aircraft spotting' };
-const useId = v => (v === 'flights' || v === 'aircraft' ? v : null);
-
 // Every /onboard answer says whether the radar is claimed, and its code if not.
 function noteOnboard(d) {
-  if (d && typeof d === 'object' && 'claimed' in d) radarUse = d.use === 'flights' || d.use === 'aircraft' ? d.use : null;
   if (d && typeof d === 'object' && 'claimed' in d) deviceClaimCode = (!d.claimed && d.claimCode) || null;
   // Every answer is the network pill's too (#110, 2026-12-04). The setup
   // screen's poll asks every five seconds, but the pill only took its own
@@ -9115,7 +8967,7 @@ async function handlePhoneTap(row) {
   if (phoneState && phoneState.offer) startPhonePolling();
 }
 
-let deviceView = null;   // null | 'wifi' | 'location' | 'airport' | 'reset' | 'password' | 'useAsk' | 'healthAsk' | 'use'
+let deviceView = null;   // null | 'wifi' | 'location' | 'airport' | 'reset' | 'password' | 'healthAsk'
 let deviceStatus = null; // last /onboard payload, so screens can show what is already set
 let deviceMsg = '';
 let deviceShowsNet = false;   // Device setup was opened from the pill: show its state, live, at the top
@@ -10166,18 +10018,6 @@ function renderDeviceSetup() {
              <div class="sp-sub">Shows a link to open on your phone</div></div>
         <div class="sp-chevron">&#8250;</div></div>`;
   }
-  if (deviceView === 'useAsk' || deviceView === 'use') {
-    // What the radar is for (#242): first setup's question, before the one
-    // about health reports, with a way past; or the row in Device setup.
-    const first = deviceView === 'useAsk';
-    const pick = (use, label, mark) => `
-      <div class="sp-menu-row" data-act="${first ? 'use-ask' : 'use-set'}" data-use="${use}">
-        <div><div class="sp-label">${label}</div></div>
-        <div class="sp-chevron">${mark}</div></div>`;
-    const mark = use => (!first && deviceStatus && deviceStatus.use === use ? '&#10003;' : '&#8250;');
-    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">What will you use this radar for?</div>
-      ${busy}${msg}${Object.keys(USE_NAMES).map(use => pick(use, USE_NAMES[use], mark(use))).join('')}${first ? pick('', 'Skip', '&#8250;') : ''}`;
-  }
   if (deviceView === 'healthAsk') {
     // First setup asks about health reports, with on pre-selected (#136):
     // the same words as the Health reports row; the answer goes with the
@@ -10290,7 +10130,6 @@ function renderDeviceSetup() {
       <div class="sp-sub">${esc(airNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
     ${radiosRows()}
     ${healthRow()}
-    ${useRow(d)}
     <div class="sp-menu-row" data-dev="remote"><div><div class="sp-label">Remote access</div>
       <div class="sp-sub">${esc(remNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
     ${fleetState && fleetState.available !== false ? `
@@ -10308,17 +10147,6 @@ function renderDeviceSetup() {
     <div class="sp-menu-row" data-dev="reset"><div><div class="sp-label" style="color:#ff6b6b">Erase everything</div>
       <div class="sp-sub">Reset for a new owner, or if the password is lost</div></div>
       <div class="sp-chevron">&#8250;</div></div>`;
-}
-
-// What the radar is for (#242), once it is set up. Before that, the question
-// comes with the password. Arrivals need routes, which need health reports.
-function useRow(d) {
-  if (!d.claimed) return '';
-  const h = healthState;
-  const needs = useId(d.use) === 'flights' && h && h.available !== false && !h.enabled;
-  return `<div class="sp-menu-row" data-dev="use"><div><div class="sp-label">What you use it for</div>
-      <div class="sp-sub">${USE_NAMES[useId(d.use)] || 'Not set'}</div>${needs ? `
-      <div class="sp-sub">Arrivals need health reports on.</div>` : ''}</div><div class="sp-chevron">&#8250;</div></div>`;
 }
 
 // What was changed on this screen, which asks no password (#112,
@@ -10352,8 +10180,6 @@ const HEALTH_KEPT_OFF = 'the radar won\u2019t turn them back on unless it is era
 // First setup's answer (#136): on, pre-selected, every time it is asked, even
 // on an erased radar whose reports were off before.
 let firstHealth = true;
-// And what the radar is for (#242), sent with it; null when skipped.
-let firstUse = null;
 function healthRow() {
   const h = healthState;
   if (!h || h.available === false) return '';
@@ -10578,24 +10404,14 @@ async function handleDeviceTap(row) {
   // or restarting setupd never lets first setup skip the question.
   const firstSetup = !(deviceStatus && deviceStatus.claimed);
   const offer = deviceStatus && deviceStatus.firstHealth;
-  // Before that, what the radar is for (#242), with a way past. Only on a
-  // radar known not to be set up: one in use is never asked.
-  if (act === 'set-password') firstUse = null;
-  if (act === 'set-password' && firstSetup && (deviceStatus ? deviceStatus.claimed === false : !!deviceClaimCode)) {
-    deviceMsg = ''; deviceView = 'useAsk';
-    settingsPanelEl.scrollTop = 0; return renderSettingsPanel();
-  }
-  if (act === 'use-ask') firstUse = useId(row.dataset.use);
-  const toPassword = act === 'set-password' || act === 'use-ask';
-  if (toPassword && firstSetup && !(offer && offer.available === false)) {
+  if (act === 'set-password' && firstSetup && !(offer && offer.available === false)) {
     firstHealth = true; deviceMsg = ''; deviceView = 'healthAsk';
     settingsPanelEl.scrollTop = 0; return renderSettingsPanel();
   }
   if (act === 'health-ask-toggle') { firstHealth = !firstHealth; return renderSettingsPanel(); }
 
-  if (toPassword || act === 'health-ask-next') {
+  if (act === 'set-password' || act === 'health-ask-next') {
     const asked = act === 'health-ask-next' && firstSetup;
-    const answers = { ...(asked && { healthReports: firstHealth }), ...(firstSetup && firstUse && { use: firstUse }) };
     // One prompt, for the new password only (#112, 2026-12-05).
     const pw = await openKeyboard('NEW ADMIN PASSWORD  (8+ characters)', '', { secret: true });
     if (pw === null) return;
@@ -10603,7 +10419,7 @@ async function handleDeviceTap(row) {
     deviceBusy = true; renderSettingsPanel();
     try {
       const done = await deviceApi('/onboard/password', { method: 'POST',
-        body: JSON.stringify({ password: pw, ...answers }) });
+        body: JSON.stringify(asked ? { password: pw, healthReports: firstHealth } : { password: pw }) });
       const hs = done && done.result && done.result.health;
       // On a radar already set up, say what it is for (#142): the setup
       // page's sign-in, which is the only place it is asked.
@@ -10822,23 +10638,11 @@ async function handleDeviceTap(row) {
     return renderSettingsPanel();
   }
 
-  if (act === 'use-set') {
-    deviceBusy = true; renderSettingsPanel();
-    try {
-      const r = await deviceApi('/onboard/use', { method: 'POST', body: JSON.stringify({ use: row.dataset.use }) });
-      radarUse = useId(r && r.result && r.result.use);
-      deviceView = null;
-      await loadDeviceStatus();
-    } catch (e) { deviceMsg = e.message; }
-    deviceBusy = false; return renderSettingsPanel();
-  }
-
   if (act === 'health-toggle') {
     const on = !(healthState && healthState.enabled);
     deviceBusy = true; deviceMsg = ''; renderSettingsPanel();
     try {
       healthState = (await deviceApi('/onboard/health', { method: 'POST', body: JSON.stringify({ enabled: on }) })).result;
-      arrivalHealthAt = -1e9;              // the arrival line asks again (#242)
       deviceMsg = on ? 'Health reports on. Network aircraft follow within a minute or two.' : 'Health reports off. No network aircraft until they are on again.';
       refreshNetworkCompare();
     } catch (e) { deviceMsg = e.message; await loadHealth(); }
@@ -11767,7 +11571,6 @@ async function start() {
   fetchAircraft();
   setInterval(fetchAircraft, FETCH_INTERVAL_MS);
   setInterval(refreshStorms, STORM_CHECK_MS);
-  if (ON_DEVICE) setInterval(arrivalTick, ARRIVAL_TICK_MS);   // #242
   applyNightDim();
   setInterval(applyNightDim, NIGHT_DIM_CHECK_MS);
   refreshOnboarding();
