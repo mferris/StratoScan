@@ -371,6 +371,7 @@ enum WatchWords {
     private static func aircraftLine(_ w: Watch, mark: WatchMark?) -> String {
         guard w.target.kind == .aircraft else { return "Not looked for yet in this version." }
         if mark?.position != nil { return "On the map now." }
+        if let at = w.heardAt, at > (w.matched?.nearAt ?? 0) { return "Last heard by your radar on \(dayAndClock(at)) your time." }
         if let at = w.matched?.nearAt { return "Last near your radar on \(dayAndClock(at)) your time." }
         return "Not seen yet"
     }
@@ -633,6 +634,7 @@ struct WatchesHost: ViewModifier {
                 tracker.attach(list: list, model: viewModel)
                 // before the first tick: what the radar told of meanwhile (#159)
                 WatchListReporter.shared.attach(tracker)
+                LastHeard.shared.attach(tracker)
                 attached = true
                 tapped(PushManager.shared.openWatch)
             }
@@ -1028,6 +1030,8 @@ private struct WatchesSheet: View {
             // a banner's tap that could not show its flight on the map
             .onAppear { takePage() }
             .onChange(of: tracker.pageAsked) { _, _ in takePage() }
+            // when the radar last heard the aircraft in the list
+            .task { await LastHeard.shared.look() }
             // whether this phone may look up flight times (at most every 10 minutes)
             .task { await viewModel.flightClient.refreshStatus() }
             // whether the radar has collected the list (#159)

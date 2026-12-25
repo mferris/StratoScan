@@ -349,6 +349,43 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a year from the first build (no start time) is rebuilt too",
           m.seed_current_year(first_build, now) is True and first_build["years"]["2026"]["t"] == 40)
 
+    # ---- when the antenna last heard an aircraft (/heard) ------------------
+    e = {"t": 0, "n": 0}
+    m.note_time(e, "total", 100); e["t"] = 1
+    check("heard only by the antenna: the last time on file is it, kept once", m.heard_at(e) == 100 and "h" not in e)
+    m.note_time(e, "network", 200); e["g"] = 1
+    check("then reported by the network: the antenna's time stands", m.heard_at(e) == 100 and e["l"] == 200)
+    m.note_time(e, "network", 300); e["g"] = 2
+    check("however often", m.heard_at(e) == 100)
+    m.note_time(e, "nearby", 400); e["n"] = 1
+    check("and moves when the antenna hears it again", m.heard_at(e) == 400)
+    check("never heard here, no time", m.heard_at({"t": 0, "n": 0, "g": 3, "l": 9}) is None)
+    check("from before the two times were told apart, none", m.heard_at({"t": 2, "g": 1, "l": 9}) is None)
+    st = m.fresh_store()
+    st["ac"] = {"a2b560": {"t": 1, "l": 100}, "a2ffff": {"g": 1, "l": 5}, "a10000": {"t": 1, "l": 7}, "a20001": {"t": 4}}
+    check("a block of addresses, with only those that have a time", m.heard_view(st, "a2") == {"a2b560": 100})
+
+    import http.server as _hs
+    import threading as _th
+    import urllib.error as _ue
+    import urllib.request as _ur
+    m._store = st
+    srv = _hs.ThreadingHTTPServer(("127.0.0.1", 0), m.Handler)
+    _th.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def ask(path):
+        try:
+            with _ur.urlopen(f"http://127.0.0.1:{srv.server_address[1]}{path}", timeout=5) as r:
+                return r.status, json.load(r)
+        except _ue.HTTPError as err:
+            return err.code, None
+    check("/heard answers a block", ask("/heard?prefix=A2") == (200, {"heard": {"a2b560": 100}}))
+    check("and nothing narrower or wider", [ask("/heard" + q)[0] for q in ("", "?prefix=a", "?prefix=a2b560", "?prefix=zz")] == [400] * 4)
+    check("the old shape says nothing of times", ask("/sightings")[1]["a2b560"] == {"total": 1, "nearby": 0})
+    srv.shutdown()
+    with open(os.path.join(HERE, "..", "deploy", "93-stratoscan-sighting-store.conf")) as f:
+        check("lighttpd passes on only /sightings, never /heard", "/heard" not in f.read())
+
 print(f"{checks - len(failures)}/{checks} sighting store checks passed")
 for f in failures:
     print("  FAILED:", f)

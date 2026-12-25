@@ -153,3 +153,11 @@ notable alerts are held.
 `GET /api/flags?hex=a00001,a00002` answers `{"flags": {"a00001": 8, ...},
 "source": "both"}` for aircraft no longer in the feed (a screen's rewind
 list), at most 50 addresses a request. The public address answers it too.
+
+`GET /api/watch-heard?prefix=a0` answers `{"now": ..., "heard": {"a00001":
+1798000000, ...}}`: when the antenna last heard each aircraft whose address
+starts with those two digits, for the app's list of aircraft to keep an eye
+on. The time is when a visit began, or now for one being heard. The app asks
+for the whole block, so the question doesn't name an aircraft. Hidden aircraft
+and those in a category about private people are left out, and with `flags`
+`none` everybody is. The public address refuses it.

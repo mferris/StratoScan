@@ -608,6 +608,12 @@ final class WatchTracker: ObservableObject {
                 remove(w.id)
                 return true
             }
+            var w = w
+            if r.antenna, r.at - (w.heardAt ?? 0) >= Self.saveEveryS {
+                w.heardAt = r.at
+                live[w.id] = w
+                dirty.insert(w.id)
+            }
             return take(WatchMatch.step(w, aircraft: [r], places: places, groups: groups, now: now),
                         was: w, records: [r], now: now)
         case .type, .group:
@@ -724,6 +730,34 @@ final class WatchTracker: ObservableObject {
         let keys = away.map(\.id)
         away = []
         awayRead?(keys)
+    }
+
+    /// When the radar heard aircraft while the app was not looking, by
+    /// address (LastHeard). `cleared`: whoever says so leaves out hidden and
+    /// private aircraft. A watch made from a search takes only that, so the
+    /// list never tells that a hidden aircraft was near (#219). Nothing is
+    /// raised.
+    func heard(_ times: [String: Int], cleared: Bool) {
+        guard list != nil, !times.isEmpty else { return }
+        let now = clock()
+        sync()
+        var changed = false
+        for id in order {
+            guard var w = live[id], w.target.kind == .aircraft, cleared || w.fromSearch != true,
+                  let hex = w.target.hex?.lowercased(), let at = times[hex].map({ min($0, now) }),
+                  at > (w.heardAt ?? 0) else { continue }
+            w.heardAt = at
+            live[id] = w
+            dirty.insert(id)
+            changed = true
+        }
+        if changed { save(now: now, urgent: true) }
+    }
+
+    /// The addresses the list keeps an eye on.
+    var aircraftKept: Set<String> {
+        Set(order.compactMap { live[$0] }.filter { $0.target.kind == .aircraft }
+            .compactMap { $0.target.hex?.lowercased() }.filter { !$0.isEmpty })
     }
 
     /// A watch without what changes at every position: what is left is

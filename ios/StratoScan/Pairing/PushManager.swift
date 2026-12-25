@@ -524,6 +524,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         guard let info = said,
               let hex = info["hex"] as? String, !hex.isEmpty else { return }
+        // tapped, it is no longer among the delivered ones LastHeard reads
+        let one = LastHeard.Told(info, at: response.notification.date)
+        await MainActor.run { if let one { LastHeard.shared.told([one]) } }
         await MainActor.run { PushManager.shared.openHex = hex.lowercased() }
     }
 }
