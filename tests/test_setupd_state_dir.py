@@ -55,6 +55,8 @@ for p in (state, priv, run, elsewhere):
     p.mkdir()
 d.STATE_DIR, d.RUN_DIR = str(state), str(run)
 d.PRIVATE_DIR = str(priv)
+d.ERASE_MARK = str(priv / "erase-pending.json")
+d.start_screen = lambda: None
 d.PENDING = str(state / "pending.json")
 d.LOCK = str(run / "setupd.lock")
 d.READSB_ORIG = str(priv / "readsb.default.orig")

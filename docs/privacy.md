@@ -674,7 +674,8 @@ when it delivers requests, under
 [Cloudflare's own privacy policy](https://www.cloudflare.com/privacypolicy/).
 
 A factory reset of a radar unpairs its phones, forgets which phones' watch
-lists it accepts, and gives it a new identity.
+lists it accepts, clears what its own screen's browser had saved and
+its system log, and gives it a new identity.
 Nothing on the relay is sold, or used for advertising or tracking. What it
 passes on is what this page says: alerts to Apple's push service, a circle
 of the world to FlyItalyADSB, an aircraft's address to adsbdb, and a flight

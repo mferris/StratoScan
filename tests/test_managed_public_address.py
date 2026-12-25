@@ -408,8 +408,10 @@ check(st["state"] == "waiting" and st["hostname"] == "stratoscan-1a2b3c" and "ke
 rf = src[src.index("def reset_full():"):src.index("# ------------------------------------------------------------------- verbs")]
 check('"funnel", "443", "off"' not in rf, "the erase no longer uses the old `funnel 443 off`, which newer CLIs refuse")
 check('[TAILSCALE, "funnel", "reset"]' in rf and '[TAILSCALE, "serve", "reset"]' in rf, "it resets Funnel and serve")
-check(rf.index("tailnet_enrol_forget()") < rf.index('"logout"') < rf.index("forget_everything()"),
-      "a given radar tells the relay before it logs out, while it still has its id")
+check('[TAILSCALE, "logout"]' in src[src.index("def _leave_tailnet():"):src.index("def _empty_stores():")]
+      and rf.index("tailnet_enrol_forget()") < rf.index("_leave_tailnet()") < rf.index("nm_delete_profile(")
+      < rf.index("forget_everything()"),
+      "a given radar tells the relay before it logs out, while it still has its id and its WiFi")
 relay_asks.clear()
 d.tailnet_enrol_forget()
 check(relay_asks == [("POST", "/v1/unit/tailnet", {"v": 1, "ask": "reset"})] and not os.path.exists(d.ENROL_STATE),

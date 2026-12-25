@@ -77,10 +77,27 @@ GOOD_RESAVE_S = 86400           # a known address's time is written at most dail
 
 # ------------------------------------------------------------------ state
 
+_owned = False                  # was the radar set up when last looked at?
+
+
 def load_state():
+    global _owned
     try:
-        with open(STATE_FILE) as f:
-            return json.load(f)
+        try:
+            with open(STATE_FILE) as f:
+                st = json.load(f)
+        except FileNotFoundError:
+            st = {"schema": 1, "claimed": False}
+        if st.get("claimed"):
+            _owned = True
+        elif _owned:
+            # Erased, whoever asked and however it ended (2026-12-23): setupd
+            # finishes one by itself, after this tier gave up waiting or after
+            # a restart. The last owner's sign-ins go here, once.
+            _owned = False
+            drop_sessions()
+            forget_good()
+        return st
     except Exception:
         # An unreadable or corrupt state file must read as UNCLAIMED, never
         # as "locked out" -- otherwise a single bad write bricks the owner
@@ -1054,23 +1071,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if scope == "settings":
             if b.get("confirm") != "RESET":
                 return self._err(400, "confirm_required", "Type RESET to confirm.")
-            r = call_setupd("reset_settings", timeout=90)
+            # Longer than setupd's own limits add up to: giving up earlier
+            # skipped the edit below, and said it had failed.
+            r = call_setupd("reset_settings", timeout=RESET_SETTINGS_S)
         elif scope == "full":
             if b.get("confirm") != "ERASE":
                 return self._err(400, "confirm_required", "Type ERASE to confirm.")
             r = call_setupd("reset_full", timeout=180)
             forget_probe()
+            forget_owner(r)
         else:
             return self._err(400, "bad_scope", "Unknown reset type.")
         if not r.get("ok"):
             return self._err(400, r.get("code", "failed"),
                              friendly(r.get("code", ""), r.get("detail", "")))
-        if scope == "full":
-            # The state file is gone; drop every session so the device is
-            # genuinely unclaimed rather than still driveable by this tab.
-            drop_sessions()
-            forget_good()
-        else:
+        if scope == "settings":
             with edit_state() as cur:
                 cur.pop("location", None)
                 cur.pop("airport", None)
@@ -2222,9 +2237,7 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                 return self._json(400, {"error": {"message": "Confirmation missing."}})
             r = call_setupd("reset_full", timeout=180)
             forget_probe()
-            if r.get("ok"):
-                drop_sessions()
-                forget_good()
+            forget_owner(r)
             return self._relay(r)
         return self._json(404, {})
 
@@ -2382,6 +2395,8 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
             # First boot still finishing the install (#137, 2026-12-12): the
             # screen says to keep it plugged in instead of showing the code.
             "finishing": firstboot_finishing(),
+            # An erase that left something behind (2026-12-23).
+            "eraseLeft": erase_left(),
         }).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -2557,6 +2572,26 @@ RSTS_RESET_BITS = 0x0FFF
 FIRSTBOOT_RUNNING = "/run/stratoscan-firstboot.running"
 UPTIME_FILE = "/proc/uptime"
 FIRSTBOOT_RUNNING_MAX_S = 35 * 60
+
+
+RESET_SETTINGS_S = 170
+
+
+def forget_owner(r):
+    """After an erase: drop every session and the list of the owner's devices,
+    so the radar is genuinely unclaimed rather than still driveable by an open
+    tab. Also when no answer came: setupd goes on with it (2026-12-23)."""
+    if r.get("ok") or r.get("code") in ("timeout", "no_response", "setupd_error"):
+        drop_sessions()
+        forget_good()
+
+
+def erase_left():
+    """Whether an erase could not clear everything the last owner left, for
+    the setup screen (2026-12-23): an erase asked for on the radar's screen
+    restarts that screen, so its own answer has nobody to read it."""
+    r = call_setupd("erase_state", timeout=10)
+    return bool(r.get("ok") and isinstance(r.get("result"), dict) and r["result"].get("left"))
 
 
 def firstboot_finishing():

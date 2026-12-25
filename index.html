@@ -4361,6 +4361,10 @@ async function refreshOnboarding() {
     return;
   }
 
+  // An erase that could not clear everything says so here (2026-12-23): the
+  // one asked for on this screen restarts it, so no answer to it is ever seen.
+  const eraseLeft = d.eraseLeft === true
+    ? `<div class="foot" style="color:#e3b341">Not everything was erased. Erase it again.</div>` : '';
   const hs = d.hotspot || {};
   const addr = (d.addresses || [])[0];
   // No network and no setup network yet (#113, 2026-12-05). After a power-on
@@ -4395,6 +4399,7 @@ async function refreshOnboarding() {
         : `<div class="foot">The steps and your setup code appear here as soon as it is ready.</div>`) +
       (d.join && d.join.state === 'failed'
         ? `<div class="foot" style="color:#e3b341">${esc(joinOutcome(d.join, ''))}</div>` : '') +
+      eraseLeft +
       `<div class="ob-btn" id="obSetupHere">Or set it up on this screen &#8250;</div>` +
       `<div class="foot">This screen disappears once a password is set.</div>`;
     if (html !== onboardWaitHtml) {
@@ -4444,6 +4449,7 @@ async function refreshOnboarding() {
     // A join from the phone that failed says so here too (#112, 2026-12-05).
     (d.join && d.join.state === 'failed'
       ? `<div class="foot" style="color:#e3b341">${esc(joinOutcome(d.join, ''))}</div>` : '') +
+    eraseLeft +
     `<div class="ob-btn" id="obSetupHere">Or set it up on this screen &#8250;</div>` +
     `<div class="foot">This screen disappears once a password is set.</div>`;
   el.classList.add('show');
@@ -10145,7 +10151,8 @@ function renderDeviceSetup() {
     <div class="sp-menu-row" data-dev="reboot"><div><div class="sp-label">Restart this radar</div>
       <div class="sp-sub">${esc(rebootNow)}</div></div><div class="sp-chevron">&#8250;</div></div>
     <div class="sp-menu-row" data-dev="reset"><div><div class="sp-label" style="color:#ff6b6b">Erase everything</div>
-      <div class="sp-sub">Reset for a new owner, or if the password is lost</div></div>
+      <div class="sp-sub">${d.eraseLeft === true ? 'Not everything was erased. Erase it again.'
+        : 'Reset for a new owner, or if the password is lost'}</div></div>
       <div class="sp-chevron">&#8250;</div></div>`;
 }
 
