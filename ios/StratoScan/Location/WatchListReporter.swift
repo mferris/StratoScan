@@ -757,7 +757,7 @@ final class WatchListReporter: ObservableObject {
             if let made = made(), made.out[w.id] == .tooMany { return WatchAlertWords.out(.tooMany) }
             return WatchAlertWords.notSentYet
         }
-        return sent.collected && saved.worked ? WatchAlertWords.has(flight: w.target.kind == .flight) : WatchAlertWords.waiting
+        return sent.collected && saved.worked ? WatchAlertWords.sent : WatchAlertWords.waiting
     }
 
     var lasts: String? {

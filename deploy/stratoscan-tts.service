@@ -14,8 +14,13 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-# The voice model is ~64 MB; bound it so a runaway input can't starve the kiosk.
+# A ceiling only where the kernel keeps one. Raspberry Pi firmware starts it
+# with cgroup_disable=memory, so on a radar this line does nothing (found
+# 2026-12-25). What holds the memory down is in tts-service.py: 138 MB, not 534.
 MemoryMax=600M
+# If a radar does run out, this goes first: it restarts by itself, and alerts
+# still chime without it.
+OOMScoreAdjust=800
 Nice=5
 # One core, not four (2026-10-13, #53). Piper synthesizes a sentence on every
 # core at once, at the very moment an alert's chime plays and the backlight

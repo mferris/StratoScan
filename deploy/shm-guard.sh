@@ -32,9 +32,20 @@ RESTART_STAMP="$STATE/last-restart"
 #
 # So with the panel off there is no point asking: restart instead, which is
 # invisible anyway precisely because the panel is off.
-RELOAD_ON_MB="${SHMGUARD_RELOAD_ON_MB:-700}"       # panel on: cheap, and it works
-RESTART_IDLE_MB="${SHMGUARD_RESTART_IDLE_MB:-600}" # panel off: just restart, nobody sees it
-RESTART_MB="${SHMGUARD_RESTART_MB:-1400}"          # last resort; failures start ~2100MB
+#
+# On a Pi with 4 GB the place for shared memory holds 2 GB, not 4, and there is
+# about 1.6 GB spare in all, so each mark is lower. Healthy is far below them:
+# 63 MB at most on an 8 GB radar in the two weeks to 2026-12-25.
+MEMINFO="${SHMGUARD_MEMINFO:-/proc/meminfo}"
+total_mb=$(awk '/^MemTotal:/ {print int($2 / 1024)}' "$MEMINFO" 2>/dev/null || echo 0)
+if [ "${total_mb:-0}" -gt 0 ] && [ "$total_mb" -lt 6000 ]; then
+    on_mb=400; idle_mb=350; most_mb=800
+else
+    on_mb=700; idle_mb=600; most_mb=1400           # failures start ~2100MB
+fi
+RELOAD_ON_MB="${SHMGUARD_RELOAD_ON_MB:-$on_mb}"          # panel on: cheap, and it works
+RESTART_IDLE_MB="${SHMGUARD_RESTART_IDLE_MB:-$idle_mb}"  # panel off: just restart, nobody sees it
+RESTART_MB="${SHMGUARD_RESTART_MB:-$most_mb}"            # last resort
 RELOAD_MIN_S="${SHMGUARD_RELOAD_MIN_S:-600}"
 RESTART_MIN_S="${SHMGUARD_RESTART_MIN_S:-1800}"
 RESTART_SETTLE_S="${SHMGUARD_RESTART_SETTLE_S:-25}"
@@ -66,14 +77,17 @@ measure() {
     # larger. They diverge: /etc/chromium.d/dev-shm adds --disable-dev-shm-usage
     # when /dev/shm has under 3.8GB free at launch, so after one bad day
     # Chromium moves its backing to /tmp and the df number stops tracking.
+    # On a Pi with 4 GB, /dev/shm never has that much, so it is always /tmp
+    # there: its files (".org.chromium.Chromium.XXXXXX") count too.
     map_mb=$(python3 - <<'PY' 2>/dev/null || echo 0
 import os
+PROC = os.environ.get("SHMGUARD_PROC", "/proc")
 tot = 0
-for pid in os.listdir("/proc"):
+for pid in os.listdir(PROC):
     if not pid.isdigit():
         continue
     try:
-        cmd = open(f"/proc/{pid}/cmdline", "rb").read().decode("utf-8", "replace")
+        cmd = open(f"{PROC}/{pid}/cmdline", "rb").read().decode("utf-8", "replace")
     except OSError:
         continue
     # Chromium rewrites argv into one space-separated string with a single
@@ -81,9 +95,9 @@ for pid in os.listdir("/proc"):
     if "chromium" not in cmd or "--type=renderer" not in cmd.replace(chr(0), " "):
         continue
     try:
-        for line in open(f"/proc/{pid}/maps"):
+        for line in open(f"{PROC}/{pid}/maps"):
             f = line.split(None, 5)
-            if len(f) < 6 or ("/dev/shm" not in f[5] and "memfd:" not in f[5]):
+            if len(f) < 6 or not any(k in f[5] for k in ("/dev/shm", "memfd:", "org.chromium.")):
                 continue
             a, b = f[0].split("-")
             tot += int(b, 16) - int(a, 16)

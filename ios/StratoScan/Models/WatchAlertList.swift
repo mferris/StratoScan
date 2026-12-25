@@ -179,7 +179,10 @@ enum WatchAlertWords {
     static let nearAdded = "StratoScan will tell you when it is near your radar."
     static let empty = "Nothing yet. Add a flight you are taking or meeting, to be told when it takes off, is on approach and lands."
 
-    static func has(flight: Bool) -> String { flight ? "Your radar has this flight" : "Your radar has this aircraft" }
+    /// Only that it was sent. A radar quietly leaves out an aircraft that is
+    /// hidden, and doesn't say so to the phone, so "your radar has it" could
+    /// be untrue.
+    static let sent = "Sent to your radar"
 
     /// Why a watch is not told about with the app closed; nothing when that
     /// is plain already.

@@ -629,7 +629,7 @@ func object(_ e: WatchAlertBox.List.Entry) -> [String: Any] {
     let test = w.testAlert()
     check(w.push(test).body.hasPrefix("Test alert from your radar"), "the test alert comes")
     check(w.reporter.arrived(["kind": "watch", "key": test.key]), "with the app open it is shown as it is")
-    check(w.reporter.testState == .worked && w.reporter.line(w.saved(id)!) == "Your radar has this flight", "the test worked, and the radar has the flight")
+    check(w.reporter.testState == .worked && w.reporter.line(w.saved(id)!) == "Sent to your radar", "the test worked, and the flight was sent")
     check(w.reporter.lasts?.hasPrefix("Lasts until ") == true, "until when is said")
 
     // the person changes something: two seconds later

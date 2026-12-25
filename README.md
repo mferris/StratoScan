@@ -370,15 +370,16 @@ the clock. **It reloads the page before it restarts the browser.** Tearing
 down the document releases a third to a half of the accumulated shared memory
 (151MB → 72MB and 124MB → 79MB, measured) without killing Chromium — no black
 screen, no risk of coming back windowed — and the restart is kept as the
-escalation for when a reload is not enough. Two marks, because a restart is only free when nobody is
-looking — at **900MB it restarts only while the panel is blanked**, so most
-restarts happen invisibly, and at **1500MB it restarts regardless**, which is
-the one that actually prevents the freeze. It measures both `/dev/shm` usage
+escalation for when a reload is not enough. The marks differ because a restart is only free when nobody
+is looking: at **600MB it restarts while the panel is blanked**, so most
+restarts happen invisibly, and at **1400MB it restarts regardless**, which is
+the one that actually prevents the freeze. On a Pi with 4 GB they are 350MB
+and 800MB. It measures both `/dev/shm` usage
 and the sum of Chromium's renderer shm mappings and acts on whichever is
 larger, because the two diverge: `/etc/chromium.d/dev-shm` adds
 `--disable-dev-shm-usage` when `/dev/shm` has under 3.8GB free at launch, so
 after one bad day Chromium moves its backing to `/tmp` and the `df` number
-stops tracking the leak. Restarts are rate-limited to one per 30 minutes — if
+stops tracking the leak. On a 4 GB Pi that is always so. Restarts are rate-limited to one per 30 minutes — if
 something other than the leak fills the arena, a guard that restarts forever
 is worse than the freeze it was written to prevent. The 04:00 restart runs
 through the same script (with `SHMGUARD_FORCE=1`) so both share that one rate
@@ -416,6 +417,7 @@ never the variable.
 So the guard reloads only when the panel is on (at 700MB), and when the panel
 is off it restarts outright at 600MB, which is invisible precisely because
 the panel is off. A restart at 1400MB remains the backstop with the panel on.
+On a Pi with 4 GB these are 400, 350 and 800MB.
 
 The reload is requested without any control channel of its own. The page
 already POSTs `/wake/alive` every 20 seconds as the frozen-display heartbeat;

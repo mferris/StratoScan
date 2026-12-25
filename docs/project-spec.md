@@ -64,7 +64,7 @@ Confirms you actually receive real aircraft at your location before committing t
 - Backend: `readsb` (or `dump1090-fa`) for signal decoding → serves `aircraft.json` on localhost
 - App: single-page web app (plain HTML/CSS/JS), Canvas for the radar — a working prototype of the renderer already exists and proves the circular geometry, sweep animation, and bearing/range plotting
 - Display: Chromium `--kiosk` pointed at `http://localhost:PORT`, launched by systemd on boot
-- Target hardware: Raspberry Pi 5 (8GB) — comfortable headroom for the renderer, with room to add live map tiles later if desired
+- Target hardware: Raspberry Pi 5 (4GB is enough; 8GB leaves more than half unused)
 
 **Milestones — build in this order:**
 1. **Environment** — flash Raspberry Pi OS, confirm the panel works as a plain HDMI monitor + USB touch device, nothing custom needed
