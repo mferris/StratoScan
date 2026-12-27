@@ -813,6 +813,9 @@ final class RadarViewModel: ObservableObject {
     /// not published: the canvas reads it every frame. Written by the
     /// watches' tracker.
     var watchMarks: [WatchMark] = []
+    /// Where turbulence is expected on a watched flight's way, by its watch
+    /// (#256). Plain too; written by TurbulenceWatch.
+    var turbulence: [UUID: [TurbulenceAhead.Stretch]] = [:]
     /// What the color key names that only RadarView knows is on the screen
     /// (#222): a watched one's ring, an estimate, a watched flight's path, an
     /// airline badge. Published, so the key changes with the map, but only
@@ -822,6 +825,7 @@ final class RadarViewModel: ObservableObject {
         var watched = false
         var estimate = false
         var path = false
+        var turbulence = false
         var badge = false
     }
     @Published private(set) var keyMarks = KeyMarks()

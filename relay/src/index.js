@@ -24,6 +24,7 @@
 // POST /v1/routes      signed by any unit or phone; callsigns in, routes out (#118; routes.js)
 // GET  /v1/net/aircraft   signed by any unit or phone; the network's aircraft near a rounded place (aircraft.js)
 // GET  /v1/net/find       signed by any unit or phone; one aircraft by registration or address, anywhere (aircraft.js)
+// GET  /v1/net/turbulence signed by any unit or phone; where turbulence is forecast, the same answer for all (turbulence.js)
 // POST /v1/unit/tailnet          a given-away radar's one-time Tailscale key (#48; tailnet.js)
 // POST /v1/flights     signed by one of the maintainer's own phones; flight times and search, passed through (flights.js)
 // GET  /fleet          the maintainer's view of every unit (HTTP Basic auth)
@@ -59,6 +60,7 @@ import { netRoutes } from './netcache.js';
 import { vrsRoutes } from './routes.js';
 // The network's aircraft from FlyItalyADSB (2026-12-11), which only the relay asks.
 import { aircraftRoutes } from './aircraft.js';
+import { turbulenceRoutes } from './turbulence.js';
 import { tailnetRoutes } from './tailnet.js';
 import { flightRoutes } from './flights.js';
 import { watchRoutes, forgetUnpairedWatches, cleanupWatches, WATCH_CRON } from './watches.js';
@@ -983,6 +985,7 @@ const fleets = fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, asses
 const net = netRoutes({ json, readBody, nowS });
 const vrs = vrsRoutes({ json, readBody, nowS });
 const aircraft = aircraftRoutes({ json, readBody, nowS });
+const turbulence = turbulenceRoutes({ json, readBody, nowS });
 const tailnet = tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, esc, ago });
 const flights = flightRoutes({ json, signedJson, nowS, esc, ago });
 const watches = watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phoneBudget, unitBudget });
@@ -1083,6 +1086,7 @@ async function route(request, env, ctx) {
   if (pathname === '/v1/flights') return (await flights.route(request, env, pathname, m)) || json(404, { error: 'not found' });
   if (pathname === '/v1/routes') return (await vrs.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   if (pathname === '/v1/net/aircraft' || pathname === '/v1/net/find') return (await aircraft.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
+  if (pathname === '/v1/net/turbulence') return turbulence.route(request, env, ctx);
   if (pathname.startsWith('/v1/net/')) return (await net.route(request, env, ctx, pathname, m)) || json(404, { error: 'not found' });
   const tailnetReply = await tailnet.route(request, env, pathname, m);
   if (tailnetReply) return tailnetReply;

@@ -539,6 +539,7 @@ struct RadarView: View {
             watched: shownSpots.contains { !($0.mark.hex != nil && $0.mark.hex == viewModel.followHex) },
             estimate: inView.contains { isEstimate($0) } || shownSpots.contains { $0.mark.estimated },
             path: shownSpots.contains { $0.mark.pathShown && $0.mark.destination?.count == 2 },
+            turbulence: shownSpots.contains { $0.mark.pathShown && viewModel.turbulence[$0.mark.id]?.isEmpty == false },
             badge: visible.contains { chosen[ObjectIdentifier($0)] != nil && (full || $0.hex == viewModel.selectedHex) && $0.hasAirlineBadge }))
 
         // pass 3: draw leader line + label box, kept on the screen (where it
@@ -861,6 +862,17 @@ struct RadarView: View {
         }
         context.stroke(path, with: .color(pal.follow.opacity(0.5)),
                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [6, 5]))
+        // Where turbulence or storms are forecast or reported on that line (#256).
+        for part in viewModel.turbulence[m.id] ?? [] {
+            var rough = Path()
+            for (a, b) in zip(part.points, part.points.dropFirst()) {
+                let from = point(Coordinate(lat: a[0], lon: a[1]), cx: cx, cy: cy, k: k)
+                let to = point(Coordinate(lat: b[0], lon: b[1]), cx: cx, cy: cy, k: k)
+                if WatchMapShape.crosses(from, to, screen) { rough.move(to: from); rough.addLine(to: to) }
+            }
+            context.stroke(rough, with: .color(part.severe ? ColorKey.severe : ColorKey.moderate),
+                           style: StrokeStyle(lineWidth: part.severe ? 6 : 4, lineCap: .round))
+        }
         // The word, at the middle of the part of the line that is on the
         // screen, when there is line enough to carry it. (At the middle of
         // the whole way there it was off the screen for any flight far from

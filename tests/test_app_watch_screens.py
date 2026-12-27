@@ -191,7 +191,8 @@ check('spoken ? (n == 1 ? "1 nautical mile" : "\\(n) nautical miles") : "\\(n) n
       "distances are nm, and VoiceOver says nautical miles")
 check(not any(re.search(r"(?<!nautical )\bmiles?\b", plain(s)) for s in strings), "no string says miles")
 check(not any(re.search(r"filed route|flight plan", s, re.I) for s in strings), "a route is never called filed")
-check("static func spoken(" in words and ".accessibilityLabel(WatchWords.spoken(" in sheet
+check("static func spoken(" in words and ".accessibilityLabel([WatchWords.spoken(" in sheet
+      and "turbulence.next(w.id, now: now, spoken: true)]" in sheet
       and ".accessibilityElement(children: .ignore)" in sheet, "a row reads as one sentence")
 check('return name(w) + " · " + note' in words and "note" not in block(words, "static func bannerTitle(")
       and "note" not in block(words, "static func bannerDetail("),
