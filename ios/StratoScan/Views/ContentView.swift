@@ -351,7 +351,15 @@ struct ContentView: View {
             // panel is on the right, so it stays while they are open. In
             // wall mode too, folded and faint as the credits are: a wall
             // screen is read by people who never open Settings.
-            if !showWelcome { colorKey }
+            if !showWelcome {
+                VStack(alignment: .leading, spacing: 0) {
+                    if viewModel.keyMarks.turbulence && !colorKeyOpen {
+                        ColorKey.roughStrip(pal: pal, ui: ui).keepsTagsOut().padding(.leading, 4 + ColorKey.tapPad)
+                            .allowsHitTesting(false)
+                    }
+                    colorKey
+                }
+            }
         }
         .task { await santa.run(viewModel) }
         .onPreferenceChange(KeepOutKey.self) { rects in keepOut = rects }
@@ -1237,7 +1245,11 @@ struct ColorKey: View {
     var cardCap: CGFloat? = nil
     /// A rough stretch is drawn on a path (#256).
     var turbulence = false
-    static let moderate = Color.orange.opacity(0.75), severe = Color.red.opacity(0.8)
+    /// How each level is drawn, light, moderate, severe: told apart by width
+    /// as well as color, the same in every theme.
+    static let rough: [(name: String, color: Color, width: CGFloat)] = [
+        ("Light", Color(hex: "#ffe14d"), 5), ("Moderate", Color(hex: "#ff7a1a"), 8), ("Severe", Color(hex: "#d0021b"), 12)]
+    static func roughEdge(_ pal: Palette) -> Color { pal.dark ? .white : .black }
 
     /// The smallest place to tap, either way, in points (Apple's 44).
     static let tapSide: CGFloat = 44
@@ -1246,7 +1258,7 @@ struct ColorKey: View {
     /// Between the key and the words at the bottom, when it is above them.
     static let footerGap: CGFloat = 6
 
-    enum Swatch { case band(Color), heard, network, follow, watched, estimate, path, turbulence, badge }
+    enum Swatch { case band(Color), heard, network, follow, watched, estimate, path, turbulence(Int), badge }
     struct Row: Identifiable { let id: String; let words: String; let swatch: Swatch }
 
     var rows: [Row] {
@@ -1264,7 +1276,12 @@ struct ColorKey: View {
         if watched { out.append(Row(id: "watched", words: "Ring: one of my flights or aircraft", swatch: .watched)) }
         if estimate { out.append(Row(id: "estimate", words: "Dotted outline: where it should be, not heard", swatch: .estimate)) }
         if watchPath { out.append(Row(id: "path", words: "Dashed line: the short way to its destination, an estimate", swatch: .path)) }
-        if turbulence { out.append(Row(id: "turbulence", words: "Thick line: turbulence or storms ahead, a forecast; red is severe", swatch: .turbulence)) }
+        if turbulence {
+            for (i, words) in ["Wide band: light turbulence ahead, reported by pilots", "Moderate turbulence ahead, forecast or reported",
+                               "Severe turbulence or thunderstorms ahead"].enumerated() {
+                out.append(Row(id: "turbulence\(i)", words: words, swatch: .turbulence(i)))
+            }
+        }
         return out
     }
 
@@ -1372,6 +1389,32 @@ struct ColorKey: View {
         }
     }
 
+    static func roughSwatch(_ i: Int, pal: Palette, ui: CGFloat) -> some View {
+        Capsule().fill(rough[i].color)
+            .overlay(Capsule().strokeBorder(roughEdge(pal), lineWidth: 1.5))
+            .frame(width: 22 * ui, height: (rough[i].width + 3) * ui)
+    }
+
+    /// The turbulence colors by themselves, on the map whenever a band is
+    /// (#256), above the folded key: nobody has to open anything.
+    static func roughStrip(pal: Palette, ui: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 4 * ui) {
+            Text("TURBULENCE AHEAD").font(.system(size: 10 * ui, weight: .semibold, design: .monospaced)).tracking(1)
+            ForEach(rough.indices, id: \.self) { i in
+                HStack(spacing: 7 * ui) {
+                    roughSwatch(i, pal: pal, ui: ui).frame(height: 15 * ui)
+                    Text(rough[i].name).font(.system(size: 12 * ui, weight: .medium))
+                }
+            }
+        }
+        .foregroundColor(pal.text)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(pal.keyCard, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(pal.text.opacity(0.18), lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Turbulence ahead is a wide band on the path: yellow is light, orange is moderate, red is severe.")
+    }
+
     @ViewBuilder private func swatch(_ s: Swatch) -> some View {
         let line = { (dash: [CGFloat], color: Color) in
             Path { p in p.move(to: CGPoint(x: 0, y: 7 * ui)); p.addLine(to: CGPoint(x: 14 * ui, y: 7 * ui)) }
@@ -1419,11 +1462,7 @@ struct ColorKey: View {
         case .path:
             Path { p in p.move(to: CGPoint(x: 0, y: 7 * ui)); p.addLine(to: CGPoint(x: 24 * ui, y: 7 * ui)) }
                 .stroke(pal.follow, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [6, 5]))
-        case .turbulence:
-            Path { p in p.move(to: CGPoint(x: 2 * ui, y: 7 * ui)); p.addLine(to: CGPoint(x: 12 * ui, y: 7 * ui)) }
-                .stroke(Self.moderate, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-            Path { p in p.move(to: CGPoint(x: 14 * ui, y: 7 * ui)); p.addLine(to: CGPoint(x: 22 * ui, y: 7 * ui)) }
-                .stroke(Self.severe, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+        case .turbulence(let i): Self.roughSwatch(i, pal: pal, ui: ui)
         }
     }
 }

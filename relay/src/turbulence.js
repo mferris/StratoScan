@@ -13,7 +13,8 @@
 //   airsigmet  US SIGMETs: severe turbulence, and thunderstorms (convective)
 //   isigmet    the same for the oceans the US looks after. Other countries'
 //              are left out: their terms have not been checked
-//   pirep      what pilots reported, moderate or worse
+//   pirep      what pilots reported. Light ones go out in a list of their own,
+//              `light`: app build 31 would call them moderate
 // They ask for a User-Agent and restraint: these requests go out at most
 // once every KEEP_S for each data center, whoever is asking.
 //
@@ -39,7 +40,7 @@ export const GAIRMET_AHEAD_S = 6 * 3600; // how far no areas at all is taken to 
 export const REPORT_MAX_AGE_S = 5400;
 const PART_MAX_BYTES = 512 * 1024;
 const MAX_AREAS = 150, MAX_POINTS = 400, MAX_REPORTS = 150;
-const NAME = 'turbulence-v1';
+const NAME = 'turbulence-v2';
 export const turbulenceTune = { fetchMs: 6000 };   // tests shorten it
 
 let memory = null;            // { at, retryAt, parts: { name: { at, ... } } }
@@ -128,21 +129,22 @@ export function oceanSigmets(rows) {
   });
 }
 
-// Pilots' own reports, moderate or worse, with where and how high. Never the
-// words of the report, nor the aircraft.
+// Pilots' own reports, with where and how high. Never the words of the
+// report, nor the aircraft.
 export function reports(rows, now) {
   const out = [];
   for (const p of rows) {
     if (!p || !/PIREP/.test(p.pirepType || '')) continue;
     const said = `${p.tbInt1 || ''} ${p.tbInt2 || ''}`;
-    const sev = /SEV|EXTRM/.test(said) ? 'severe' : /MOD/.test(said) ? 'moderate' : null;
+    const sev = /SEV|EXTRM/.test(said) ? 'severe' : /MOD/.test(said) ? 'moderate' : /LGT/.test(said) ? 'light' : null;
     const at = seconds(p.obsTime), lat = num(p.lat), lon = num(p.lon);
     const fl = num(p.fltLvl) || lowest(p.tbBas1, p.tbTop1);
     if (!sev || !at || now - at > REPORT_MAX_AGE_S || at > now + 600 || !fl || fl > 600
         || lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
     out.push({ at, lat: round2(lat), lon: round2(lon), alt: fl * 100, sev });
   }
-  return out.sort((a, b) => b.at - a.at).slice(0, MAX_REPORTS);
+  out.sort((a, b) => b.at - a.at);
+  return { reports: out.filter(r => r.sev !== 'light').slice(0, MAX_REPORTS), light: out.filter(r => r.sev === 'light').slice(0, MAX_REPORTS) };
 }
 
 const PARTS = {
@@ -150,7 +152,7 @@ const PARTS = {
   gairmetLow: { path: 'gairmet?format=json&hazard=turb-lo&fore=all', read: rows => gairmets(rows) },
   sigmet: { path: 'airsigmet?format=json', read: sigmets },
   oceanSigmet: { path: 'isigmet?format=json', read: oceanSigmets },
-  reports: { path: 'pirep?format=json&bbox=15,-180,72,-50&inten=mod&age=2', read: rows => ({ reports: reports(rows, Math.floor(Date.now() / 1000)) }) },
+  reports: { path: 'pirep?format=json&bbox=15,-180,72,-50&inten=lgt&age=2', read: rows => reports(rows, Math.floor(Date.now() / 1000)) },
 };
 
 async function readPart(env, part) {
@@ -199,6 +201,7 @@ export function answerOf(copy, now) {
     missing: [...Object.keys(PARTS).filter(n => !copy.parts[n]), ...(areas.length > MAX_AREAS || all.some(p => p.lost) ? ['some'] : [])],
     areas: areas.slice(0, MAX_AREAS),
     reports: all.flatMap(p => p.reports || []).filter(r => now - r.at <= REPORT_MAX_AGE_S),
+    light: all.flatMap(p => p.light || []).filter(r => now - r.at <= REPORT_MAX_AGE_S),
     source: TURB_SOURCE,
   };
 }

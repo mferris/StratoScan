@@ -16,9 +16,9 @@ final class TurbulenceWatch: ObservableObject {
     private var readAt = 0, notBefore = 0, misses = 0
     private var asking = false, readWhole = false
 
-    /// The next rough stretch, in one line; nothing when none is known of.
+    /// The next moderate or severe stretch, in one line; nothing when none is known of.
     func next(_ id: UUID, now: Int, spoken: Bool = false) -> String? {
-        ahead[id]?.stretches.first { $0.to > now }.map { TurbulenceWords.line($0, now: now, spoken: spoken) }
+        ahead[id]?.stretches.first { $0.to > now && $0.level != .light }.map { TurbulenceWords.line($0, now: now, spoken: spoken) }
     }
 
     func look(_ watches: [Watch], model: RadarViewModel, now: Int = WatchList.now()) {
