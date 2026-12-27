@@ -1062,10 +1062,11 @@ struct ContentView: View {
     }
 
     /// The service said to come back later: what is there stays until it is
-    /// too old, and the next answer takes this away (2026-12-11).
+    /// too old, and the next answer takes this away (2026-12-11). A view
+    /// wider than one question is what is refused first (2026-12-27).
     @ViewBuilder private var networkBusyNote: some View {
         if viewModel.networkBusy {
-            Text("The public network is busy.")
+            Text(viewModel.rangeNm > NetworkFeed.singleUpToNm ? "Wide view is paused. Trying again soon." : "The public network is busy.")
                 .font(.system(size: 13 * ui)).foregroundColor(pal.text).shadow(color: pal.bg, radius: 2)
         }
     }

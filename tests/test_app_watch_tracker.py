@@ -677,7 +677,22 @@ func wholeFlight() async {
           "the moment is saved at once")
     let up = w.tracker.mark(of: id)
     check(up?.state == .airborne && up?.pathShown == true && up?.destination == D && near(up?.leftNm, L - 5, 1)
-          && (up?.etaS ?? 0) > 3000, "in the air the mark has the path, the distance left and a time")
+          && (up?.etaS ?? 0) > 2400, "in the air the mark has the path, the distance left and a time")
+
+    // the time to go: not at the speed of the climb (2026-12-27)
+    let gate = [35.8776, -78.7875], far = [47.449, -122.309], short = [33.6367, -84.4281]
+    func shown(_ nm: Double, _ gs: Double?, from o: [Double]? = gate, to d: [Double] = far, climb: Double = 0) -> Double {
+        let p = WatchMatch.destination(from: gate, bearing: WatchMatch.bearingDeg(gate, d), nm: nm)
+        let h = Watch.Heard(lat: p[0], lon: p[1], ground: false, gs: gs, vrate: climb, at: 0, antenna: false)
+        return Double(WatchTracker.shownEta(last: h, origin: o, destination: d) ?? -3600) / 3600
+    }
+    check((4.2...4.8).contains(shown(3, 200)), "just off, at 200 kt with 2,000 nm to go: about four and a half hours, not ten: \(shown(3, 200))")
+    check((4.2...5.4).contains(shown(75, 330)), "and still about right halfway up")
+    check(abs(shown(1000, 380) - (WatchMatch.distanceNm(gate, far) - 1000) / 380) < 0.2 && shown(1000, 500) < shown(1000, 380), "from 150 nm out it goes by the aircraft's own speed")
+    check(shown(3, 520) < shown(3, 450), "a faster aircraft is never slowed down")
+    check(abs(shown(105, 250, to: short) - (WatchMatch.distanceNm(gate, short) - 105) / 250) < 0.2, "on a short route its own speed counts sooner: \(shown(105, 250, to: short))")
+    check(shown(3, 200, from: nil, climb: 2000) < 5 && shown(3, 200, from: nil) > 9, "with no origin, a climb is what tells")
+    check(shown(3, nil) == -1 && shown(3, 20) == -1, "no speed, no time")
 
     // a position alone is saved at most once a minute
     Clock.t += 10

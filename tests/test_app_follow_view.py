@@ -328,6 +328,7 @@ else:
         "var centreIsLocked: Bool {", "func setRange(_ nm: Double) {", "func resetView() {", "    func follow(_ hex: String) {",
         "func recentreOnFollow() {", "func stopFollowing() {", "private func endFollow() {", "private func holdViewOffFollow() {",
         "func tapLocationArrow() {", "var onPhone: Bool {",
+        "private var viewMovedAt",
         "func zoom(to nm: Double, anchor: CGPoint", "func pan(to c: Coordinate) {", "var viewCentre: Coordinate {", "var keptCentre: Coordinate {",
         "var hasViewCentre: Bool {", "private func followChanged(from old: String?) {",
         "func isHidden(_ hex: String) -> Bool {", "private func followSeen(_ p: PlaneState) {")]
@@ -392,6 +393,10 @@ func near(_ x: Coordinate, _ y: Coordinate) -> Bool { abs(x.lat - y.lat) < 1e-6 
 func say(_ tag: String, _ ok: Bool) { print(tag, ok ? "yes" : "no") }
 var lockedWithoutFollow = false
 let watch = m.$followCentred.sink { on in if on && m.followHex == nil { lockedWithoutFollow = true } }
+let stopped = Date(timeIntervalSince1970: 1_800_000_000)
+func settled(_ s: Double) -> Bool { M.viewSettled(movedAt: stopped, now: stopped.addingTimeInterval(s)) }
+let moving = !settled(0) && !settled(0.9), still = settled(1) && settled(-60)
+say("SETTLE", moving && still)
 m.follow("a1"); m.setRange(5)
 say("FOLLOW", m.followHex == "a1" && m.followCentred && near(m.viewCentre, a) && m.isZoomed)
 m.zoom(to: 2, anchor: CGPoint(x: 0.6, y: -0.4), from: (5, m.viewCentre))
@@ -511,6 +516,7 @@ pinchUp(7); lift()
         ran = subprocess.run([str(work / "run")], capture_output=True, text=True, timeout=60)
         out = dict(l.split() for l in ran.stdout.splitlines() if l.strip())
         for tag, what in (
+                ("SETTLE", "a view counts as still a second after the last zoom or drag, whatever the clock does"),
                 ("FOLLOW", "Follow: followed, the view on it, zoomed"),
                 ("PINCH", "a pinch zooms round it and stays on it"),
                 ("DRAG", "a drag moves the view off it, the follow goes on"),

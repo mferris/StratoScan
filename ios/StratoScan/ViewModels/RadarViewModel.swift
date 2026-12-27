@@ -475,6 +475,7 @@ final class RadarViewModel: ObservableObject {
         guard hasViewCentre else { return }
         let newRange = min(Self.maxRangeNm, max(Self.minRangeNm, nm))
         personMoved = true
+        viewMovedAt = Date()
         dropWaitingArrow()
         guard !centreIsLocked else { rangeNm = newRange; return }
         let spot = Geo.moved(from.centre, east: Double(anchor.x) * from.range, north: -Double(anchor.y) * from.range)
@@ -524,6 +525,7 @@ final class RadarViewModel: ObservableObject {
         // "location is off" card and its demo button gone (#119).
         guard hasViewCentre else { return }
         personMoved = true
+        viewMovedAt = Date()
         followCentred = false
         centreOnMe = false
         panCentre = c
@@ -755,6 +757,16 @@ final class RadarViewModel: ObservableObject {
     /// When the view was last moved, zoomed or tapped.
     private var touchedAt = Date()
     private func touched() { touchedAt = Date() }
+    /// When the fingers last zoomed or dragged the view.
+    private var viewMovedAt = Date.distantPast
+    /// The network is asked about a view once it has been still this long. A
+    /// zoom out asked about every width it passed through, up to nine
+    /// questions each, and was refused for it (2026-12-27).
+    static let viewSettleS: TimeInterval = 1
+    static func viewSettled(movedAt: Date, now: Date) -> Bool {
+        // (a move still to come is the phone's clock set back)
+        !(0..<viewSettleS).contains(now.timeIntervalSince(movedAt))
+    }
     private var isIdle: Bool { Date().timeIntervalSince(touchedAt) > Self.idleAfter }
     /// Every aircraft to draw.
     var allPlanes: [PlaneState] { Array(planes.values) + Array(viewNetwork.values) }
@@ -1177,6 +1189,8 @@ final class RadarViewModel: ObservableObject {
         if ridingSanta { connecting = false; return }
         // only the followed aircraft wants the network (pollNetworkAroundFollow)
         guard wantsViewNetwork else { return }
+        // still being zoomed or dragged: asked about where it ends up
+        guard Self.viewSettled(movedAt: viewMovedAt, now: Date()) else { return }
         let centre = keptCentre
         let radar = radarForView(centre: centre)
         // Through the radar's public address its ring is asked for whole,

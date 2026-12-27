@@ -172,7 +172,9 @@ enum WatchAlertWords {
     static let stranger = "Not sent while an unknown radar is listed under Paired radars."
     static let watchSwitch = "Also while StratoScan is closed"
     static let heard = "With the app closed, your radar can only tell you what its antenna hears."
-    static let foot = "With the app closed, only your radar can tell you."
+    /// True of a closed app only: on screen, the public network tells of a
+    /// takeoff anywhere (2026-12-27).
+    static let flightHeard = "With the app closed, takeoff and landing alerts are only available at radar locations."
     static let kept = "Your radar gets a locked copy. Not in backups."
 
     /// In place of the lines that say "while it is open on screen".
