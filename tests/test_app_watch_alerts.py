@@ -149,7 +149,7 @@ check("alerts.saved.lost == true" in body(section, "private var section") and "T
 for text, line in ((view, "alerts.covering ? WatchAlertWords.empty : WatchWords.empty"),
                    (view, "WatchListReporter.shared.covering ? WatchAlertWords.nearAdded : FlightScreens.watchNear"),
                    (search, "WatchListReporter.shared.covering ? WatchAlertWords.nearAdded : FlightScreens.watchNear"),
-                   (view, "if alerts.covering { Text(WatchAlertWords.foot) } else { Text(WatchWords.foot) }"),
+                   (view, "if alerts.covering { Text(WatchAlertWords.flightHeard) } else { Text(WatchWords.foot) }"),
                    (settings, "if watchAlerts.covering {")):
     check(line in text, "a line about the open app changes with it on: " + line)
 everywhere = "".join(code(p.read_text()) for p in sorted((IOS / "StratoScan").rglob("*.swift")))

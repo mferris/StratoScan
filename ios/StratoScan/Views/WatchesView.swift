@@ -975,7 +975,7 @@ private struct WatchesSheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if list.readOnly { Text(WatchWords.newerFile) }
-                        if alerts.covering { Text(WatchAlertWords.foot) } else { Text(WatchWords.foot) }
+                        if alerts.covering { Text(WatchAlertWords.flightHeard) } else { Text(WatchWords.foot) }
                         // a new or restored phone starts with an empty list (the #150 review, F14)
                         if alerts.saved.running {
                             Text(WatchAlertWords.kept)
@@ -1773,7 +1773,7 @@ private struct WatchFlightForm: View {
             } header: {
                 Text("Tell me when it")
             } footer: {
-                if alertsClosed.covering { Text(WatchAlertWords.heard) } else { Text(WatchWords.onScreenOnly) }
+                if alertsClosed.covering { Text(WatchAlertWords.flightHeard) } else { Text(WatchWords.onScreenOnly) }
             }
             Section("Note (stays on this phone)") {
                 TextField("Note", text: $note).focused($focus, equals: .note)

@@ -271,7 +271,7 @@ enum WatchMatch {
     }
 
     /// A [lat, lon] that is one: two numbers. Anything else is no place.
-    private static func place(_ p: [Double]?) -> [Double]? {
+    static func place(_ p: [Double]?) -> [Double]? {
         guard let p, p.count == 2, p[0].isFinite, p[1].isFinite else { return nil }
         return p
     }

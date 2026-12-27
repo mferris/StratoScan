@@ -174,6 +174,9 @@ check("NetworkFeed.fetch(around: me)" in sky and "fetchView" not in sky and "fro
       and "radar: nil" in body(feed, "static func fetch(around me"),
       "Sky view's aircraft round the phone come from the relay, never the radar")
 pv = body(vm, "private func pollNetworkAroundView()")
+check(before(pv, "guard Self.viewSettled(movedAt: viewMovedAt, now: Date()) else { return }", "viewNetworkAskedAt = Date()")
+      and all("viewMovedAt = Date()" in body(vm, f) for f in ("func zoom(to nm: Double", "func pan(to c: Coordinate)")),
+      "the network is asked once the view has stopped moving, not at every width a zoom passes through")
 check("let radar = radarForView(centre: centre)" in pv and "NetworkFeed.fetchView(around: centre, halfNm: half, radar: radar)" in pv,
       "the radar view hands it the radar, when it may be asked")
 rf = body(vm, "private func radarForView(centre: Coordinate)")
@@ -236,7 +239,7 @@ check("if viewModel.viaAway && !viewModel.networkPaused {" in body(sky, "private
       "Sky view takes the map's copies only while they are kept fresh")
 check("unanswered >= 2 && viewModel.nearMe.isEmpty" in sky and "The public network isn't answering." in sky
       and "unanswered = look.busy || look.aircraft != nil ? 0 : unanswered + 1" in sky, "and says so when nothing answers")
-check('Text("The public network is busy.")' in content and content.count("networkBusyNote") == 3
+check('Text(viewModel.rangeNm > NetworkFeed.singleUpToNm ? "Wide view is paused. Trying again soon." : "The public network is busy.")' in content and content.count("networkBusyNote") == 3
       and '"The public network is busy."' in sky, "a refusal is said on the map and in Sky view")
 detail = SWIFT["ios/StratoScan/Views/AircraftDetailView.swift"]
 credits = SWIFT["ios/StratoScan/Views/CreditsView.swift"]

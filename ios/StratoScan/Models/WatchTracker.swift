@@ -1213,6 +1213,26 @@ final class WatchTracker: ObservableObject {
         if status != said { status = said }
     }
 
+    /// Climbing out, an aircraft's speed says little about the flight: 2,000
+    /// nm at 200 kt was shown as 10 hours (2026-12-27). The time to go
+    /// that is shown starts at a usual cruise speed and moves over to the
+    /// aircraft's own as it leaves its origin behind, all of it by this far
+    /// out, or a third of the way on a short route. Only what is shown: the
+    /// rules, which the radar shares, keep `WatchMatch.eta`.
+    nonisolated static let shownOwnSpeedNm = 150.0
+    nonisolated static func shownEta(last: Watch.Heard, origin: [Double]?, destination: [Double]?) -> Int? {
+        guard let gs = last.gs, gs >= WatchMatch.estimateMinGsKt, let dest = WatchMatch.place(destination) else { return nil }
+        let p = [last.lat, last.lon]
+        let own: Double                 // how much its own speed counts, 0 to 1
+        if let origin = WatchMatch.place(origin) {
+            let flown = WatchMatch.distanceNm(origin, p)
+            own = min(1, flown / max(1, min(shownOwnSpeedNm, (flown + WatchMatch.distanceNm(p, dest)) / 3)))
+        } else {
+            own = (last.vrate ?? 0) >= WatchMatch.matchClimbFpm ? 0 : 1
+        }
+        return WatchMatch.eta(from: p, gs: max(gs, WatchMatch.matchCruiseKt + (gs - WatchMatch.matchCruiseKt) * own), destination: dest)
+    }
+
     private func mark(for w: Watch, now: Int) -> WatchMark? {
         switch w.target.kind {
         case .flight:
@@ -1232,7 +1252,7 @@ final class WatchTracker: ObservableObject {
                     // any aircraft of the network's
                     position = WatchMatch.estimate(last: last, destination: m.destinationPos, turnedAway: away, now: now)
                 }
-                eta = WatchMatch.eta(from: [last.lat, last.lon], gs: last.gs, destination: m.destinationPos)
+                eta = Self.shownEta(last: last, origin: m.originPos, destination: m.destinationPos)
                     .map { max(0, $0 - max(0, now - last.at)) }
             }
             let shown = m.destinationPos != nil && m.routeUnconfirmed != true && !away

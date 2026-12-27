@@ -108,7 +108,7 @@ struct WatchClosedSection: View {
                     .disabled(locked)
                 if let line = alerts.line(watch) { Text(line).font(.footnote).foregroundColor(.secondary) }
             } footer: {
-                Text(WatchAlertWords.heard)
+                Text(watch.target.kind == .flight ? WatchAlertWords.flightHeard : WatchAlertWords.heard)
             }
         }
     }
