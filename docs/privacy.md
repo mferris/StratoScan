@@ -396,7 +396,8 @@ which they are unless you turn them on. What changes when you do is
   searched for: it is found only when it is already on your map.
   Following it once it is found is described below.
 - **Turbulence ahead.** While a flight in your list is in the air, the app
-  asks the relay every ten minutes for all the turbulence forecast in the
+  asks the relay about every ten minutes (sooner for a few tries when there
+  is no answer) for all the turbulence forecast in the
   US. The question names no flight and no place, and everyone gets the same
   answer; your phone finds what is on the flight's way. The forecast is the
   US National Weather Service's, which sees only the relay.

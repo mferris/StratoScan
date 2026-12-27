@@ -48,7 +48,10 @@ struct TurbulenceForecast: Decodable, Equatable {
 ///
 /// The way is the short one to the destination, as the map's dashed line is,
 /// and the height is a guess: the height it is at, or a usual cruise height
-/// while it climbs, down again at 3 nm for each 1,000 ft at the end.
+/// while it climbs, down again at 3 nm for each 1,000 ft at the end. An
+/// airliner held level low, far from its destination, may stay there or go
+/// on up: every height between counts, so that what is waiting above it is
+/// not taken for clear air.
 struct TurbulenceAhead: Equatable {
     struct Stretch: Equatable {
         var kind: String
@@ -69,6 +72,8 @@ struct TurbulenceAhead: Equatable {
 
     static let stepNm = 10.0
     static let cruiseFt = 34_000.0, climbFpm = 1_800.0, climbingFpm = 500.0, climbMinGsKt = 200.0
+    /// Level at this height or above, it is taken to have its cruise height.
+    static let settledFt = 18_000.0
     static let descentFtPerNm = 1_000.0 / 3
     static let marginFt = 1_000.0
     static let reportNm = 40.0, reportFt = 3_000.0, reportLastsS = 5_400
@@ -76,9 +81,10 @@ struct TurbulenceAhead: Equatable {
     /// The 48 states and the water beside them, about as far as the US
     /// turbulence forecast (G-AIRMET) is drawn.
     static let covered: [[Double]] = [
-        [49, -125], [49, -95], [48, -88], [45.5, -82.5], [42, -82.5], [43.5, -79], [45, -74.5], [47.5, -69], [44.5, -66.5],
-        [41, -69], [35, -74], [30, -78.5], [25, -78.5], [24.3, -82], [28.5, -85], [28.5, -96], [25.8, -97], [29.5, -102.5],
-        [31.3, -106.5], [31.3, -111], [32.5, -117.5], [34.5, -121], [40, -125]]
+        [49, -125], [49, -95], [48.3, -88], [47, -84], [45.5, -82.3], [42, -82.5], [43.6, -79], [45, -74.8], [45.2, -71.5],
+        [47.6, -69.5], [47.5, -67.6], [44.5, -66.5], [41, -69], [35, -74], [30, -78.5], [25, -78.5], [24.3, -82], [28.5, -85],
+        [28.5, -96], [25.7, -96.8], [25.7, -98], [27.3, -100], [29.3, -101.5], [28.8, -103.2], [29.5, -104.8],
+        [31.3, -106.5], [31.2, -111], [32.4, -117.5], [34.3, -121], [40, -125]]
 
     /// Whether a place is inside an area, either side of the 180th meridian:
     /// its corners are taken one after another, each the short way from the
@@ -101,17 +107,27 @@ struct TurbulenceAhead: Equatable {
         return odd
     }
 
-    /// The height it is likely to have `t` seconds from now, `left` nm from
-    /// its destination.
-    static func height(now alt: Double, climbFpm vrate: Double, gs: Double, after t: Double, left: Double) -> Double {
-        let climbing = vrate >= climbingFpm && gs >= climbMinGsKt && alt < cruiseFt
-        let up = climbing ? min(cruiseFt, alt + climbFpm * t / 60) : alt
-        return min(up, left * descentFtPerNm)
+    /// The heights it may have `t` seconds from now, `left` nm from its
+    /// destination: one, or all from the one it is held at to the one it
+    /// would have climbed to. `age` is how long ago `alt` was heard, `far`
+    /// how far it was from its destination then.
+    static func heights(alt: Double, vrate: Double?, gs: Double, airliner: Bool, age: Double, far: Double,
+                        after t: Double, left: Double) -> ClosedRange<Double> {
+        let down = max(0, left * descentFtPerNm)
+        let climbs = airliner || gs >= climbMinGsKt
+        let rate = vrate ?? 0
+        guard climbs, alt < cruiseFt, rate > -climbingFpm else { return min(alt, down)...min(alt, down) }
+        let up = min(cruiseFt, alt + climbFpm * (t + age) / 60, down)
+        if rate >= climbingFpm { return up...up }
+        // level, or no rate heard: on its way up unless it is high enough to
+        // be cruising, or low because it is arriving
+        let held = min(alt, down)
+        return alt < settledFt && far * descentFtPerNm > alt + 10_000 ? min(held, up)...max(held, up) : held...held
     }
 
     /// `etaS` is the time to the destination. Nothing when it is there.
-    static func look(_ f: TurbulenceForecast, from here: [Double], to dest: [Double], alt: Double, vrate: Double, gs: Double,
-                     etaS: Int, now: Int) -> TurbulenceAhead? {
+    static func look(_ f: TurbulenceForecast, from here: [Double], to dest: [Double], alt: Double, vrate: Double?, gs: Double,
+                     airliner: Bool, heardAt: Int, etaS: Int, now: Int) -> TurbulenceAhead? {
         guard here.count == 2, dest.count == 2, etaS > 0 else { return nil }
         let whole = WatchMatch.distanceNm(here, dest)
         guard whole > stepNm else { return nil }
@@ -127,15 +143,15 @@ struct TurbulenceAhead: Equatable {
             let p = d == 0 ? here : WatchMatch.toward(here, dest, nm: d)
             let t = Double(etaS) * d / whole
             let at = now + Int(t)
-            let h = height(now: alt, climbFpm: vrate, gs: gs, after: t, left: whole - d)
+            let h = heights(alt: alt, vrate: vrate, gs: gs, airliner: airliner, age: Double(max(0, now - heardAt)), far: whole, after: t, left: whole - d)
             steps += 1
             if canRead, at <= f.until, inside(p, covered) { known += 1 }
 
-            let hit = areas.filter { $0.from <= at && at < $0.to && $0.base - marginFt <= h && h <= $0.top + marginFt && inside(p, $0.pts) }
+            let hit = areas.filter { $0.from <= at && at < $0.to && $0.base - marginFt <= h.upperBound && h.lowerBound <= $0.top + marginFt && inside(p, $0.pts) }
             let worst = hit.first { $0.kind == "turbulence" && $0.sev == "severe" } ?? hit.first { $0.kind == "storms" } ?? hit.first
             var found = worst.map { (kind: $0.kind, severe: $0.sev == "severe", reported: false) }
             if found?.severe != true {
-                let told = reports.filter { at - $0.at <= reportLastsS && abs($0.alt - h) <= reportFt && WatchMatch.distanceNm([$0.lat, $0.lon], p) <= reportNm }
+                let told = reports.filter { at - $0.at <= reportLastsS && $0.alt >= h.lowerBound - reportFt && $0.alt <= h.upperBound + reportFt && WatchMatch.distanceNm([$0.lat, $0.lon], p) <= reportNm }
                 if told.contains(where: { $0.sev == "severe" }) {
                     found = ("turbulence", true, true)
                 } else if found == nil, !told.isEmpty {
@@ -185,9 +201,9 @@ enum TurbulenceWords {
         var out = ahead.prefix(5).map { line($0, now: now) }
         if ahead.count > 5 { out.append("And \(ahead.count - 5) more on the way.") }
         switch a.coverage {
-        case .whole: if ahead.isEmpty { out.append("No moderate or severe turbulence forecast on the way.") }
-        case .part: out.append(ahead.isEmpty ? "None forecast over the US. The rest of the way has no forecast here." : "Part of the way has no forecast here.")
-        case .none: out.append("The turbulence forecast covers only the US.")
+        case .whole: if ahead.isEmpty { out.append("No moderate or severe turbulence forecast on the way, at its likely height.") }
+        case .part: out.append(ahead.isEmpty ? "None forecast over the mainland US. The rest of the way has no forecast here." : "Part of the way has no forecast here.")
+        case .none: out.append("The turbulence forecast covers only the mainland US.")
         case .unread: out.append("Some of the forecast could not be read.")
         }
         var seen = Set<String>()

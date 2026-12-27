@@ -13,8 +13,8 @@ final class TurbulenceWatch: ObservableObject {
     static let everyS = 600, againS = 60, keepS = 3_600
 
     private var forecast: TurbulenceForecast?
-    private var readAt = 0, notBefore = 0
-    private var asking = false
+    private var readAt = 0, notBefore = 0, misses = 0
+    private var asking = false, readWhole = false
 
     /// The next rough stretch, in one line; nothing when none is known of.
     func next(_ id: UUID, now: Int, spoken: Bool = false) -> String? {
@@ -30,7 +30,8 @@ final class TurbulenceWatch: ObservableObject {
             for m in flying {
                 guard let here = m.position, let dest = m.destination, let eta = m.etaS,
                       let last = watches.first(where: { $0.id == m.id })?.matched?.last, let alt = last.altFt else { continue }
-                out[m.id] = TurbulenceAhead.look(f, from: here, to: dest, alt: alt, vrate: last.vrate ?? 0, gs: last.gs ?? 0, etaS: eta, now: now)
+                out[m.id] = TurbulenceAhead.look(f, from: here, to: dest, alt: alt, vrate: last.vrate, gs: last.gs ?? 0,
+                                               airliner: m.scheduled, heardAt: last.at, etaS: eta, now: now)
             }
         }
         if out != ahead { ahead = out }
@@ -38,18 +39,23 @@ final class TurbulenceWatch: ObservableObject {
     }
 
     private func ask(now: Int) {
-        guard !asking, now - readAt >= Self.everyS, now >= notBefore else { return }
+        guard !asking, now >= notBefore else { return }
         asking = true
         Task {
             let r = await RelayClient().turbulence()
             asking = false
             let then = WatchList.now()
-            if let f = r.forecast {
+            let whole = r.forecast?.missing.allSatisfy { $0 == "reports" } == true
+            // a whole forecast is not given up for a part of one while it is good
+            if let f = r.forecast, whole || forecast == nil || then - readAt > Self.keepS || !readWhole {
                 forecast = f
                 readAt = then
-            } else {
-                notBefore = then + max(Self.againS, Int(min(3_600, max(0, r.retryAfter ?? 0))))
+                readWhole = whole
             }
+            misses = whole ? 0 : misses + 1
+            // no answer, or part of one: again in a minute, then less often
+            let wait = whole ? Self.everyS : min(Self.everyS, Self.againS << min(misses - 1, 4))
+            notBefore = then + max(wait, Int(min(3_600, max(0, r.retryAfter ?? 0))))
         }
     }
 }

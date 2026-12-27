@@ -45,7 +45,7 @@ check('"/v1/net/turbulence"' in ask and "?" not in re.search(r'let path = "([^"]
 check("aviationweather" not in pure + watch + client, "the app never asks the Aviation Weather Center itself")
 check("model.networkOn && !model.isDemo && !model.networkPaused" in watch and "if !flying.isEmpty { ask(now: now) }" in watch,
       "asked only with the public network on, and a flight in the air")
-check("everyS = 600" in watch and "KEEP_S = 600;" in relay, "every ten minutes, as often as the relay reads it")
+check("everyS = 600" in watch and "whole ? Self.everyS" in watch and "KEEP_S = 600;" in relay, "every ten minutes, as often as the relay reads it")
 check("REPORT_MAX_AGE_S = 5400;" in relay and "reportLastsS = 5_400" in pure, "a report lasts as long in both")
 
 host = view[view.index("struct WatchesHost: ViewModifier {"):]
@@ -75,8 +75,9 @@ func area(_ pts: [[Double]], sev: String = "moderate", kind: String = "turbulenc
 func forecast(_ a: [F.Area] = [], reports: [F.Report] = [], missing: [String] = [], until: Int = 40_000) -> F {
     F(at: now, until: now + until, missing: missing, areas: a, reports: reports)
 }
-func look(_ f: F, to: [Double] = west, from: [Double] = rdu, alt: Double = 35_000, vrate: Double = 0, gs: Double = 450, eta: Int = 9_000) -> TurbulenceAhead {
-    TurbulenceAhead.look(f, from: from, to: to, alt: alt, vrate: vrate, gs: gs, etaS: eta, now: now)!
+func look(_ f: F, to: [Double] = west, from: [Double] = rdu, alt: Double = 35_000, vrate: Double? = 0, gs: Double = 450, eta: Int = 9_000,
+          airliner: Bool = true, age: Int = 0) -> TurbulenceAhead {
+    TurbulenceAhead.look(f, from: from, to: to, alt: alt, vrate: vrate, gs: gs, airliner: airliner, heardAt: now - age, etaS: eta, now: now)!
 }
 let mid = box(30, -92, 42, -88)
 
@@ -98,8 +99,19 @@ check(look(forecast([area(mid, to: 1_800)])).stretches.isEmpty && look(forecast(
 let near = box(33, -80.5, 38, -78)
 check(look(forecast([area(near)]), alt: 4_000, vrate: 2_000, gs: 280).stretches.isEmpty, "climbing out, it is under a high area by its origin")
 check(look(forecast([area(mid)]), alt: 4_000, vrate: 2_000, gs: 280).stretches.count == 1, "and up in one farther on")
-check(look(forecast([area(mid)]), alt: 4_000, vrate: 2_000, gs: 110).stretches.isEmpty, "a small aircraft is not taken for an airliner")
+check(look(forecast([area(mid)]), alt: 4_000, vrate: 2_000, gs: 110, airliner: false).stretches.isEmpty, "a small aircraft is not taken for an airliner")
 check(look(forecast([area(box(33, -101, 38, -99.4), base: 0, top: 8_000)])).stretches.count == 1, "low turbulence at its destination, on the way down")
+
+check(look(forecast([area(mid)]), alt: 11_000, vrate: 0, gs: 290).stretches.count == 1, "held level at 11,000 ft after takeoff: what is above still counts")
+check(look(forecast([area(mid)]), alt: 1_500, vrate: nil, gs: 170).stretches.count == 1, "just off the runway, slow, no climb rate heard: so too")
+check(look(forecast([area(mid, base: 0, top: 12_000)]), alt: 11_000, vrate: 0, gs: 290).stretches.count == 1, "and what is at the height it is held at")
+check(look(forecast([area(mid)]), alt: 20_000, vrate: 0, gs: 280).stretches.isEmpty, "level at 20,000 ft it is cruising")
+let arriving = [35.8776, -80.0]
+check(look(forecast([area(box(30, -81, 42, -78), base: 20_000)]), to: arriving, alt: 9_000, vrate: 0, gs: 250, eta: 900).stretches.isEmpty, "level and low near its destination, it is arriving")
+let here = box(33, -80.5, 38, -78)
+check(look(forecast([area(here)]), alt: 6_000, vrate: 2_000, gs: 330, age: 1_200).stretches.first?.from == now
+      && look(forecast([area(here, base: 0, top: 12_000)]), alt: 6_000, vrate: 2_000, gs: 330, age: 1_200).stretches.isEmpty,
+      "last heard climbing 20 minutes ago, it is at cruise now")
 
 // what is worst is what is said
 a = look(forecast([area(box(30, -95, 42, -85)), area(mid, sev: "severe")]))
@@ -122,13 +134,16 @@ check(look(forecast(), to: [48.0, 8.0], from: [51.5, -0.5]).coverage == .none, "
 check(look(forecast(until: 4_000)).coverage == .part, "later than the forecast goes: part")
 check(look(forecast(missing: ["gairmetHigh"])).coverage == .unread && look(forecast(missing: ["some"])).coverage == .unread, "a part not read is said")
 check(look(forecast(missing: ["reports"])).coverage == .whole, "the reports are extra")
-check(TurbulenceAhead.look(forecast(), from: rdu, to: rdu, alt: 0, vrate: 0, gs: 0, etaS: 60, now: now) == nil, "there: nothing")
+check(TurbulenceAhead.look(forecast(), from: rdu, to: rdu, alt: 0, vrate: 0, gs: 0, airliner: true, heardAt: now, etaS: 60, now: now) == nil, "there: nothing")
 
 // the 180th meridian
 let date = [[45.0, 170.0], [45, -170], [35, -170], [35, 170]]
 check(TurbulenceAhead.inside([40, 179], date) && TurbulenceAhead.inside([40, -179], date) && !TurbulenceAhead.inside([40, 160], date)
       && !TurbulenceAhead.inside([40, 0], date), "an area across the 180th meridian")
-for (p, on) in [(rdu, true), ([39.0, -105.0], true), ([51.5, -0.5], false), ([21.3, -157.9], false), ([25.8, -80.3], true)] {
+for (p, on) in [(rdu, true), ([39.0, -105.0], true), ([51.5, -0.5], false), ([21.3, -157.9], false), ([25.8, -80.3], true),
+                 ([25.91, -97.43], true), ([26.18, -98.24], true), ([46.69, -68.04], true), ([46.48, -84.37], true), ([48.57, -93.4], true),
+                 ([32.73, -117.19], true), ([24.56, -81.76], true), ([31.8, -106.4], true), ([41.25, -70.06], true), ([42.94, -78.73], true),
+                 ([47.45, -122.3], true), ([61.2, -150.0], false), ([19.4, -99.1], false)] {
     check(TurbulenceAhead.inside(p, TurbulenceAhead.covered) == on, "\(p) is \(on ? "" : "not ")covered")
 }
 
@@ -140,7 +155,7 @@ var two = one; two.severe = true; two.reported = true; two.from = now + 5_400
 check(TurbulenceWords.line(two, now: now, spoken: true) == "Severe turbulence reported in about 1 hour 30 minutes.", "spoken in full")
 two.kind = "storms"; two.reported = false
 check(TurbulenceWords.line(two, now: now) == "Thunderstorms forecast in about 1 h 30 min.", "storms")
-check(TurbulenceWords.lines(look(forecast()), now: now) == ["No moderate or severe turbulence forecast on the way."], "none, with the whole way covered")
+check(TurbulenceWords.lines(look(forecast()), now: now) == ["No moderate or severe turbulence forecast on the way, at its likely height."], "none, with the whole way covered")
 for f in [look(forecast(missing: ["gairmetLow"])), look(forecast(until: 4_000)), look(forecast(), to: [48.0, 8.0], from: [51.5, -0.5])] {
     check(!TurbulenceWords.lines(f, now: now).contains { $0.hasPrefix("No ") }, "never \"none\" for what is not known")
 }
@@ -169,7 +184,7 @@ check(took < 0.5, "a long flight through 150 areas is quick (\(Int(took * 1000))
 if CommandLine.arguments.count > 1, let f = F.read(try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) {
     for (n, d) in [("Seattle", [47.45, -122.3]), ("Chicago", [41.98, -87.9]), ("Miami", [25.8, -80.3]), ("London", [51.47, -0.45])] {
         let eta = Int(WatchMatch.distanceNm(rdu, d) / 450 * 3600)
-        let a = TurbulenceAhead.look(f, from: rdu, to: d, alt: 35_000, vrate: 0, gs: 450, etaS: eta, now: f.at)!
+        let a = TurbulenceAhead.look(f, from: rdu, to: d, alt: 35_000, vrate: 0, gs: 450, airliner: true, heardAt: f.at, etaS: eta, now: f.at)!
         print(n, a.coverage, TurbulenceWords.lines(a, now: f.at))
     }
 }

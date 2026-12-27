@@ -19,7 +19,10 @@
 //
 // WHEN PART OF IT IS MISSING the last copy of that part is used for up to
 // PART_MAX_S; after that it is named in `missing`, so that a phone never
-// takes "could not be read" for "nothing is forecast".
+// takes "could not be read" for "nothing is forecast". So is `some`: an area
+// that was there and could not be read. Only what failed is asked for again,
+// after HOLD_S, and that wait is kept with the shared copy, so every machine
+// in a data center keeps to it.
 import { verifyRequest, headerError } from './auth.js';
 import { allow, cacheGet, cachePut, fetchOf, LIMITS, USER_AGENT } from './netcache.js';
 
@@ -31,17 +34,17 @@ export const KEEP_S = 600;               // a copy this new is not asked for aga
 export const PART_MAX_S = 3600;          // the oldest part ever served
 export const HOLD_S = 60;                // after a failure
 export const GAIRMET_HALF_S = 5400;      // each 3-hour picture stands for 1.5 h either side
-export const GAIRMET_AHEAD_S = 6 * 3600; // every issue reaches at least this far past its replacement
+export const GAIRMET_SPAN_S = 12 * 3600; // the last picture, after the issue
+export const GAIRMET_AHEAD_S = 6 * 3600; // how far no areas at all is taken to reach
 export const REPORT_MAX_AGE_S = 5400;
 const PART_MAX_BYTES = 512 * 1024;
 const MAX_AREAS = 150, MAX_POINTS = 400, MAX_REPORTS = 150;
 const NAME = 'turbulence-v1';
 export const turbulenceTune = { fetchMs: 6000 };   // tests shorten it
 
-let memory = null;            // { at, parts: { name: { at, ... } } }
+let memory = null;            // { at, retryAt, parts: { name: { at, ... } } }
 let flight = null;
-let hold = 0;
-export function forgetTurbulence() { memory = null; flight = null; hold = 0; }
+export function forgetTurbulence() { memory = null; flight = null; }
 
 const num = v => {
   if (v === null || v === undefined || v === '') return null;
@@ -75,31 +78,41 @@ function area(kind, sev, base, top, from, to, coords) {
 // Hundreds of feet as text, "SFC" for the ground.
 const level = v => (v === 'SFC' ? 0 : num(v) === null ? null : num(v) * 100);
 
-export function gairmets(rows, now = Math.floor(Date.now() / 1000)) {
-  const out = [];
-  let until = now + GAIRMET_AHEAD_S, seen = 0;      // no areas is a forecast too
-  for (const g of rows) {
-    if (!g || !/^TURB-(HI|LO)$/.test(g.hazard) || g.geom !== 'AREA') continue;
-    seen += 1;
-    const at = seconds(g.validTime);
-    if (at === null) continue;
-    until = Math.max(until, at + GAIRMET_HALF_S);
-    out.push(...area('turbulence', g.severity === 'SEV' ? 'severe' : 'moderate', level(g.base), level(g.top),
-      at - GAIRMET_HALF_S, at + GAIRMET_HALF_S, g.coords));
+// The areas read, and whether one that was there could not be.
+function read(rows, each) {
+  const areas = [];
+  let lost = false;
+  for (const r of rows) {
+    const got = each(r);
+    if (!got) continue;                  // not one of ours
+    const want = Array.isArray(r.coords) && Array.isArray(r.coords[0]) ? r.coords.length : 1;
+    if (got.length < want) lost = true;
+    areas.push(...got);
   }
-  // Areas, and not one that can be read: the form has changed, which is not
-  // the same as nothing forecast.
-  if (seen && !out.length) throw new Error('not read');
-  return { areas: out, until };
+  return { areas, lost };
+}
+
+export function gairmets(rows, now = Math.floor(Date.now() / 1000)) {
+  const until = [];
+  const got = read(rows, g => {
+    if (!g || !/^TURB-(HI|LO)$/.test(g.hazard)) return null;
+    const at = seconds(g.validTime), issued = seconds(g.issueTime);
+    if (at === null) return [];
+    until.push((issued === null ? at : Math.max(at, issued + GAIRMET_SPAN_S)) + GAIRMET_HALF_S);
+    return g.geom !== 'AREA' ? [] : area('turbulence', g.severity === 'SEV' ? 'severe' : 'moderate', level(g.base), level(g.top),
+      at - GAIRMET_HALF_S, at + GAIRMET_HALF_S, g.coords);
+  });
+  // No areas is a forecast too, but says nothing of when it was made.
+  return until.length ? { ...got, until: Math.max(...until) } : { ...got, noneUntil: now + GAIRMET_AHEAD_S };
 }
 
 const highest = (...v) => { const n = v.map(num).filter(x => x !== null); return n.length ? Math.max(...n) : null; };
 const lowest = (...v) => { const n = v.map(num).filter(x => x !== null); return n.length ? Math.min(...n) : null; };
 
 export function sigmets(rows) {
-  return rows.flatMap(s => {
+  return read(rows, s => {
     const kind = s && s.hazard === 'TURB' ? 'turbulence' : s && s.hazard === 'CONVECTIVE' ? 'storms' : null;
-    if (!kind || s.airSigmetType !== 'SIGMET') return [];
+    if (!kind || s.airSigmetType !== 'SIGMET') return null;
     return area(kind, 'severe', lowest(s.altitudeLow1, s.altitudeLow2), highest(s.altitudeHi1, s.altitudeHi2) ?? 60000,
       seconds(s.validTimeFrom), seconds(s.validTimeTo), s.coords);
   });
@@ -108,9 +121,9 @@ export function sigmets(rows) {
 // The US offices that write them: Kansas City, Honolulu, Anchorage.
 const US_OFFICES = ['KKCI', 'PHFO', 'PAWU'];
 export function oceanSigmets(rows) {
-  return rows.flatMap(s => {
+  return read(rows, s => {
     const kind = s && (s.hazard === 'TURB' || s.hazard === 'MTW') ? 'turbulence' : s && s.hazard === 'TS' ? 'storms' : null;
-    if (!kind || !US_OFFICES.includes(s.icaoId)) return [];
+    if (!kind || !US_OFFICES.includes(s.icaoId)) return null;
     return area(kind, 'severe', num(s.base), num(s.top) ?? 60000, seconds(s.validTimeFrom), seconds(s.validTimeTo), s.coords);
   });
 }
@@ -133,10 +146,10 @@ export function reports(rows, now) {
 }
 
 const PARTS = {
-  gairmetHigh: { path: 'gairmet?format=json&hazard=turb-hi&fore=all', read: gairmets },
-  gairmetLow: { path: 'gairmet?format=json&hazard=turb-lo&fore=all', read: gairmets },
-  sigmet: { path: 'airsigmet?format=json', read: rows => ({ areas: sigmets(rows) }) },
-  oceanSigmet: { path: 'isigmet?format=json', read: rows => ({ areas: oceanSigmets(rows) }) },
+  gairmetHigh: { path: 'gairmet?format=json&hazard=turb-hi&fore=all', read: rows => gairmets(rows) },
+  gairmetLow: { path: 'gairmet?format=json&hazard=turb-lo&fore=all', read: rows => gairmets(rows) },
+  sigmet: { path: 'airsigmet?format=json', read: sigmets },
+  oceanSigmet: { path: 'isigmet?format=json', read: oceanSigmets },
   reports: { path: 'pirep?format=json&bbox=15,-180,72,-50&inten=mod&age=2', read: rows => ({ reports: reports(rows, Math.floor(Date.now() / 1000)) }) },
 };
 
@@ -147,7 +160,7 @@ async function readPart(env, part) {
       headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' },
       redirect: 'manual', signal: AbortSignal.timeout(turbulenceTune.fetchMs),
     });
-    if (res.status === 204) return { at: Date.now(), areas: [], reports: [] };      // nothing just now
+    if (res.status === 204) return { at: Date.now(), ...part.read([]) };      // nothing just now
     if (res.status !== 200 || Number(res.headers.get('Content-Length') || 0) > PART_MAX_BYTES) throw new Error('refused');
     const text = await res.text();
     if (text.length > PART_MAX_BYTES) return null;
@@ -159,20 +172,18 @@ async function readPart(env, part) {
   }
 }
 
-const fresh = c => !!c && Date.now() - c.at <= KEEP_S * 1000;
+const isNew = p => !!p && Date.now() - p.at <= KEEP_S * 1000;
+const usable = p => !!p && Date.now() - p.at <= PART_MAX_S * 1000;
+const wanted = c => Object.keys(PARTS).filter(n => !isNew(c && c.parts[n]));
+const due = c => wanted(c).length > 0 && !(c && c.retryAt > Date.now());
 
 async function refresh(env, ctx, had) {
-  const names = Object.keys(PARTS);
+  const names = wanted(had);
   const got = await Promise.all(names.map(n => readPart(env, PARTS[n])));
-  const parts = {};
-  names.forEach((n, i) => {
-    const old = had && had.parts[n];
-    const part = got[i] || (old && Date.now() - old.at <= PART_MAX_S * 1000 ? old : null);
-    if (part) parts[n] = part;
-  });
-  // Something failed: tried again after a minute, not after ten.
-  if (got.includes(null)) hold = Date.now() + HOLD_S * 1000;
-  memory = { at: got.includes(null) ? (had ? had.at : 0) : Date.now(), parts };
+  const parts = { ...(had && had.parts) };
+  names.forEach((n, i) => { if (got[i]) parts[n] = got[i]; });
+  for (const n of Object.keys(parts)) if (!usable(parts[n])) delete parts[n];
+  memory = { at: Date.now(), retryAt: got.includes(null) ? Date.now() + HOLD_S * 1000 : 0, parts };
   cachePut(env, ctx, NAME, JSON.stringify(memory), PART_MAX_S).catch(() => {});
   return memory;
 }
@@ -184,8 +195,8 @@ export function answerOf(copy, now) {
     .sort((a, b) => (a.sev === b.sev ? a.from - b.from : a.sev === 'severe' ? -1 : 1));
   return {
     at: Math.floor(Math.min(...all.map(p => p.at)) / 1000),
-    until: Math.max(0, ...all.map(p => p.until || 0)),
-    missing: [...Object.keys(PARTS).filter(n => !copy.parts[n]), ...(areas.length > MAX_AREAS ? ['some'] : [])],
+    until: Math.max(0, ...(all.some(p => p.until) ? all.map(p => p.until || 0) : all.map(p => p.noneUntil || 0))),
+    missing: [...Object.keys(PARTS).filter(n => !copy.parts[n]), ...(areas.length > MAX_AREAS || all.some(p => p.lost) ? ['some'] : [])],
     areas: areas.slice(0, MAX_AREAS),
     reports: all.flatMap(p => p.reports || []).filter(r => now - r.at <= REPORT_MAX_AGE_S),
     source: TURB_SOURCE,
@@ -209,7 +220,7 @@ export function turbulenceRoutes({ json, readBody, nowS }) {
       if (!allow(auth.unit, 'turbulence')) return refusal(429, { error: `too many requests; at most ${LIMITS.turbulence} a minute` }, 60);
 
       let copy = memory;
-      if (!fresh(copy)) {
+      if (due(copy)) {
         const hit = await cacheGet(env, NAME).catch(() => null);
         if (hit) {
           try {
@@ -218,14 +229,14 @@ export function turbulenceRoutes({ json, readBody, nowS }) {
           } catch { /* asked for again below */ }
         }
       }
-      if (!fresh(copy) && Date.now() >= hold) {
+      if (due(copy)) {
         if (!flight) {
           flight = refresh(env, ctx, copy).finally(() => { flight = null; });
           if (ctx && ctx.waitUntil) ctx.waitUntil(flight);
         }
         copy = await flight;
       }
-      const parts = copy ? Object.fromEntries(Object.entries(copy.parts).filter(([, p]) => Date.now() - p.at <= PART_MAX_S * 1000)) : {};
+      const parts = copy ? Object.fromEntries(Object.entries(copy.parts).filter(([, p]) => usable(p))) : {};
       if (!Object.keys(parts).length) return refusal(503, { error: 'the turbulence forecast could not be read; try again shortly' }, HOLD_S);
       return json(200, answerOf({ parts }, nowS()));
     },

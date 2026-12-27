@@ -43,7 +43,7 @@ function fakeCache() {
 // A square round RDU (35.8776, -78.7875).
 const SQUARE = [[37, -80], [37, -77], [35, -77], [35, -80], [37, -80]].map(([lat, lon]) => ({ lat, lon }));
 const iso = s => new Date(s * 1000).toISOString();
-const gairmet = (over = {}) => ({ hazard: 'TURB-HI', geom: 'AREA', severity: 'MOD', base: '280', top: '420', validTime: iso(clock + 3600),
+const gairmet = (over = {}) => ({ hazard: 'TURB-HI', geom: 'AREA', severity: 'MOD', base: '280', top: '420', issueTime: clock - 900, validTime: iso(clock + 3600),
   coords: SQUARE.map(c => ({ lat: String(c.lat), lon: String(c.lon) })), ...over });
 const sigmet = (over = {}) => ({ airSigmetType: 'SIGMET', hazard: 'TURB', altitudeHi1: null, altitudeHi2: 27000, altitudeLow1: 20000, altitudeLow2: null,
   validTimeFrom: clock - 600, validTimeTo: clock + 7200, coords: SQUARE, rawAirSigmet: 'NOT PASSED ON', ...over });
@@ -74,7 +74,7 @@ test('one answer, trimmed, with its source', async () => {
     [['storms', 'severe', 0, 54000], ['turbulence', 'moderate', 28000, 42000], ['turbulence', 'severe', 20000, 27000]]);
   assert.deepEqual(d.areas[0].pts[0], [37, -80]);
   assert.deepEqual(d.reports, [{ at: clock - 600, lat: 35.88, lon: -78.79, alt: 35000, sev: 'moderate' }]);
-  assert.equal(d.until, clock + 6 * 3600);
+  assert.equal(d.until, clock - 900 + 12 * 3600 + 5400);
   assert.ok(!JSON.stringify(d).includes('NOT PASSED ON'));
   assert.equal(e.calls.length, 5);
   for (const c of e.calls) {
@@ -122,11 +122,28 @@ test('a part that fails is named, its last copy used for an hour, and tried agai
   assert.equal(e.calls.length, n, 'held');
   clock += HOLD_S + 1;
   await ask(e, who);
-  assert.equal(e.calls.length, n + 5);
+  assert.equal(e.calls.length, n + 1, 'only what failed');
   clock += PART_MAX_S;
   d = await (await ask(e, who)).json();
   assert.deepEqual(d.missing, ['gairmetHigh']);
   assert.ok(!d.areas.some(a => a.base === 28000));
+});
+
+test('the wait after a failure holds on every machine of a data center', async () => {
+  const e = envOf({ isigmet: () => new Response('no', { status: 404 }) }), who = await newKey();
+  for (let i = 0; i < 4; i++) { forgetTurbulence(); assert.deepEqual((await (await ask(e, who)).json()).missing, ['oceanSigmet']); }
+  assert.equal(e.calls.length, 5);
+  clock += HOLD_S + 1;
+  for (let i = 0; i < 4; i++) { forgetTurbulence(); await ask(e, who); }
+  assert.equal(e.calls.length, 6);
+});
+
+test('an area that was there and could not be read is said', async () => {
+  for (const over of [{ airsigmet: () => [sigmet(), sigmet({ coords: null })] }, { 'turb-hi': () => [gairmet(), gairmet({ top: null })] },
+    { isigmet: () => [ocean({ geom: 'LINE', coords: SQUARE.slice(0, 2) })] }, { isigmet: () => [ocean({ coords: [SQUARE, []] })] }]) {
+    forgetTurbulence();
+    assert.deepEqual((await (await ask(envOf(over), await newKey())).json()).missing, ['some']);
+  }
 });
 
 test('nothing at all: 503, never an empty forecast', async () => {
@@ -140,18 +157,22 @@ test('nothing at all: 503, never an empty forecast', async () => {
 test('204 is "nothing just now", not a failure', async () => {
   const e = envOf({ airsigmet: () => new Response(null, { status: 204 }) });
   assert.deepEqual((await (await ask(e, await newKey())).json()).missing, []);
+  forgetTurbulence();
+  const none = () => new Response(null, { status: 204 });
+  const d = await (await ask(envOf({ 'turb-hi': none, 'turb-lo': none }), await newKey())).json();
+  assert.equal(d.until, clock + 6 * 3600, 'a calm day is covered');
 });
 
 test('what is read, and what is left out', () => {
-  assert.deepEqual(gairmets([gairmet({ hazard: 'ICE' }), gairmet({ geom: 'LINE' }), null], clock), { areas: [], until: clock + 6 * 3600 });
-  assert.equal(gairmets([gairmet({ validTime: iso(clock + 9 * 3600) })], clock).until, clock + 9 * 3600 + 5400);
-  assert.equal(gairmets([gairmet(), gairmet({ top: null })], clock).areas.length, 1);
-  assert.throws(() => gairmets([gairmet({ coords: [{ lat: 'x', lon: 1 }] }), gairmet({ top: null })], clock), /not read/);
+  assert.deepEqual(gairmets([gairmet({ hazard: 'ICE' }), null], clock), { areas: [], lost: false, noneUntil: clock + 6 * 3600 });
+  const late = gairmets([gairmet({ issueTime: clock - 11 * 3600 })], clock);
+  assert.equal(late.until, clock + 3600 + 5400, 'a late forecast reaches no farther than it did');
+  assert.equal(gairmets([gairmet({ geom: 'LINE' })], clock).lost, true);
   assert.deepEqual(gairmets([gairmet({ base: 'SFC', top: '080' })]).areas.map(a => [a.base, a.top]), [[0, 8000]]);
-  assert.deepEqual(sigmets([sigmet({ hazard: 'ICE' }), sigmet({ validTimeTo: 1 })]), []);
-  assert.equal(sigmets([sigmet({ hazard: 'CONVECTIVE' })])[0].kind, 'storms');
-  assert.equal(oceanSigmets([ocean({ coords: [SQUARE, SQUARE] })]).length, 2);
-  assert.deepEqual(oceanSigmets([ocean({ hazard: 'VA' }), ocean({ icaoId: 'EGRR' })]), []);
+  assert.deepEqual(sigmets([sigmet({ hazard: 'ICE' })]), { areas: [], lost: false });
+  assert.equal(sigmets([sigmet({ hazard: 'CONVECTIVE' })]).areas[0].kind, 'storms');
+  assert.equal(oceanSigmets([ocean({ coords: [SQUARE, SQUARE] })]).areas.length, 2);
+  assert.deepEqual(oceanSigmets([ocean({ hazard: 'VA' }), ocean({ icaoId: 'EGRR' })]).areas, []);
   const kept = p => reports([pirep(p)], clock).map(r => r.sev)[0];
   assert.equal(kept({ tbInt1: 'MOD-SEV' }), 'severe');
   assert.equal(kept({ pirepType: 'Urgent PIREP', tbInt1: 'SEV' }), 'severe');
