@@ -534,12 +534,20 @@ struct RadarView: View {
         // What the color key names, as drawn on the screen this frame (#222):
         // only marks there, as the watch marks above are drawn.
         let shownSpots = spots.filter { onScreen.contains($0.at) }
+        // its path can be on the screen when the aircraft is not
+        let screen = CGRect(origin: .zero, size: canvasSize)
+        let roughDrawn = spots.contains { s in
+            s.mark.pathShown && (viewModel.turbulence[s.mark.id] ?? []).contains { part in
+                let at = part.points.map { point(Coordinate(lat: $0[0], lon: $0[1]), cx: cx, cy: cy, k: k) }
+                return zip(at, at.dropFirst()).contains { WatchMapShape.crosses($0, $1, screen) }
+            }
+        }
         let full = viewModel.labelMode == .full
         viewModel.mapDrew(RadarViewModel.KeyMarks(
             watched: shownSpots.contains { !($0.mark.hex != nil && $0.mark.hex == viewModel.followHex) },
             estimate: inView.contains { isEstimate($0) } || shownSpots.contains { $0.mark.estimated },
             path: shownSpots.contains { $0.mark.pathShown && $0.mark.destination?.count == 2 },
-            turbulence: shownSpots.contains { $0.mark.pathShown && viewModel.turbulence[$0.mark.id]?.isEmpty == false },
+            turbulence: roughDrawn,
             badge: visible.contains { chosen[ObjectIdentifier($0)] != nil && (full || $0.hex == viewModel.selectedHex) && $0.hasAirlineBadge }))
 
         // pass 3: draw leader line + label box, kept on the screen (where it
@@ -860,19 +868,33 @@ struct RadarView: View {
             }
             from = to
         }
-        context.stroke(path, with: .color(pal.follow.opacity(0.5)),
-                       style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [6, 5]))
-        // Where turbulence or storms are forecast or reported on that line (#256).
-        for part in viewModel.turbulence[m.id] ?? [] {
+        // Where turbulence or storms are forecast or reported on that line
+        // (#256): a wide band with an edge, under the dashes. The trail's
+        // colors say how high it flew, one of them orange, and it is a thin
+        // line with no edge, so the two are not taken for each other. The
+        // mildest first, so that the worst is on top where they meet.
+        for part in (viewModel.turbulence[m.id] ?? []).sorted(by: { $0.level.rawValue < $1.level.rawValue }) {
             var rough = Path()
+            var on = false
             for (a, b) in zip(part.points, part.points.dropFirst()) {
                 let from = point(Coordinate(lat: a[0], lon: a[1]), cx: cx, cy: cy, k: k)
                 let to = point(Coordinate(lat: b[0], lon: b[1]), cx: cx, cy: cy, k: k)
-                if WatchMapShape.crosses(from, to, screen) { rough.move(to: from); rough.addLine(to: to) }
+                if WatchMapShape.crosses(from, to, screen) {
+                    if !on { rough.move(to: from) }
+                    rough.addLine(to: to)
+                    on = true
+                } else {
+                    on = false
+                }
             }
-            context.stroke(rough, with: .color(part.severe ? ColorKey.severe : ColorKey.moderate),
-                           style: StrokeStyle(lineWidth: part.severe ? 6 : 4, lineCap: .round))
+            let look = ColorKey.rough[part.level.rawValue]
+            context.stroke(rough, with: .color(ColorKey.roughEdge(pal)),
+                           style: StrokeStyle(lineWidth: look.width * uiScale + 3, lineCap: .round, lineJoin: .round))
+            context.stroke(rough, with: .color(look.color),
+                           style: StrokeStyle(lineWidth: look.width * uiScale, lineCap: .round, lineJoin: .round))
         }
+        context.stroke(path, with: .color(pal.follow.opacity(0.5)),
+                       style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [6, 5]))
         // The word, at the middle of the part of the line that is on the
         // screen, when there is line enough to carry it. (At the middle of
         // the whole way there it was off the screen for any flight far from

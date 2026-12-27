@@ -74,6 +74,7 @@ test('one answer, trimmed, with its source', async () => {
     [['storms', 'severe', 0, 54000], ['turbulence', 'moderate', 28000, 42000], ['turbulence', 'severe', 20000, 27000]]);
   assert.deepEqual(d.areas[0].pts[0], [37, -80]);
   assert.deepEqual(d.reports, [{ at: clock - 600, lat: 35.88, lon: -78.79, alt: 35000, sev: 'moderate' }]);
+  assert.deepEqual(d.light, []);
   assert.equal(d.until, clock - 900 + 12 * 3600 + 5400);
   assert.ok(!JSON.stringify(d).includes('NOT PASSED ON'));
   assert.equal(e.calls.length, 5);
@@ -173,9 +174,12 @@ test('what is read, and what is left out', () => {
   assert.equal(sigmets([sigmet({ hazard: 'CONVECTIVE' })]).areas[0].kind, 'storms');
   assert.equal(oceanSigmets([ocean({ coords: [SQUARE, SQUARE] })]).areas.length, 2);
   assert.deepEqual(oceanSigmets([ocean({ hazard: 'VA' }), ocean({ icaoId: 'EGRR' })]).areas, []);
-  const kept = p => reports([pirep(p)], clock).map(r => r.sev)[0];
+  const kept = p => reports([pirep(p)], clock).reports.map(r => r.sev)[0];
   assert.equal(kept({ tbInt1: 'MOD-SEV' }), 'severe');
   assert.equal(kept({ pirepType: 'Urgent PIREP', tbInt1: 'SEV' }), 'severe');
+  assert.equal(kept({ tbInt1: 'LGT-MOD' }), 'moderate');
+  const mild = reports([pirep({ tbInt1: 'LGT' })], clock);
+  assert.deepEqual([mild.reports, mild.light.map(r => r.sev)], [[], ['light']], 'light ones apart: build 31 reads every report as moderate or worse');
   assert.equal(kept({ pirepType: 'AIREP' }), undefined);
   assert.equal(kept({ tbInt1: 'NEG' }), undefined);
   assert.equal(kept({ obsTime: clock - REPORT_MAX_AGE_S - 1 }), undefined);

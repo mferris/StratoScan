@@ -29,6 +29,8 @@ struct TurbulenceForecast: Decodable, Equatable {
     var missing: [String]
     var areas: [Area]
     var reports: [Report]
+    /// Pilots' reports of light turbulence; nothing from an older relay.
+    var light: [Report]?
 
     /// The answer read, with anything not a place on the earth left out;
     /// nil when it is not a forecast.
@@ -39,6 +41,7 @@ struct TurbulenceForecast: Decodable, Equatable {
         f.areas = f.areas.filter { a in a.pts.count >= 3 && a.pts.allSatisfy { $0.count == 2 && place($0[0], $0[1]) } }
         if f.areas.count != whole { f.missing.append("some") }
         f.reports = f.reports.filter { place($0.lat, $0.lon) }
+        f.light = f.light?.filter { place($0.lat, $0.lon) }
         return f
     }
 }
@@ -53,9 +56,11 @@ struct TurbulenceForecast: Decodable, Equatable {
 /// on up: every height between counts, so that what is waiting above it is
 /// not taken for clear air.
 struct TurbulenceAhead: Equatable {
+    /// Light is only ever reported: the US forecast starts at moderate.
+    enum Level: Int { case light, moderate, severe }
     struct Stretch: Equatable {
         var kind: String
-        var severe: Bool
+        var level: Level
         /// Pilots' reports only: no forecast covers it.
         var reported: Bool
         var from: Int
@@ -133,7 +138,7 @@ struct TurbulenceAhead: Equatable {
         guard whole > stepNm else { return nil }
         // only what can be on the way at all
         let areas = f.areas.filter { $0.to > now && $0.from < now + etaS }
-        let reports = f.reports.filter { now - $0.at <= reportLastsS }
+        let reports = (f.reports + (f.light ?? [])).filter { now - $0.at <= reportLastsS }
         let canRead = f.missing.allSatisfy { $0 == "reports" }
 
         var out: [Stretch] = []
@@ -149,24 +154,24 @@ struct TurbulenceAhead: Equatable {
 
             let hit = areas.filter { $0.from <= at && at < $0.to && $0.base - marginFt <= h.upperBound && h.lowerBound <= $0.top + marginFt && inside(p, $0.pts) }
             let worst = hit.first { $0.kind == "turbulence" && $0.sev == "severe" } ?? hit.first { $0.kind == "storms" } ?? hit.first
-            var found = worst.map { (kind: $0.kind, severe: $0.sev == "severe", reported: false) }
-            if found?.severe != true {
+            var found = worst.map { (kind: $0.kind, level: $0.sev == "severe" ? Level.severe : .moderate, reported: false) }
+            if found?.level != .severe {
                 let told = reports.filter { at - $0.at <= reportLastsS && $0.alt >= h.lowerBound - reportFt && $0.alt <= h.upperBound + reportFt && WatchMatch.distanceNm([$0.lat, $0.lon], p) <= reportNm }
                 if told.contains(where: { $0.sev == "severe" }) {
-                    found = ("turbulence", true, true)
+                    found = ("turbulence", .severe, true)
                 } else if found == nil, !told.isEmpty {
-                    found = ("turbulence", false, true)
+                    found = ("turbulence", told.contains { $0.sev == "moderate" } ? .moderate : .light, true)
                 }
             }
             let next = min(d + stepNm, whole)
             if let found {
                 let end = now + Int(Double(etaS) * next / whole)
                 let endPoint = next >= whole ? dest : WatchMatch.toward(here, dest, nm: next)
-                if let last = out.last, last.to >= at - 1, last.kind == found.kind, last.severe == found.severe, last.reported == found.reported {
+                if let last = out.last, last.to >= at - 1, last.kind == found.kind, last.level == found.level, last.reported == found.reported {
                     out[out.count - 1].to = end
                     out[out.count - 1].points.append(endPoint)
                 } else {
-                    out.append(Stretch(kind: found.kind, severe: found.severe, reported: found.reported, from: at, to: end, points: [p, endPoint]))
+                    out.append(Stretch(kind: found.kind, level: found.level, reported: found.reported, from: at, to: end, points: [p, endPoint]))
                 }
             }
             d = next
@@ -189,7 +194,7 @@ enum TurbulenceWords {
     }
 
     static func line(_ s: TurbulenceAhead.Stretch, now: Int, spoken: Bool = false) -> String {
-        let what = s.kind == "storms" ? "Thunderstorms" : (s.severe ? "Severe turbulence" : "Moderate turbulence")
+        let what = s.kind == "storms" ? "Thunderstorms" : ["Light", "Moderate", "Severe"][s.level.rawValue] + " turbulence"
         let known = s.reported ? "reported" : "forecast"
         return s.from - now < 150 ? "\(what) \(known) here, for about \(minutes(s.to - now, spoken: spoken))."
             : "\(what) \(known) in about \(minutes(s.from - now, spoken: spoken))."
@@ -197,9 +202,15 @@ enum TurbulenceWords {
 
     /// The page's lines: what is ahead, then what is not known.
     static func lines(_ a: TurbulenceAhead, now: Int) -> [String] {
-        let ahead = a.stretches.filter { $0.to > now }
+        let all = a.stretches.filter { $0.to > now }
+        let ahead = all.filter { $0.level != .light }
         var out = ahead.prefix(5).map { line($0, now: now) }
-        if ahead.count > 5 { out.append("And \(ahead.count - 5) more on the way.") }
+        if ahead.count > 5 {
+            // the worst is never only counted
+            if let worst = ahead.dropFirst(5).first(where: { $0.level == .severe }) { out.append(line(worst, now: now)) }
+            out.append("More on the way: see the map.")
+        }
+        if ahead.count != all.count { out.append("Light turbulence reported in places.") }
         switch a.coverage {
         case .whole: if ahead.isEmpty { out.append("No moderate or severe turbulence forecast on the way, at its likely height.") }
         case .part: out.append(ahead.isEmpty ? "None forecast over the mainland US. The rest of the way has no forecast here." : "Part of the way has no forecast here.")

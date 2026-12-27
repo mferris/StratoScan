@@ -144,7 +144,8 @@ the same answer: the phone does the matching. It comes from the US National
 Weather Service's [Aviation Weather Center](https://aviationweather.gov/)
 (public domain, no key): moderate turbulence over the 48 states (G-AIRMET,
 up to 12 hours ahead), US warnings of severe turbulence and thunderstorms
-(SIGMETs, its oceans too), and pilots' reports from the last 90 minutes,
+(SIGMETs, its oceans too), and pilots' reports from the last 90 minutes
+(light ones apart, as `light`),
 without the aircraft or the words. Each data center asks at most every ten
 minutes and shares its copy. A part that can't be read is served from its
 last copy for up to an hour, then named in `missing`, so that a phone never

@@ -57,7 +57,10 @@ check("TurbulenceWatch.shared.look(list.watches, model: viewModel)" in host and 
 chip = view[view.index("static func chip("):]
 check("urbulence" not in chip[:chip.index("\n    }\n")], "the chip over the map is as it was")
 check("viewModel.turbulence[m.id]" in radar and "TurbulenceWatch" not in radar, "the map only reads the stretches")
-check("a forecast; red is severe" in content, "the color key says what the thick line is")
+check("viewModel.keyMarks.turbulence && !colorKeyOpen" in content and "ColorKey.roughStrip(" in content and "for (i, words) in" in content,
+      "its own key is on the map whenever a band is, and its rows are in the open color key")
+check("ColorKey.rough[part.level.rawValue]" in radar and radar.index("ColorKey.rough[part") < radar.index("dash: [6, 5]"),
+      "the map draws the bands as the key shows them, under the dashed path")
 check("not for flying" in pure and "NOAA" in pure, "the page says whose it is, and that it is not for flying")
 check("smooth" not in re.sub(r"//.*", "", pure).lower(), 'nothing is ever called "smooth"')
 
@@ -88,7 +91,7 @@ let full = WatchMatch.distanceNm(rdu, west)
 let enter = 9_000 * WatchMatch.distanceNm(rdu, s.points.first!) / full, leave = 9_000 * WatchMatch.distanceNm(rdu, s.points.last!) / full
 check(abs(Double(s.from - now) - enter) < 5 && abs(Double(s.to - now) - leave) < 5, "in and out at the times it gets there")
 check(abs(s.points.first![1] + 88) < 0.3 && abs(s.points.last![1] + 92) < 0.3, "and at the area's edges")
-check(!s.severe && !s.reported && s.kind == "turbulence", "moderate, forecast")
+check(s.level == .moderate && !s.reported && s.kind == "turbulence", "moderate, forecast")
 check(look(forecast([area(box(40, -92, 45, -88))])).stretches.isEmpty, "an area beside the way is not on it")
 check(look(forecast([area(mid, base: 0, top: 18_000)])).stretches.isEmpty, "nor one below it")
 check(look(forecast([area(mid, base: 0, top: 34_500)])).stretches.count == 1, "one just under it counts")
@@ -115,7 +118,7 @@ check(look(forecast([area(here)]), alt: 6_000, vrate: 2_000, gs: 330, age: 1_200
 
 // what is worst is what is said
 a = look(forecast([area(box(30, -95, 42, -85)), area(mid, sev: "severe")]))
-check(a.stretches.map(\.severe) == [false, true, false], "severe inside moderate: three stretches")
+check(a.stretches.map(\.level) == [.moderate, .severe, .moderate], "severe inside moderate: three stretches")
 a = look(forecast([area(mid), area(mid, sev: "severe", kind: "storms", base: 0, top: 45_000)]))
 check(a.stretches.map(\.kind) == ["storms"], "storms before moderate turbulence")
 
@@ -123,6 +126,17 @@ check(a.stretches.map(\.kind) == ["storms"], "storms before moderate turbulence"
 let told = F.Report(at: now - 600, lat: 35.9, lon: -83, alt: 34_000, sev: "moderate")
 a = look(forecast(reports: [told]))
 check(a.stretches.count == 1 && a.stretches[0].reported, "a pilot's report on the way")
+var mild = told; mild.sev = "light"
+var lit = forecast(); lit.light = [mild]
+a = look(lit)
+check(a.stretches.map(\.level) == [.light] && TurbulenceWords.lines(a, now: now).contains("Light turbulence reported in places."), "a light one is light")
+lit.reports = [told]
+check(look(lit).stretches.map(\.level) == [.moderate], "and gives way to a moderate one")
+lit.reports = []; lit.areas = [area(box(30, -95, 42, -82))]
+check(!look(lit).stretches.contains { $0.level == .light }, "and to a forecast")
+var many: [F.Area] = (0..<7).map { area(box(30, -83 - Double($0) * 2, 42, -82 - Double($0) * 2)) }
+many[6].sev = "severe"
+check(TurbulenceWords.lines(look(forecast(many)), now: now).contains { $0.hasPrefix("Severe") }, "a severe stretch is said however many come before it")
 var other = told; other.alt = 24_000
 var old = told; old.at = now - 5_000
 var far = told; far.lat = 38
@@ -148,10 +162,10 @@ for (p, on) in [(rdu, true), ([39.0, -105.0], true), ([51.5, -0.5], false), ([21
 }
 
 // words
-let one = TurbulenceAhead.Stretch(kind: "turbulence", severe: false, reported: false, from: now + 2_400, to: now + 3_600, points: [])
+let one = TurbulenceAhead.Stretch(kind: "turbulence", level: .moderate, reported: false, from: now + 2_400, to: now + 3_600, points: [])
 check(TurbulenceWords.line(one, now: now) == "Moderate turbulence forecast in about 40 min.", "in about 40 min")
 check(TurbulenceWords.line(one, now: now + 2_400) == "Moderate turbulence forecast here, for about 20 min.", "here, for about 20 min")
-var two = one; two.severe = true; two.reported = true; two.from = now + 5_400
+var two = one; two.level = .severe; two.reported = true; two.from = now + 5_400
 check(TurbulenceWords.line(two, now: now, spoken: true) == "Severe turbulence reported in about 1 hour 30 minutes.", "spoken in full")
 two.kind = "storms"; two.reported = false
 check(TurbulenceWords.line(two, now: now) == "Thunderstorms forecast in about 1 h 30 min.", "storms")
