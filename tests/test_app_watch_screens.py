@@ -380,16 +380,16 @@ check("if tracker.open(b.watch) {" in tapped and "tracker.pageAsked = b.watch" i
       and "path = [.page(id)]" in block(sheet, "private func takePage(") and ".onAppear { takePage() }" in sheet,
       "a tap follows it and opens its details; a flight that is over, or cannot be followed, opens its page")
 check(".transition(.opacity)" in chip and ".transition(.move" not in chip, "it fades, as the follow chip does")
-check('"\\(n), lands in about \\(duration(eta)) (estimated)"' in words
-      and "Button { showing = true }" in block(chip, "private func chip("),
-      "with a flight in the air and no banner, a quiet chip that opens the list")
+check('"Lands in about \\(duration(eta)) (estimated)"' in words
+      and "ForEach(shown)" in block(chip, "private func card(") and "if !all.isEmpty { card(all)" in chip,
+      "a row for each flight in the air, with when it lands (#259)")
 check('"An aircraft was removed from your list because it can no longer be watched."' in words
       and "tracker.dismissRemovedNote()" in chip, "an aircraft removed from the list is said once")
 
 # ---- the main screen: three lines ----------------------------------------------
 check(content.count(".modifier(WatchesHost(viewModel: viewModel, showing: $showWatches))") == 1,
       "the main screen hangs the watches on with one modifier")
-check(content.count("WatchChip(viewModel: viewModel, showing: watchesOverDetails)") == 1
+check(content.count("WatchChip(viewModel: viewModel, showing: watchesOverDetails, wall: inWallMode,") == 1
       and content.index("followChip\n") < content.index("WatchChip(viewModel:") < content.index("if wantsInvite"),
       "the chip is one line of the stack under the top bar, after the follow chip")
 bar = content[content.index("HStack(spacing: ContentView.barSpacing)"):content.index(".font(.system(size: 17 * ui))")]
@@ -685,17 +685,17 @@ noted.note = "  placeholder note "
 check(W.title(noted) == "XX 123 · placeholder note" && W.title(air) == "XX 123" && W.name(tail) == "N12345", "the row's name, and the note beside it")
 
 // ---- the chip
-check(W.chip(air, mark: mark(air, eta: 4_800)) == "XX 123, lands in about 1 h 20 min (estimated)"
-      && W.chip(air, mark: mark(air, eta: nil)) == "XX 123, in the air", "the chip for a flight that is heard")
-check(W.chip(est, mark: mark(est, eta: 0, estimated: true)) == "XX 123, position estimated"
-      && W.chip(est, mark: mark(est, eta: nil, estimated: true)) == "XX 123, position estimated"
-      && W.chip(est, mark: mark(est, eta: 600, estimated: true)) == "XX 123, lands in about 10 min (estimated)",
+check(W.chip(air, mark: mark(air, eta: 4_800)) == "Lands in about 1 h 20 min (estimated)"
+      && W.chip(air, mark: mark(air, eta: nil)) == "In the air", "the chip for a flight that is heard")
+check(W.chip(est, mark: mark(est, eta: 0, estimated: true)) == "Position estimated"
+      && W.chip(est, mark: mark(est, eta: nil, estimated: true)) == "Position estimated"
+      && W.chip(est, mark: mark(est, eta: 600, estimated: true)) == "Lands in about 10 min (estimated)",
       "an estimated flight's chip says estimated, also once its time has run out")
-check(W.chip(lost, mark: mark(lost, eta: 0, estimated: true)) == "XX 123, lost, still looking"
-      && W.chip(lost, mark: mark(lost, eta: 900, estimated: true)) == "XX 123, lost, still looking", "a lost flight's chip says lost")
-check(W.chip(app, mark: mark(app, eta: 720)) == "XX 123, on approach, about 12 min (estimated)"
-      && W.chip(app, mark: mark(app, eta: 0)) == "XX 123, on approach", "on approach")
-check(![W.chip(est, mark: mark(est, eta: 0)), W.chip(lost, mark: mark(lost, eta: 0))].contains { $0.contains("in the air") },
+check(W.chip(lost, mark: mark(lost, eta: 0, estimated: true)) == "Lost, still looking"
+      && W.chip(lost, mark: mark(lost, eta: 900, estimated: true)) == "Lost, still looking", "a lost flight's chip says lost")
+check(W.chip(app, mark: mark(app, eta: 720)) == "On approach, about 12 min (estimated)"
+      && W.chip(app, mark: mark(app, eta: 0)) == "On approach", "on approach")
+check(![W.chip(est, mark: mark(est, eta: 0)), W.chip(lost, mark: mark(lost, eta: 0))].contains { $0.contains("In the air") },
       "'in the air' is never said of a place that is worked out")
 
 // ---- banners
@@ -864,8 +864,8 @@ check(!lead.contains("leaves") && !lead.contains("delayed") && !lead.contains(FW
 var high = flight(.airborne)
 high.schedule = sched("en_route", dep: T - 3_600, arr: T + 4_800, arrRev: T + 5_400)
 let hs = high.schedule!
-check(W.chip(high, mark: mark(high, eta: 4_800)) == "XX 123, lands in about 1 h 20 min (estimated)"
-      && W.chip(air, mark: mark(air, eta: 4_800)) == "XX 123, lands in about 1 h 20 min (estimated)",
+check(W.chip(high, mark: mark(high, eta: 4_800)) == "Lands in about 1 h 20 min (estimated)"
+      && W.chip(air, mark: mark(air, eta: 4_800)) == "Lands in about 1 h 20 min (estimated)",
       "in the air the chip says only the radar's estimate: never the airline's time")
 check(line(high, eta: 4_800) == "In the air. Lands in about 1 h 20 min (about \(W.clock(now + 4_800)) your time, estimated). Airline's time "
           + FW.time(T + 5_400, end: hs.to) + " Raleigh time.",

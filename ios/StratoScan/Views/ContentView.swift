@@ -34,6 +34,9 @@ struct ContentView: View {
     /// The header and the follow and watch chips under it, in global
     /// coordinates: the open key's card stops below them (#222).
     @State private var topBox: CGRect = .zero
+    /// The screen's size as it is now, for the view of all the flights: its
+    /// task outlives a turn of the iPad or a fold of the Duo (#259).
+    @State private var screenSize: CGSize = .zero
     @State private var showWelcome = false
     /// Where the screen's controls and words are, for the tags to keep
     /// clear of (#121): they slid under the header and hid RESET VIEW.
@@ -57,6 +60,7 @@ struct ContentView: View {
     @State private var afterDetails: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var pairing: PairingStore
+    @EnvironmentObject private var watchList: WatchList
     @EnvironmentObject private var setup: RadarSetup
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// iPad (#39): a full-screen radar with no controls, the screen kept awake.
@@ -102,6 +106,9 @@ struct ContentView: View {
     /// Text and controls, scaled up on the bigger screen.
     private var ui: CGFloat { isPad ? 1.4 : 1 }
 
+    /// The iPad's details panel.
+    static func panelWidth(_ width: CGFloat) -> CGFloat { min(420, width * 0.42) }
+
     // In four parts, each adding to the one before: as one chain the older
     // Xcode that GitHub's scan uses gives up on its types (#228).
     var body: some View { dialogs }
@@ -112,7 +119,7 @@ struct ContentView: View {
             // radar's ring a line on it, the aircraft, trails and labels over
             // it (roadmap 2.22). The iPad's details panel sits over the right
             // of the picture (#39).
-            let panelW = min(420, geo.size.width * 0.42)
+            let panelW = Self.panelWidth(geo.size.width)
             let full = CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                               height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
             let radius = Double(RadarView.radius(full))
@@ -144,7 +151,8 @@ struct ContentView: View {
                     // the header and its chips (#222).
                     VStack {
                         hud(geo.size.width - corners.leading - corners.trailing, wall: showsWallButton(geo.size.width)).keepsTagsOut()
-                        if viewModel.followHex != nil {
+                        // One of the flights below has its own row there (#259).
+                        if viewModel.followHex != nil, !followHasRow {
                             // Clear of the iPad's details panel, which comes
                             // down over the middle of the top (#147 follow-up).
                             // Tags keep out of where it is drawn: measured
@@ -159,8 +167,13 @@ struct ContentView: View {
                         if !inWallMode && (santa.riding || viewModel.followHex == nil && viewModel.selectedHex == nil) {
                             SantaChip(santa: santa, viewModel: viewModel, ui: ui).keepsTagsOut().padding(.top, 4)
                         }
-                        // A watched flight's moment, or the flight in the air (#161, #166).
-                        WatchChip(viewModel: viewModel, showing: watchesOverDetails).keepsTagsOut().padding(.top, 4)
+                        // A watched flight's moment, and the flights in the air (#161, #166, #259).
+                        WatchChip(viewModel: viewModel, showing: watchesOverDetails, wall: inWallMode,
+                                  show: { spots, again in showTogether(spots, again: again) })
+                            .keepsTagsOut()
+                            // narrower, beside the iPad's details panel
+                            .padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)
+                            .padding(.top, 4)
                     }
                     .background(GeometryReader { g in
                         Color.clear.preference(key: TopBoxKey.self, value: g.size == .zero ? .zero : g.frame(in: .global))
@@ -366,6 +379,9 @@ struct ContentView: View {
         .onPreferenceChange(FooterBoxKey.self) { box in footerBox = box; liftColorKey() }
         .onPreferenceChange(ColorKeyBoxKey.self) { box in colorKeyBox = box; liftColorKey() }
         .onPreferenceChange(TopBoxKey.self) { box in topBox = box }
+        .background(GeometryReader { g in
+            Color.clear.onChange(of: g.size, initial: true) { _, s in screenSize = s }
+        }.ignoresSafeArea())
         .task(id: arrowNote) {
             guard arrowNote != nil else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -965,22 +981,7 @@ struct ContentView: View {
                 .accessibilityLabel("Center on \(name)")
                 .transition(.opacity)
             }
-            if !inWallMode {
-                Button { viewModel.followOnly.toggle() } label: {
-                    Image(systemName: viewModel.followOnly ? "eye.slash" : "eye")
-                        .font(.system(size: 14 * ui, weight: .semibold))
-                        .frame(minWidth: 40 * ui, minHeight: 40 * ui)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(viewModel.followOnly ? "Show other aircraft" : "Hide other aircraft")
-                Button { viewModel.stopFollowing() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12 * ui, weight: .bold))
-                        .frame(minWidth: 40 * ui, minHeight: 40 * ui)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Stop following \(name)")
-            }
+            if !inWallMode { FollowButtons(viewModel: viewModel, ui: ui, name: name) }
         }
         .buttonStyle(.plain)
         .foregroundColor(color.opacity(searching ? 0.75 : 1))
@@ -990,6 +991,22 @@ struct ContentView: View {
         .padding(.horizontal, 16)
         .animation(.easeOut(duration: 0.2), value: viewModel.followCentred)
         .accessibilityElement(children: .contain)
+    }
+
+    private var followHasRow: Bool {
+        WatchWords.flying(watchList.watches).contains { WatchWords.isFollowed($0, viewModel.followHex) }
+    }
+    /// The owner's flights in the part of the screen between the header with
+    /// its rows and the words at the bottom, with room for their tags (#259).
+    private func showTogether(_ spots: [Coordinate], again: Bool) {
+        let size = screenSize
+        let panel = isPad && viewModel.selectedHex != nil ? Self.panelWidth(size.width) + 16 : 0
+        if !again { colorKeyOpen = false }        // its card would cover some
+        let top = topBox == .zero ? 0 : topBox.maxY
+        let bottom = footerBox == .zero ? size.height : footerBox.minY
+        viewModel.showTogether(spots, size: size,
+                               room: CGRect(x: 0, y: top, width: size.width - panel, height: max(0, bottom - top)).insetBy(dx: 48 * ui, dy: 32 * ui),
+                               radius: RadarView.radius(size), again: again)
     }
 
     private var countText: String {
@@ -1014,6 +1031,7 @@ struct ContentView: View {
     /// Where the view is, and what it is looking at.
     private var locationText: String {
         if santa.riding { return "RIDING WITH SANTA · \(rangeText)" }
+        if viewModel.showingTogether { return "MY FLIGHTS IN THE AIR · \(rangeText)" }
         // Missing, it is looked for where it should be by now, and the line
         // says the place is an estimate (#147, 2026-12-17).
         // With the view moved off it, the line says where the view is, and
@@ -1213,6 +1231,32 @@ struct ContentView: View {
                 .shadow(color: pal.bg.opacity(0.9), radius: 2)
                 .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.bottom, pad)
         }
+    }
+}
+
+/// What can be done with a follow: the others hidden or shown (#232), and
+/// the cross that ends it. On the follow chip, or on the followed flight's
+/// own row (#259).
+struct FollowButtons: View {
+    @ObservedObject var viewModel: RadarViewModel
+    let ui: CGFloat
+    let name: String
+
+    var body: some View {
+        Button { viewModel.followOnly.toggle() } label: {
+            Image(systemName: viewModel.followOnly ? "eye.slash" : "eye")
+                .font(.system(size: 14 * ui, weight: .semibold))
+                .frame(minWidth: 40 * ui, minHeight: 40 * ui)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(viewModel.followOnly ? "Show other aircraft" : "Hide other aircraft")
+        Button { viewModel.stopFollowing() } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 12 * ui, weight: .bold))
+                .frame(minWidth: 40 * ui, minHeight: 40 * ui)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Stop following \(name)")
     }
 }
 

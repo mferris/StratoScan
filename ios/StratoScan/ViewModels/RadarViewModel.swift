@@ -395,6 +395,7 @@ final class RadarViewModel: ObservableObject {
     /// at the zoom it has now.
     func recentreOnFollow() {
         guard followHex != nil else { return }
+        leaveTogether()
         followCentred = true
     }
     /// The owner ends the follow (the chip's stop, Stop following in the
@@ -487,6 +488,87 @@ final class RadarViewModel: ObservableObject {
     /// since gone on to something else: a fix, hours later perhaps, no longer
     /// takes the view (#211 review, 2026-12-17).
     private func dropWaitingArrow() { if centreOnMe, me == nil { centreOnMe = false } }
+
+    // ---- the owner's flights, all in the view (#259) ---------------------------
+
+    /// The view that shows them all, and the range it was at before. It
+    /// holds only while the view is still that one: a drag, a pinch, RESET
+    /// VIEW, a follow or the arrow moves it, and it is over with no word
+    /// from any of them.
+    private var together: (centre: Coordinate, range: Double, before: Double, whole: Bool)?
+    var showingTogether: Bool {
+        guard let t = together else { return false }
+        return !followCentred && !centreOnMe && panCentre == t.centre && rangeNm == t.range
+    }
+    /// They are farther apart than the widest view holds.
+    var togetherTooFar: Bool { showingTogether && together?.whole == false }
+
+    /// Move the view so every one of `spots` is in `room`, the part of the
+    /// screen with nothing over it. The follow goes on. `again`: the same
+    /// view kept up with them as they fly, which is not the owner's touch
+    /// and does nothing until they have moved enough to see, nor while the
+    /// picture is raised over the details (#224): it would drop back.
+    func showTogether(_ spots: [Coordinate], size: CGSize, room: CGRect, radius: CGFloat, again: Bool = false) {
+        guard hasViewCentre, !again || showingTogether && detailsShift == 0,
+              let fit = Self.fit(spots, size: size, room: room, radius: radius) else { return }
+        let before = showingTogether ? (together?.before ?? rangeNm) : rangeNm
+        let touched = touchedAt
+        if again {
+            let o = Geo.localOffset(of: fit.centre, from: keptCentre)
+            guard hypot(o.east, o.north) > rangeNm * 0.01 || abs(fit.range / rangeNm - 1) > 0.01 else { return }
+        } else {
+            personMoved = true
+            viewMovedAt = Date()
+            ridingSanta = false
+        }
+        followCentred = false
+        centreOnMe = false
+        panCentre = fit.centre
+        rangeNm = fit.range
+        together = (fit.centre, fit.range, before, fit.whole)
+        if again { touchedAt = touched }
+    }
+    /// Fewer than two of them are left in the air: the view stays where it
+    /// is, and is no longer said to be of them all.
+    func endTogether() {
+        guard together != nil else { return }
+        objectWillChange.send()
+        together = nil
+    }
+    /// From them all to one: back at the range the view had before.
+    func leaveTogether() {
+        guard showingTogether, let t = together else { return }
+        together = nil
+        setRange(t.before)
+    }
+
+    /// The nearest it goes in for flights close to one another.
+    static let togetherMinNm = 10.0
+    /// The middle and range that put every spot in `room` of a screen of
+    /// `size` whose `radius` points show the range.
+    static func fit(_ spots: [Coordinate], size: CGSize, room: CGRect, radius: CGFloat) -> (centre: Coordinate, range: Double, whole: Bool)? {
+        guard let first = spots.first, radius > 0, size.width > 0, size.height > 0 else { return nil }
+        // a strip between the header and the footer will do; with less than
+        // that, the whole screen but its edges
+        let r = room.width >= 80 && room.height >= 24 ? room : CGRect(origin: .zero, size: size).insetBy(dx: 48, dy: 32)
+        guard r.width > 0, r.height > 0 else { return nil }
+        var centre = first
+        var range = togetherMinNm
+        var whole = true
+        // The map's flat picture is a little different from each middle:
+        // a few rounds, each measured from the middle the last one found.
+        for _ in 0..<4 {
+            let at = spots.map { Geo.localOffset(of: $0, from: centre) }
+            let e = at.map(\.east), n = at.map(\.north)
+            let perPoint = max((e.max()! - e.min()!) / Double(r.width), (n.max()! - n.min()!) / Double(r.height))
+            range = min(maxRangeNm, max(togetherMinNm, perPoint * Double(radius)))
+            whole = perPoint * Double(radius) <= maxRangeNm
+            let k = range / Double(radius)
+            centre = Geo.moved(centre, east: (e.max()! + e.min()!) / 2 - Double(r.midX - size.width / 2) * k,
+                               north: (n.max()! + n.min()!) / 2 + Double(r.midY - size.height / 2) * k)
+        }
+        return (centre, range, whole)
+    }
 
     // ---- the fingers (RadarView) ---------------------------------------------
     //
