@@ -24,6 +24,8 @@ enum WatchWords {
     static let empty = "Nothing yet. Add a flight you are taking or meeting. While StratoScan is open on screen it looks for the flight, follows it, and tells you when it takes off, is on approach and lands."
     static let addFlight = "Add a flight"
     static let foot = "For now StratoScan can only tell you while it is open on screen. Keep it open, or open it to check."
+    /// A tester looked for turbulence, and its key, with no flight added (#256).
+    static let turbulence = "Add a flight to see turbulence ahead of it (US only)."
     static let keptHere = "Kept on this phone only. Not in backups."
     static let onScreenOnly = "For now StratoScan can only tell you while it is open on screen."
     static let newerFile = "These were saved by a newer StratoScan."
@@ -1119,6 +1121,7 @@ private struct WatchesSheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if list.readOnly { Text(WatchWords.newerFile) }
+                        Text(WatchWords.turbulence)
                         if alerts.covering { Text(WatchAlertWords.flightHeard) } else { Text(WatchWords.foot) }
                         // a new or restored phone starts with an empty list (the #150 review, F14)
                         if alerts.saved.running {

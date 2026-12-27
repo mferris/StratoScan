@@ -57,6 +57,8 @@ check("TurbulenceWatch.shared.look(list.watches, model: viewModel)" in host and 
 chip = view[view.index("static func chip("):]
 check("urbulence" not in chip[:chip.index("\n    }\n")] and "if let rough = turbulence.next(w.id, now: now) {" in view[view.index("struct WatchChip"):],
       "a flight's row over the map says the next rough stretch on a line of its own (#259)")
+check('static let turbulence = "Add a flight to see turbulence ahead of it (US only)."' in view and "Text(WatchWords.turbulence)" in view,
+      "the list says a flight has to be added to see any")
 check("viewModel.turbulence[m.id]" in radar and "TurbulenceWatch" not in radar, "the map only reads the stretches")
 check("viewModel.keyMarks.turbulence && !colorKeyOpen" in content and "ColorKey.roughStrip(" in content and "for (i, words) in" in content,
       "its own key is on the map whenever a band is, and its rows are in the open color key")
