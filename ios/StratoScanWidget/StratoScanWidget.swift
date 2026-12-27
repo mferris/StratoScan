@@ -118,6 +118,7 @@ struct StratoScanWidgets: WidgetBundle {
         StratoScanWidget()
         RadarWidget()
         ApproachLiveActivity()
+        WatchedFlightLiveActivity()
     }
 }
 

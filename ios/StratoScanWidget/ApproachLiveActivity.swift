@@ -26,7 +26,7 @@ struct ApproachLiveActivity: Widget {
 
     private var configuration: ActivityConfiguration<ApproachAttributes> {
         ActivityConfiguration(for: ApproachAttributes.self) { context in
-            ApproachCard(teal: teal, context: context, full: lockScreen(context), small: small(context))
+            ActivityCard(full: lockScreen(context), small: small(context))
                 .activityBackgroundTint(Color.black.opacity(0.85))
                 .activitySystemActionForegroundColor(teal)
         } dynamicIsland: { context in
@@ -169,9 +169,7 @@ struct ApproachLiveActivity: Widget {
 
 /// Picks the full card or the small one by the family being drawn. The
 /// family is only known from iOS 18, which is also when the small one exists.
-private struct ApproachCard<Full: View, Small: View>: View {
-    let teal: Color
-    let context: ActivityViewContext<ApproachAttributes>
+struct ActivityCard<Full: View, Small: View>: View {
     let full: Full
     let small: Small
 

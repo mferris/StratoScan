@@ -25,6 +25,10 @@ enum WatchWords {
     static let addFlight = "Add a flight"
     static let foot = "For now StratoScan can only tell you while it is open on screen. Keep it open, or open it to check."
     /// A tester looked for turbulence, and its key, with no flight added (#256).
+    static let cardOn = "Show on the Lock Screen"
+    static let cardOff = "Remove from the Lock Screen"
+    static let cardsFull = "The iPhone has no room for another one just now."
+    static let cardsOff = "Turn on Live Activities for StratoScan in Settings."
     static let turbulence = "Add a flight to see turbulence ahead of it (US only)."
     static let keptHere = "Kept on this phone only. Not in backups."
     static let onScreenOnly = "For now StratoScan can only tell you while it is open on screen."
@@ -665,6 +669,8 @@ struct WatchesHost: ViewModifier {
             .task {
                 while !Task.isCancelled {
                     TurbulenceWatch.shared.look(list.watches, model: viewModel)
+                    // not before the list is there: a card with no flight goes
+                    if attached { FlightCards.shared.look { tracker.current($0) } }
                     try? await Task.sleep(for: .seconds(15))
                 }
             }
@@ -1356,6 +1362,7 @@ private struct WatchPage: View {
     @ObservedObject var viewModel: RadarViewModel
     @ObservedObject private var alerts = WatchListReporter.shared
     @ObservedObject private var turbulence = TurbulenceWatch.shared
+    @ObservedObject private var cards = FlightCards.shared
     let id: UUID
     @Binding var path: [WatchRoute]
     /// Close the sheet and follow it on the map.
@@ -1468,6 +1475,12 @@ private struct WatchPage: View {
                 }
                 if mark?.position != nil, !WatchWords.ended(w), tracker.canOpen(w.id) {
                     Button("Show on the map") { show(w.id) }
+                }
+                if cards.on.contains(w.id) {
+                    Button(WatchWords.cardOff) { cards.stop(w.id) }
+                } else if FlightCard.offered(w) {
+                    Button(WatchWords.cardOn) { cards.start(tracker.current(w.id) ?? w) }
+                    if let why = cards.refused[w.id] { Text(why == .off ? WatchWords.cardsOff : WatchWords.cardsFull).font(.footnote).foregroundColor(.secondary) }
                 }
             }
             if let ahead = turbulence.ahead[w.id] {
