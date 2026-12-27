@@ -247,6 +247,7 @@ final class PlaneState { let hex: String; var cs = "TEST1", lat: Double?, lon: D
 
 VIEW = r'''
 @MainActor final class M: ObservableObject {
+    func leaveTogether() {}
     let ringNm: Double = 20
     static let minRangeNm = 1.0
     static let maxRangeNm = 2000.0

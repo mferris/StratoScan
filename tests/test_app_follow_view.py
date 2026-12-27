@@ -183,15 +183,17 @@ check("followCentred = f.centred ?? true" in rs and "if followCentred {\n       
       "a relaunch puts the view back as it was, on it at its range or off it")
 
 # ---- the chip --------------------------------------------------------------------------------
+buttons = body(content, "struct FollowButtons: View")
 chip = body(content, "private var followChip: some View")
-check("if viewModel.followHex != nil {" in content and "followChip" in content.split("private var followChip")[0],
+check("if !inWallMode { FollowButtons(viewModel: viewModel, ui: ui, name: name) }" in chip, "with the follow's buttons, but on a wall screen")
+check("if viewModel.followHex != nil, !followHasRow {" in content and "followChip" in content.split("private var followChip")[0],
       "a chip under the header while following")
 check("viewModel.selectedHex = h" in chip, "its name opens the aircraft's details")
 check("if !viewModel.followCentred && !inWallMode {" in chip and "viewModel.recentreOnFollow()" in chip,
       "a recenter button while the view is off it")
-check("viewModel.stopFollowing()" in chip, "and a cross that ends the follow")
+check("viewModel.stopFollowing()" in buttons, "and a cross that ends the follow")
 for label in ('"Following \\(name)"', '"Center on \\(name)"', '"Stop following \\(name)"', '"Shows its details"'):
-    check(label in chip, "VoiceOver: " + label.strip('"'))
+    check(label in chip + buttons, "VoiceOver: " + label.strip('"'))
 check('"LOOKING FOR \\(name)"' in chip and "dash: searching ? [4, 3] : []" in chip,
       "while it is looked for the chip says so, dashed like its mark")
 check("pal.follow" in chip and "in: Capsule()" in chip and "design: .monospaced" in chip,
@@ -200,8 +202,7 @@ after = content.split("followChip\n")[1].split("Spacer()")[0]
 check(".keepsTagsOut()" in after and "isPad && viewModel.selectedHex != nil ? -(panelW + 16) / 2 : 0" in after
       and after.index(".keepsTagsOut()") < after.index(".offset("),
       "tags keep out of where it is drawn, and on the iPad it moves clear of the details panel")
-check("if !viewModel.followCentred && !inWallMode {" in chip and "if !inWallMode {\n" in chip
-      and chip.index("if !inWallMode {\n") < chip.index("viewModel.stopFollowing()"),
+check("if !viewModel.followCentred && !inWallMode {" in chip and "viewModel.stopFollowing()" not in chip,
       "on a wall screen only its name: no recenter or cross with no one there")
 check('", off the screen"' in chip and "viewModel.followPointerRect != nil" in chip and "+ offScreen" in chip,
       "VoiceOver hears when it is off the screen")
@@ -270,7 +271,7 @@ check('didSet { UserDefaults.standard.set(followOnly, forKey: "stratoscan.follow
 check("if onScreen.contains(at), only?.contains(p.hex) ?? true { inView.append(p) } else { p.clearLabel() }" in radar,
       "the others are not drawn, and have no tag")
 check("allPlanes.filter { only?.contains($0.hex) ?? true }.filter { $0.labelX != nil" in vm, "nor picked by a tap")
-chip232 = body(content, "private var followChip: some View {")
+chip232 = body(content, "struct FollowButtons: View {")
 check("viewModel.followOnly.toggle()" in chip232 and '"Show other aircraft" : "Hide other aircraft"' in chip232
       and 'if viewModel.othersHidden { return "OTHERS HIDDEN" }' in content, "the chip's button, and the count line says so")
 
@@ -351,6 +352,7 @@ enum WatchRules {
 }
 struct FollowedFix { let hex: String }
 final class M: ObservableObject {
+    func leaveTogether() {}
     let ringNm: Double = 20
     static let minRangeNm = 1.0
     static let maxRangeNm = 2000.0

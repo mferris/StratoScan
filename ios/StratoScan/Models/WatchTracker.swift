@@ -1038,10 +1038,19 @@ final class WatchTracker: ObservableObject {
     /// the map: the screens then open its page.
     @discardableResult
     func open(_ watch: UUID) -> Bool {
+        guard follow(watch) else { return false }
+        if let model, let h = model.followHex, model.plane(h) != nil { model.selectedHex = h }
+        return true
+    }
+
+    /// Follow it, with the view on it and its details left closed: a tap on
+    /// its row over the map, to go from one flight to another (#259).
+    @discardableResult
+    func follow(_ watch: UUID) -> Bool {
         guard let model, canOpen(watch), let w = current(watch), let address = address(of: w) else { return false }
+        model.leaveTogether()       // before followFix, which copies the range
         if model.plane(address) != nil {
             model.follow(address)
-            if model.followHex == address { model.selectedHex = address }
             return model.followHex == address
         }
         guard let fix = followFix(w) else { return false }

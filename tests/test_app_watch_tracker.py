@@ -454,6 +454,7 @@ final class RadarViewModel {
     var stopped = 0
 
     func follow(_ hex: String) { if !isHidden(hex) { followHex = hex } }
+    func leaveTogether() {}
     func stopFollowing() { followHex = nil; stopped += 1 }
     func isHidden(_ hex: String) -> Bool {
         [planes[hex], viewNetwork[hex], nearMe[hex]].contains { WatchRules.isHidden(dbFlags: $0?.dbFlags) }
