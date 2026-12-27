@@ -639,6 +639,15 @@ struct WatchesHost: ViewModifier {
                 tapped(PushManager.shared.openWatch)
             }
             .onReceive(PushManager.shared.$openWatch) { tapped($0) }
+            // A flight's way against the turbulence forecast (#256). Not a
+            // Timer: this view is made again with every poll, and a timer
+            // of its own would start over each time.
+            .task {
+                while !Task.isCancelled {
+                    TurbulenceWatch.shared.look(list.watches, model: viewModel)
+                    try? await Task.sleep(for: .seconds(15))
+                }
+            }
     }
 
     /// A watch alert was tapped: on the map when it can be shown there, else
@@ -877,6 +886,7 @@ private enum WatchRoute: Hashable {
 
 /// "My flights and aircraft": ordinary rows, in Dynamic Type.
 private struct WatchesSheet: View {
+    @ObservedObject private var turbulence = TurbulenceWatch.shared
     @ObservedObject var viewModel: RadarViewModel
     @ObservedObject private var alerts = WatchListReporter.shared
     let close: () -> Void
@@ -1173,11 +1183,15 @@ private struct WatchesSheet: View {
                     Text(WatchWords.line(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now))
                         .font(.subheadline).foregroundColor(.secondary)
                         .multilineTextAlignment(.leading)
+                    if let rough = turbulence.next(w.id, now: now) {
+                        Text(rough).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.leading)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(WatchWords.spoken(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now))
+                .accessibilityLabel([WatchWords.spoken(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now),
+                                     turbulence.next(w.id, now: now, spoken: true)].compactMap { $0 }.joined(separator: " "))
             }
         }
         .buttonStyle(.plain)
@@ -1204,6 +1218,7 @@ private struct WatchesSheet: View {
 private struct WatchPage: View {
     @ObservedObject var viewModel: RadarViewModel
     @ObservedObject private var alerts = WatchListReporter.shared
+    @ObservedObject private var turbulence = TurbulenceWatch.shared
     let id: UUID
     @Binding var path: [WatchRoute]
     /// Close the sheet and follow it on the map.
@@ -1316,6 +1331,15 @@ private struct WatchPage: View {
                 }
                 if mark?.position != nil, !WatchWords.ended(w), tracker.canOpen(w.id) {
                     Button("Show on the map") { show(w.id) }
+                }
+            }
+            if let ahead = turbulence.ahead[w.id] {
+                Section {
+                    ForEach(TurbulenceWords.lines(ahead, now: now), id: \.self) { Text($0) }
+                } header: {
+                    Text("Turbulence ahead")
+                } footer: {
+                    Text(TurbulenceWords.source(ahead))
                 }
             }
             if w.target.kind == .flight { flight(w) } else { aircraft(w) }

@@ -51,6 +51,9 @@ struct CreditsView: View {
                        nil, "https://github.com/vradarserver/standing-data")
                 credit("Flight times and schedules: AeroDataBox",
                        "Informational only. Not for navigation or safety.", "https://aerodatabox.com")
+                credit("Turbulence ahead: NOAA Aviation Weather Center",
+                       "Forecasts, warnings and pilots' reports, matched to your flight on this phone. Not for flying. Public domain.",
+                       "https://aviationweather.gov/")
                 credit("Aircraft types and registrations: Mictronics aircraft database via tar1090-db (ODC-By 1.0), read from your radar",
                        nil, "https://github.com/wiedehopf/tar1090-db")
                 credit("Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db",

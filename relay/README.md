@@ -137,6 +137,19 @@ in the same form as above, or `{"found":false,"source":{...}}`. In short:
   fingerprints that change hourly and daily, never what was searched;
   nothing is logged.
 
+For **turbulence** (`src/turbulence.js`, #256): `GET /v1/net/turbulence`,
+signed by any radar or phone, gives where turbulence is forecast, for the
+flights a phone follows. It takes no place and no flight, and everyone gets
+the same answer: the phone does the matching. It comes from the US National
+Weather Service's [Aviation Weather Center](https://aviationweather.gov/)
+(public domain, no key): moderate turbulence over the 48 states (G-AIRMET,
+up to 12 hours ahead), US warnings of severe turbulence and thunderstorms
+(SIGMETs, its oceans too), and pilots' reports from the last 90 minutes,
+without the aircraft or the words. Each data center asks at most every ten
+minutes and shares its copy. A part that can't be read is served from its
+last copy for up to an hour, then named in `missing`, so that a phone never
+says "none forecast" for it. Nothing is kept about who asked.
+
 For **the shared cache** (`src/netcache.js`, 2026-10-09): nothing per
 unit. The relay keeps, in Cloudflare's per-data-center cache, for radars and
 apps from before 2026-12-11 only, adsb.lol's

@@ -395,6 +395,11 @@ which they are unless you turn them on. What changes when you do is
   not shown or kept. A flight that isn't a scheduled airline's is never
   searched for: it is found only when it is already on your map.
   Following it once it is found is described below.
+- **Turbulence ahead.** While a flight in your list is in the air, the app
+  asks the relay every ten minutes for all the turbulence forecast in the
+  US. The question names no flight and no place, and everyone gets the same
+  answer; your phone finds what is on the flight's way. The forecast is the
+  US National Weather Service's, which sees only the relay.
 - **Where it flies from and to.** When you have finished typing a flight's
   number, the app asks the relay for its route, by its callsign (Routes,
   above). That is the one thing about a watched flight the app sends by

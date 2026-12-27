@@ -139,6 +139,21 @@ struct RelayClient {
         return (http.statusCode, data, http.value(forHTTPHeaderField: "Retry-After"))
     }
 
+    /// Where turbulence is forecast, all of it, the same for every asker
+    /// (#256): signed, with no place and no flight in it. nil when there is
+    /// no answer; the seconds to wait are the relay's Retry-After.
+    func turbulence() async -> (forecast: TurbulenceForecast?, retryAfter: Double?) {
+        let path = "/v1/net/turbulence"
+        guard let url = URL(string: path, relativeTo: Self.baseURL),
+              let headers = try? RelayIdentity.headers(method: "GET", path: path, body: Data()) else { return (nil, nil) }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        guard let (data, resp) = try? await URLSession.bounded.data(for: req), let http = resp as? HTTPURLResponse else { return (nil, nil) }
+        guard http.statusCode == 200 else { return (nil, http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)) }
+        return (TurbulenceForecast.read(data), nil)
+    }
+
     /// What a search for one aircraft came to (#219).
     enum Find {
         /// Seen: the aircraft as the network's aircraft are read, and when

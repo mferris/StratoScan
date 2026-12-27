@@ -707,7 +707,8 @@ struct ContentView: View {
                         watchPath: drawn.path,
                         badge: drawn.badge,
                         wall: inWallMode, open: $colorKeyOpen,
-                        cardCap: ColorKey.cardCap(keyBottom: colorKeyBox.maxY, top: topBox))
+                        cardCap: ColorKey.cardCap(keyBottom: colorKeyBox.maxY, top: topBox),
+                        turbulence: drawn.turbulence)
             .keepsTagsOut()
             .background(GeometryReader { g in
                 Color.clear.preference(key: ColorKeyBoxKey.self, value: g.frame(in: .global))
@@ -1234,6 +1235,9 @@ struct ColorKey: View {
     @Binding var open: Bool
     /// The open card's tallest, in points (cardCap): past it, it scrolls.
     var cardCap: CGFloat? = nil
+    /// A rough stretch is drawn on a path (#256).
+    var turbulence = false
+    static let moderate = Color.orange.opacity(0.75), severe = Color.red.opacity(0.8)
 
     /// The smallest place to tap, either way, in points (Apple's 44).
     static let tapSide: CGFloat = 44
@@ -1242,7 +1246,7 @@ struct ColorKey: View {
     /// Between the key and the words at the bottom, when it is above them.
     static let footerGap: CGFloat = 6
 
-    enum Swatch { case band(Color), heard, network, follow, watched, estimate, path, badge }
+    enum Swatch { case band(Color), heard, network, follow, watched, estimate, path, turbulence, badge }
     struct Row: Identifiable { let id: String; let words: String; let swatch: Swatch }
 
     var rows: [Row] {
@@ -1260,6 +1264,7 @@ struct ColorKey: View {
         if watched { out.append(Row(id: "watched", words: "Ring: one of my flights or aircraft", swatch: .watched)) }
         if estimate { out.append(Row(id: "estimate", words: "Dotted outline: where it should be, not heard", swatch: .estimate)) }
         if watchPath { out.append(Row(id: "path", words: "Dashed line: the short way to its destination, an estimate", swatch: .path)) }
+        if turbulence { out.append(Row(id: "turbulence", words: "Thick line: turbulence or storms ahead, a forecast; red is severe", swatch: .turbulence)) }
         return out
     }
 
@@ -1414,6 +1419,11 @@ struct ColorKey: View {
         case .path:
             Path { p in p.move(to: CGPoint(x: 0, y: 7 * ui)); p.addLine(to: CGPoint(x: 24 * ui, y: 7 * ui)) }
                 .stroke(pal.follow, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [6, 5]))
+        case .turbulence:
+            Path { p in p.move(to: CGPoint(x: 2 * ui, y: 7 * ui)); p.addLine(to: CGPoint(x: 12 * ui, y: 7 * ui)) }
+                .stroke(Self.moderate, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+            Path { p in p.move(to: CGPoint(x: 14 * ui, y: 7 * ui)); p.addLine(to: CGPoint(x: 22 * ui, y: 7 * ui)) }
+                .stroke(Self.severe, style: StrokeStyle(lineWidth: 6, lineCap: .round))
         }
     }
 }

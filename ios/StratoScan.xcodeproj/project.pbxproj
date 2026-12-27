@@ -93,6 +93,8 @@
 		CFDA24419A4CB93DCDD32CB4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 808B86321C24DFDE215A7F10 /* Assets.xcassets */; };
 		D0419AF3AAF3B967830979F9 /* Geo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6905BC6DA1BAE8FB5B82B7D3 /* Geo.swift */; };
 		D166250C8CADD29393440BC6 /* WatchTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84447E986C365449DD44D540 /* WatchTracker.swift */; };
+		D166250C8CADD29393440256 /* Turbulence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84447E986C365449DD440256 /* Turbulence.swift */; };
+		D166250C8CADD29393441256 /* TurbulenceWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84447E986C365449DD441256 /* TurbulenceWatch.swift */; };
 		D257E4B524CEA75F7CE1B7A8 /* RadarSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A87888DC767A33BAAF2D5B9D /* RadarSetupView.swift */; };
 		D345098C577D7EA4D3147B31 /* ApproachReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65A687C4494E483CEDA48297 /* ApproachReporter.swift */; };
 		D679323A58232150307D4D11 /* NetworkFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = A576CEA30DD8149E5883D1B4 /* NetworkFeed.swift */; };
@@ -252,6 +254,8 @@
 		80C9E605F666B8E6F21F9B09 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		83ECDAD1503BA5D0F233B26F /* StratoScanWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StratoScanWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		84447E986C365449DD44D540 /* WatchTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTracker.swift; sourceTree = "<group>"; };
+		84447E986C365449DD440256 /* Turbulence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Turbulence.swift; sourceTree = "<group>"; };
+		84447E986C365449DD441256 /* TurbulenceWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurbulenceWatch.swift; sourceTree = "<group>"; };
 		89A5F15F73E851E0090FE784 /* NormalizedAircraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NormalizedAircraft.swift; sourceTree = "<group>"; };
 		8DA0A8BFA722DACA5B307874 /* StratoScanNotificationService.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = StratoScanNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8E132796E2082CED29DB7C80 /* CreditsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreditsView.swift; sourceTree = "<group>"; };
@@ -414,6 +418,8 @@
 				17E5793CFC442FC24B51ACA5 /* WatchRules.swift */,
 				5A17A000000000000000F001 /* Santa.swift */,
 				84447E986C365449DD44D540 /* WatchTracker.swift */,
+				84447E986C365449DD440256 /* Turbulence.swift */,
+				84447E986C365449DD441256 /* TurbulenceWatch.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -870,6 +876,8 @@
 				5A17A000000000000000B001 /* Santa.swift in Sources */,
 				C21AC1382A485A5E79CCDDB3 /* WatchSync.swift in Sources */,
 				D166250C8CADD29393440BC6 /* WatchTracker.swift in Sources */,
+				D166250C8CADD29393440256 /* Turbulence.swift in Sources */,
+				D166250C8CADD29393441256 /* TurbulenceWatch.swift in Sources */,
 				C78E883A1FB16F7BA359F352 /* WatchesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
