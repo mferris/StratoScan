@@ -509,7 +509,8 @@ features that serve one.
 ## Rules that hold for every persona
 
 **Privacy.**
-- The exact home location never leaves the radar.
+- The exact home location stays at home, but for the cases
+  [privacy.md](privacy.md) names.
 - A watched flight or a watch list lives on the phone, and goes sealed
   to the one radar the user picks. The relay never stores a watch in the
   clear. It can see which areas a radar or phone asks about, so watch

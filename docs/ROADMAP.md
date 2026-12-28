@@ -18,8 +18,9 @@ the design decisions those issues depend on.
 - **The radar never depends on a cloud service.** The relay (below) adds
   push and fleet health. A unit that can't reach it keeps working exactly
   as it does today.
-- **Privacy by default.** The exact home location never leaves the device.
-  Anything sent off-device is opt-in, minimal and rounded.
+- **Privacy by default.** The exact home location stays at home, unless the owner
+  types an address to look up or shares with FlightAware. What else is sent is
+  minimal and rounded; [privacy.md](privacy.md) lists it.
 - **No secrets on units.** Gifted units are in other people's houses. Keys
   that can act for the whole fleet (such as Apple's push key) live only in
   the relay.

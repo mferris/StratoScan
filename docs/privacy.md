@@ -1,6 +1,6 @@
 # StratoScan privacy policy
 
-*Last updated 2026-12-23.*
+*Last updated 2026-12-28.*
 
 StratoScan is an open-source radar for the aircraft flying over your home,
 built around a receiver you own. This page covers the StratoScan radar, the
@@ -10,22 +10,37 @@ The code for all three is public at
 
 ## The short version
 
-- Your radar's exact location never leaves it. Its public page shows its
-  position rounded to about 1 km, and nothing on it is measured from the
-  exact spot: no count of close passes or of the aircraft in its ring, and
-  the farthest and closest contacts only in whole nautical miles, at most a
+- Your radar's exact location stays at home, on the radar and the screens and
+  phones that use it there, unless you do one of two things. If you type an
+  address when you set the radar up, that address goes to OpenStreetMap to be
+  looked up ([below](#the-radar)). If you turn on sharing with FlightAware,
+  they get the antenna's location. A radar someone looks after for you can
+  also be opened by that person ([below](#who-carries-the-public-page-and-remote-support)).
+- The radar's public page, if it has one, shows its position rounded to about
+  1 km. It leaves out how far each aircraft is from the antenna and in which
+  direction, the count of close passes and of the aircraft in its ring; the
+  farthest and closest contacts are only in whole nautical miles, at most a
   day fresh, without the aircraft or the time (since 2026-10-26). It shows
-  only the aircraft the radar's own antenna hears (since 2026-12-11). The
-  radar's own screen and the app at home show all of it.
-- The app uses your phone's location only if you ask it to show you on the
-  radar, and only on the phone. One exception: with the public network on
-  (Settings › Public network, one switch, on by default), away from your
-  radar, beyond its 20 nm, or with no radar, the app asks the StratoScan
-  relay for the aircraft in an area: your location rounded to half a
-  degree, so the place named is within about 30 miles of you. The relay
-  doesn't keep it. The app works without your location too: say no, or turn
-  off "Use my location" in its Settings, and you can still look around the
-  map. The app doesn't track you and shows no ads.
+  only the aircraft the radar's own antenna hears (since 2026-12-11). From
+  the first radar release after 2026-12-28 its aircraft list carries only the
+  fields on a fixed list. The radar's own screen and the app at home show
+  all of it.
+- The app uses your phone's location only if you allow it. The app doesn't
+  track you and shows no ads. With your location on:
+  - the map and weather services see your IP address and the area on screen,
+    which is around you when the map is centered on you;
+  - with the public network on (Settings › Public network, one switch, on by
+    default), away from your radar, beyond its 20 nm, or with no radar, the
+    app asks the StratoScan relay for the aircraft in an area: your location
+    rounded to half a degree, so the place named is within about 30 miles of
+    you. The relay doesn't keep it;
+  - alerts about where you are, if you turn them on, send your location
+    locked so only your own radar can read it;
+  - setting up a radar from the app gives that radar your location, as its
+    own, if you choose "Use this phone's location".
+
+  The app works without your location too: say no, or turn off "Use my
+  location" in its Settings, and you can still look around the map.
 - The flights you watch in the app stay on your phone: the list, your
   notes and each flight's trail go to no one. One exception, off unless you
   turn it on: [watch alerts with the app closed](#watch-alerts-with-the-app-closed).
@@ -37,14 +52,20 @@ The code for all three is public at
   Looking for it asks the relay about areas along the flight's route:
   places rounded to half a degree, from which the relay could work out
   the route. Its code keeps and logs none of them.
-- The relay keeps the minimum it needs to deliver alerts, and deletes it
-  when it's no longer needed.
+- The relay keeps what [this table](#the-relay) lists, for the times it gives.
 
 ## The radar
 
 The radar receives aircraft broadcasts with its own antenna and keeps that
-data on the device. It sends data off the device only for features you
-turn on:
+data on the device. This is what it sends or asks for. Some of it is on from
+the start, and each item says so or says what turns it on:
+
+- **Finding your address at setup** (only if you type one). The radar sends
+  the address you type to OpenStreetMap's address search, Nominatim
+  (nominatim.openstreetmap.org), which also sees the radar's IP address. If
+  nothing is found it asks once more without the apartment number. The answer
+  stays on the radar. To send no address, use the phone's location or type
+  coordinates instead: neither goes to Nominatim.
 
 - **Phone alerts** (on when you pair a phone): short messages about notable
   aircraft, emergencies, helicopters and low aircraft nearby. Each message
@@ -97,9 +118,12 @@ turn on:
   none of the network's aircraft, and asks adsbdb for owners itself. A new
   radar gets routes and the network's aircraft from its first report; owners
   come through the relay after two days of reports, and from adsbdb
-  directly until then. A registered owner, from public aircraft registries,
-  is shown on the radar's own screens and in the app at home, never on the
-  radar's public page.
+  directly until then. A registered owner comes from adsbdb, which credits
+  PlaneBase for its aircraft data. adsbdb sees the aircraft's address and who
+  asked: the relay, or the radar's IP address when the radar asks itself.
+  Owners show on the radar's own screens and in the app at home, never on the
+  radar's public page. From the first build after 2026-12-28, the app given
+  out through TestFlight or the App Store names no owner.
 - **Network comparison** (on by default, off in the radar's Map overlays; it
   needs health reports): shows the aircraft near the radar that other
   people's receivers hear and yours doesn't. While a screen at home that
@@ -116,7 +140,8 @@ turn on:
   world, for wide ones centered on the rounded place. FlyItalyADSB sees the
   relay and that circle, never your radar or phone, or their IP addresses.
   One answer is kept up to two minutes and shared by everyone who asks about
-  that area. A radar or app not yet updated to this still asks adsb.lol, a
+  that area. A search for one aircraft by its tail number is different
+  ([below](#the-iphone-app)). A radar or app not yet updated to this still asks adsb.lol, a
   public network, itself when the relay has no copy: for a place rounded to
   about 1 km (a radar's ring) or 5 km (the app, or a view beyond the ring),
   and adsb.lol sees its IP address.
@@ -138,15 +163,23 @@ turn on:
   antenna's exact location, which their multilateration needs. FlightAware
   shows feeder sites on its public stats pages; how precisely is set in your
   FlightAware account, not here.
-- **Map tiles, photos and weather** are fetched from the public
-  services credited on the radar and in the app. Like any web request,
-  they see an IP address and the area or aircraft being looked up. The
-  area is the radar's location rounded to about 5 km (0.05°), never the
-  location itself. The weather radar (in the US only, since #130) is map
+- **The map** comes from OpenFreeMap (tiles.openfreemap.org), in squares, the
+  smallest about a mile across. Whoever shows the map, be it the radar's
+  screen, a browser or the app, asks for the squares on screen. OpenFreeMap
+  sees that IP address and that area: around the radar on the radar's page, and
+  around you in the app when the map is centered on you. It is not told the
+  exact spot in the middle. So that the radar still has a map without it, the
+  radar also downloads the area around it from Protomaps, about once a year
+  and when its location changes; Protomaps sees the radar's IP address and
+  that area.
+- **Weather.** The temperature on the radar's empty-sky screen comes from
+  Open-Meteo, asked for the radar's location rounded to about 5 km (0.05°). It
+  sees that and the IP address of the screen or browser. The weather radar (in the US only, since #130) is map
   tiles of NOAA's quality-controlled radar from NOAA's National Weather
-  Service (since #134), which sees the area the map shows, in tiles many
-  kilometers across; only while NOAA's tiles fail do they come from the
-  Iowa Environmental Mesonet (Iowa State University) instead. The app also asks
+  Service (since #134), which sees your IP address and the area the map shows,
+  around you when the map is centered on you; only while NOAA's tiles fail do they come from the
+  Iowa Environmental Mesonet (Iowa State University) instead, which then sees
+  the same. The app also asks
   NOAA for one tile about 600 km across round the map's center every 5
   minutes, to tell whether NOAA is answering. Nothing asks for lightning any more (#132). The radar's own
   screen and browsers at home load the page's two typefaces from Google Fonts, which sees their IP address; the public
@@ -170,10 +203,13 @@ turn on:
   `docs/aircraft-fields.md`); the public address answers that too. GitHub
   sees the radar's IP address, like any web
   request; nothing about the radar or what flew over is sent.
+- **Updates.** The radar asks GitHub twice a day whether there is a new
+  release, and Debian's and Raspberry Pi's servers for system updates. They
+  see its IP address.
 - **Aircraft photos.** The radar's screen gets a photo through the radar,
   which asks planespotters.net; a browser looking at the radar's page, and the
-  app, ask planespotters.net directly, so planespotters sees that browser's
-  address, as with any site that shows their photos. Nothing else is sent.
+  app, ask planespotters.net directly. It sees that IP address and which
+  aircraft was asked about.
 - **Type photos** (since #216). With no photo of the aircraft itself, the
   page shows a picture of its type, chosen beforehand from Wikimedia Commons
   and listed in the page by ICAO type code: nothing searches for one. The
@@ -195,6 +231,23 @@ turn on:
   minute for a wide one (up to nine circles), and nothing about these
   aircraft is recorded or counted. A visitor at the radar's public
   address can't do this.
+
+### Who carries the public page and remote support
+
+- **The public page** is off unless it is turned on. It is carried by
+  Tailscale, through your own account or, on a radar someone gave you and
+  looks after, through theirs. Tailscale passes visitors' connections, your
+  own app's away from home included, to the radar: it can see where they come
+  from, which radar's page they go to and when. The connection is encrypted to
+  the radar, so Tailscale doesn't see what is on the page. Anyone with the
+  address can open the page.
+- **Remote support.** A radar that was given to you may be set up so that the
+  person who looks after it can reach it over Tailscale to fix it. That person
+  can sign in to the radar and see what is on it, its location included. They
+  should tell you so; ask them if you aren't sure. Tailscale sees that the two
+  are connected and when, not what is sent. "Erase everything" on the radar
+  takes it off that network. A radar you built or set up yourself joins no
+  one else's.
 
 ## The iPhone app
 
@@ -218,11 +271,19 @@ identifiers, and no location except as the sections below say (sealed for
 your own radar when you turn on alerts about where you are; rounded to half
 a degree for the public network).
 
+**Aircraft that asked to be hidden, and owners' names.** From the first build
+after 2026-12-28, the app given out through TestFlight or the App Store leaves
+out aircraft whose operators asked not to be tracked (FAA LADD and PIA), when
+it knows, and names no aircraft's owner.
+
 **Your location.** If you tap the location button to see yourself on the
 radar, iOS asks whether the app may use your location while it's open. It
 is used on your phone, to place a "YOU" marker, center the view and aim the
-compass and Sky view. Showing it sends it nowhere; the sections below say
-what the alerts about where you are and the public network send. Once you
+compass and Sky view. Centering the map on you makes the app load the map and
+weather around you: OpenFreeMap, and in the US NOAA or the Iowa Environmental
+Mesonet, then see your IP address and the area on screen, not the exact spot.
+The sections below say what the alerts about where you are and the public
+network send. Once you
 have allowed it, and with the public network on, the app also looks as it
 opens whether you are away from your radar, to open the map around you; at
 home it stops looking and keeps nothing. You can
@@ -241,8 +302,10 @@ opens where it last was. For that the app keeps one place on your phone: the
 middle of the map, or of your radar's or phone's surroundings when the map was
 on them, rounded to a tenth of a degree (about 6 nautical miles), never an
 exact spot. Each new place replaces the one before, and none is kept while the
-map follows an aircraft. The app sends it nowhere; like any app's settings it
-is in the iPhone's own backups, and deleting the app deletes it. The first time
+map follows an aircraft. The app sends it nowhere (the map and weather around
+it load as for any place, above); like any app's settings it
+is in the iPhone's own backups, and deleting the app deletes it. Your radar's
+position, as the app last read it, is kept and backed up the same way. The first time
 there is no such place, and the app picks a large airport from the phone's time
 zone and region, on the phone. The screen then says it isn't using your
 location, or hasn't found it yet. The public network is asked about the area
@@ -250,7 +313,15 @@ round that place exactly as for anywhere else you move the map to (below).
 
 **Go to a place.** The search for an airport or a city runs on your phone, in a
 list that is part of the app. What you type is not kept or sent anywhere. Once
-the map is there, the app asks for the aircraft in that area, as below.
+the map is there, the app loads the map there and asks for the aircraft in
+that area, as below.
+
+**Find an aircraft.** When you search for one aircraft by its tail number or
+address, the app asks the relay where it is, once for each search, and the
+relay asks FlyItalyADSB. The relay sees which phone asked for which aircraft.
+FlyItalyADSB sees the relay and the tail number or address, never your phone.
+The relay keeps the answer for 20 seconds, not who asked. With the public
+network off nothing is asked.
 
 **Type photos** (since #216). With no photo of the aircraft itself, the app
 shows a picture of its type from the list built into the app, loaded straight
@@ -300,7 +371,8 @@ else (since 2026-12-11), whether or not a radar is paired, and names only an
 **area**: the middle of the view rounded to half a degree, which is within
 about 30 miles of the real one, and how far out to look. Your phone cuts the
 answer to what is on screen. When the view is centered on you, that rounded
-place is the one thing about your location that leaves the phone. Pan the
+place is all the relay is told about where you are. The map and weather
+services see the area on screen (above). Pan the
 map somewhere else and the app asks about that place instead. With a flight
 in your list the app also asks about areas along that flight's route, which
 no screen is showing (Flights you watch, below).
@@ -645,7 +717,7 @@ still read helicopter, notable and emergency alerts.
 
 Scanning a new radar's first-run code lets the app set it up:
 - It joins the radar's own setup network.
-- It sends the radar **this phone's location** (you are standing next to it), time zone and region.
+- It sends the radar this phone's time zone and region and, if you choose "Use this phone's location", **where the phone is** (you are standing next to it).
 - It sends a name and your home WiFi password, over that network straight to the radar.
 - It claims the radar with an admin password that it makes and keeps in this phone's Keychain.
 
@@ -671,16 +743,18 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 | Which phones are paired with which radar, and the name each phone gives (its model, such as "iPhone 16 Pro", or one typed in the app), which the radar's settings show | Until either side unpairs, or neither has used the relay for 90 days |
 | A phone's push address and alert choices, and the push addresses of its Live Activities | Until it is no longer paired with any radar (a Live Activity's, until it ends) |
 | A phone's location, if it shares one with its radar for approach alerts: sealed so only that radar can read it | At most 7 days, replaced each time the phone moves |
-| Alerts waiting to be delivered | At most 48 hours (500 per radar) |
+| A record of each alert a radar sent, which can hold what the alert said. It is only counted; alerts go out as they arrive | At most 48 hours (500 per radar) |
 | Only with watch alerts on for a closed app: a phone's list of flights and aircraft, sealed so only the radar it chose can read it; which radar that is, when the list was written and when the radar collected it | Until it is turned off or that radar is unpaired, or 7 days from its last update, then deleted within the hour |
 | Only with those on: each alert, sealed so only that phone can read it | Until the app is opened and confirms it, or 24 hours, then deleted within the hour |
 | Only with those on: a code for each alert that means nothing by itself, and when it was sent, so none is sent twice | 24 hours, then deleted within the hour |
-| Health reports (only while on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days |
+| Health reports (only while on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days. The latest report, and when the radar first and last reported, stay while it is paired with a phone, in a fleet or named by the maintainer |
+| For a radar built to be given with a public address: its id, that address's name, when it asked, was approved and joined, and what approved it (the start of a phone's id, or the maintainer's page) | Kept, so that each radar gets this only once. An ask nobody approved: 30 days after the last one |
+| The signature of each signed change, so that a copy can't be used again | About 10 minutes, then deleted within a day |
 | A one-time pairing code's fingerprint (never the code itself), and a fingerprint of the network block it came from (its /24 or /48, never the address), used only to limit how many codes one network can have open | Until used, or 10 minutes |
-| How many changes new radars and phones, and phones with no radar, made today from one address, and how many times they had the relay fetch the network's aircraft: a fingerprint of the address's /64 (an IPv4 address itself) or IPv6 /48, mixed with the date, never the address or the place asked about, used only to cap what they can use in a day | Until the day is over |
+| How many changes radars and phones made today, by address and by radar or phone, and how many times new ones, and phones with no radar, had the relay fetch the network's aircraft: under a fingerprint of the radar's or phone's id, or of the address's /64 (an IPv4 address itself) or IPv6 /48, mixed with the date, never the id, the address or the place asked about, used only to cap what they can use in a day | Until the day is over |
 | Fingerprints of fleet invite codes and administrator links (never the codes) | Until replaced or the fleet is removed |
 | How many flight-time lookups each phone made today, under a code only the relay can work out, and the month's total of lookups as numbers. Never a flight, an airport, a time or anything else AeroDataBox sends: answers are passed on and not kept | The day's counts until the next day; the month's totals 13 months |
-| Aircraft positions, routes and registered owners fetched for radars and phones (the shared cache), never kept against whoever asked. An owner comes from public aircraft registries and, for a private aircraft, can be a person's name | Positions up to 2 minutes, route files a day and airport files a week (public Virtual Radar Server data, nothing about who asked), owners 7 days |
+| Aircraft positions, routes and registered owners fetched for radars and phones (the shared cache), never kept against whoever asked. An owner comes from adsbdb, which credits PlaneBase, and for a private aircraft can be a person's name | Positions up to 2 minutes, route files a day and airport files a week (public Virtual Radar Server data, nothing about who asked), owners 7 days |
 
 These are the times after which the relay deletes things from its database.
 Cloudflare keeps that database's history for up to 30 days, so that it can be
@@ -699,10 +773,46 @@ lists it accepts, clears what its own screen's browser had saved and
 its system log, and gives it a new identity.
 Nothing on the relay is sold, or used for advertising or tracking. What it
 passes on is what this page says: alerts to Apple's push service, a circle
-of the world to FlyItalyADSB, an aircraft's address to adsbdb, and a flight
-number and day, or two airports and a day, to AeroDataBox.
+of the world or one searched aircraft to FlyItalyADSB, an aircraft's address
+to adsbdb, a flight number and day, or two airports and a day, to AeroDataBox,
+and the name of a given radar's public address to Tailscale.
+
+## Children
+
+StratoScan isn't aimed at children under 13. It has no accounts and asks nobody
+their age. A parent should set up a radar a child will use, and pair it with the
+parent's phone. If you think a child has given the relay something, ask
+for it to be deleted, as below.
+
+## Your data: a copy, or deletion
+
+Most of it is on your own radar and phone, and you can delete it there.
+
+- **Unpairing** (in the app or on the radar) deletes from the relay at once:
+  the pairing and the name the phone gave, its locked location for that radar,
+  and its locked watch list for that radar. When it was the phone's last
+  radar, its push address, alert choices, countdowns and locked alerts go too.
+  Unpairing every phone at the radar also deletes the relay's record of that
+  radar's alerts.
+- **It doesn't delete** the radar's health reports, which run out as the table
+  above says. Turn health reports off to send no more.
+- **Deleting the app doesn't unpair it.** Unpair first, or remove the phone on
+  the radar.
+- **"Erase everything" on the radar** deletes what it holds: location, WiFi,
+  password, flight history and visitor counts. It gives the radar a new
+  identity and, if it is online, unpairs every phone at the relay.
+- Cloudflare's history of the relay's database keeps deleted things for up to
+  30 days ([above](#the-relay)).
+
+For a copy of what the relay holds, or to have the rest deleted, ask as below.
+The relay has no accounts and mostly no names, so you may be asked for your
+radar's or phone's id to find it.
 
 ## Contact
 
-Questions or requests:
-[github.com/mferris/StratoScan/issues](https://github.com/mferris/StratoScan/issues).
+- **Privately** (your data, or a security problem): GitHub's
+  [private report form](https://github.com/mferris/StratoScan/security/advisories/new).
+  It isn't public. It needs a free GitHub account.
+- **Anything else:**
+  [github.com/mferris/StratoScan/issues](https://github.com/mferris/StratoScan/issues).
+  That page is public, so leave out personal details.

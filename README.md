@@ -10,8 +10,8 @@
 *Formerly Radome, and before that FlightRadar.*
 
 A live ADS-B flight radar on a round display, built on a
-Raspberry Pi and a cheap SDR dongle — no subscription and no API keys. The
-radar needs nothing but its own receiver and a browser; an optional iPhone
+Raspberry Pi and a cheap SDR dongle — no subscription and no API keys on the
+radar. It needs nothing but its own receiver and a browser; an optional iPhone
 app brings it to your pocket.
 
 ![StratoScan running on the physical kiosk display](docs/screenshots/kiosk.png)
@@ -91,8 +91,8 @@ too.
   nearby-alert radius; shown as a "SEEN ×N" badge once it's more than one,
   and as fields in the detail panel always
 - **Registered-owner lookup** — for aircraft confirmed private (a real
-  callsign, just not an airline one), the detail panel shows who the plane
-  is registered to, pulled from public aircraft-registry data
+  callsign, just not an airline one), the detail panel on the radar's own
+  screens shows who the plane is registered to, from adsbdb
 - **Nearby-aircraft alert** — auto-pops flight details (with a chime) for
   anything passing within 2 miles of the receiver
 - **Rare aircraft alert** — a chime and an auto-popped panel for something
@@ -122,7 +122,7 @@ too.
   (Alerts, Map overlays, Display, Statistics, Phone & Watch, Device setup) rather than one
   long list; every setting is one tap from the top, and the panel scrolls by
   dragging anywhere on it. Choices persist per-device
-- **Configurable home airport** — 433 continental-US airports are bundled, so
+- **Configurable home airport** — 3,269 airports worldwide are bundled, so
   a unit can be moved or given away and re-pointed at a different field. The
   landing highlight, approach heatmap and ATC link all follow it
 - **Set up entirely from the touchscreen** — WiFi (with an on-screen
@@ -461,6 +461,29 @@ shows the live radar.
 `npm test`, then `npm run db:init && npx wrangler deploy`. Apple's `.p8` key
 goes in with `wrangler secret put APNS_KEY`, never into the repo.
 
+## Running your own version
+
+A fork is welcome. The service behind this project is not part of it, so
+bring your own:
+
+- **Relay.** Run your own ([relay/README.md](relay/README.md)) and point both
+  halves at it. The app takes its address from `STRATOSCAN_RELAY_HOST` in
+  `ios/Config/Team.xcconfig`, the host name only, such as `relay.example.com`.
+  Radars take theirs from `STRATOSCAN_RELAY_URL`, such as
+  `https://relay.example.com`, set for the services that use
+  `deploy/heartbeat.py`. Without a relay there are no phone alerts, routes or
+  network aircraft.
+- **FlyItalyADSB key.** Get your own from [flyitalyadsb.com](https://flyitalyadsb.com):
+  a key is for one product. Without one, only what the antenna hears shows.
+- **Signing key.** Make your own, put its public half in
+  `deploy/allowed_signers` in place of the one there, and set
+  `STRATOSCAN_OTA_REPO` to your repository, or
+  your radars will take this project's updates instead of yours.
+- **Apple.** Your own team, bundle ID, App Group and push key.
+- **Name and icon.** Your own ([assets/brand/LICENSE](assets/brand/LICENSE)).
+- **Terms.** Each data source has its own:
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Project structure
 
 ```
@@ -483,9 +506,10 @@ See [CHANGELOG.md](CHANGELOG.md) for release notes and
 
 ## Data sources
 
-StratoScan leans entirely on free, no-key-required public data, same as
+Radars and phones use only sources that are free and need no key, like
 [tar1090](https://github.com/wiedehopf/tar1090) (GPL-2.0-or-later; it inspired
-several of these choices, but no code is shared):
+several of these choices, but no code is shared). The relay needs a key for
+two, FlyItalyADSB and AeroDataBox, both optional:
 
 - **[readsb](https://github.com/wiedehopf/readsb)** — ADS-B decoding
 - **[dump978](https://github.com/flightaware/dump978)** — 978 MHz (UAT) decoding, for the FlyCatcher's second radio; its aircraft are merged into readsb's
@@ -495,13 +519,15 @@ several of these choices, but no code is shared):
 - **[NOAA National Weather Service](https://www.weather.gov/)** (public domain) — the live weather radar overlay in the US: quality-controlled NEXRAD base reflectivity (MRMS) from NWS's map service, so only rain and snow show. While NOAA's tiles fail, the overlay comes from the **[Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/)** (Iowa State University; public domain) instead: NOAA's raw NEXRAD n0q composite as map tiles
 - **[planespotters.net](https://www.planespotters.net/)** — aircraft photos
 - **[Wikimedia Commons](https://commons.wikimedia.org/)** — type photos when no tail-specific one exists, chosen beforehand (`shared/type-photos.json`) and credited with author and licence
-- **[adsbdb.com](https://www.adsbdb.com/)** — registered-owner lookups for confirmed-private aircraft
+- **[adsbdb.com](https://www.adsbdb.com/)** — registered-owner lookups for confirmed-private aircraft. adsbdb credits [PlaneBase](http://planebase.biz/) for its aircraft data and states no license for it
 - **[Protomaps](https://protomaps.com)** OpenStreetMap builds (© OpenStreetMap contributors, ODbL) — the per-unit offline fallback map built by [`deploy/offline-map.py`](deploy/offline-map.py)
 - **[OurAirports](https://ourairports.com/data/)** (public domain) — the bundled airport table in [`deploy/airports.json`](deploy/airports.json), and the app's copy of it, cut by [`scripts/app-airports.py`](scripts/app-airports.py), which the app searches on the phone
 - **[plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db)** (ODbL) — the notable-aircraft list
 - **[tar1090-db](https://github.com/wiedehopf/tar1090-db)** — aircraft type and registration from the ICAO address, read from the unit's own tar1090 install. Aircraft types and registrations: Mictronics aircraft database via tar1090-db, ODC-By 1.0. Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db; no licence stated. The flags say an operator asked not to be tracked; StratoScan reads them from the same install and uses them only to leave that aircraft alone (no notable mark, no alert, no watch, no follow) whenever the unit knows the flag. An install's flags are as old as the install, so each unit also fetches the list of flagged addresses weekly from tar1090-db and keeps only those addresses, in a file nothing serves
 - **[Open-Meteo](https://open-meteo.com/)** — current weather on the empty-sky screen (free for non-commercial use)
 - **[FlyItalyADSB](https://flyitalyadsb.com)** — the aircraft other people's receivers hear, for the network comparison, views beyond the ring, and the app away from home. Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0. Asked by the StratoScan relay only, never by radars or phones
+- **[AeroDataBox](https://aerodatabox.com)** — flight times and flight search, for the relay runner's own phones only ([docs/flight-lookups.md](docs/flight-lookups.md)). Its free plan is not for commercial use. Asked by the relay only
+- **[NOAA Aviation Weather Center](https://aviationweather.gov/)** (public domain) — turbulence forecasts and pilots' reports for a flight you follow. Asked by the relay only
 
 **One service asks for everyone.** Radars and phones get the network's
 aircraft only from the relay ([`relay/src/aircraft.js`](relay/src/aircraft.js)),
@@ -533,8 +559,8 @@ relay answers, which it does from the radar's first report.
 
 Every obligation these carry, and how each is met, is in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please respect each
-service's own terms if you build on this; Open-Meteo in particular is not
-for commercial use.
+service's own terms if you build on this; Open-Meteo and AeroDataBox's free
+plans in particular are not for commercial use.
 
 ## Security
 
@@ -650,10 +676,11 @@ before you do:
   generated on the phone. Pairing takes a one-time code shown on the radar's
   screen, which expires in 10 minutes and holds 128 random bits, so wrong
   guesses get nowhere (and can't void it). Only a hash of it is stored.
-- **No secrets in the repository or on units.** The radar's data sources are
-  free and keyless (see [Data sources](#data-sources) above). The one secret
-  the project has, Apple's push key, lives only in the relay as a Cloudflare
-  secret.
+- **No service keys in the repository or on units.** The sources a radar asks
+  itself need no key (see [Data sources](#data-sources) above). The relay's
+  keys (Apple's push key, FlyItalyADSB's and, if used, AeroDataBox's and
+  Tailscale's) are Cloudflare secrets. The release signing key is on neither.
+  A radar does hold its own identity key, made on it.
 
 ## License
 
@@ -695,8 +722,8 @@ coordinates; everybody knows their address. The lookup runs on the *device*
 rather than in the browser, because during first-time setup the phone is
 joined to the device's own hotspot and has no route to the internet, while
 the Pi was put on WiFi in the previous step — a browser-side lookup would
-fail exactly when it is needed. The address reaches OpenStreetMap's
-Nominatim and nothing else, the position it returns stays on the device, and
+fail exactly when it is needed. The address goes to OpenStreetMap's
+Nominatim and nowhere else, the position it returns stays on the device, and
 typing coordinates by hand remains one tap away for anyone who would rather
 not send an address anywhere.
 

@@ -1201,3 +1201,19 @@ the radar and the app cut the answer to the real ring or view themselves.
 
 Tests: `relay/test/aircraft.test.js`, `tests/test_network_around.py`,
 `tests/test_network_not_public.py`, `tests/test_app_netview.py`.
+
+## Security, privacy and terms fixes (2026-12-28; not released)
+A review of the radar, the app, the relay and every data source led to four
+pull requests, one each for `relay/`, the radar, `ios/` and the documents.
+What to know when working on them:
+- **Public app builds** (TestFlight, App Store) leave out aircraft whose
+  operators asked to be hidden and never name owners.
+- **The public address** serves only the aircraft fields on a list. A new
+  field stays private until it is added.
+- **The app's relay** is `STRATOSCAN_RELAY_HOST` in
+  `ios/Config/Team.xcconfig`; a build without it has no alerts or network
+  aircraft. A fork brings its own relay for radars too (README, "Running your
+  own version").
+- **`docs/privacy.md`** names every service a radar or phone asks and what it
+  sees. Adding a service means adding it there and in
+  `THIRD_PARTY_NOTICES.md`.
