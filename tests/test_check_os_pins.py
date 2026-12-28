@@ -16,6 +16,7 @@ import json
 import lzma
 import pathlib
 import sys
+import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("pins", ROOT / "scripts" / "check-os-pins.py")
@@ -81,7 +82,7 @@ check(rc == 2 and "could not read" in said and "UNKNOWN: chromium" in said and "
 check(run({"chromium": "1:2+rpt1"}, {PI: b"<html>"})[0] == 2 and run({"chromium": "1:2"}, {**LISTS, PI: gzip.compress(b"<html>")})[0] == 2,
       "an answer that is not a package list counts as unread")
 
-check(all(u.startswith("https://") and "/trixie" in u and "binary-arm64" in u for u in cp.INDEXES) and "raspberrypi.com" in PI,
+check(all(u.startswith("https://") and "/trixie" in u and "binary-arm64" in u for u in cp.INDEXES) and urllib.parse.urlsplit(PI).hostname == "archive.raspberrypi.com",
       "the lists are a radar's own (trixie, arm64), over HTTPS, Raspberry Pi's first")
 check(cp.read_pins() == json.loads((ROOT / "deploy" / "os-packages.json").read_text())["packages"], "it reads the pins a release ships")
 rel = (ROOT / "scripts" / "release.sh").read_text()
