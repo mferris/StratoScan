@@ -455,11 +455,27 @@ func object(_ e: WatchAlertBox.List.Entry) -> [String: Any] {
     func why(_ w: Watch, shares: Bool = false) -> WatchAlertList.Out? { WatchAlertList.why(w, sharesLocation: shares, now: now) }
     check(why(f) == nil, "a flight with a callsign and a destination goes")
 
+    check(WatchAlertList.entry(f).schedule == nil, "with no airline times when the phone has none")
+    f.schedule = Watch.Schedule(fetchedAt: now - 100, number: "XX 123", callsign: "XXX123", airline: "Example Air", status: "scheduled",
+                                from: .init(code: "QQA", sched: now - 900, revised: now - 600, gate: "B7"),
+                                to: .init(code: "RDU", sched: now + 5_000), model: "Example 320")
     let sent = object(WatchAlertList.entry(f))
     let text = String(decoding: try! JSONSerialization.data(withJSONObject: sent), as: UTF8.self)
-    check(Set(sent.keys) == ["id", "created", "expires", "target", "moments", "secret", "matched"], "with these fields and no other: \(sent.keys.sorted())")
-    check(keysIn(sent).isDisjoint(with: ["note", "schedule", "scheduleAlerts", "lookup", "role", "place", "name", "showOnRadar", "fromSearch", "alertsClosed", "unit"])
-          && !text.contains("Example") && !text.contains("1.25"), "not the note, the schedule, the role, a saved place or its name")
+    check(Set(sent.keys) == ["id", "created", "expires", "target", "moments", "secret", "matched", "schedule"], "with these fields and no other: \(sent.keys.sorted())")
+    check(keysIn(sent).isDisjoint(with: ["note", "status", "gate", "revised", "fetchedAt", "airline", "model", "scheduleAlerts", "lookup", "role", "place", "name", "showOnRadar", "fromSearch", "alertsClosed", "unit"])
+          && !text.contains("Example") && !text.contains("1.25"), "not the note, the rest of the schedule, the role, a saved place or its name")
+    check((sent["schedule"] as! NSDictionary) == ["from": ["sched": now - 600], "to": ["sched": now + 5_000], "until": now - 100 + 6 * 86_400],
+          "the airline's times as the rules read them, and gone six days after the relay got them")
+    var again = f; again.schedule!.fetchedAt = now
+    check(WatchAlertList.mark(WatchAlertList.entry(again)) == WatchAlertList.mark(WatchAlertList.entry(f)), "the same times looked up again are no new list")
+    var far = f; far.schedule!.fetchedAt = now - 6 * 86_400 + 5_000 + WatchMatch.departLateS - 1
+    check(WatchAlertList.mark(WatchAlertList.entry(far)) != WatchAlertList.mark(WatchAlertList.entry(f)), "unless the radar had to drop the last copy before the flight was over")
+    far.schedule!.fetchedAt += 1
+    check(WatchAlertList.mark(WatchAlertList.entry(far)) == WatchAlertList.mark(WatchAlertList.entry(f)), "to the second")
+    again.schedule!.to.revised = now + 6_000
+    check(WatchAlertList.mark(WatchAlertList.entry(again)) != WatchAlertList.mark(WatchAlertList.entry(f)), "a delay is")
+    again.schedule!.to.revised = now - 9_000
+    check(WatchAlertList.entry(again).schedule == nil, "an arrival before its departure is not sent: a radar can use neither")
 
     var w = f; w.alertsClosed = false
     check(why(w) == .off, "one switched off stays")

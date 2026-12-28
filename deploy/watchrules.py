@@ -72,6 +72,8 @@ LANDED_SEEN_S = 300
 PROBABLY_LANDED_NM = 10
 PROBABLY_LANDED_GS_KT = 200
 PROBABLY_LANDED_AFTER_S = 300
+PROBABLY_LANDED_ALT_FT = 2000
+PROBABLY_LANDED_HIGH_AFTER_S = 900
 SEARCH_STEP_NM = 250
 SEARCH_ROUTE_MAX = 10
 SEARCH_LOST_NM = 150
@@ -733,14 +735,18 @@ def _flight_step(watch, aircraft, now):
             flown = m.get("airborneAt") is not None
             if at_dest and (flown or origin is None or distance_nm(heard["pos"], origin) > LANDED_NM):
                 m["state"] = "landed"
-                if not _reached(m, "landed"):
+                told = _reached(m, "landed")
+                if not told or landed_at is None:
                     if gap is not None and gap <= LANDED_SEEN_S:
-                        m["landedAt"] = heard["at"]
-                        reach("landed", heard["at"], certain=True)
+                        when, more = heard["at"], {}
                     else:
-                        when = heard["at"] if due_prev is None else min(heard["at"], due_prev)
-                        m["landedAt"] = when
-                        reach("landed", when, certain=True, timeEstimated=True)
+                        when, more = heard["at"] if due_prev is None else min(heard["at"], due_prev), {"timeEstimated": True}
+                    m["landedAt"] = when
+                    if told:                          # told too soon: this one takes its place, untold
+                        m["fired"] = [{"moment": "landed", "at": when, "certain": True, **more} if f.get("moment") == "landed" else f
+                                      for f in m["fired"]]
+                    else:
+                        reach("landed", when, certain=True, **more)
             elif flown:
                 m["elsewhere"] = True                 # the state stays as it was,
                 if state_before in ("estimated", "lost"):
@@ -776,7 +782,7 @@ def _flight_step(watch, aircraft, now):
             out["leftNm"] = from_dest
 
     elif state_before == "probably_landed" and _num(m.get("landedAt")) is not None \
-            and (prev is None or m["landedAt"] > prev["at"]):
+            and (prev is None or m["landedAt"] >= prev["at"]):
         pass                                          # silence is what a landed flight does
 
     elif state_before in ("airborne", "approach") and m.get("elsewhere") is not True \
@@ -796,13 +802,20 @@ def _flight_step(watch, aircraft, now):
         last_pos = [prev["lat"], prev["lon"]]
         gs, vrate = _num(prev.get("gs")), _num(prev.get("vrate"))
         eta_last = eta(last_pos, gs, dest)
+        # Lost this low it was about to touch down. Lost higher it may be flying
+        # its way around to the runway: that takes a longer silence.
+        alt = _num(prev.get("altFt"))
+        low = alt is not None and alt <= PROBABLY_LANDED_ALT_FT
         if (dest is not None and distance_nm(last_pos, dest) <= PROBABLY_LANDED_NM
                 and gs is not None and gs < PROBABLY_LANDED_GS_KT
                 and (_descending(vrate) or _reached(m, "approach"))
-                and silence >= PROBABLY_LANDED_AFTER_S):
+                and silence >= (PROBABLY_LANDED_AFTER_S if low else PROBABLY_LANDED_HIGH_AFTER_S)):
             m["state"] = "probably_landed"
+            if _num(m.get("landedAt")) is None:
+                # later than the last position: an alert dated by that very
+                # second is not news to a phone that heard it too
+                m["landedAt"] = m["lastSeenAt"] + 1 if low else max(m["lastSeenAt"] + 1, _due(m, prev, eta_last))
             if not _reached(m, "landed"):
-                m["landedAt"] = m["lastSeenAt"] + PROBABLY_LANDED_AFTER_S
                 reach("landed", m["landedAt"], certain=False)
         elif now <= _due(m, prev, eta_last) + LOST_AFTER_S:
             m["state"] = "estimated"
@@ -954,7 +967,7 @@ def apply_alert(watch, alert, key):
     if moment == "landed":
         if certain and not sure:
             m["state"], m["landedAt"] = "landed", at
-        elif not certain and not sure and m.get("over") is not True and newer \
+        elif not certain and not sure and m.get("over") is not True and (seen is None or at >= seen) \
                 and not (state == "probably_landed" and landed_at is not None):
             m["state"], m["landedAt"] = "probably_landed", at
     else:

@@ -463,10 +463,10 @@ enum WatchWords {
             return fired.etaS.map { "About \(duration($0, spoken: true)) out (estimated)." } ?? ""
         case .landed:
             let at = b.destination.map { " at \($0)" } ?? ""
-            let near = b.destination.map { " near \($0)" } ?? ""
+            let near = b.destination.map { "Near \($0), about" } ?? "About"
             if fired.certain == false {
                 return b.over ? "About \(time) your time (estimated). StratoScan was not open."
-                              : "Last heard low\(near), about \(time) your time (estimated)."
+                              : "\(near) \(time) your time (estimated)."
             }
             if fired.timeEstimated == true {
                 return "On the ground\(at). It was due about \(time) your time (estimated)."

@@ -1205,7 +1205,7 @@ func heardByRadar() async {
     Clock.t += 400
     await w.tick()
     let m = w.saved(id)?.matched
-    check(m?.state == .probablyLanded && m?.landedAt == Clock.t - 400 + 300 && moment(w.tracker.banner)?.certain == false,
+    check(m?.state == .probablyLanded && m?.landedAt == Clock.t - 400 + 1 && moment(w.tracker.banner)?.certain == false,
           "last heard low by the airport and gone from the radar's own ring: probably landed, said as that")
 }
 

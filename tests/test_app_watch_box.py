@@ -60,8 +60,11 @@ check(re.findall(r"^\s*import (\w+)", src, re.M) == ["CryptoKit", "Foundation"],
 check(not re.search(r"\bDate\(\)|\bDate\.now\b|\bprint\(|\bNSLog\b|\bos_log\b|\bLogger\b|URLSession|UserDefaults|FileManager|SecItem|(?<!\w)Watch\.", src),
       "it reads no clock, logs nothing, keeps nothing, asks nothing, and never sees the app's own watch")
 lists = src[src.index("struct List: Encodable"):src.index("static func seal(_ list: List")]
-check(not re.search(r"\b(note|schedule\w*|lookup|fromSearch|showOnRadar|lat|lon|name|role|unit)\b", lists.replace(lists[lists.index("struct Heard"):lists.index("struct Fired")], "")),
-      "what a list can hold has no note, no schedule, no saved place and no name")
+times = lists[lists.index("struct Schedule"):lists.index("struct Target")]
+check(re.findall(r"^\s*(?:var|let|struct) (\w+)(?:: (\w+))?", times, re.M) == [("Schedule", "Encodable"), ("from", "End"), ("to", "End"), ("until", "Int"), ("End", "Encodable"), ("sched", "Int")],
+      "of the airline's schedule it holds two times and when they must go")
+check(not re.search(r"\b(note|schedule(?!: Schedule\?)\w*|lookup|fromSearch|showOnRadar|lat|lon|name|role|unit)\b", lists.replace(lists[lists.index("struct Heard"):lists.index("struct Fired")], "")),
+      "what a list can hold has no note, nothing more of the schedule, no saved place and no name")
 check(re.findall(r"static let (\w+) = (?:Data\()?\"(stratoscan[^\"]*)\"", src)
       == [("listInfo", wb.LIST_INFO.decode()), ("alertInfo", wb.ALERT_INFO.decode()), ("listSigContext", wb.LIST_SIG_CONTEXT.replace("\n", "\\n"))],
       "its three texts are the radar's")

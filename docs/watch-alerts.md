@@ -49,11 +49,11 @@ The journal gets counts only.
 | Moment | Only when |
 |---|---|
 | Took off | first heard in the air within 10 nm of the origin, or worked out to be at most 30 minutes ago |
-| Heard | the antenna heard it |
+| Heard | the antenna heard it. Not told when the takeoff was seen in the same moment: that says both |
 | Near | an aircraft inside the watch's distance |
 | On approach | within 50 nm of the destination and descending |
 | Landed | heard on the ground within 5 nm of the destination |
-| Probably landed | heard by this radar, and last heard within 10 nm, under 200 kt, descending or on approach, then five minutes of silence. That last position may be the phone's, if it is at most a minute later than this radar's. The radar must still be hearing another aircraft, so at a quiet airfield this waits for the next one to come by |
+| Probably landed | heard by this radar, and last heard within 10 nm, under 200 kt, descending or on approach, then five minutes of silence, or fifteen when it was last heard above 2,000 ft or with no altitude. The time given is when it was last heard, or, from higher up, when it was due. That last position may be the phone's, if it is at most a minute later than this radar's. The radar must still be hearing another aircraft, so at a quiet airfield this waits for the next one to come by |
 
 It says nothing while it can't tell which aircraft are hidden, not even an
 alert already waiting (a test names no aircraft, and still goes); nothing about

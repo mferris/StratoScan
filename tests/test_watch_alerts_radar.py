@@ -348,10 +348,14 @@ for name, text in {"a NaN": "NaN", "an infinity": "Infinity", "a number too grea
         refused(p.row(None, plain=raw.replace(spot, value).encode()), "%s in %s" % (name, spot.split(":")[0]))
 refused(p.row(None, plain=b'{"v":1,"watches":' + b"[" * 8000 + b"]" * 8000 + b"}"), "16,000 brackets")
 refused(p.row(None, plain=b"[" * 16384), "nothing but brackets")
-c = ev.clean_list(p.list(tail(nm=99999), tail(3, nm=0.2), tail(4, nm=None), tail(5, kind="me", nm=7), dict(flight(), note="notsecret", schedule={"status": "arrived"}, place={"kind": "radar"}), extra=1))
+c = ev.clean_list(p.list(tail(nm=99999), tail(3, nm=0.2), tail(4, nm=None), tail(5, kind="me", nm=7), dict(flight(), note="notsecret", schedule={"status": "arrived", "from": {"sched": T0, "gate": "B7"}, "to": {"sched": T0 + 9}, "until": T0 + 99}, place={"kind": "radar"}), extra=1))
 check([w["place"].get("nm") for w in c["watches"][:3]] == [50, 1, None], "a watch of 99,999 nm is held to 50, one of 0.2 to 1")
 check("nm" not in c["watches"][3]["place"], "how near to the person is not taken, even when it is sent")
-check(set(c) == {"at", "until", "alert", "watches"} and set(c["watches"][4]) == {"id", "created", "expires", "target", "moments", "secret", "matched"}, "what is not known is not passed on")
+check(set(c) == {"at", "until", "alert", "watches"} and set(c["watches"][4]) == {"id", "created", "expires", "target", "moments", "secret", "matched", "schedule"}, "what is not known is not passed on")
+check(c["watches"][4]["schedule"] == {"from": {"sched": T0}, "to": {"sched": T0 + 9}, "until": T0 + 99}, "of the airline's schedule, its two times and until when")
+check("schedule" not in ev.clean_list(p.list(dict(tail(), schedule={"from": {"sched": T0}, "to": {"sched": T0}, "until": T0})))["watches"][0], "an aircraft has none")
+for bad in ({}, {"from": {"sched": T0}, "to": {"sched": T0}}, {"from": {}, "to": {"sched": T0}, "until": T0}, {"from": {"sched": "x"}, "to": {"sched": T0}, "until": T0}, []):
+    check(ev.clean_list(p.list(dict(flight(), schedule=bad))) is None, "a schedule of %r" % (bad,))
 c = ev.clean_list(p.list(tail(nearAt=T0 - 7000, visit=2, fired=[{"moment": "near", "at": T0 - 7000}])))
 check(c["watches"][0]["matched"] == {"nearAt": T0 - 7000, "visit": 2, "fired": []}, "a near entry with no visit, made on the phone by an alert, is dropped, and when it was near is kept")
 c = ev.clean_list(p.list(tail(nearAt=T0 - 7000, visit=2, fired=[{"moment": "near", "at": T0 - 7000, "visit": 2}])))
@@ -464,10 +468,11 @@ r = Rig(p)
 r.hold(p.row(p.list(flight(moments=("took_off", "heard", "approach", "landed")))))
 fly(r, (120, 20000, 420, 0), (90, 18000, 400, -500))
 a = alerts(r)
-check([x["moment"] for x in a] == ["heard"], "first heard on its way: of taking off and being heard, the latest is told")
-fly(r, (45, 12000, 300, -1200), (20, 5000, 200, -900), (8, 2500, 150, -700))
+check([x["moment"] for x in a] == ["took_off", "heard"] and a[0]["timeEstimated"] is True, "first heard on its way: a takeoff that was worked out, and that it is heard")
+fly(r, (45, 12000, 300, -1200), (20, 5000, 200, -900), (8, 1800, 150, -700))
 a = alerts(r)
-check([x["moment"] for x in a] == ["heard", "approach"], "then on approach")
+check([x["moment"] for x in a] == ["took_off", "heard", "approach"], "then on approach")
+a, first = a[1:], r.sent.pop(0)
 check(a[1]["name"] == "XX123" and a[1]["hex"] == "a00001" and a[1]["origin"] == "QQA" and a[1]["destination"] == "RDU" and a[1]["home"] is True
       and a[1]["etaS"] > 0 and a[1]["kind"] == "flight" and a[1]["id"] == uid(1) and a[1]["callsign"] == "XXX123" and "nm" not in a[1], "with what the phone needs to say it")
 check(r.sent[1]["key"] == rules.moment_key(SECRET, "approach", "a00001", a[1]["at"]) and r.sent[1]["rev"] == r.held(p)["rev"] and r.sent[1]["phone"] == p.id, "under the key the phone works out too")
@@ -476,7 +481,7 @@ r.tick(5, n=59)
 check(len(r.sent) == 2, "silence is not yet a landing")
 r.tick(5, n=5)
 a = alerts(r)
-check([x["moment"] for x in a] == ["heard", "approach", "landed"] and a[2]["certain"] is False, "five minutes of it, low and near, is a probable one")
+check([x["moment"] for x in a] == ["heard", "approach", "landed"] and a[2]["certain"] is False and a[2]["at"] == r.watch(p)["matched"]["last"]["at"] + 1, "five minutes of it, low and near, is a probable one")
 r.tick(60, n=62)
 check(r.held(p)["watches"] == [], "an hour later the flight has ended here")
 r = Rig(p)
@@ -485,6 +490,44 @@ fly(r, (30, 6000, 250, -900), (12, 3000, 170, -800), (3, 1000, 140, -700))
 r.air = [rec(pos=at_nm(0.3), alt="ground", gs=40, vrate=None)]
 r.tick(30)
 check(alerts(r)[-1]["moment"] == "landed" and alerts(r)[-1]["certain"] is True and r.watch(p)["matched"]["state"] == "landed", "heard on the ground at the airport, it landed")
+
+# seen taking off, with "heard" asked for too (#270)
+def leaving(moments, **more):
+    r = Rig(p)
+    r.hold(p.row(p.list(dict(flight(moments=moments, origin="RDU", destination="QQA", originPos=RDU, destinationPos=QQA), **more))))
+    r.air = [rec(pos=at_nm(4), alt=2000, gs=180, track=230, vrate=2000)]
+    r.tick(n=3)
+    return r
+check([x["moment"] for x in alerts(leaving(("took_off", "heard", "approach", "landed")))] == ["took_off"], "a takeoff it sees is told as one, not as being picked up")
+check([x["moment"] for x in alerts(leaving(("heard", "landed")))] == ["heard"], "being picked up is told when no takeoff was asked for")
+
+# a flight that leaves around midnight: only the airline's times say which day's it is (#270)
+late = {"kind": "flight", "number": "XX123", "date": "2026-01-09", "dateIs": "departure", "callsign": "XXX123"}
+times = {"from": {"sched": T0 - 600}, "to": {"sched": T0 + 5000}, "until": T0 + 60}
+# the version before dropped the times it was sent: its copy is read again from the relay, once
+r = Rig(p)
+r.hold(p.row(p.list(dict(flight(moments=("took_off",), origin="RDU", destination="QQA", originPos=RDU, destinationPos=QQA), target=late,
+                        schedule=dict(times, until=T0 + 90000)))))
+r.tick()
+old = json.loads(pathlib.Path(ev.WATCH_COPY).read_text())
+old["v"] = 1
+del old["phones"][p.id]["watches"][0]["schedule"]
+pathlib.Path(ev.WATCH_COPY).write_text(json.dumps(old))
+again = Rig(p, fresh=False)
+again.rows = r.rows
+again.tick()
+check("schedule" in again.watch(p) and again.held(p)["rev"] == r.held(p)["rev"], "after an update the times come from the relay's copy of the same list")
+again.held(p)["watches"][0].pop("schedule")
+again.tick(ev.WATCH_POLL_S + 5)
+check("schedule" not in again.watch(p), "and it is read once")
+check(alerts(leaving(("took_off",), target=late)) == [], "with no times it can't tell, and says nothing")
+r = leaving(("took_off",), target=late, schedule=times)
+check([x["moment"] for x in alerts(r)] == ["took_off"], "with them it takes off")
+check("schedule" in r.watch(p), "they are held until their time")
+r.air = []
+r.tick(60)
+check("schedule" not in r.watch(p) and r.watch(p)["matched"]["hex"] == "a00001" and '"until": %d' % (T0 + 60) not in pathlib.Path(ev.WATCH_COPY).read_text(),
+      "and then gone, from the copy too; the flight goes on")
 r = Rig(p)
 r.hold(p.row(p.list(flight(moments=("took_off",), origin="RDU", destination="QQA", originPos=RDU, destinationPos=QQA))))
 r.air = [rec(pos=at_nm(4), alt=2000, gs=180, track=230, vrate=2000)]
@@ -512,7 +555,7 @@ check(r.sent == [] and r.watch(p)["matched"]["state"] == "approach", "an aircraf
 r = Rig(p)
 r.hold(p.row(p.list(flight())))
 r.tick(5, n=70)
-fly(r, (12, 3000, 170, -800), (8, 2500, 150, -700))
+fly(r, (12, 3000, 170, -800), (8, 1800, 150, -700))
 r.beat = False
 r.tick(5, n=200)
 check([x["moment"] for x in alerts(r)] == ["approach"], "a receiver that has stopped is not a landing")
@@ -534,7 +577,7 @@ for name, others in {"no other aircraft": [], "only that one, without a position
                      "others from the network alone": [dict(rec("a000ff", "ZZZ999", at_nm(90)), source="network")]}.items():
     r = Rig(p)
     r.hold(p.row(p.list(flight())))
-    fly(r, (12, 3000, 170, -800), (8, 2500, 150, -700))
+    fly(r, (12, 3000, 170, -800), (8, 1800, 150, -700))
     r.air, r.others = [], others
     r.tick(5, n=200)
     check([x["moment"] for x in alerts(r)] == ["approach"], "a receiver that writes its list and hears %s may be deaf: not a landing" % name)
@@ -547,7 +590,7 @@ for later, antenna, lands in ((0, True, True), (1, True, True), (30, True, True)
     r = Rig(p)
     r.hold(p.row(p.list(flight())))
     r.tick(5, n=70)
-    fly(r, (30, 6000, 250, -900), (12, 3000, 170, -800), (8, 2500, 150, -700))
+    fly(r, (30, 6000, 250, -900), (12, 3000, 170, -800), (8, 1800, 150, -700))
     m = copy.deepcopy(r.watch(p)["matched"])
     m["lastSeenAt"] = m["last"]["at"] = m["last"]["at"] + later
     m["last"]["antenna"] = antenna
@@ -709,7 +752,7 @@ r.hold(p.row(p.list(flight())))
 fly(r, (30, 6000, 250, -900), (12, 3000, 170, -800))
 n = len(r.sent)
 r.hold(p.row(p.list(flight(), at=T0 + 70)))
-fly(r, (10, 3000, 170, -800), (8, 2500, 150, -700))
+fly(r, (10, 3000, 170, -800), (8, 1800, 150, -700))
 check(len(r.sent) == n and r.watch(p)["matched"]["state"] == "approach", "a list written again in mid-flight repeats nothing")
 r.air = []
 r.tick(5, n=75)

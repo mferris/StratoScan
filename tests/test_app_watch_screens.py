@@ -354,7 +354,7 @@ BANNERS = [
     '"About \\(duration($0, spoken: true)) out (estimated)."',
     '"At \\($0), \\(time) your time."',
     '"On the ground\\(at). It was due about \\(time) your time (estimated)."',
-    '"Last heard low\\(near), about \\(time) your time (estimated)."',
+    '"\\(near) \\(time) your time (estimated)."',
     '"About \\(time) your time (estimated). StratoScan was not open."',
 ]
 for b in BANNERS:
@@ -732,7 +732,7 @@ b = banner(.init(moment: .landed, at: T, certain: true, timeEstimated: true))
 check(W.bannerTitle(b) == "XX 123 has landed" && W.bannerDetail(b) == "On the ground at RDU. It was due about \(at) your time (estimated).",
       "landed, the time not seen")
 b = banner(.init(moment: .landed, at: T, certain: false))
-check(W.bannerTitle(b) == "XX 123 probably landed" && W.bannerDetail(b) == "Last heard low near RDU, about \(at) your time (estimated).",
+check(W.bannerTitle(b) == "XX 123 probably landed" && W.bannerDetail(b) == "Near RDU, about \(at) your time (estimated).",
       "probably landed: never titled as a landing that was seen")
 b = banner(.init(moment: .landed, at: T, certain: false, timeEstimated: true), over: true)
 check(W.bannerTitle(b) == "XX 123 probably landed" && W.bannerDetail(b) == "About \(at) your time (estimated). StratoScan was not open.",

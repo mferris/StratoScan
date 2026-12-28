@@ -25,7 +25,7 @@ So, and the code holds each of these:
    refused `not_enabled`, and the app falls back to the free route lookup.
    There is no setting that opens it to anyone else: that would need
    AeroDataBox's written permission and a change to the code.
-2. **Nothing is stored on the relay.** Each question is passed through:
+2. **Nothing is stored on the relay that it can read.** Each question is passed through:
    asked, trimmed to the fields the app shows, answered and forgotten. No
    database row, no Cache API entry and no KV value ever holds an answer, a
    board, a flight number or an airport. The relay keeps only counters, as
@@ -41,7 +41,9 @@ So, and the code holds each of these:
    AeroDataBox ever picks the aircraft on the map: the relay never passes
    the planned aircraft's address, and only the flight's own callsign (or
    the person's "This is my flight") matches an aircraft. The schedule's
-   times only say when to look among aircraft showing that callsign.
+   times only say when to look among aircraft showing that callsign, on the
+   phone and, for alerts with the app closed, on the maintainer's own radar
+   (rule 4).
 4. **Six days on the phone, for everyone.** The phone deletes everything
    from AeroDataBox six days after the relay fetched it, whatever the role
    ("I'm on it", "I'm meeting it" or "Just following"), and at once on any
@@ -49,6 +51,11 @@ So, and the code holds each of these:
    have flight times. The six days hold however long the app was closed:
    the list drops what is older when it is loaded and each time the app
    comes to the front, before anything is shown, and while it is open.
+   With watch alerts for a closed app on, a flight's departure and arrival
+   times (nothing else) also go in the locked list to the one radar the
+   maintainer chose. They carry the same six days, and the radar deletes them
+   then, or with the list. The relay holds that list, which it can't open, for
+   up to 7 days after its last update.
 5. **Free and non-commercial, through RapidAPI only.** AeroDataBox's free
    plan on RapidAPI, never its API.Market listing (business use only) and
    never a plan that bills past its units. The credit "Flight times:
@@ -76,7 +83,10 @@ to describe their use once a year):
 - The relay passes on only the fields a screen shows, never the whole answer,
   never a whole airport board, never a registration and never a position.
 - The relay keeps nothing of any answer. The phone keeps a flight's times for
-  at most six days, and never shows them on the map.
+  at most six days, and never shows them on the map. The maintainer's own radar
+  can hold a flight's departure and arrival time for the same six days, in
+  memory only, to know which day's flight it hears. It never shows them. They
+  reach it in a locked list the relay holds but can't open.
 - The times are informational only, for someone following a flight they care
   about. Not for navigation or safety.
 
@@ -371,7 +381,8 @@ its limit, any error in the relay's count only stops lookups early.
 
 - The relay logs nothing about a person or a flight: its only console lines
   are fixed words.
-- The relay keeps nothing AeroDataBox sends. Its database keeps only the two
+- The relay keeps nothing AeroDataBox sends, but for the two times in a locked
+  list it can't open (rule 4). Its database keeps only the two
   counter tables above: numbers, and day tags keyed by the relay's secret
   (`HMAC-SHA-256` with a key worked out in memory), with no flight, phone id
   or radar id.
@@ -391,7 +402,8 @@ its limit, any error in the relay's count only stops lookups early.
   an older one; the newer build drops its own copy when it runs. A refresh
   brings a new copy with a new fetch time. See `docs/privacy.md`.
 - No bulk lookups, no export, no sharing of the raw answer: the app has no
-  way to send a flight's times anywhere, and the relay answers only one
+  way to send a flight's times anywhere but, locked, to the person's own radar
+  for alerts with the app closed (two times a flight, see above), and the relay answers only one
   flight, one number's days or one route at a time, for a flight the
   maintainer watches or searches for.
 
@@ -497,4 +509,6 @@ without delay.
 
 **If you stop:** unsubscribe at RapidAPI, then
 `npx wrangler secret delete ADB_API_KEY` and deploy. The relay holds nothing
-from AeroDataBox to delete; each phone deletes what it has within six days.
+from AeroDataBox that it can read; each phone and radar deletes what it has
+within six days. Turn off alerts with the app closed to take back the locked
+list, or it goes within 7 days of its last update.

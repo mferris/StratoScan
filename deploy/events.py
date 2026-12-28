@@ -1180,10 +1180,13 @@ _MATCHED = {"hex": _address, "reg": _text, "callsign": _text, "origin": _text, "
 _TARGET = {"kind": _one_of("flight", "aircraft"), "number": _text, "date": _text,
            "dateIs": _one_of("departure", "arrival"), "callsign": _text, "hex": _address, "reg": _text}
 _PLACE = {"kind": _one_of("radar", "me"), "nm": lambda v: _number(v, 0, 10 ** 9)}
+# The airline's departure and arrival, and when they must be gone from here.
+_SCHEDULE = {"from": lambda v: _fields(v, {"sched": _time}, ("sched",)), "to": lambda v: _fields(v, {"sched": _time}, ("sched",)),
+             "until": _time}
 _WATCH = {"id": _matching(RE_UUID), "created": _time, "expires": _time,
           "target": lambda v: _fields(v, _TARGET, ("kind",)), "place": lambda v: _fields(v, _PLACE, ("kind",)),
           "moments": _listed(_one_of(*WATCH_MOMENTS), len(WATCH_MOMENTS)), "secret": _secret,
-          "matched": lambda v: _fields(v, _MATCHED)}
+          "matched": lambda v: _fields(v, _MATCHED), "schedule": lambda v: _fields(v, _SCHEDULE, ("from", "to", "until"))}
 _LIST = {"at": _time, "until": _time, "alert": lambda v: _fields(v, {"pub": _raw_key(32), "auth": _raw_key(32)}, ("pub", "auth")),
          "test": lambda v: _fields(v, {"key": _raw_key(16), "at": _time}, ("key", "at"))}
 
@@ -1194,6 +1197,7 @@ def _clean_watch(v):
     if w["target"]["kind"] == "flight":
         w.pop("place", None)
     else:
+        w.pop("schedule", None)
         if "hex" not in w["target"] or "place" not in w:
             raise ValueError("an aircraft without an address or a place")
         place = w["place"]
@@ -1334,6 +1338,7 @@ class WatchLists:
         self.held = {}
         self.next_poll = 0.0
         self.refused = 0
+        self.reread = set()             # phones whose copy an older version left: it dropped what it didn't know
         self.recorded = True            # whether the last mark could be written down
         self.stored = None              # what WATCH_COPY holds; None is not known
         self.pinned = None              # WATCH_COPY mapped, so that it stays out of swap too
@@ -1347,7 +1352,7 @@ class WatchLists:
                 self.stored = ""
                 self.pin(None)
             return
-        text = json.dumps({"v": 1, "phones": self.held}, separators=(",", ":"))
+        text = json.dumps({"v": 2, "phones": self.held}, separators=(",", ":"))
         if text != self.stored:
             os.makedirs(RUN_DIR, exist_ok=True)
             _write_private(WATCH_COPY, text)
@@ -1387,6 +1392,8 @@ class WatchLists:
                                                   "until": _time, "tries": lambda v: _whole(v, 0, WATCH_TRIES), "alert": dict},
                                               ("moment", "key", "at", "until", "tries", "alert")) for q in p["queue"]])
                     self.held[phone] = got
+                    if d.get("v") != 2:
+                        self.reread.add(phone)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             pass                        # nothing to go on from: the relay still has the lists
 
@@ -1433,8 +1440,9 @@ class WatchLists:
         mine = [p for p in listed if p in phones]
         for phone in mine:
             row, had = listed[phone], self.held.get(phone)
-            if had is not None and had["rev"] == row.get("rev"):
+            if had is not None and had["rev"] == row.get("rev") and phone not in self.reread:
                 continue
+            self.reread.discard(phone)
             try:
                 ok = self.accept(phone, row, now, rules, box)
             except Exception:
@@ -1476,6 +1484,14 @@ class WatchLists:
         new["watches"] = [w for w in new["watches"] if not self.ended(w, now, rules)]
         self.held[phone] = new
         return True
+
+    def drop_times(self, now):
+        """The airline's times go when the phone said they must, whatever
+        becomes of the list (docs/flight-lookups.md: six days)."""
+        for p in self.held.values():
+            for w in p["watches"]:
+                if now >= w.get("schedule", {}).get("until", now + 1):
+                    del w["schedule"]
 
     @staticmethod
     def ended(w, now, rules):
@@ -1618,6 +1634,7 @@ class WatchEngine:
             # A list is never used past its own end, however long the relay has been away.
             for phone in [p for p, got in lists.held.items() if self.clock() >= got["until"]]:
                 lists.forget(phone)
+            lists.drop_times(self.clock())
             try:
                 part()
             except Exception:
@@ -1745,8 +1762,15 @@ class WatchEngine:
         # is recorded, but it is not something the antenna heard: never sent.
         tell = [e for e in out["raised"] if not (e["moment"] == "landed" and e.get("certain") is False and e.get("timeEstimated"))
                 and now <= e["at"] + WATCH_TOO_OLD_S.get(e["moment"], WATCH_TOO_OLD_ELSE_S)]
-        if tell:
-            self.queue(p, w, tell[-1], seen, places, rules)      # of several at once, the latest says it all
+        # Of several at once the latest says it all, but being picked up never
+        # stands in for a takeoff: one that was seen says both, and one only
+        # worked out is told beside it.
+        if tell and tell[-1]["moment"] == "heard" and tell[0]["moment"] == "took_off":
+            tell = tell if tell[0].get("timeEstimated") else tell[:1]
+        else:
+            tell = tell[-1:]
+        for e in tell:
+            self.queue(p, w, e, seen, places, rules)
         return None if self.lists.ended(w, now, rules) else w
 
     def queue(self, p, w, e, seen, places, rules):

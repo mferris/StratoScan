@@ -27,7 +27,9 @@ struct Watch: Codable, Identifiable, Equatable {
     /// Filled in later by the rules, once an aircraft matches.
     var matched: Matched?
     /// Flights only: the airline's schedule for this flight, from the relay's
-    /// flight lookup (AeroDataBox; docs/flight-lookups.md). Phone only;
+    /// flight lookup (AeroDataBox; docs/flight-lookups.md). It stays on
+    /// the phone, but for its two times, which go sealed to the chosen radar
+    /// when alerts with the app closed are on (WatchAlertList);
     /// deleted six days after the relay's fetch whatever the role
     /// (FlightSearch.keepSchedule), with the watch, on any unpairing, and
     /// when this phone may no longer look up flights

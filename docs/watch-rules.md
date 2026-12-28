@@ -57,7 +57,9 @@ Unix seconds. `round(x)` is `floor(x + 0.5)`.
 | `LANDED_SEEN_S` | 300 | a landing was seen only if the aircraft was heard this recently before it |
 | `PROBABLY_LANDED_NM` | 10 | probably landed |
 | `PROBABLY_LANDED_GS_KT` | 200 | probably landed |
-| `PROBABLY_LANDED_AFTER_S` | 300 | probably landed |
+| `PROBABLY_LANDED_AFTER_S` | 300 | probably landed, last heard low |
+| `PROBABLY_LANDED_ALT_FT` | 2,000 | at or below this it was low |
+| `PROBABLY_LANDED_HIGH_AFTER_S` | 900 | probably landed, last heard higher |
 | `SEARCH_STEP_NM` | 250 | where to look |
 | `SEARCH_ROUTE_MAX` | 10 | where to look |
 | `SEARCH_LOST_NM` | 150 | where to look |
@@ -414,7 +416,7 @@ first of these that applies:
 
 | State | When |
 |---|---|
-| `landed` | R is on the ground within `LANDED_NM` of D, and `airborneAt` is set, or O is unknown, or R is farther than `LANDED_NM` from O. Unless `landed` was already reached (after `probably_landed`: then `landedAt` stays): if `gap <= LANDED_SEEN_S`, `landedAt = R.at`; otherwise the landing was not seen, `landedAt = min(R.at, due(prev))` when there is an `eta(prev)`, else `R.at`, and the moment carries `timeEstimated` true. With no `prev` the landing was not seen |
+| `landed` | R is on the ground within `LANDED_NM` of D, and `airborneAt` is set, or O is unknown, or R is farther than `LANDED_NM` from O. Unless `landed` was already reached and `landedAt` is there (after `probably_landed`: both stay): if `gap <= LANDED_SEEN_S`, `landedAt = R.at`; otherwise the landing was not seen, `landedAt = min(R.at, due(prev))` when there is an `eta(prev)`, else `R.at`, and the moment carries `timeEstimated` true. With no `prev` the landing was not seen. When `landed` was already reached, this one takes the place of its entry in `fired`, and is not raised |
 | unchanged, `elsewhere` true | R is on the ground anywhere else and `airborneAt` is set. A state of `estimated` or `lost` becomes `airborne`: it has been heard, and nothing about it is an estimate any more |
 | `waiting` | R is on the ground otherwise |
 | `approach` | R is airborne within `APPROACH_NM` of D, and descending (`vrate <= APPROACH_DESCENT_FPM`) or the state was already `approach` |
@@ -423,8 +425,7 @@ first of these that applies:
 Any airborne R sets `airborneAt = R.at` if it is empty, and clears
 `elsewhere`. An airborne R after `probably_landed` or `lost` clears
 `landedAt`; no moment is raised twice. So a flight taken for landed, heard in
-the air again and then seen to land ends `landed` with its first `landed`
-entry and no `landedAt`: section 8 then counts from `lastSeenAt`.
+the air again and then seen to land ends `landed` with the time it did.
 
 An alert can know of something later than R (section 6), and an older position
 undoes none of it:
@@ -437,8 +438,8 @@ undoes none of it:
 
 ### Silent (no R)
 
-A `probably_landed` flight stays so when `landedAt` is there and later than
-`last.at`, or there is no `last`: silence is what a landed flight does.
+A `probably_landed` flight stays so when `landedAt` is there and `last.at` or
+later, or there is no `last`: silence is what a landed flight does.
 
 **In the air by an alert's word alone** (section 6): the state is `airborne`
 or `approach`, `elsewhere` is not true, and there is no `last` or it is on the
@@ -454,12 +455,16 @@ Else the first that applies:
 
 | State | When |
 |---|---|
-| `probably_landed` | D known; `last` within `PROBABLY_LANDED_NM` of D; `last.gs` present and below `PROBABLY_LANDED_GS_KT`; `last.vrate <= APPROACH_DESCENT_FPM`, or `approach` has been reached; and `silence >= PROBABLY_LANDED_AFTER_S`. Unless `landed` was already reached, `landedAt = lastSeenAt + PROBABLY_LANDED_AFTER_S` and `landed` is reached with `certain` false |
+| `probably_landed` | D known; `last` within `PROBABLY_LANDED_NM` of D; `last.gs` present and below `PROBABLY_LANDED_GS_KT`; `last.vrate <= APPROACH_DESCENT_FPM`, or `approach` has been reached; and `silence >= PROBABLY_LANDED_AFTER_S` when `last` was **low** (`last.altFt` is there and at most `PROBABLY_LANDED_ALT_FT`), else `silence >= PROBABLY_LANDED_HIGH_AFTER_S`. If `landedAt` is empty it is `lastSeenAt + 1` when low, else the later of that and `due(last)`. `landed` is reached with that time and `certain` false, unless it was already |
 | `estimated` | `now <= due(last) + LOST_AFTER_S` |
 | `lost` | otherwise |
 
-No altitude is used: a record's altitude is barometric and the airports have
-no elevation here, so at a high airport such a test could never pass.
+A flight lost low was about to touch down, so it landed about when it was last
+heard. One lost higher may be flying its way around to the runway, and be
+heard again (one was, at 5,150 ft, nine minutes later), so it gets a longer
+silence. A record's altitude is barometric and the airports have no elevation
+here: at an airport about 2,000 ft up or higher no flight is ever low, and
+every probable landing there takes the longer silence.
 
 **What `now` is where aircraft are asked for, not heard.** A phone asks; it
 does not hear every second. There a silent frame is run for a watch with
@@ -626,7 +631,7 @@ nothing more.
    - `certain` true: the state is `landed` and `landedAt = at`, however new
      `at` is, and the entry in `fired` takes the place of an uncertain one;
    - otherwise the state is `probably_landed` and `landedAt = at`, unless the
-     flight is over, the phone has heard it at `at` or later, or it is
+     flight is over, the phone has heard it later than `at`, or it is
      `probably_landed` with a `landedAt` already.
 7. `lastSeenAt = at` when that is later, and never for a time that was worked
    out (`timeEstimated`, or a landing that is not `certain`). `last` is never
@@ -993,10 +998,17 @@ watch goes when it is not switched off (`alertsClosed`) and is
 - one aircraft with an address and `near`, about the radar, or about the
   phone while that radar is told where the phone is.
 
-At most twenty go, flights first, then by date. The note, the role, the
-airline's times, a saved place and who added it never do, and a field the
+At most twenty go, flights first, then by date. When the airline's times are
+used (section 14), `dep` and `arr` go along as `schedule.from.sched` and
+`schedule.to.sched`, with `schedule.until`, six days from the relay's fetch:
+the radar deletes them then, whatever else becomes of the list. Without them a
+flight that leaves around midnight is an `edge` doubt, and a radar has nobody
+to ask. Nothing else of the schedule goes. The note, the role, a saved place
+and who added it never do, and a field the
 radar could not read is left out, since it refuses a whole list for one. A
-position alone never causes a new list.
+position alone never causes a new list, nor does the same schedule looked up
+again, unless the radar could not have kept the last copy until
+`arr + DEPART_LATE_S` and can keep this one.
 
 An alert that opened is applied (section 6) before the phone's own rules run
 again, and its moment is not raised a second time.

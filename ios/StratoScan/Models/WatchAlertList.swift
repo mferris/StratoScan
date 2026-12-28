@@ -3,9 +3,9 @@ import Foundation
 
 /// What of the person's list goes to their radar for alerts with the app
 /// closed (#159): which watches, and which of their fields. Each field is
-/// copied by name into the sealed list's own types, so the note, the
-/// airline's schedule, a saved place and who the list is shared with can't
-/// go by mistake. The time is passed in; nothing here is kept, sent or
+/// copied by name into the sealed list's own types, so the note, a saved
+/// place, who the list is shared with, and all of the airline's schedule but
+/// its two times can't go by mistake. The time is passed in; nothing here is kept, sent or
 /// logged.
 enum WatchAlertList {
     /// Why a watch does not go.
@@ -96,7 +96,16 @@ enum WatchAlertList {
                                                             nm: w.place.nm.flatMap { $0.isFinite ? min(max($0, 1), nearMostNm) : nil })
         return .init(id: w.id, created: w.created, expires: flight ? WatchRules.expiresAt(w) : nil, target: target, place: place,
                      moments: w.moments.filter { ($0 == .near) != flight }.map(\.rawValue), secret: w.secret,
-                     matched: w.matched.map(matched))
+                     matched: w.matched.map(matched), schedule: flight ? schedule(w) : nil)
+    }
+
+    /// The airline's two times, by the rules' own reading of them, and until
+    /// when they may be kept anywhere. Both or nothing.
+    private static func schedule(_ w: Watch) -> WatchAlertBox.List.Schedule? {
+        guard let s = w.schedule, let times = WatchMatch.scheduleTimes(w) else { return nil }
+        let until = s.fetchedAt + FlightSearch.keepS
+        guard [times.dep, times.arr, until].allSatisfy({ (1...99_999_999_999).contains($0) }) else { return nil }
+        return .init(from: .init(sched: times.dep), to: .init(sched: times.arr), until: until)
     }
 
     private static func matched(_ m: Watch.Matched) -> WatchAlertBox.List.Matched {
@@ -127,6 +136,11 @@ enum WatchAlertList {
         e.matched?.last = nil
         e.matched?.lastSeenAt = nil
         e.matched?.nearAt = nil
+        if let s = e.schedule {
+            // It moves with every look at the same times: only whether the
+            // radar may keep them for the whole flight counts.
+            e.schedule?.until = s.until >= s.to.sched + WatchMatch.departLateS ? 1 : 0
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = (try? encoder.encode(e)) ?? Data()
