@@ -5,7 +5,9 @@ main = "src/index.js"
 compatibility_date = "2026-09-01"
 
 # Serve the relay on your own domain. Cloudflare creates the DNS record and
-# certificate on deploy. Leave workers_dev on to keep the workers.dev address.
+# certificate on deploy. workers_dev keeps the workers.dev address as well; a
+# dashboard rule on your domain doesn't cover it, so set it to false if nothing
+# uses that address.
 routes = [ { pattern = "relay.example.com", custom_domain = true } ]
 workers_dev = true
 

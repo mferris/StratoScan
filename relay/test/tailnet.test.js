@@ -15,6 +15,7 @@ import {
   TAILNET_PAIR_GRACE_S, TAILNET_API_TIMEOUT_MS,
 } from '../src/limits.js';
 import { sha256Hex, signedMessage } from '../src/auth.js';
+import { SETTLED_BUDGET } from '../src/budget.js';
 import { makeD1 } from './d1-sqlite.js';
 
 const SCHEMA = fileURLToPath(new URL('../schema.sql', import.meta.url));
@@ -534,4 +535,19 @@ test('the migration makes the same tables as the schema, and can be run twice', 
   // One statement per line, for --command.
   const statements = sql.split('\n').filter(l => l.trim() && !l.startsWith('--'));
   assert.ok(statements.every(l => l.trim().endsWith(';')), 'each statement on one line');
+});
+
+test('a waiting radar\'s repeated asks have a daily limit, far above its real pace', async () => {
+  const was = { ...SETTLED_BUDGET };
+  try {
+    SETTLED_BUDGET.step = 1;
+    const e = env(tailscale());
+    const u = await newUnit();
+    // Every 2 minutes, all day: more than a real radar asks.
+    clock = Math.ceil(clock / 86400) * 86400;
+    for (let i = 0; i < 700; i++) { clock += 119; assert.equal((await askKey(e, u)).status, 200); }
+    e.DB.raw.prepare('UPDATE write_budget SET n = ?').run(SETTLED_BUDGET.key);
+    clock += 119;
+    assert.equal((await askKey(e, u)).status, 429);
+  } finally { Object.assign(SETTLED_BUDGET, was); }
 });

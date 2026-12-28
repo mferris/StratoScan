@@ -6,6 +6,15 @@ pairs phones with units by QR code, sends push alerts and Live Activities to
 those phones through Apple (APNs), and shows the maintainer a fleet page. The design is
 in [docs/ROADMAP.md](../docs/ROADMAP.md#architecture-the-relay).
 
+**A fork runs its own relay.** If you build your own version of the radar or
+the app, deploy your own relay (below) and point your build at it:
+`STRATOSCAN_RELAY_URL` for the radar's core, network, events, setupd and
+netwatchdog services, and `STRATOSCAN_RELAY_HOST` in
+`ios/Config/Team.xcconfig` for the app. Get your own
+[FlyItalyADSB](https://flyitalyadsb.com) key for it too: their
+[terms](https://flyitalyadsb.com/terms/) give one key to one product, so
+this project's relay and key are for this project's own radars and app.
+
 **The radar never depends on it.** A unit that can't reach the relay, or has
 reporting switched off, works exactly as before.
 
@@ -62,8 +71,8 @@ phones whose owner turns on "Approaching me"):
 - each such phone's latest location for each of its units, **as an opaque
   encrypted blob**. The phone seals it to that unit's box key, after
   checking the key's signature against the unit id it scanned at pairing,
-  so the relay can neither read it nor substitute a key of its own. Kept 6
-  hours at most, and deleted when the phone unpairs or turns the option
+  so the relay can neither read it nor substitute a key of its own. Kept 7
+  days at most, and deleted when the phone unpairs or turns the option
   off. The unit decrypts it and runs its approach prediction for that
   point; the approach event it sends back names the phone (it goes to that
   phone alone) and the aircraft, without distance or direction.
@@ -342,11 +351,14 @@ It never shows a location (health reports carry none), phones or alerts. An admi
   leaving a radar the phone isn't paired with) writes nothing at all.
   Bodies are read only up to their limit, and only after the signing
   headers look right.
-- What new keys write is also budgeted per address for the whole UTC day
-  (`src/budget.js`): 250 changes per IPv4 address or IPv6 /64, 1,000 per
-  /48. (The network's aircraft have their own budget in the same table,
-  above.) A key is new until its radar has two days of reports or a pairing a
-  day old, or its phone has such a pairing. See the quota arithmetic below.
+- What keys write is also budgeted for the whole UTC day (`src/budget.js`).
+  New keys: 250 changes per IPv4 address or IPv6 /64, 1,000 per /48.
+  Everything else (`SETTLED_BUDGET`): 3,500 changes per key, 4,000 per
+  address or /64, 8,000 per /48. No signed change is outside both. Counts
+  are kept under fingerprints that change daily, never the address. (The
+  network's aircraft have their own budget in the same table, above.) A key
+  is new until its radar has two days of reports or a pairing a day old, or
+  its phone has such a pairing. See the quota arithmetic below.
 - Open pairing codes from new radars are capped at 8 per network block and
   500 in all (the oldest go first). A settled radar's code is never pushed
   out. A brand-new radar's code still can be, by a flood from many networks
@@ -365,17 +377,43 @@ It never shows a location (health reports carry none), phones or alerts. An admi
 
 ### D1 quota arithmetic
 
-The free plan allows 100,000 rows written a day, for everyone. A real
-radar writes about 3 rows per report (4 a day), and a few per alert; a
-household is a few hundred rows a day at most. Anyone can mint keys, so:
+The free plan allows 100,000 rows written and 100,000 requests a day, for
+everyone. D1 counts a row in a table, each index entry it touches, and
+each row deleted later.
 
-- From one address in one minute: 60 writes (`RL_STRICT`), but over a day
-  only 250 changes from new keys (`src/budget.js`), about 750 rows with
-  their replay records and the budget's own counter. Using up the day's
-  writes takes about 130 IPv4 addresses or /64s, or 33 IPv6 /48s.
+**Rows.** Most changes cost 5 to 9: 4 of them are the replay record, made
+and later deleted. An alert is about 5, and one more for each phone paired
+with the radar, or four for a phone the end of a countdown is kept for.
+(Measured on a local D1, 2026-12-28.)
+
+What real use comes to, in changes a day (an alert is one change; a batch
+to more than three phones counts for more, and so does a phone's new name
+written to five or more pairings):
+
+| Who | Changes |
+|---|---|
+| A radar: 4 reports, a box key, 100 alerts on a busy day | 105 |
+| A radar at the relay's limit of 120 alerts an hour, all day | 2,885 |
+| A phone sharing where it is, 50 moves a day, for each radar | 50 |
+| Five busy radars and fifteen such phones behind one address | 1,275 |
+| Twenty busy radars at one site | 2,100 |
+| A radar under a flight path, 1,500 alerts sent singly to six phones | 3,000 |
+
+The alerts and moves a day are estimates, not measurements.
+
+Anyone can mint keys, so:
+
+- From one address in a day: 250 changes from new keys, about 1,500 to
+  2,500 rows, and 4,000 from every other key together, about 20,000 to
+  25,000. At the very worst the two come to about 80,000. So one address
+  can't use up the day's rows, but a few can. An IPv6 /48 can use twice the
+  4,000.
+- The wide budget is counted by sampling: one change in ten, picked at
+  random, adds ten. Counting costs at most 0.3 of a row a change, and the
+  limit holds to within a few hundred.
 - At most 500 radars that reported in the last 30 days are accepted
-  (`MAX_UNITS`), and a minted radar becomes settled (unbudgeted) only after
-  two days of reports or a day-old pairing, each through the budget.
+  (`MAX_UNITS`). A minted radar becomes settled after two days of reports or
+  a day-old pairing. That moves it to the wide budget, not out of both.
 - Fetches of the network's aircraft by keys that are not members write two
   or three rows each, at most 15,000 a day in all. Members' are written
   once in 100: about 14 rows a day for a radar's ring, some 100 at most.
@@ -384,10 +422,21 @@ household is a few hundred rows a day at most. Anyone can mint keys, so:
 - Watch alerts: a list written is about four rows with its index, one when
   the radar first collects it, and an alert about four. A poll or a status
   with nothing new writes none.
-- What is left: a patient attacker with many addresses can still settle
-  hundreds of keys and then write as fast as the per-key limits allow
-  (one report per 10 minutes, 120 alerts an hour). Only enrollment (#65)
-  closes that; the dashboard rate-limiting rule below is the backstop.
+- What is left: someone with several addresses can still use up a day's
+  rows. Enrollment (#65) or the paid plan closes that.
+
+**Requests.** No limit in this Worker can save the daily request allowance: a
+request it refuses has already been counted. Only a Cloudflare rule in front
+of the Worker, or the paid plan, helps:
+
+- A rate-limiting rule in the dashboard stops requests before they reach
+  the Worker. 100,000 a day is about 11 every 10 seconds, so a looser rule
+  only slows one address down, and many addresses pass any rule.
+- The $5 paid plan has no daily stop. It bills past its monthly allowance,
+  so set a usage alert.
+
+**Also:**
+
 - Phones sign the same way with their own Ed25519 key (CryptoKit on iOS),
   named in `X-FR-Phone`. A phone can only pair by presenting the code on a
   unit's screen, and can only unpair itself. A unit can list and remove its
@@ -445,14 +494,17 @@ into your `wrangler.toml`. Without the bindings the same limits are
 counted in memory per machine. Also add a rate-limiting rule for the
 relay's domain in the Cloudflare dashboard (for example 120 requests per
 10 seconds per address, tighter on `/fleet*` and `/f/*`): a request the
-Worker refuses still counts toward the daily quota.
+Worker refuses still counts toward the daily quota ("Requests", above, says
+how far a rule helps). The rule covers your own domain only. With
+`workers_dev = true` the Worker also answers on its workers.dev address,
+which no such rule covers: set it to `false` if nothing uses that address.
 
-Then set `RELAY_URL` in `deploy/heartbeat.py` to that address and cut a
-release; units that have opted in start reporting within a few minutes. The
+Then point your radars at that address (`STRATOSCAN_RELAY_URL`, above) and
+cut a release; units that have opted in start reporting within a few minutes. The
 fleet page is at `/fleet`.
 
-The free Cloudflare plan covers this comfortably: one small request per unit
-every 6 hours.
+The free Cloudflare plan covers a few dozen radars and their phones ("Scale
+test", below).
 
 ## Scale test
 
