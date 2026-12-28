@@ -6,7 +6,7 @@ relay put in aps.alert never reached the card: an aircraft over the
 radar showed its type and altitude but not where it was going. The
 relay now sends route and operator as attributes, the app reads them
 as optional (older pushes still decode), and the card shows a line
-under the callsign. A hidden aircraft still raises nothing.
+under the callsign, the route on a line of its own (#267). A hidden aircraft still raises nothing.
 
 These read the relay's JavaScript, the app's Swift and the unit's events.py.
 
@@ -51,12 +51,15 @@ check("init(from" not in shared, "no hand-written decoder that could demand the 
 live = code("ios/StratoScanWidget/ApproachLiveActivity.swift")
 row = live[live.index("func approachRow"):]
 check(re.search(r"callsign\)\.font\(\.headline\)\s*\n\s*if !identity\(context\.attributes\)\.isEmpty", row) is not None,
-      "the lock screen card has a type · route line right under the callsign")
+      "the lock screen card has a type · operator line right under the callsign")
+lock = live[live.index("func lockScreen("):live.index("func approachRow")]
+check(re.search(r"approachRow\(context\)\s*\n\s*routeLine\(context\.attributes\)", lock) is not None,
+      "and the route on its own line across the card, so its end isn't cut off (#267)")
 check("a.route" in live and "a.`operator`" in live, "the card reads the route and operator")
 check("AirlineLogos.airline(forCallsign:" in live, "with no operator, the airline the callsign names")
 bottom = live[live.index("DynamicIslandExpandedRegion(.bottom)"):live.index("compactLeading")]
-check(re.search(r"typeRoute\(context\.attributes\) \+ \[detail\(context\)\]", bottom) is not None,
-      "the Dynamic Island's expanded line leads with type · route, then the reason")
+check("routeLine(context.attributes)" in bottom and bottom.index("routeLine") < bottom.index("detail(context)"),
+      "the Dynamic Island leads with the route on its own line, then type and reason")
 small = live[live.index("private func small("):live.index("private func lockScreen(")]
 check("identity(" not in small and "route" not in small, "the small view (Watch, CarPlay) is unchanged")
 

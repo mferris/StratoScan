@@ -74,6 +74,12 @@ check([f for f in doc_fields if f in want] == want, "and docs/aircraft-fields.md
 check(ordered(detail_swift, ["photoView", "header(p)", "grid(p)", "footer(p)"]) and
       ordered(panel, ["dp-photo", "dp-cs", "dp-badge", "dp-type", "dp-route", "dp-grid", "dp-icao"]),
       "photo first, then who and what, the figures, and the ICAO address last, on both")
+# The app's details open at half height under a photo: the route goes first (#267).
+header = detail_swift[detail_swift.index("private func header("):]
+check(ordered(header, ["p?.cs", "routeView(p)", "p.airlineLabel", '"Unknown type"']),
+      "the app's route sits right under the callsign")
+check('("From", r.ends[0]), ("To", r.ends[1])' in detail_swift and "r.ends.count == 2" in detail_swift
+      and 'Text("(unconfirmed)")' in detail_swift, "as From and To, still marked when it doesn't fit")
 check("ICAO ${esc(p.hex.toUpperCase())}" in panel and 'Text("ICAO \\(hex.uppercased())")' in detail_swift,
       "both end with the ICAO address")
 check("[p.typeLabel || 'Unknown type', p.registration]" in panel and '[p.typeLabel ?? "Unknown type", p.reg]' in detail_swift,
