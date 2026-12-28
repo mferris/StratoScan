@@ -664,7 +664,7 @@ try:
         return set().union(*[{k} | names(v) for k, v in x.items()]) if isinstance(x, dict) else set().union(*map(names, x)) if isinstance(x, list) else set()
     MAY = set("v at until alert pub auth test key watches id created expires target kind number date dateIs callsign hex reg place nm moments secret "
               "matched origin destination originPos destinationPos routeUnconfirmed confirmed rejected state firstMatchedAt lastSeenAt landedAt last "
-              "lat lon altFt ground gs track vrate antenna airborneAt awaySince elsewhere over nearAt visit fired moment certain timeEstimated etaS".split())
+              "lat lon altFt ground gs track vrate antenna airborneAt awaySince elsewhere over nearAt visit fired moment certain timeEstimated etaS schedule from to sched".split())
     check(raw is not None and len(raw["watches"]) == 7 and names(raw) <= MAY and "Aunt" not in json.dumps(raw) and "meeting" not in json.dumps(raw),
           "the note, and whether the person is meeting the flight, are not in the list the radar opens" + ("" if raw is None else ": %s" % sorted(names(raw) - MAY)))
 

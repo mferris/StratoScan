@@ -85,8 +85,12 @@ if listed.exists():
     box = (ROOT / "ios/Shared/WatchAlertBox.swift").read_text()
     entry = box[box.index("struct List: Encodable"):box.index("static func seal(_ list: List")]
     names = set(re.findall(r"^\s*(?:var|let) (\w+)", entry, re.M))
-    check(names and not names & {"note", "schedule", "lookup", "role", "trail", "name"} and {"last", "rejected", "fired", "reg", "callsign", "created"} <= names,
-          "the list has no field for a note, a role, a trail or the airline's times")
+    check(names and not names & {"note", "terminal", "gate", "status", "lookup", "role", "trail", "name"} and {"last", "rejected", "fired", "reg", "callsign", "created"} <= names,
+          "the list has no field for a note, a role or a trail")
+    keep = re.search(r"static let keepS = 6 \* 86_400", (ROOT / "ios/StratoScan/Models/FlightSearch.swift").read_text())
+    check(keep and "until = s.fetchedAt + FlightSearch.keepS" in listed.read_text() and "lists.drop_times(self.clock())" in events
+          and "scheduled or expected departure and arrival times" in part and "six days after the relay got them" in part,
+          "the airline's two times go, and the radar drops them after six days")
     check("listMostWatches = 20" in box and "up to 20 at a time" in part, "at most 20 go")
     inbox = (ROOT / "ios/Shared/WatchAlertInbox.swift").read_text()
     check("usedKeepS = 87_000" in inbox and "keepS = 604_800" in inbox and "previousKeepS = 86_400" in inbox

@@ -499,7 +499,10 @@ flight is in the air until shortly before it lands. On your phone the
 times are kept with the flight in the watch file (not in backups) and shown
 in the list of flights, the search and the flight's own page, never on the
 map, and nothing of them decides which aircraft on the map is your flight:
-only its callsign, or your own "This is my flight", does. They are deleted
+only its callsign, or your own "This is my flight", does. If you turned on
+watch alerts with the app closed (below), its departure and arrival times also
+go to the one radar you chose, locked, so it knows which day's flight it
+hears; that radar deletes them by the same six days. They are deleted
 six days after the relay got them, whatever you chose ("I'm on it", "I'm
 meeting it" or "Just following"), also when the app has been closed all
 that time (they are gone when it next opens, before the list shows), and
@@ -547,12 +550,13 @@ whether StratoScan may send notifications, if it hasn't asked before.
 
 - **Your phone** knows everything. Your notes stay on it.
 - **The radar you choose** can read what is in the copy: each flight's number,
-  callsign, day and route; each aircraft's address and registration, a
-  flight's too once it is found; the last known position of a flight's
-  aircraft; when you added each; what you asked to be told; what has happened
+  callsign, day and route; its scheduled or expected departure and arrival
+  times, when your phone has them (only the maintainer's phones do); each
+  aircraft's address and registration, a flight's too once it is found; the
+  last known position of a flight's aircraft; when you added each; what you asked to be told; what has happened
   so far; and any aircraft you said was not the one. It doesn't get
-  your notes, a flight's trail, the airline's times, or whether you are on the
-  flight or meeting it. Anyone who controls that radar could read the copy. An
+  your notes, a flight's trail, anything else from the airline (such as a gate),
+  or whether you are on the flight or meeting it. Anyone who controls that radar could read the copy. An
   aircraft you watch for near *you* is measured from the location your phone
   already shares with that radar, and left out if it shares none.
 - **Our relay can't** read the list or the alerts, or change them without
@@ -588,6 +592,7 @@ whether StratoScan may send notifications, if it hasn't asked before.
 | The locked list | The relay | Until you turn this off, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
 | The unlocked list, and alerts waiting to go | The radar, in memory only. Its log has counts, never a flight | No longer than the locked list. Gone when the radar restarts |
 | The ids of the phones it accepts | The radar's card | Until this is turned off on the radar, or the radar is reset. Turning it off in the app, or unpairing, doesn't remove them |
+| A flight's scheduled or expected times, in the unlocked list | The radar, in memory only | Until six days after the relay got them, or the list goes |
 | When your phone's last list was made, beside your phone's id. No flight | The radar's card | 7 days after that list was made |
 | Each locked alert | The relay | Until you next open the app and it confirms it has the alert. Unused after 24 hours, then deleted within the hour |
 | A code for each alert that means nothing by itself, and its time, to stop repeats | The relay | 24 hours, then deleted within the hour |

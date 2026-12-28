@@ -16,8 +16,8 @@ import Foundation
 /// spaces, so a blob's length does not say what is in it.
 ///
 /// Its types are its own, never the app's `Watch`: what is left out of them
-/// (the note, the schedule, a saved place, its name) cannot be sent by
-/// mistake. WatchListReporter seals the list, and WatchAlertInbox opens the
+/// (the note, all of the schedule but its two times, a saved place, its name)
+/// cannot be sent by mistake. WatchListReporter seals the list, and WatchAlertInbox opens the
 /// alerts. It asks no network and logs nothing.
 enum WatchAlertBox {
     static let format: UInt8 = 1
@@ -79,6 +79,21 @@ enum WatchAlertBox {
             /// 32 bytes, in standard base64.
             var secret: Data
             var matched: Matched?
+            /// Flights only, when the phone has both.
+            var schedule: Schedule?
+        }
+
+        /// The airline's departure and arrival, so the radar knows which
+        /// day's flight it hears. Nothing else of the schedule has a place here.
+        struct Schedule: Encodable, Equatable {
+            var from: End
+            var to: End
+            /// When the radar must delete them.
+            var until: Int
+
+            struct End: Encodable, Equatable {
+                var sched: Int
+            }
         }
 
         struct Target: Encodable, Equatable {

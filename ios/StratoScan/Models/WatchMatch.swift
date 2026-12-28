@@ -120,6 +120,8 @@ enum WatchMatch {
     static let probablyLandedNm = 10.0
     static let probablyLandedGsKt = 200.0
     static let probablyLandedAfterS = 300
+    static let probablyLandedAltFt = 2_000.0
+    static let probablyLandedHighAfterS = 900
     /// What every once-only key's message begins with.
     static let momentKeyPrefix = "stratoscan-watch-moment-v2:"
 
@@ -571,16 +573,16 @@ enum WatchMatch {
                 let atDest = dest.map { distanceNm(p, $0) <= landedNm } ?? false
                 if atDest, wasAirborne || origin.map({ distanceNm(p, $0) > landedNm }) ?? true {
                     state = .landed
-                    if !reached(.landed) {
-                        if let gap, gap <= landedSeenS {
-                            m.landedAt = r.at
-                            reach(Watch.Fired(moment: .landed, at: r.at, certain: true))
-                        } else {
+                    if !reached(.landed) || m.landedAt == nil {
+                        var landing = Watch.Fired(moment: .landed, at: r.at, certain: true)
+                        if gap.map({ $0 > landedSeenS }) ?? true {
                             // not seen: no later than it should have arrived
-                            let at = prevDue.map { min(r.at, $0) } ?? r.at
-                            m.landedAt = at
-                            reach(Watch.Fired(moment: .landed, at: at, certain: true, timeEstimated: true))
+                            landing.at = prevDue.map { min(r.at, $0) } ?? r.at
+                            landing.timeEstimated = true
                         }
+                        m.landedAt = landing.at
+                        // told too soon: this one takes its place, untold
+                        if let i = m.fired?.firstIndex(where: { $0.moment == .landed }) { m.fired?[i] = landing } else { reach(landing) }
                     }
                 } else if wasAirborne {
                     m.elsewhere = true
@@ -618,7 +620,7 @@ enum WatchMatch {
             m.state = state
             if !r.ground, state != .probablyLanded { out.etaS = eta(from: p, gs: r.gs, destination: dest) }
             out.leftNm = dest.map { distanceNm(p, $0) }
-        } else if state == .probablyLanded, let landed = m.landedAt, prev.map({ landed > $0.at }) ?? true {
+        } else if state == .probablyLanded, let landed = m.landedAt, prev.map({ landed >= $0.at }) ?? true {
             // silence is what a landed flight does
         } else if state == .airborne || state == .approach, m.elsewhere != true, prev?.ground ?? true {
             // In the air by an alert's word alone, and where is not known:
@@ -632,18 +634,21 @@ enum WatchMatch {
             let silence = now - seen
             let from = [prev.lat, prev.lon]
             let left = eta(from: from, gs: prev.gs, destination: dest)
-            var low = false
+            var arriving = false
             if let dest, let gs = prev.gs {
-                low = distanceNm(from, dest) <= probablyLandedNm && gs < probablyLandedGsKt
+                arriving = distanceNm(from, dest) <= probablyLandedNm && gs < probablyLandedGsKt
                     && ((prev.vrate.map { $0 <= approachDescentFpm } ?? false) || reached(.approach))
             }
-            if low, silence >= probablyLandedAfterS {
+            // Lost this low it was about to touch down. Lost higher it may be
+            // flying its way around to the runway: that takes a longer silence.
+            let low = prev.altFt.map { $0 <= probablyLandedAltFt } ?? false
+            if arriving, silence >= (low ? probablyLandedAfterS : probablyLandedHighAfterS) {
                 state = .probablyLanded
-                if !reached(.landed) {
-                    let at = seen + probablyLandedAfterS
-                    m.landedAt = at
-                    reach(Watch.Fired(moment: .landed, at: at, certain: false))
-                }
+                // later than the last position: an alert dated by that very
+                // second is not news to a phone that heard it too
+                let at = m.landedAt ?? max(seen + 1, low ? 0 : due(m, prev, flying: left))
+                m.landedAt = at
+                if !reached(.landed) { reach(Watch.Fired(moment: .landed, at: at, certain: false)) }
             } else if now <= due(m, prev, flying: left) + lostAfterS {
                 state = .estimated
             } else {
@@ -882,7 +887,7 @@ enum WatchMatch {
             if certain, !sure {
                 m.state = .landed
                 m.landedAt = at
-            } else if !certain, !sure, m.over != true, newer, !(state == .probablyLanded && landedAt != nil) {
+            } else if !certain, !sure, m.over != true, m.lastSeenAt.map({ at >= $0 }) ?? true, !(state == .probablyLanded && landedAt != nil) {
                 m.state = .probablyLanded
                 m.landedAt = at
             }
