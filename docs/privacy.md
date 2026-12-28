@@ -518,14 +518,16 @@ round your radar, with its middle rounded to about 5 km. It keeps the
 outlines on the phone and asks again at most once a month. Overpass then
 sees that area and your IP address, like any web request.
 
-**Airline logos** (since 2026-10-08). To show an airline's mark beside its
-name, the app (and the small extension that dresses an alert before it is
-shown) fetches that airline's own site icon the first time the airline is
-seen, through Google's favicon service (`google.com/s2/favicons`) with
-DuckDuckGo's as the fallback, and keeps it on the phone. The request names
-the airline's web domain and nothing else; those services see your IP
-address, like any web request. Logos are the airlines' trademarks and none
-is shipped in the app or the repository.
+**Airline logos** (since 2026-10-08; off unless you turn on "Airline marks"
+in Settings). To show an airline's mark beside its name, the app (and the
+small extension that dresses an alert before it is shown) fetches that
+airline's own site icon the first time the airline is seen, through Google's
+favicon service (`google.com/s2/favicons`), and keeps it on the phone. The
+request names the airline's web domain and nothing else; Google sees your IP
+address, like any web request. (Until 2026-12-28 the app asked DuckDuckGo's
+icon service when Google had none; versions from before then still do.)
+Logos are the airlines' trademarks and none is shipped in the app or the
+repository.
 
 **Sky view away from home, or with no radar** (with the public network on). When the phone is more than 3 nm from the radar, or no radar is set up, Sky view shows the aircraft around the phone, asked of the StratoScan relay the same way as above: your location rounded to half a degree, every 15 seconds while Sky view is open.
 
