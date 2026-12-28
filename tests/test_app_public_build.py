@@ -137,7 +137,8 @@ check('Link("Privacy policy", destination: CreditsView.privacyURL)' in settings
 pinned = re.search(r"maplibre-gl-native-distribution\n\s+\w+: \"?([\d.]+)", yml)
 check(pinned is not None and "maplibre-native/blob/ios-v%s/LICENSES.core.md" % pinned.group(1) in credits,
       "the credits link to the notices of the MapLibre version in use")
-check("openstreetmap.org" in credits and "openfreemap.org" in credits, "and credit the map's makers")
+hosts = set(re.findall(r'"https://([^/"]+)/', credits))
+check({"www.openstreetmap.org", "openfreemap.org"} <= hosts, "and credit the map's makers")
 photo = body(code("StratoScan/Views/AircraftDetailView.swift"), "private func spottersPhoto(")
 check("Link(destination: link) { picture }" in photo and photo.count("destination: link)") == 2, "the photo links to its page, as its credit does")
 
