@@ -70,16 +70,19 @@ function sameSite(request) {
   return !!origin && origin === new URL(request.url).origin;
 }
 
-export function fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, assess, esc, ago }) {
+export function fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, assess, esc, ago, unitBudget }) {
   // ---- the radar's side -------------------------------------------------------
   async function unitJoin(request, env) {
-    const { auth, payload, error } = await signedJson(request, 'X-FR-Unit', env);
+    // A wrong code changes nothing, and writes nothing.
+    let fleet = null;
+    const { auth, error } = await signedJson(request, 'X-FR-Unit', env, async p => {
+      const code = normaliseCode(p.code);
+      if (!code) return json(400, { error: 'That doesn’t look like an invite code.' });
+      fleet = await env.DB.prepare('SELECT id, name FROM fleets WHERE invite_hash = ?')
+        .bind(await hashOf(code)).first();
+      return fleet ? null : json(404, { error: 'That invite code isn’t right, or has been replaced.' });
+    }, unitBudget);
     if (error) return error;
-    const code = normaliseCode(payload.code);
-    if (!code) return json(400, { error: 'That doesn’t look like an invite code.' });
-    const fleet = await env.DB.prepare('SELECT id, name FROM fleets WHERE invite_hash = ?')
-      .bind(await hashOf(code)).first();
-    if (!fleet) return json(404, { error: 'That invite code isn’t right, or has been replaced.' });
     await env.DB.prepare(
       `INSERT INTO fleet_members (unit, fleet, joined) VALUES (?1, ?2, ?3)
        ON CONFLICT(unit) DO UPDATE SET fleet = ?2, joined = ?3`
@@ -88,7 +91,10 @@ export function fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, asse
   }
 
   async function unitLeave(request, env) {
-    const { auth, error } = await signedJson(request, 'X-FR-Unit', env);
+    // In no fleet (a leave sent again, say): the same answer, and nothing written.
+    const { auth, error } = await signedJson(request, 'X-FR-Unit', env, async (p, a) =>
+      ((await env.DB.prepare('SELECT 1 FROM fleet_members WHERE unit = ?').bind(a.unit).first()) ? null : json(200, { ok: true, fleet: null })),
+    unitBudget);
     if (error) return error;
     await env.DB.prepare('DELETE FROM fleet_members WHERE unit = ?').bind(auth.unit).run();
     return json(200, { ok: true, fleet: null });

@@ -180,11 +180,12 @@ CREATE TABLE IF NOT EXISTS replay_guard (
 );
 CREATE INDEX IF NOT EXISTS replay_guard_expires ON replay_guard (expires);
 
--- What new keys have written today, per address (security review
--- 2026-11-03, SR-04; src/budget.js). The tag is a fingerprint of the
--- address's /64 (IPv4: the address) or IPv6 /48, mixed with the day; never
--- the address. Deleted by the daily cleanup once the day is over. Added to
--- the live database by migrations/2026-11-04-relay-budget.sql.
+-- What keys have written today, per address and, for settled ones, per key
+-- (security review 2026-11-03, SR-04; src/budget.js). The tag is a
+-- fingerprint of the key, or of the address's /64 (IPv4: the address) or
+-- IPv6 /48, mixed with the day; never the address. Deleted by the daily
+-- cleanup once the day is over. Added to the live database by
+-- migrations/2026-11-04-relay-budget.sql.
 CREATE TABLE IF NOT EXISTS write_budget (
   tag  TEXT PRIMARY KEY,
   day  INTEGER NOT NULL,      -- unix days (UTC)

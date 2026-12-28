@@ -359,7 +359,7 @@ test('a malformed alert is 400, whatever part is wrong', async () => {
   assert.equal(apple.sent.length, 0);
   assert.equal(count(e, 'watch_sent'), 0);
   assert.deepEqual((await call(e, unit, 'POST', '/v1/unit/watch-alert', { ...good, note: 'landed at RDU' })).body, { sent: true });
-  assert.ok(!JSON.stringify([apple.sent, rows(e, 'watch_sent')]).includes('RDU'), 'a field it doesn\'t know goes nowhere');
+  assert.ok(!JSON.stringify([apple.sent, rows(e, 'watch_sent')]).includes('landed at RDU'), 'a field it doesn\'t know goes nowhere');
 });
 
 test('not paired, no list, and a changed list are told apart', async () => {

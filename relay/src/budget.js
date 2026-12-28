@@ -1,5 +1,6 @@
-// A daily write budget for new keys, per address (security review
-// 2026-11-03, SR-04; the 2026-11-04 re-review).
+// Daily write budgets: a small one for new keys, per address (security
+// review 2026-11-03, SR-04; the 2026-11-04 re-review), and a wide one for
+// everything else, per key and per address (2026-12-28).
 //
 // The per-minute limits stop bursts, but not a day: 60 writes a minute from
 // one address is 86,400 a day, and the free plan allows 100,000 rows written
@@ -7,25 +8,24 @@
 // also counted per address for the whole UTC day, in D1 (a minute is all
 // Cloudflare's rate-limit bindings can count).
 //
-// Only keys that are not yet settled are counted (`settledUnit`,
-// `settledPhone`): a radar with two days of reports, or a radar or phone
-// with a pairing more than a day old. Everything a settled radar and its
-// phones do goes uncounted, so a household's radars and phones are counted
-// only while they are new, and a real setup (a few reports, a few pairing
-// codes, a pairing, a registration) uses a small part of the day's budget.
+// The small budget is for keys not yet settled. Settled (`settledUnit`,
+// `settledPhone`) is a radar with two days of reports, or a radar or phone
+// with a pairing more than a day old. A real setup (a few reports, a few
+// pairing codes, a pairing, a registration) uses a small part of it.
+// Settled proves only that a key is not brand new, so what settled keys
+// write is counted too, in SETTLED_BUDGET.
 //
 // What is stored: a 16-hex-digit fingerprint of the address's /64 (IPv4:
 // the address), mixed with the day, so one day's rows say nothing about
-// another's; and for IPv6 the same for its /48. The cleanup deletes the
-// rows once their day is over. Never the address itself.
+// another's; for IPv6 the same for its /48; and in the wide budget the same
+// for the signing key. The cleanup deletes the rows once their day is over.
+// Never the address itself.
 import { sha256Hex } from './auth.js';
 import { clientIp, addressKey, netBlock, isV6 } from './ratelimit.js';
 import { MEMBER_MIN_AGE_S, MEMBER_MIN_REPORTS, YOUNG_PAIRING_S } from './limits.js';
 
-// Per UTC day. A budgeted request writes about three rows (its own, its
-// replay record, this counter), so one address can use at most about
-// 750 rows a day of the 100,000 -- it takes some 130 addresses (or /64s)
-// to use up a day's writes, instead of two -- and a /48 at most 3,000.
+// Per UTC day. README.md, "D1 quota arithmetic", says what these come to in
+// rows of the 100,000 a day.
 export const NEW_KEY_BUDGET = { addr: 250, net: 1000 };
 
 const fingerprint = async (kind, key, day) =>
@@ -53,6 +53,56 @@ export async function spend(env, request, now, weight = 1) {
   ).bind(tag, day, weight)));
   return true;
 }
+
+// Everything the budget above does not count: what settled keys write, and
+// the few signed changes that cost a new key nothing. Per UTC day, for one
+// signing key, one address (or IPv6 /64) and one IPv6 /48.
+//
+// What a day of real use comes to: a radar sends 4 reports, one box key and
+// its alerts, allowed here at some 100 for a busy day; at EVENTS_PER_HOUR
+// all day long it is 2,885, which `key` still takes (with more than three
+// phones an alert counts for more: alertWeight). A phone leaves its
+// location when it moves about 500 m, allowed here at some 50 a day for each
+// radar, and sends little else. So five busy radars and fifteen phones
+// behind one address come to about 1,300, and twenty busy radars to 2,100.
+//
+// Counted by sampling, so that counting costs next to nothing: one change in
+// `step`, picked at random, adds `step`. The count is right on average (give
+// or take about 200 at 4,000), and no caller can tell which one is picked.
+// Tests lower them.
+export const SETTLED_BUDGET = { key: 3500, addr: 4000, net: 8000, step: 10 };
+
+// Counts `weight` changes by `id`. False (and nothing written) when that
+// would go over any of the three. The key's holds without an address too.
+export async function spendSettled(env, request, id, now, weight = 1) {
+  const ip = clientIp(request), addr = addressKey(ip) || ip, day = budgetDay(now);
+  const rows = [[await fingerprint('settled-k', id, day), SETTLED_BUDGET.key]];
+  if (addr) rows.push([await fingerprint('settled-a', addr, day), SETTLED_BUDGET.addr]);
+  if (isV6(ip)) rows.push([await fingerprint('settled-n', netBlock(ip), day), SETTLED_BUDGET.net]);
+  const db = env.DB;
+  const { results } = await db.prepare(
+    `SELECT tag, n FROM write_budget WHERE tag IN (${rows.map(() => '?').join(', ')})`
+  ).bind(...rows.map(([tag]) => tag)).all();
+  const used = new Map(results.map(r => [r.tag, r.n]));
+  if (rows.some(([tag, cap]) => (used.get(tag) || 0) + weight > cap)) return false;
+  const { step } = SETTLED_BUDGET;
+  const add = weight >= step ? weight : Math.random() * step < weight ? step : 0;
+  if (add) {
+    await db.batch(rows.map(([tag]) => db.prepare(
+      'INSERT INTO write_budget (tag, day, n) VALUES (?1, ?2, ?3) ON CONFLICT(tag) DO UPDATE SET n = n + ?3'
+    ).bind(tag, day, add)));
+  }
+  return true;
+}
+
+// What a batch of alerts counts as: one each, or one for every three phones
+// it goes to if that is more (twice that for two or more alerts), since each
+// phone's rows are written as well.
+export const alertWeight = (alerts, phones) => Math.max(alerts, Math.ceil(Math.min(alerts, 2) * phones / 3));
+
+// What a phone's new name counts as: one more for every five of its pairings
+// it is written to. A name it already has writes nothing.
+export const renameWeight = renamed => 1 + Math.floor(renamed / 5);
 
 // Fetches of the network's aircraft that keys outside the shared cache's
 // membership may cause, per UTC day (aircraft.js, 2026-12-11): a new radar,

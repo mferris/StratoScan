@@ -13,10 +13,10 @@ import worker from '../src/index.js';
 import {
   MAX_UNITS, ACTIVE_UNIT_S, YOUNG_UNIT_S, HISTORY_YOUNG, HISTORY_PER_UNIT, MIN_INTERVAL_S,
   MAX_OFFERS_PER_NET, MAX_OPEN_OFFERS, YOUNG_PAIRING_S, YOUNG_PAIRING_URGENT_PER_HOUR, PUSHES_PER_HOUR_HARD,
-  EVENT_RETENTION_S, HEARTBEAT_STORED_MAX, cleanHeartbeat, BOX_KEY_CONTEXT, PAIRING_IDLE_S, MEMBER_MIN_AGE_S,
+  EVENT_RETENTION_S, EVENTS_PER_HOUR, HEARTBEAT_STORED_MAX, cleanHeartbeat, BOX_KEY_CONTEXT, PAIRING_IDLE_S, MEMBER_MIN_AGE_S,
 } from '../src/limits.js';
 import { RATES, resetLocalLimits, netBlock, addressKey, allow, localSize, LOCAL_MAX_KEYS } from '../src/ratelimit.js';
-import { NEW_KEY_BUDGET } from '../src/budget.js';
+import { NEW_KEY_BUDGET, SETTLED_BUDGET, spendSettled, alertWeight } from '../src/budget.js';
 import { checkedDisc, nearOf, latticeCentre } from '../src/netcache.js';
 import { sha256Hex, signedMessage, b64urlDecode } from '../src/auth.js';
 import { makeD1 } from './d1-sqlite.js';
@@ -867,4 +867,188 @@ test('500 minted keys from one /64, each from a new address, get only the strict
   assert.ok(through <= MAX_OFFERS_PER_NET, `${through} offers`);
   assert.ok(count(e, 'SELECT COUNT(*) AS n FROM replay_guard') <= RATES.strict.limit);
   assert.equal(count(e, 'SELECT COUNT(*) AS n FROM pairing_offers'), through);
+});
+
+// ---- 2026-12-28: no signed change is free -------------------------------------------
+
+const changed = e => e.DB.raw.prepare('SELECT total_changes() AS n').get().n;
+const joinReq = (u, code, opts) => signed(u, JSON.stringify({ code }), { path: '/v1/unit/fleet', ...opts });
+const leaveFleet = async (e, u, opts) => worker.fetch(await signed(u, '{}', { path: '/v1/unit/fleet/leave', ...opts }), e);
+const INVITE = 'ABCD-EFGH-JKMN';       // notsecret: made for this test
+const makeFleet = async e => e.DB.raw.prepare('INSERT INTO fleets (id, name, invite_hash, created) VALUES (?, ?, ?, ?)')
+  .run('f1', 'Family', await secretHash(INVITE.replace(/-/g, '')), clock);
+
+// Runs `f` with the settled keys' budget set to `limits`.
+async function withSettled(limits, f) {
+  const was = { ...SETTLED_BUDGET };
+  Object.assign(SETTLED_BUDGET, limits);
+  try { await f(); } finally { Object.assign(SETTLED_BUDGET, was); }
+}
+
+test('a wrong invite code, or leaving a fleet the radar is not in, writes nothing at all', async () => {
+  const e = env();
+  clock += 1000;
+  await makeFleet(e);
+  const before = changed(e);
+  for (let i = 0; i < 20; i++) {
+    const u = await newKey(), ip = spread(i);
+    assert.equal((await worker.fetch(await joinReq(u, '0000-0000-0000', { ip }), e)).status, 404);
+    assert.equal((await worker.fetch(await joinReq(u, 'nope', { ip }), e)).status, 400);
+    const r = await leaveFleet(e, u, { ip });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, fleet: null });
+  }
+  assert.equal(changed(e), before);
+});
+
+test('a radar joins and leaves, and a leave sent again still succeeds', async () => {
+  const e = env();
+  clock += 1000;
+  await makeFleet(e);
+  const u = await newKey(), members = () => count(e, 'SELECT COUNT(*) AS n FROM fleet_members');
+  assert.equal((await worker.fetch(await joinReq(u, INVITE), e)).status, 200);
+  assert.equal(members(), 1);
+  const leave = await signed(u, '{}', { path: '/v1/unit/fleet/leave' });
+  assert.equal((await worker.fetch(leave.clone(), e)).status, 200);
+  assert.equal(members(), 0);
+  assert.equal((await worker.fetch(leave, e)).status, 200, 'the very same request');
+  clock += 5;
+  assert.equal((await leaveFleet(e, u)).status, 200, 'and a new one');
+});
+
+test('joining and leaving a fleet come out of a new radar\'s daily budget', async () => {
+  const e = env();
+  clock += 1000;
+  await makeFleet(e);
+  const ip = '198.51.100.70', u = await newKey();
+  assert.equal((await worker.fetch(await joinReq(u, INVITE, { ip }), e)).status, 200);
+  assert.equal((await leaveFleet(e, u, { ip })).status, 200);
+  assert.equal(e.DB.raw.prepare('SELECT n FROM write_budget').get().n, 2);
+  e.DB.raw.prepare('UPDATE write_budget SET n = ?').run(NEW_KEY_BUDGET.addr);
+  clock += 1;
+  assert.equal((await worker.fetch(await joinReq(u, INVITE, { ip }), e)).status, 429);
+  assert.equal(count(e, 'SELECT COUNT(*) AS n FROM fleet_members'), 0);
+});
+
+test('settled keys have a daily limit too, for each key and for each address', async () => {
+  await withSettled({ key: 20, addr: 50, step: 1 }, async () => {
+    const e = env();
+    clock += 1000;
+    // Paired two days ago, so settled.
+    const unit = await newKey(), phones = [await newKey(), await newKey(), await newKey()];
+    for (const p of phones) {
+      e.DB.raw.prepare('INSERT INTO pairings (unit, phone, name, created) VALUES (?, ?, NULL, ?)').run(unit.id, p.id, clock - 2 * 86400);
+    }
+    const rename = async (p, i, ip) => {
+      clock += 3;
+      return (await worker.fetch(await signed(p, JSON.stringify({ name: `Phone ${i}` }), { path: '/v1/phone/name', as: 'X-FR-Phone', ip }), e)).status;
+    };
+    const ip = '198.51.100.71', done = [];
+    for (const p of phones) {
+      let ok = 0;
+      for (let i = 0; i < 25; i++) if (await rename(p, i, ip) === 200) ok++;
+      done.push(ok);
+    }
+    assert.deepEqual(done, [20, 20, 10], 'each key its 20, and the address its 50');
+    const before = changed(e);
+    assert.equal(await rename(phones[2], 'x', ip), 429);
+    assert.equal(changed(e), before, 'refused with nothing written');
+    assert.equal(await rename(phones[2], 'y', '198.51.100.72'), 200, 'the third key has some left, elsewhere');
+    assert.equal(await rename(phones[0], 'z', '198.51.100.72'), 429, 'the first has none anywhere');
+    assert.ok(e.DB.raw.prepare('SELECT tag FROM write_budget').all().every(r => /^[0-9a-f]{16}$/.test(r.tag)), 'fingerprints only');
+    clock += 86400;
+    assert.equal(await rename(phones[0], 'w', ip), 200, 'the next day');
+  });
+});
+
+test('a settled radar\'s reports and alerts count, an alert each, and IPv6 per /48 as well', async () => {
+  await withSettled({ key: 10, addr: 100, net: 14, step: 1 }, async () => {
+    const e = env();
+    clock += 1000;
+    const u = await newKey(), other = await newKey(), phone = await newKey();
+    for (const r of [u, other]) {
+      settle(e, r);
+      e.DB.raw.prepare('INSERT INTO pairings (unit, phone, name, created) VALUES (?, ?, NULL, ?)').run(r.id, phone.id, clock);
+    }
+    const alerts = async (r, n, ip) => {
+      clock += 6;
+      return (await worker.fetch(await signed(r, JSON.stringify({ v: 1, events: Array.from({ length: n }, () => ({ kind: 'test', ts: clock })) }),
+        { path: '/v1/events', ip }), e)).status;
+    };
+    assert.equal((await heartbeat(e, u, { ip: '2001:db8:9:1::1' })).status, 200);
+    assert.equal(await alerts(u, 8, '2001:db8:9:1::1'), 200);
+    assert.equal(await alerts(u, 2, '2001:db8:9:1::1'), 429, '1 + 8 + 2 is over 10');
+    assert.equal(await alerts(u, 1, '2001:db8:9:1::1'), 200);
+    clock += MIN_INTERVAL_S;
+    assert.equal((await heartbeat(e, u, { ip: '2001:db8:9:1::1' })).status, 429);
+    assert.equal(await alerts(other, 5, '2001:db8:9:2::1'), 429, 'another /64 of the same /48: 10 + 5 is over 14');
+    assert.equal(await alerts(other, 5, '2001:db8:a::1'), 200, 'another /48');
+  });
+});
+
+test('one alert to many phones counts for more than one', () => {
+  assert.deepEqual([[1, 1], [1, 3], [1, 10], [2, 3], [2, 10], [3, 4], [20, 10]].map(([n, phones]) => alertWeight(n, phones)), [1, 1, 4, 2, 7, 3, 20]);
+});
+
+test('a phone\'s new name counts by how many pairings it is written to', async () => {
+  await withSettled({ step: 1 }, async () => {
+    const e = env();
+    clock += 1000;
+    const p = await newKey();
+    for (let i = 0; i < 20; i++) {
+      e.DB.raw.prepare('INSERT INTO pairings (unit, phone, name, created) VALUES (?, ?, NULL, ?)').run((await newKey()).id, p.id, clock - 2 * 86400);
+    }
+    const used = () => e.DB.raw.prepare('SELECT COALESCE(MAX(n), 0) AS n FROM write_budget').get().n;
+    const send = async (path, body) => {
+      clock += 3;
+      const was = used();
+      assert.equal((await worker.fetch(await signed(p, JSON.stringify(body), { path, as: 'X-FR-Phone' }), e)).status, 200);
+      return used() - was;
+    };
+    const reg = { token: 'ab'.repeat(32), env: 'production', kinds: ['emergency'] };
+    assert.equal(await send('/v1/phone/name', { name: 'One' }), 5);
+    assert.equal(await send('/v1/phone/name', { name: 'One' }), 1, 'the name it has');
+    assert.equal(await send('/v1/phone/register', { ...reg, name: 'Two' }), 5);
+    assert.equal(await send('/v1/phone/register', reg), 1, 'no name');
+  });
+});
+
+test('counting settled keys writes about one change in ten, and still holds near the limit', async () => {
+  const e = env();
+  // A repeatable stand-in for chance (mulberry32), so this never fails by luck.
+  const chance = Math.random;
+  let seed = 28;
+  Math.random = () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  try {
+    const req = new Request(BASE, { headers: { 'CF-Connecting-IP': '198.51.100.73' } });
+    const before = changed(e);
+    let ok = 0;
+    for (let i = 0; i < SETTLED_BUDGET.addr * 2; i++) if (await spendSettled(e, req, `key-${i % 4}`, clock)) ok++;
+    assert.ok(ok > SETTLED_BUDGET.addr * 0.8 && ok < SETTLED_BUDGET.addr * 1.2, `${ok} allowed`);
+    // Two rows a time without IPv6: the key's and the address's.
+    assert.ok(changed(e) - before < ok * 0.25, `${changed(e) - before} rows for ${ok} changes`);
+  } finally { Math.random = chance; }
+});
+
+test('a busy household, a shared address and a radar alerting flat out all fit a day\'s limits', async () => {
+  await withSettled({ step: 1 }, async () => {
+    const e = env();
+    const at = ip => new Request(BASE, { headers: { 'CF-Connecting-IP': ip } });
+    const spendAll = async (ip, who, n) => { for (let i = 0; i < n; i++) assert.ok(await spendSettled(e, at(ip), who, clock), `${who}: ${i}`); };
+    // Five radars (4 reports, a box key, 100 alerts) and fifteen phones (50 locations each).
+    for (let r = 0; r < 5; r++) await spendAll('198.51.100.74', `radar-${r}`, 105);
+    for (let p = 0; p < 15; p++) await spendAll('198.51.100.74', `phone-${p}`, 50);
+    // Twenty busy radars at one site.
+    for (let r = 0; r < 20; r++) await spendAll('198.51.100.75', `site-${r}`, 105);
+    // One radar at the relay's limit for it all day, and its phones.
+    await spendAll('198.51.100.76', 'loud', 24 * EVENTS_PER_HOUR + 5);
+    for (let p = 0; p < 10; p++) await spendAll('198.51.100.76', `loud-phone-${p}`, 50);
+    // One under a flight path: 1,500 alerts a day, sent one at a time to six phones.
+    for (let i = 0; i < 1500; i++) assert.ok(await spendSettled(e, at('198.51.100.77'), 'near-airport', clock, alertWeight(1, 6)));
+  });
 });

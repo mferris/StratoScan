@@ -38,7 +38,7 @@
 
 import { verifyRequest, sha256Hex, b64urlDecode, headerError, readCapped, MAX_SKEW_S } from './auth.js';
 import { allow, clientIp, netBlock, addressKey, isV6 } from './ratelimit.js';
-import { spend, settledUnit, settledPhone, SETTLED_OFFER_SQL, settledOfferArgs } from './budget.js';
+import { spend, spendSettled, alertWeight, renameWeight, settledUnit, settledPhone, SETTLED_OFFER_SQL, settledOfferArgs } from './budget.js';
 import { cleanup } from './cleanup.js';
 // Only `default` may be exported from this file: the Workers runtime treats
 // every named export of the main module as an entrypoint and refuses to
@@ -80,8 +80,9 @@ const readBody = (request, max = MAX_BODY) => readCapped(request, max);
 // signing key's own limit.
 const tooMany = () => json(429, { error: 'too many requests; try again in a minute' });
 const keyAllowed = (env, id) => allow(env, 'key', id);
-// A new key's daily budget for its address is used up (budget.js).
-const overBudget = () => json(429, { error: 'Too many changes from new radars and phones on this network today. Try again tomorrow.' });
+// A day's budget is used up (budget.js): a new key's for its address, or the
+// wide one for this key or its address.
+const overBudget = () => json(429, { error: 'Too many changes today from this device or network. Try again tomorrow.' });
 
 const carriesLocation = text => /"(lat|lon|latitude|longitude)"\s*:/i.test(text);
 
@@ -122,8 +123,9 @@ async function heartbeat(request, env) {
     const { n } = await db.prepare('SELECT COUNT(*) AS n FROM units WHERE last_seen > ?').bind(seen - ACTIVE_UNIT_S).first();
     if (n >= MAX_UNITS) return json(503, { error: 'fleet full' });
   }
-  // A new radar's reports count toward its address's daily budget (SR-04).
-  if (!(await settledUnit(db, auth.unit, seen)) && !(await spend(env, request, seen))) return overBudget();
+  // A new radar's reports count toward its address's daily budget (SR-04),
+  // a settled one's toward the wide one.
+  if (!(await ((await settledUnit(db, auth.unit, seen)) ? spendSettled(env, request, auth.unit, seen) : spend(env, request, seen)))) return overBudget();
 
   const version = typeof payload.version === 'string' ? payload.version.slice(0, 32) : null;
   // A new unit keeps a few reports, an established one a month's (SR-05).
@@ -191,8 +193,10 @@ async function events(request, env, ctx) {
   let count = state ? state.window_count : 0;
   if (auth.ts - start >= 3600) { start = auth.ts; count = 0; }
   if (count + kept.length > EVENTS_PER_HOUR) return json(429, { error: 'too many events' });
-  // A new radar's events count toward its address's daily budget, one each (SR-04).
-  if (!(await settledUnit(db, auth.unit, nowS())) && !(await spend(env, request, nowS(), kept.length))) return overBudget();
+  // A new radar's events count toward its address's daily budget, one each
+  // (SR-04), a settled one's toward the wide one.
+  if (!(await ((await settledUnit(db, auth.unit, nowS())) ? spendSettled(env, request, auth.unit, nowS(), alertWeight(kept.length, phones))
+    : spend(env, request, nowS(), kept.length)))) return overBudget();
 
   const received = nowS();
   await db.batch([
@@ -403,6 +407,16 @@ function registerRefusal(payload) {
   return null;
 }
 
+// Refuses a phone paired with nothing, and notes what writing `name` to its
+// pairings counts as (budget.js).
+async function pairedFor(db, auth, name) {
+  const { n, renamed } = await db.prepare(
+    'SELECT COUNT(*) AS n, COALESCE(SUM(name IS NULL OR name != ?2), 0) AS renamed FROM pairings WHERE phone = ?1'
+  ).bind(auth.unit, name || '').first();
+  auth.cost = name ? renameWeight(renamed) : 1;
+  return n ? null : json(403, { error: 'pair with a radar first' });
+}
+
 async function phoneRegister(request, env) {
   const db = env.DB;
   const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) => {
@@ -410,8 +424,7 @@ async function phoneRegister(request, env) {
     if (bad) return bad;
     // Only a phone that is paired with something has any business here,
     // which bounds this table by the pairings table.
-    const paired = await db.prepare('SELECT 1 FROM pairings WHERE phone = ?').bind(a.unit).first();
-    return paired ? null : json(403, { error: 'pair with a radar first' });
+    return pairedFor(db, a, cleanPhoneName(p.name));
   }, phoneBudget);
   if (error) return error;
   const token = payload.token;
@@ -447,8 +460,7 @@ async function phoneName(request, env) {
   const db = env.DB;
   const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) => {
     if (!cleanPhoneName(p.name)) return json(400, { error: 'expected a name' });
-    const paired = await db.prepare('SELECT 1 FROM pairings WHERE phone = ?').bind(a.unit).first();
-    return paired ? null : json(403, { error: 'pair with a radar first' });
+    return pairedFor(db, a, cleanPhoneName(p.name));
   }, phoneBudget);
   if (error) return error;
   const name = cleanPhoneName(payload.name);
@@ -576,11 +588,14 @@ async function firstUse(env, sig, now) {
 // (SR-04, SR-19): the headers' shape, the body (bounded), the signature, the
 // key's rate limit, the JSON, the route's own checks (`check`, which may
 // read the database but never write, and returns a refusal or nothing: a
-// request that would change nothing ends here, writing nothing), a new
-// key's daily budget (`budget`, budget.js: how much this request costs it,
-// 0 for a settled key), and only then the replay record, the first write
-// any signed change makes. `maxBody` is for the one route whose body may be
-// longer than MAX_BODY (watches.js).
+// request that would change nothing ends here, writing nothing), a daily
+// budget (budget.js), and only then the replay record, the first write any
+// signed change makes that is not a count. `budget` says what this request
+// costs a new key; when that is 0 (a settled key), or the route gives none,
+// it counts toward the wide budget instead, so no signed change is free: as
+// one, or as `auth.cost` when `check` set it.
+// `maxBody` is for the one route whose body may be longer than MAX_BODY
+// (watches.js).
 async function signedJson(request, idHeader, env, check, budget, maxBody = MAX_BODY) {
   const early = headerError(request, nowS(), idHeader);
   if (early) return { error: json(401, { error: early }) };
@@ -600,9 +615,9 @@ async function signedJson(request, idHeader, env, check, budget, maxBody = MAX_B
   }
   const refused = check ? await check(payload, auth) : null;
   if (refused) return { error: refused };
-  if (budget) {
-    const weight = await budget(env.DB, auth, payload, nowS());
-    if (weight > 0 && !(await spend(env, request, nowS(), weight))) return { error: overBudget() };
+  const weight = budget ? await budget(env.DB, auth, payload, nowS()) : 0;
+  if (!(await (weight > 0 ? spend(env, request, nowS(), weight) : spendSettled(env, request, auth.unit, nowS(), auth.cost)))) {
+    return { error: overBudget() };
   }
   if (!(await firstUse(env, request.headers.get('X-FR-Sig'), nowS()))) {
     return { error: json(409, { error: 'this request was already used' }) };
@@ -612,7 +627,7 @@ async function signedJson(request, idHeader, env, check, budget, maxBody = MAX_B
 
 const isId = v => typeof v === 'string' && (b64urlDecode(v) || []).length === 32;
 
-// What a request costs a key's daily budget (budget.js): nothing once it is settled.
+// What a request costs a new key's daily budget (budget.js): nothing once it is settled.
 const unitBudget = async (db, auth, payload, now) => ((await settledUnit(db, auth.unit, now)) ? 0 : 1);
 const phoneBudget = async (db, auth, payload, now) => ((await settledPhone(db, auth.unit, now)) ? 0 : 1);
 
@@ -981,7 +996,7 @@ async function nameUnit(request, env) {
   return new Response(null, { status: 303, headers: { Location: '/fleet' } });
 }
 
-const fleets = fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, assess, esc, ago });
+const fleets = fleetRoutes({ json, signedJson, nowS, maintainer, needAuth, assess, esc, ago, unitBudget });
 const net = netRoutes({ json, readBody, nowS });
 const vrs = vrsRoutes({ json, readBody, nowS });
 const aircraft = aircraftRoutes({ json, readBody, nowS });

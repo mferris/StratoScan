@@ -401,6 +401,7 @@ test('every upstream URL is built by the relay, goes to RapidAPI with the key he
 
 // ---- nothing is stored (decision point 2) -------------------------------------------
 
+const SIGNING_TABLES = ['replay_guard', 'write_budget'];
 test('nothing AeroDataBox sends is stored: every D1 write in the flight path is to a counter table', async () => {
   const answers = url => (url.includes('/dates/') ? 'adb-days.json' : url.includes('/airports/') ? 'adb-board-early.json'
     : url.includes('XX55') ? 'adb-find-schedule-only.json' : 'adb-find-two-legs.json');
@@ -418,12 +419,12 @@ test('nothing AeroDataBox sends is stored: every D1 write in the flight path is 
     const w = await world(how);
     w.e.DB.writes.length = 0;
     await ask(w.e, w.phone, findAsk('2026-01-11'));
-    // The signature check's own replay record is the only other table: a signature, never a flight.
-    assert.deepEqual([...new Set(w.e.DB.writes)].filter(t => !COUNTER_TABLES.includes(t) && t !== 'replay_guard'), [], JSON.stringify(how));
+    // The signature check's own two are the only others: a signature, and a day's count of changes. Never a flight.
+    assert.deepEqual([...new Set(w.e.DB.writes)].filter(t => !COUNTER_TABLES.includes(t) && !SIGNING_TABLES.includes(t)), [], JSON.stringify(how));
   }
   const tables = [...new Set(e.DB.writes)];
   assert.ok(tables.includes('flight_usage') && tables.includes('flight_spend'));
-  assert.deepEqual(tables.filter(t => !COUNTER_TABLES.includes(t) && t !== 'replay_guard'), []);
+  assert.deepEqual(tables.filter(t => !COUNTER_TABLES.includes(t) && !SIGNING_TABLES.includes(t)), []);
   assert.deepEqual([...COUNTER_TABLES].sort(), ['flight_spend', 'flight_usage']);
   // No row anywhere holds a flight, an airport, a time or a word from an answer.
   const after = everyRow(e);
