@@ -50,7 +50,9 @@ KNOWN = {
     # credited and linked to
     "openfreemap.org", "www.openmaptiles.org", "www.openstreetmap.org", "protomaps.com",
     "www.weather.gov",
+    "github.com",                    # a link: the open-source software a radar runs
     "www.flightaware.com", "www.flightradar24.com",
+    "open-meteo.com", "flyitalyadsb.com",
     # not hosts at all: the SVG namespace, and the radar's own loopback listener
     "www.w3.org", "127.0.0.1",
 }

@@ -432,6 +432,9 @@ def cases(w):
         f.write("<html></html>\n")
     # The advisory check needs the network; it has its own test.
     script(os.path.join(w.repo, "scripts", "check-vendor.py"), "import sys\nsys.exit(0)\n")
+    # So does the check of the pinned system packages: here it says one is gone.
+    pins = os.path.join(w.repo, "scripts", "check-os-pins.py")
+    script(pins, "import sys\nprint('  GONE: a pin')\nsys.exit(1)\n")
     git("init", "-q", "-b", "main")
     git("add", "-A")
     git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "one")
@@ -447,6 +450,21 @@ def cases(w):
         check(r.returncode != 0 and "YYYY.MM.DD.N" in r.stderr and w.prompts() == 0
               and not os.path.exists(os.path.join(w.repo, "dist", bad)),
               f"a release named {bad!r} is refused before anything is built or signed")
+    # A pin the archive no longer offers stops a release, unless told
+    # otherwise (2026-12-28). The next guard is made to refuse too, so that
+    # neither run gets as far as the key.
+    vendor = os.path.join(w.repo, "scripts", "check-vendor.py")
+    script(vendor, "import sys\nsys.exit(1)\n")
+    r = w.release_sh("2026.01.03.1", "--commit", "HEAD~0")
+    check(r.returncode != 0 and "REFUSED: a pinned system package is gone" in r.stderr and w.prompts() == 0,
+          "a release with a pin the archive no longer offers is refused")
+    r = w.release_sh("2026.01.03.1", "--commit", "HEAD~0", "--skip-os-pins")
+    check(r.returncode != 0 and "REFUSED: a vendored library" in r.stderr and "GONE" not in r.stdout
+          and "were not checked" in r.stderr, "--skip-os-pins passes that check by, and says so")
+    r = w.release_sh("rollout", "2026.01.03.1", "--skip-os-pins")
+    check(r.returncode != 0 and "usage:" in r.stderr, "it is for a new release only")
+    for s in (pins, vendor):
+        script(s, "import sys\nsys.exit(0)\n")
     r = w.release_sh("2026.01.03.1", "--dry-run")
     out = os.path.join(w.repo, "dist", "2026.01.03.1")
     check(r.returncode == 0 and "self-check: both" in r.stdout, "a release builds and passes its self-check: " + r.stderr[-300:])

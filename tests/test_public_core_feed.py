@@ -3,9 +3,8 @@
 never carries a count worked out from the receiver's exact position.
 
 The core feed (/api/aircraft) carries each private aircraft's registered
-owner, from public registries: on the radar's own screens that is registry
-metadata beside the registration. A stranger on the public page is a
-different matter: a person's name beside a live position (legal audit
+owner: on the radar's own screens that sits beside the registration. A
+stranger on the public page is a different matter: a person's name beside a live position (legal audit
 2026-10-09 item 10; privacy audit 2026-10-12). The public gateway serves the
 feed with owners removed; the LAN never passes the gateway, so the owner's
 screens keep them.
@@ -66,11 +65,10 @@ check(pub["aircraft"][0]["sightings"] == {"total": 7, "nearby": None} and pub["a
 check(pub["aircraft"][0]["owner"] is None and "A Private Person" not in json.dumps(pub), "and no owners")
 check([a["hex"] for a in pub["aircraft"] if isinstance(a, dict)] == ["a00001", "a00002"],
       "and none of the network's aircraft (2026-12-11; tests/test_network_not_public.py)")
-check(pub["aircraft"][0]["lat"] == 35.9 and pub["aircraft"][2] == "not an aircraft" and pub["now"] == 1.0,
-      "everything else is as the feed sent it")
-check(public_core_feed({"aircraft": "odd"}) == {"aircraft": "odd"} and public_core_feed([1]) == [1]
-      and public_core_feed({"aircraft": [{"sightings": "odd"}]}) == {"aircraft": [{"sightings": "odd"}]},
-      "an odd answer passes through untouched")
+check(pub["aircraft"][0]["lat"] == 35.9 and len(pub["aircraft"]) == 2 and pub["now"] == 1.0,
+      "a position is as the feed sent it, and what is not an aircraft is left out")
+check(public_core_feed({"aircraft": "odd"}) == {} and public_core_feed([1]) == {},
+      "an answer that is not an aircraft list goes out empty (2026-12-28; tests/test_public_feed_fields.py)")
 
 check(getattr(fg, "PUBLIC_REWRITES", {}).get(fg.CORE_FEED_PATH) is public_core_feed,
       "the public gateway serves /api/aircraft through public_core_feed")

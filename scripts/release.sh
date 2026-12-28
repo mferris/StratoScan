@@ -48,7 +48,7 @@
 # that was in the agent before the run is used and left alone. Start an agent
 # first if there is none; the script does not start one.
 #
-# Usage: sh scripts/release.sh <version> [--ring N] [--commit REF] [--dry-run]
+# Usage: sh scripts/release.sh <version> [--ring N] [--commit REF] [--dry-run] [--skip-os-pins]
 #        sh scripts/release.sh rollout <version>                      show the policy
 #        sh scripts/release.sh rollout <version> --ring N [--force]   widen, or narrow
 #        sh scripts/release.sh rollout <version> --pause | --resume [--ring N]
@@ -63,7 +63,7 @@ SIGNERS="$REPO_ROOT/deploy/allowed_signers"
 
 usage() {
     cat >&2 <<'USAGE'
-usage: sh scripts/release.sh <version> [--ring N] [--commit REF] [--dry-run]
+usage: sh scripts/release.sh <version> [--ring N] [--commit REF] [--dry-run] [--skip-os-pins]
        sh scripts/release.sh rollout <version> [--ring N] [--pause|--resume] [--force] [--dry-run]
 USAGE
     exit 1
@@ -74,13 +74,14 @@ MODE=release
 VERSION="${1:-}"
 [ -n "$VERSION" ] || usage
 shift
-RING="" COMMIT=HEAD DRY="" FORCE="" PAUSE=""
+RING="" COMMIT=HEAD DRY="" FORCE="" PAUSE="" SKIP_PINS=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --ring)    RING="${2:-}"; [ -n "$RING" ] || usage; shift 2 ;;
         --commit)  COMMIT="${2:-}"; [ -n "$COMMIT" ] || usage; shift 2 ;;
         --dry-run) DRY=1; shift ;;
         --force)   FORCE=1; shift ;;
+        --skip-os-pins) SKIP_PINS=1; shift ;;
         --pause)   PAUSE=pause; shift ;;
         --resume)  PAUSE=resume; shift ;;
         *) usage ;;
@@ -288,7 +289,7 @@ sign_policy() {
 
 # ---- rollout: change how far an existing release goes ---------------------
 if [ "$MODE" = rollout ]; then
-    [ "$COMMIT" = HEAD ] || usage
+    [ "$COMMIT" = HEAD ] && [ -z "$SKIP_PINS" ] || usage
     ACTION=show
     [ -n "$RING" ] && ACTION=set
     [ "$PAUSE" = pause ] && ACTION=pause
@@ -337,6 +338,16 @@ if [ "$COMMIT" = HEAD ]; then
        || [ -n "$(git ls-files --others --exclude-standard -- index.html deploy sounds vendor)" ]; then
         guard "uncommitted changes under index.html, deploy/, sounds/ or vendor/ would not ship (a release is built from the commit, not the working tree): commit them, or name a commit with --commit"
     fi
+fi
+# The pinned Chromium, kernel and Wi-Fi firmware (deploy/os-packages.json),
+# against the archives radars install them from (2026-12-28): one the archive
+# has replaced stops every new install, and leaves radars on the old build.
+# --skip-os-pins is for an archive that can't be reached, or a pin left on purpose.
+if [ -n "$SKIP_PINS" ]; then
+    echo "  NOTE: the pinned system packages were not checked (--skip-os-pins)" >&2
+else
+    python3 "$REPO_ROOT/scripts/check-os-pins.py" --commit "$SHA" \
+        || guard "a pinned system package is gone from the archive, or the archive could not be read (above): update deploy/os-packages.json, or pass --skip-os-pins"
 fi
 # The page's vendored libraries, against GitHub's advisory database (#74): a
 # release refuses to ship one with a published fix it doesn't have. An

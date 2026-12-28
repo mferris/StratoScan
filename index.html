@@ -378,6 +378,8 @@
   #emptySky .es-weather { font-size: 1.15rem; margin-top: 22px; }
   #emptySky .es-today { font-size: 0.85rem; color: var(--text-dim); margin-top: 14px; letter-spacing: 0.06em; }
   #emptySky .es-credit { font-size: 0.5rem; color: var(--text-dim); margin-top: 18px; opacity: 0.7; }
+  #emptySky.show .es-credit a { pointer-events: auto; }   /* the one thing here a tap may reach, in a browser */
+  #emptySky .es-credit a, #detailPanel .dp-ghost-note a, #settingsPanel .sp-credit a { color: inherit; text-decoration: underline; }
 
   .status {
     position: absolute;
@@ -647,16 +649,16 @@
     display: block;
     width: 100%;
     max-height: 220px;
-    object-fit: cover;
   }
-  /* A type photo (#216) is shown whole, never cropped to the frame: the
-     picture is someone else's work, under its licence, and a crop is a
-     change to it. The frame's dark background fills the sides. */
-  #detailPanel .dp-photo img.dp-type-photo {
+  /* A photo is shown whole, never cropped to the frame (type photos since
+     #216, planespotters.net's since 2026-12-28): the picture is someone
+     else's work, and a crop is a change to it. The dark background fills
+     the sides. */
+  #detailPanel .dp-photo img {
     object-fit: contain;
-    height: 220px;
     background: #0a0d0f;
   }
+  #detailPanel .dp-photo img.dp-type-photo { height: 220px; }
   /* Over the photo, so its colors are fixed rather than the theme's: the
      daylight themes' dark text on this always-dark box was unreadable.
      Lower left, above the credit strip: the kiosk's QR code sits at the
@@ -1829,7 +1831,7 @@ function renderMapCredits() {
     for (const c of credits) if (!items.some(x => x[0] === c[0])) items.push(c);
   }
   // The network's aircraft are CC BY-SA data: credited wherever they are drawn.
-  if (networkDrawn() && ghostTracks.size) items.push([networkCredit, null]);
+  if (networkDrawn() && ghostTracks.size) items.push([networkCredit, networkCreditUrl()]);
   const key = items.map(x => x[0]).join('|');
   if (el._key === key) return;
   el._key = key;
@@ -2144,7 +2146,7 @@ const typeCodeTable = new Map(); // ICAO type code (e.g. "SR22") -> human-readab
 const shardCache = new Map();    // db shard key -> parsed contents (or null)
 const hexTypeCache = new Map();  // hex -> human-readable type string or null
 const hexTypePending = new Set();
-const ownerCache = new Map();        // hex -> { owner, country } (registered owner name + country of registration), or null if confirmed not in the registry
+const ownerCache = new Map();        // hex -> { owner, country } (registered owner name + country of registration), or null if adsbdb has none
 
 // ---- Canvas setup --------------------------------------------------
 const canvas = document.getElementById('radar');
@@ -5668,6 +5670,9 @@ let networkStats = null;  // last scorecard
 let networkError = null;
 let networkPublic = PUBLIC_PAGE;   // the address says so, or the radar's answer does
 let networkCredit = 'Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0';   // until the radar passes the relay's on
+// Their terms ask for a link with the name. Only their own credit gets it, in
+// case the relay ever names another source.
+function networkCreditUrl() { return /flyitalyadsb/i.test(networkCredit) ? 'https://flyitalyadsb.com' : null; }
 function networkOn() { return (networkPublic || alertSettings.networkCompare) && !PERF.noNetwork; }
 function networkDrawn() { return networkOn() && !networkPublic; }
 
@@ -5978,7 +5983,7 @@ function showGhostPanel(g) {
     <div class="dp-type">${esc(subtitle)}</div>
     ${isPrivate ? `<div class="dp-owner" style="display:none"></div>` : ''}
     ${routeTxt ? `<div class="dp-route${route.plausible ? '' : ' implausible'}">${esc(routeTxt)}</div>` : ''}
-    <div class="dp-ghost-note">Your antenna is not receiving this aircraft. Everything below is what ${esc(src)} reports. ${esc(networkCredit)}.</div>
+    <div class="dp-ghost-note">Your antenna is not receiving this aircraft. Everything below is what ${esc(src)} reports. ${creditHtml(networkCredit, networkCreditUrl())}.</div>
     <div class="dp-grid">
       <div class="dp-field"><div class="dp-label">Altitude</div><div class="dp-value">${esc(alt)}</div></div>
       <div class="dp-field"><div class="dp-label">Speed</div><div class="dp-value">${esc(spd)}</div></div>
@@ -5999,7 +6004,7 @@ function showGhostPanel(g) {
   clearTimeout(detailDismissTimer);
   detailDismissTimer = setTimeout(hideDetailPanel, 18000);
   loadDetailPhoto(g.hex);   // same aircraft, same photo source as any other
-  if (isPrivate) loadOwner(g.hex);   // and the same registry lookup
+  if (isPrivate) loadOwner(g.hex);   // and the same owner lookup
 }
 
 
@@ -7950,12 +7955,10 @@ function showDetailPanel(p, isAlert = false, alertLabel = 'WITHIN 2 MILES', aler
 
 // Registered owner of a confirmed-private aircraft (a real callsign that
 // just doesn't match an airline flight number -- not the "Identifying..."
-// case). It comes with the core feed: the unit asks adsbdb.com, which
-// aggregates public aircraft registries (the FAA's releasable registry for
-// US tails and other countries' equivalents), and caches the answer. Only the
-// owner's name and the country of registration, deliberately: public
-// registry metadata, the same category as the registration number itself,
-// nothing that narrows down a real person's location the way an address
+// case). It comes with the core feed: the unit gets it from adsbdb.com, whose
+// aircraft data credits the PlaneBase database, and caches the answer; it is
+// not read from any country's registry. Only the owner's name and the
+// country of registration, deliberately: nothing that narrows down a real person's location the way an address
 // would (see HANDOFF.md for the earlier, declined request to go further).
 // Until 2026-10-08 this page asked adsbdb itself when the feed was down;
 // now it only reads what the feed brought.
@@ -9044,7 +9047,7 @@ function renderScorecard() {
     <div class="sp-section-title">By direction</div>
     <div class="sp-sub" style="padding:6px 0;line-height:1.7">${esc(dirTxt)}</div>
     <div class="sp-sub" style="padding:10px 0;line-height:1.7">${esc(verdict)}</div>
-    <div class="sp-sub" style="padding:6px 0;opacity:0.7">${esc(networkCredit)} · Aircraft types and registrations: Mictronics aircraft database via tar1090-db, ODC-By 1.0. Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db; no licence stated.</div>`;
+    <div class="sp-sub sp-credit" style="padding:6px 0;opacity:0.7">${creditHtml(networkCredit, networkCreditUrl())} · Aircraft types and registrations: Mictronics aircraft database via tar1090-db, ODC-By 1.0. Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db; no licence stated.</div>`;
 }
 
 
@@ -9118,7 +9121,16 @@ function renderEmptySky() {
   document.getElementById('esDate').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
   document.getElementById('esWeather').textContent = weatherText;
   document.getElementById('esToday').textContent = todayText;
-  document.getElementById('esCredit').textContent = weatherText ? 'Weather: Open-Meteo.com' : '';
+  // Written only when it changes: this runs every second, and a link replaced
+  // under a finger is never followed.
+  const credit = document.getElementById('esCredit');
+  const html = weatherText ? weatherCreditHtml() : '';
+  if (credit._html !== html) { credit._html = html; credit.innerHTML = html; }
+}
+// Their licence asks for a link beside the data, and one to the licence;
+// plain text on the kiosk (creditHtml).
+function weatherCreditHtml() {
+  return `${creditHtml('Weather: Open-Meteo.com', 'https://open-meteo.com/')} · ${creditHtml('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/')}`;
 }
 
 // Called from the draw loop with the number of aircraft drawn in range.
@@ -9927,12 +9939,13 @@ function renderDeviceSetup() {
     // to drop back to the menu with one line that was easy to miss.
     const addrMsg = deviceMsg
       ? `<div class="sp-sub" data-addrmsg style="padding:8px 0;color:${addrRows.length ? 'var(--text)' : '#e3b341'}">${esc(deviceMsg)}</div>` : '';
+    const osm = `<div class="sp-sub sp-credit" style="padding:6px 0">Your address goes to OpenStreetMap. ${creditHtml('© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright')}</div>`;
     const ways = deviceBusy ? '' : `
       <div class="sp-menu-row" data-act="addr-again"><div><div class="sp-label">Search again</div>
         <div class="sp-sub">Opens with what you typed</div></div><div class="sp-chevron">&#8250;</div></div>
       <div class="sp-menu-row" data-act="set-location"><div><div class="sp-label">…or enter coordinates</div>
         <div class="sp-sub">Latitude and longitude, typed in</div></div><div class="sp-chevron">&#8250;</div></div>`;
-    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Pick your address</div>${busy}${addrMsg}${list}${ways}`;
+    return `<div class="sp-back"><b class="sp-back-chev">&#8249;</b> Device setup</div><div class="sp-title">Pick your address</div>${osm}${busy}${addrMsg}${list}${ways}`;
   }
   // While a question about the home airport is unanswered, Device setup
   // opens on it; once answered, dropped or out of date, on the menu (#107).
@@ -10549,7 +10562,7 @@ async function handleDeviceTap(row) {
     // 2026-12-17): a failure used to leave the screen on the menu, which
     // read as nothing having happened. "Search again" opens with what was
     // typed, so a long address is shortened, not typed twice.
-    const q = await openKeyboard('ADDRESS  (street, town, country)', act === 'addr-again' ? addrQuery : '');
+    const q = await openKeyboard('ADDRESS  (street, town, country), sent to OpenStreetMap', act === 'addr-again' ? addrQuery : '');
     if (q === null) return;
     addrQuery = q.trim();
     deviceView = 'address'; addrRows = [];

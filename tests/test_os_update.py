@@ -216,7 +216,7 @@ pk = shipped["packages"]
 cr = {n: v for n, v in pk.items() if n.startswith("chromium")}
 check(sorted(cr) == ["chromium", "chromium-common", "chromium-l10n", "chromium-sandbox"],
       "the shipped list pins the four Chromium packages, chromium-sandbox among them")
-check(set(cr.values()) == {"1:156.0.8078.114-1~deb13u1+rpt1"}, "all at the same 156 build")
+check(set(cr.values()) == {"1:156.0.8078.159-1~deb13u1+rpt1"}, "all at the same 156 build")
 check(all(osu.package_class(n) == "app" for n in cr), "each is one os-update.py moves as the browser")
 # 2026-12-03: the archive had dropped the 156.0.8078.79, 6.18.50 and Wi-Fi
 # firmware rpt1 builds, so all three move to ring 0 on trial together. Each
@@ -225,10 +225,14 @@ check(all(osu.package_class(n) == "app" for n in cr), "each is one os-update.py 
 kn = {n: v for n, v in pk.items() if n.startswith("linux-")}
 check(len(kn) == 4 and set(kn.values()) == {"1:6.18.65-1+rpt1"}, "the four kernel packages at one 6.18.65 build")
 fw = {n: v for n, v in pk.items() if n.startswith("firmware-")}
-check(len(fw) == 5 and set(fw.values()) == {"1:20260519-1~bpo13+1+rpt3"}, "the five Wi-Fi firmware packages at one build")
+check(len(fw) == 5 and set(fw.values()) == {"1:20260519-1~bpo13+1+rpt4"}, "the five Wi-Fi firmware packages at one build")
 check(pk.get("raspi-firmware") == "1:1.20260915-1", "the boot firmware pin is as it was")
 check("2026-12-03" in shipped["tested_on"] and "6.18.65" in shipped["tested_on"]
       and "156.0.8078.114" in shipped["tested_on"], "its note says the 12-03 builds are on trial at ring 0")
+# 2026-12-28: Chromium and the Wi-Fi firmware had been replaced again.
+note = shipped["tested_on"].split("2026-12-28:")[-1]
+check("156.0.8078.159" in note and "rpt4" in note and "not yet tested" in note,
+      "its note says the 12-28 builds go to ring 0 on trial, not yet tested")
 check("156" in shipped["tested_on"] and "on trial on 2026-11-15" in shipped["tested_on"]
       and "passed there on 2026-11-21" in shipped["tested_on"], "its note says 156 passed its trial at ring 0 (2026-11-21)")
 check("chromium-sandbox is pinned" in shipped["tested_on"] and "not listed" not in shipped["tested_on"]

@@ -186,13 +186,13 @@ def main():
             failures.append(f"NOT REFUSED (ambiguous spelling): {p!r}")
     sample = {"now": 1, "aircraft": [{"hex": "abc123", "lat": 35.9, "lon": -78.7, "r_dst": 3.2, "r_dir": 41.0},
                                      {"hex": "def456", "alt_baro": 3000}]}
-    out = fg.strip_antenna_relative(sample)
+    out = fg.public_readsb(sample)
     strip_checks += 1
     if any(k in a for a in out["aircraft"] for k in ("r_dst", "r_dir")):
-        failures.append("strip_antenna_relative left r_dst/r_dir in place")
+        failures.append("public_readsb left r_dst/r_dir in place")
     strip_checks += 1
     if out["aircraft"][0].get("lat") != 35.9 or out["aircraft"][1].get("alt_baro") != 3000:
-        failures.append("strip_antenna_relative removed something else")
+        failures.append("public_readsb removed something else")
 
     for f in failures:
         print("FAIL:", f)

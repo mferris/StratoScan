@@ -58,6 +58,7 @@ check(html.count("localStorage.setItem(LOCATION_OFFER_KEY") == 0,
 
 reload_block = "//" + between("// ---- A reload waits for a quiet moment", "const spokenBuffers")
 question_block = "//" + between("// ---- The home airport after a location change", "// ---- end of the airport question")
+credit_block = "const IS_KIOSK = true;\nfunction creditHtml(" + between("function creditHtml(", "\n}\n") + "\n}\n"
 render_block = "function renderDeviceSetup()" + between("function renderDeviceSetup()", "\nlet fleetState")
 tap_block = "//" + between("// What a location change answers (#107", "\n// The logo markup")
 
@@ -132,7 +133,7 @@ LONELY = answer([near("RDU", "Raleigh-Durham International Airport", 140), near(
 
 
 def run(scenario, store_init="[]"):
-    js = (PRELUDE.replace("STORE_INIT", store_init) + reload_block + question_block + render_block + tap_block
+    js = (PRELUDE.replace("STORE_INIT", store_init) + reload_block + question_block + credit_block + render_block + tap_block
           + "\nconst out = {};\n(async () => {\n" + scenario + "\nconsole.log(JSON.stringify(out));\n})().catch(e => { console.error(e); });\n")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     try:
