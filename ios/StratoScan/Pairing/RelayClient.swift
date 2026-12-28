@@ -1,16 +1,31 @@
 import Foundation
 
 /// The StratoScan relay (relay/ in this repository): pairing now, notifications
-/// from roadmap 2.1. Someone running their own relay changes `baseURL`.
+/// from roadmap 2.1.
 struct RelayClient {
+    /// The relay this copy was built for: STRATOSCAN_RELAY_HOST in
+    /// Config/Team.xcconfig, which git ignores, by way of the Info.plist. Nil
+    /// when none is set, as in a plain build of this repository: the radar at
+    /// home works, and everything that needs a relay is off.
     #if DEBUG
     /// A development build can be pointed at a local relay (`wrangler dev`)
     /// from the simulator: `SIMCTL_CHILD_STRATOSCAN_RELAY=http://127.0.0.1:8787`.
-    static let baseURL = ProcessInfo.processInfo.environment["STRATOSCAN_RELAY"].flatMap(URL.init(string:))
-        ?? URL(string: "https://relay.stratoscan.io")!
+    static let baseURL = ProcessInfo.processInfo.environment["STRATOSCAN_RELAY"].flatMap(URL.init(string:)) ?? built
     #else
-    static let baseURL = URL(string: "https://relay.stratoscan.io")!
+    static let baseURL = built
     #endif
+    private static let built = address(host: Bundle.main.object(forInfoDictionaryKey: "StratoScanRelayHost") as? String)
+    static var isSet: Bool { baseURL != nil }
+    /// Said where a relay is needed and there is none.
+    static let missing = "This copy of StratoScan has no relay set, so there are no alerts or network aircraft."
+
+    /// https on a bare host name, with a port or not; nil for anything else.
+    static func address(host: String?) -> URL? {
+        guard let host = host?.trimmingCharacters(in: .whitespaces),
+              host.range(of: #"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$"#, options: .regularExpression) != nil
+        else { return nil }
+        return URL(string: "https://" + host)
+    }
 
     struct Failure: LocalizedError {
         let message: String
@@ -125,7 +140,7 @@ struct RelayClient {
     /// query. The status is 0 when the relay never answered.
     func aircraft(around at: Coordinate, nm: Int, maxAge: Int) async -> (status: Int, data: Data, retryAfter: String?) {
         let path = "/v1/net/aircraft"
-        guard var parts = URLComponents(url: Self.baseURL, resolvingAgainstBaseURL: false) else { return (0, Data(), nil) }
+        guard var parts = Self.baseURL.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { return (0, Data(), nil) }
         parts.path = path
         parts.percentEncodedQuery = String(format: "near=%.1f,%.1f,%d&max_age=%d", at.lat, at.lon, nm, maxAge)
         guard let url = parts.url,
@@ -144,7 +159,7 @@ struct RelayClient {
     /// no answer; the seconds to wait are the relay's Retry-After.
     func turbulence() async -> (forecast: TurbulenceForecast?, retryAfter: Double?) {
         let path = "/v1/net/turbulence"
-        guard let url = URL(string: path, relativeTo: Self.baseURL),
+        guard let base = Self.baseURL, let url = URL(string: path, relativeTo: base),
               let headers = try? RelayIdentity.headers(method: "GET", path: path, body: Data()) else { return (nil, nil) }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -178,7 +193,7 @@ struct RelayClient {
 
     private func find(_ by: [String: String]) async -> Find {
         let path = "/v1/net/find"
-        guard by.count == 1, var parts = URLComponents(url: Self.baseURL, resolvingAgainstBaseURL: false) else { return .unavailable(retryAfter: nil) }
+        guard by.count == 1, var parts = Self.baseURL.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { return .unavailable(retryAfter: nil) }
         parts.path = path
         parts.queryItems = by.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let url = parts.url,
@@ -208,9 +223,9 @@ struct RelayClient {
     /// `retryAfter` is the relay's Retry-After header, if any.
     func routes(_ callsigns: [String]) async -> (status: Int, data: Data, retryAfter: String?) {
         let path = "/v1/routes"
-        guard let body = try? JSONSerialization.data(withJSONObject: ["callsigns": callsigns]),
+        guard let base = Self.baseURL, let body = try? JSONSerialization.data(withJSONObject: ["callsigns": callsigns]),
               let headers = try? RelayIdentity.headers(method: "POST", path: path, body: body) else { return (0, Data(), nil) }
-        var req = URLRequest(url: Self.baseURL.appendingPathComponent(String(path.dropFirst())))
+        var req = URLRequest(url: base.appendingPathComponent(String(path.dropFirst())))
         req.httpMethod = "POST"
         req.timeoutInterval = 10      // not iOS's 60 s: the batch's callsigns wait on it (#86)
         req.httpBody = body
@@ -229,9 +244,9 @@ struct RelayClient {
     /// `retryAfter` is the relay's Retry-After header, if any.
     func flights(_ body: [String: Any]) async -> (status: Int, data: Data, retryAfter: String?) {
         let path = "/v1/flights"
-        guard let data = try? JSONSerialization.data(withJSONObject: body),
+        guard let base = Self.baseURL, let data = try? JSONSerialization.data(withJSONObject: body),
               let headers = try? RelayIdentity.headers(method: "POST", path: path, body: data) else { return (0, Data(), nil) }
-        var req = URLRequest(url: Self.baseURL.appendingPathComponent(String(path.dropFirst())))
+        var req = URLRequest(url: base.appendingPathComponent(String(path.dropFirst())))
         req.httpMethod = "POST"
         req.timeoutInterval = 12      // the relay gives the flight service 5 s
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -244,8 +259,9 @@ struct RelayClient {
     }
 
     private func send(_ method: String, _ path: String, _ payload: [String: Any]?) async throws -> Data {
+        guard let base = Self.baseURL else { throw Failure(message: Self.missing, reason: "no_relay") }
         let body = try payload.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
-        var req = URLRequest(url: Self.baseURL.appendingPathComponent(String(path.dropFirst())))
+        var req = URLRequest(url: base.appendingPathComponent(String(path.dropFirst())))
         req.httpMethod = method
         req.timeoutInterval = 15
         if method != "GET" {

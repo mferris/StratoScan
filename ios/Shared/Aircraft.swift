@@ -16,6 +16,45 @@ enum Altitude: Equatable {
     }
 }
 
+/// A build for other people (TestFlight, the App Store), #125: PUBLIC_BUILD,
+/// set for every target's Release build in project.yml, never a setting a
+/// person can flip. It leaves out aircraft whose operators asked to be hidden
+/// (the FAA's LADD list, 8, or a privacy address, PIA, 4) and names no owner
+/// or notable person. A debug build shows what the radar's own screen does.
+enum PublicBuild {
+    #if PUBLIC_BUILD
+    static let isOn = true
+    #else
+    static let isOn = false
+    #endif
+
+    private static let hiddenMask = 12      // PIA and LADD, as the radar's own rule
+    private static let lock = NSLock()
+    /// Every address any answer has said is hidden, while the app runs: the
+    /// radar and the network don't always both know. In memory only.
+    private static var hidden: Set<String> = []
+
+    /// Takes note of an answer's flags, and says whether the aircraft is left
+    /// out. One nobody has flagged is shown: no flags at all (an older radar,
+    /// or one with no database) is not the same as asked to be hidden.
+    static func leavesOut(_ hex: String, dbFlags: Int?) -> Bool {
+        guard isOn else { return false }
+        let h = hex.lowercased()
+        return lock.withLock {
+            if ((dbFlags ?? 0) & hiddenMask) != 0 { hidden.insert(h) }
+            return hidden.contains(h)
+        }
+    }
+
+    static func isKnownHidden(_ hex: String) -> Bool { leavesOut(hex, dbFlags: nil) }
+
+    /// Every list of aircraft the app takes in goes through here, before
+    /// anything is drawn, counted or kept.
+    static func shown(_ list: [RawAircraft]) -> [RawAircraft] {
+        isOn ? list.filter { !leavesOut($0.hex, dbFlags: $0.dbFlags) } : list
+    }
+}
+
 struct AircraftFeedResponse: Decodable {
     let aircraft: [RawAircraft]
     let now: Double?
@@ -24,8 +63,22 @@ struct AircraftFeedResponse: Decodable {
     /// list couldn't be read).
     var heardAt: Double? = nil
     /// Only from the core feed (/api/aircraft): the 20 nm ring's counts,
-    /// worked out on the radar exactly as the kiosk counts.
+    /// worked out on the radar exactly as the kiosk counts. Not in a public
+    /// build, whose list is shorter: it counts what it shows.
     var counts: FeedCounts? = nil
+
+    init(aircraft: [RawAircraft], now: Double?) {
+        self.aircraft = PublicBuild.shown(aircraft)
+        self.now = now
+    }
+
+    private enum CodingKeys: String, CodingKey { case aircraft, now, heardAt, counts }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(aircraft: try c.decode([RawAircraft].self, forKey: .aircraft), now: try c.decodeIfPresent(Double.self, forKey: .now))
+        heardAt = try c.decodeIfPresent(Double.self, forKey: .heardAt)
+        counts = PublicBuild.isOn ? nil : try c.decodeIfPresent(FeedCounts.self, forKey: .counts)
+    }
 }
 
 // ---- The core feed's labels (roadmap 1.8 / 2.8) -----------------------------
@@ -118,7 +171,8 @@ struct FeedRare: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = try c.decode(String.self, forKey: .kind)
         label = try c.decode(String.self, forKey: .label)
-        operatorName = try c.decodeIfPresent(String.self, forKey: .operatorName)
+        // The category only in a public build: a listing's operator can be a person.
+        operatorName = PublicBuild.isOn ? nil : try c.decodeIfPresent(String.self, forKey: .operatorName)
         // The newer fields are extras: one that doesn't parse costs only
         // itself, never the reason.
         group = (try? c.decodeIfPresent(String.self, forKey: .group)) ?? nil
@@ -220,7 +274,7 @@ struct RawAircraft: Decodable {
         feedRoute = try? c.decodeIfPresent(FeedRoute.self, forKey: .feedRoute)
         feedType = try? c.decodeIfPresent(FeedType.self, forKey: .feedType)   // readsb's "type" is a string: nil
         reg = try? c.decodeIfPresent(String.self, forKey: .reg)
-        owner = try? c.decodeIfPresent(FeedOwner.self, forKey: .owner)
+        owner = PublicBuild.isOn ? nil : try? c.decodeIfPresent(FeedOwner.self, forKey: .owner)
         squawk = try? c.decodeIfPresent(String.self, forKey: .squawk)
         // The core feed says "vrate"; plain aircraft.json, baro_rate or geom_rate.
         vrate = (try? c.decodeIfPresent(Double.self, forKey: .vrate)) ?? (try? c.decodeIfPresent(Double.self, forKey: .baroRate))

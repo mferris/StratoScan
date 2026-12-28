@@ -62,7 +62,9 @@ struct AircraftDetailView: View {
             }
         }
         .task(id: hex) { await loadPhoto() }
+        #if !PUBLIC_BUILD
         .task { await NotablePeople.shared.load() }
+        #endif
         .sheet(isPresented: Binding(
             get: { viewModel.compass == compassHere },
             set: { shown in
@@ -206,23 +208,26 @@ struct AircraftDetailView: View {
     }
 
     private func spottersPhoto(_ photo: Photo) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Group {
-                if let photoImage {
-                    Image(uiImage: photoImage).resizable().scaledToFit()
-                } else {
-                    Color.gray.opacity(0.15).frame(height: 180)
-                }
+        let picture = Group {
+            if let photoImage {
+                Image(uiImage: photoImage).resizable().scaledToFit()
+            } else {
+                Color.gray.opacity(0.15).frame(height: 180)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Photo of this aircraft by \(photo.photographer ?? "an unknown photographer"), from planespotters.net.")
-            .accessibilityAddTraits(.isImage)
-            // planespotters.net requires the credit and a link back.
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Photo of this aircraft by \(photo.photographer ?? "an unknown photographer"), from planespotters.net.")
+        .accessibilityAddTraits(.isImage)
+        return VStack(alignment: .leading, spacing: 4) {
+            // planespotters.net requires the credit, and that the photo and
+            // the credit both link to the photo's page.
             if let link = photo.link.flatMap(URL.init(string:)) {
+                Link(destination: link) { picture }
                 Link("© \(photo.photographer ?? "Unknown") · planespotters.net", destination: link)
                     .font(.caption)
             } else {
+                picture
                 Text("© \(photo.photographer ?? "Unknown") · planespotters.net").font(.caption)
             }
         }
@@ -321,7 +326,12 @@ struct AircraftDetailView: View {
         if let r = p.rare, !viewModel.isHidden(p.hex) {
             // A well-known person's name only at home, from the radar's own
             // list (never on its public address), as on the kiosk.
+            // In a public build nobody is named, only the category (#125).
+            #if PUBLIC_BUILD
+            let who: String? = nil
+            #else
             let who = r.operatorName ?? (r.kind == "notable" ? NotablePeople.shared.name(for: p.hex) : nil)
+            #endif
             var why = who.map { "\(r.label) · \($0)" } ?? r.label
             // Its group (#155), on a line of its own, unless that only says
             // the same again. A private category has none.
@@ -431,6 +441,7 @@ struct AircraftDetailView: View {
     }
 }
 
+#if !PUBLIC_BUILD
 /// Well-known people's names for their aircraft, from the radar's own list
 /// (/data/notable-people.json), which only its home address serves: the
 /// public address refuses it, so away from home there are none, exactly as on
@@ -457,6 +468,7 @@ final class NotablePeople {
         names = (doc.names ?? [:]).reduce(into: [:]) { $0[$1.key.lowercased()] = $1.value }
     }
 }
+#endif
 
 /// An outline from the shared table drawn as a shape, its 64 x 64 box fitted
 /// to the space given and centred.

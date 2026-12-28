@@ -38,6 +38,11 @@
     it, and passes only an area on to FlyItalyADSB, never which phone asked
     (2026-12-11): Coarse Location, not linked.
 
+  - The map's tiles come from OpenFreeMap, and the weather's from NOAA (or the
+    Iowa Environmental Mesonet while NOAA is down): each sees the area on
+    screen, which is around the phone when the map is on it: Coarse Location,
+    not linked.
+
   Location is otherwise used on the phone (the "You" marker, the compass,
   Sky view) and not sent. Setting up a new radar can send the phone's
   location, if its owner switches that on, straight to that radar over its

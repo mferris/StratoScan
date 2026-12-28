@@ -119,7 +119,7 @@ check("private static let retryDelays: [UInt64] = [5, 15, 60]" in push and "guar
       and "retry?.cancel()" in retry and "min(failures, Self.retryDelays.count - 1)" in retry and "scheduleRetry()" in sync,
       "while it hasn't, the app tries again after 5 s, 15 s, 60 s and then every minute, and stops when it has")
 check('where no.status == 403 && no.message == "pair with a radar first"' in attempt and "refused = want" in attempt
-      and "guard !PairingStore.savedUnits().isEmpty else { return false }" in body(push, "var pending: Bool")
+      and "guard RelayClient.isSet, !PairingStore.savedUnits().isEmpty else { return false }" in body(push, "var pending: Bool")
       and "refused = nil" in body(push, "func enable() async"),
       "no paired radar, here or at the relay, is neither a failure nor something to retry")
 

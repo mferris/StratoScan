@@ -274,7 +274,8 @@ enum NetworkFeed {
     static func found(_ data: Data, now: Date = Date()) -> (item: Item, at: Date)? {
         struct Found: Decodable { let found: Bool?; let aircraft: Entry?; let at: Double?; let source: Credit? }
         guard let f = try? JSONDecoder().decode(Found.self, from: data), f.found == true,
-              let e = f.aircraft, let a = e.raw, a.lat != nil, a.lon != nil else { return nil }
+              let e = f.aircraft, let a = e.raw, !PublicBuild.leavesOut(a.hex, dbFlags: a.dbFlags),
+              a.lat != nil, a.lon != nil else { return nil }
         NetworkCredit.keep(f.source?.value)
         // never later than this phone's clock: a copy can't be from the future
         let copied = min(now, f.at.map { Date(timeIntervalSince1970: $0 / 1000) } ?? now)
@@ -287,7 +288,8 @@ enum NetworkFeed {
     private static func items(_ entries: [Entry], plan: Plan, names: (Entry) -> (String?, String?)) -> [Item] {
         let now = Date()
         return entries.compactMap { e in
-            guard let a = e.raw, let lat = a.lat, let lon = a.lon, plan.holds(lat, lon) else { return nil }
+            guard let a = e.raw, !PublicBuild.leavesOut(a.hex, dbFlags: a.dbFlags),
+                  let lat = a.lat, let lon = a.lon, plan.holds(lat, lon) else { return nil }
             let (r, t) = names(e)
             return Item(raw: a, extra: Extra(hex: a.hex, r: r, t: t),
                         reportedAt: now.addingTimeInterval(-max(0, a.seenPos ?? 0)))

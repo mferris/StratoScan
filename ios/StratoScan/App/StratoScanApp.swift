@@ -22,7 +22,9 @@ struct StratoScanApp: App {
         // The network's aircraft come from the relay, for every phone, paired
         // with a radar or not (2026-12-11, #127, #128), as routes do (#118;
         // RouteLookupClient). Set here, before the first look wants them.
-        NetworkFeed.relay = { at, nm, maxAge in await RelayClient().aircraft(around: at, nm: nm, maxAge: maxAge) }
+        if RelayClient.isSet {
+            NetworkFeed.relay = { at, nm, maxAge in await RelayClient().aircraft(around: at, nm: nm, maxAge: maxAge) }
+        }
     }
 
     var body: some Scene {

@@ -343,10 +343,10 @@ check("the switch is the per-radar setting, and the screen shows what was saved"
       and "sharingWithRadar = false" in body(rs, "func start(")
       and "sharingWithRadar = store.radars.first(where: { $0.unit == u })?.shareLocation != false" in body(rs, "private func pair()"))
 check("neither is left to the pairing's own message, an alert under the setup screens",
-      "pairing.message" not in rv and "PairingStore" not in rv and "pairing?.message = nil" in body(rs, "private func find()"))
+      "pairing.message" not in rv and "PairingStore" not in rv and "pairing?.message = nil" in body(rs, "private func find("))
 
 # the radar's host name from its hello (2026-11-15)
-find = body(rs, "private func find()")
+find = body(rs, "private func find(")
 check("the hello's host name is kept only as one DNS label",
       "hostname = Self.hostLabel(first.hostname)" in connect and "hostname = first.hostname" not in rs)
 check("the radar is looked for only where homeCandidates allows",
@@ -356,7 +356,7 @@ check("and only such a host is kept as its address or the radar view's",
       find.index("for host in candidates") < find.index("pairing?.setHost(host") < find.index('APIConfig.baseURL = "http://\\(host)"')
       and len(re.findall(r"setHost\(", rs)) == 1 and len(re.findall(r"APIConfig\.baseURL = ", rs)) == 1)
 check("with nowhere to look the radar is paired all the same",
-      "candidates.isEmpty ? 0 : 60" in find and "step = .done" in find[find.index("guard !Task.isCancelled else { return }"):])
+      "candidates.isEmpty ? 0 : wait" in find and "within wait: TimeInterval = 60" in rs and "step = .done" in find[find.index("guard !Task.isCancelled else { return }"):])
 
 sm = body(cv, "private var setupMessage: String")
 check("the question before an outside link says the link names the radar and the app can't tell whose it is",

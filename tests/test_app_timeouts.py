@@ -193,7 +193,7 @@ check("defer { handler = nil }" in body(ns, "private func deliver(") and "conten
       "and is handed back once only")
 
 check("work?.cancel()" in body(setup, "    func cancel()"), "Cancel stops the setup's work")
-for fn in ["private func pair()", "private func find()", "private func waitForHello("]:
+for fn in ["private func pair()", "private func find(", "private func waitForHello("]:
     check("!Task.isCancelled" in body(setup, fn), "a canceled setup stops in %s" % fn.split("(")[0].split()[-1])
 m = re.search(r'timeoutInterval: path == "wifi/scan" \? (\d+) : (\d+)\)', body(setup, "private func apiRaw("))
 check(m is not None and int(m.group(1)) <= 60 and int(m.group(2)) <= 30, "a setup step waits 30 s at most, a WiFi scan 60")

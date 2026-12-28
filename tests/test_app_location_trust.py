@@ -225,7 +225,7 @@ check(re.search(r"guard let l = link, let f = l\.fingerprint, let u = unit, let 
       and 'api("POST", "login", ["password": kept], at: at)' in choose
       and 'apiRaw("POST", "password", ["currentPassword": kept, "newPassword": new], at: at)' in choose,
       "   choosing one reads it only for the pinned certificate, and sends it only to that radar's sign-in and password change")
-fnd = body(rs, "private func find()")
+fnd = body(rs, "private func find(")
 check('if link?.fingerprint != nil { radarAddress = "\\(scheme)://\\(host)" }' in fnd
       and fnd.index("h.unit == unit") < fnd.index("radarAddress =") and rs.count("radarAddress = \"") == 1,
       "   and that address is one where the radar answered by its id, over the pinned session")

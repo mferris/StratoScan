@@ -174,7 +174,8 @@ struct LogbookView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text("\(r.cs ?? r.hex?.uppercased() ?? "") · \(r.at.map { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .omitted) } ?? "")")
+                Text([r.cs ?? r.hex?.uppercased(), r.at.map { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .omitted) }]
+                    .compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundColor(.secondary)
             }
             Spacer()
@@ -216,9 +217,26 @@ struct LogbookView: View {
         await Endpoint.shared.resolve()
         async let s: LogStats? = Self.get("/sightings/stats")
         async let y: LogYear? = Self.get("/sightings/year")
+        #if PUBLIC_BUILD
+        let (all, yr) = await (s, y)
+        var st = all
+        if let all { st = all.naming(flags: await Self.flags(all.hexes)) }
+        #else
         let (st, yr) = await (s, y)
+        #endif
         if let st { stats = st; year = yr; failed = false } else if stats == nil { failed = true }
     }
+
+    #if PUBLIC_BUILD
+    /// Which of these are hidden, by the radar (/api/flags). Empty when it
+    /// can't be asked, as on an older radar.
+    private static func flags(_ hexes: [String]) async -> [String: Int?] {
+        struct Answer: Decodable { let flags: [String: Int?] }
+        guard !hexes.isEmpty else { return [:] }
+        let got: Answer? = await get("/api/flags?hex=" + hexes.prefix(50).joined(separator: ","))
+        return got?.flags ?? [:]
+    }
+    #endif
 
     private static func get<T: Decodable>(_ path: String) async -> T? {
         var req = URLRequest(url: APIConfig.url(path), timeoutInterval: 10)
@@ -243,6 +261,26 @@ struct LogStats: Decodable {
     var records: [String: LogRecord]?
     var today: LogToday?
     var top: [LogTop]?
+
+    /// The aircraft it names.
+    var hexes: [String] {
+        let all = (records ?? [:]).values.compactMap(\.hex) + (top ?? []).map(\.hex)
+        return Array(Set(all.map { $0.lowercased() })).filter { $0.range(of: "^[0-9a-f]{6}$", options: .regularExpression) != nil }.sorted()
+    }
+
+    /// For a public build (#125): without the hidden aircraft, given the
+    /// radar's flags. One the radar can't say is clear loses its name: a
+    /// record keeps its figure, and a regular is left out.
+    func naming(flags: [String: Int?]) -> LogStats {
+        func flag(_ hex: String?) -> Int? { hex.flatMap { flags[$0.lowercased()] ?? nil } }
+        var out = self
+        out.records = records?.compactMapValues { r in
+            guard let f = flag(r.hex) else { return LogRecord(v: r.v, cs: nil, at: r.at) }
+            return f & 12 == 0 ? r : nil
+        }
+        out.top = top?.filter { flag($0.hex).map { $0 & 12 == 0 } ?? false }
+        return out
+    }
 
     /// For demo mode, so the screen can be seen without a radar.
     static let demo = LogStats(

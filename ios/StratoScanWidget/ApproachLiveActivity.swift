@@ -82,10 +82,11 @@ struct ApproachLiveActivity: Widget {
     }
 
     /// The line under the callsign: type · who flies it. The relay's
-    /// operator when it sent one, else the airline the callsign names.
+    /// operator when it sent one, else the airline the callsign names. Only
+    /// the airline in a public build: an operator can be a person (#125).
     private func identity(_ a: ApproachAttributes) -> String {
         var parts = [a.type].filter { !$0.isEmpty }
-        if let op = a.`operator`, !op.isEmpty { parts.append(op) }
+        if !PublicBuild.isOn, let op = a.`operator`, !op.isEmpty { parts.append(op) }
         else if let airline = AirlineLogos.airline(forCallsign: a.callsign) { parts.append(airline.name) }
         return parts.joined(separator: " · ")
     }

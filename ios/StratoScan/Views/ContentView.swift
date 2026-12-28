@@ -673,7 +673,9 @@ struct ContentView: View {
 
     /// A radar is paired, or one was typed in by address.
     private func syncHasRadar() {
-        viewModel.hasRadar = !pairing.radars.isEmpty || APIConfig.baseURL != APIConfig.defaultBaseURL
+        // (With no relay nothing can be paired, and the default address may
+        // be the radar's own: a radar at home is all there is to look for.)
+        viewModel.hasRadar = !RelayClient.isSet || !pairing.radars.isEmpty || APIConfig.baseURL != APIConfig.defaultBaseURL
         // another radar's addresses, or none: the last one's place isn't this one's
         let reads = APIConfig.baseURL + "|" + (APIConfig.awayURL ?? "") + "|" + (viewModel.hasRadar ? "1" : "0")
         if let was = radarRead, was != reads {
@@ -1179,9 +1181,10 @@ struct ContentView: View {
             // Offline, or the service down: an empty map said nothing
             // (#119). Without a radar, the demo is the way on.
             VStack(spacing: 8) {
-                Text("THE PUBLIC NETWORK ISN'T ANSWERING").font(mono).tracking(2).foregroundColor(pal.bad)
+                Text(RelayClient.isSet ? "THE PUBLIC NETWORK ISN'T ANSWERING"
+                     : viewModel.connected ? "BEYOND YOUR RADAR" : "YOUR RADAR IS OUT OF REACH").font(mono).tracking(2).foregroundColor(pal.bad)
                     .shadow(color: pal.bg, radius: 2)
-                Text("This phone may be offline. StratoScan keeps trying.")
+                Text(RelayClient.isSet ? "This phone may be offline. StratoScan keeps trying." : RelayClient.missing)
                     .font(.system(size: 13 * ui)).foregroundColor(pal.text).multilineTextAlignment(.center)
                     .shadow(color: pal.bg, radius: 2)
                 if !viewModel.hasRadar {

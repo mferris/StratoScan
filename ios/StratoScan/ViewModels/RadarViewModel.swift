@@ -389,8 +389,27 @@ final class RadarViewModel: ObservableObject {
     /// the network's aircraft, the relay's. False where nobody has said: a
     /// radar older than the flags sends none.
     func isHidden(_ hex: String) -> Bool {
-        [planes[hex], viewNetwork[hex], nearMe[hex]].contains { WatchRules.isHidden(dbFlags: $0?.dbFlags) }
+        #if PUBLIC_BUILD
+        if PublicBuild.isKnownHidden(hex) { return true }       // it is in none of the lists
+        #endif
+        return [planes[hex], viewNetwork[hex], nearMe[hex]].contains { WatchRules.isHidden(dbFlags: $0?.dbFlags) }
     }
+    #if PUBLIC_BUILD
+    /// One already on screen that a later answer said is hidden (the radar
+    /// didn't know, the network did) goes at once, with its follow and its
+    /// details.
+    private func dropHidden() {
+        if let h = followHex, PublicBuild.isKnownHidden(h) { endFollow() }
+        if let h = selectedHex, PublicBuild.isKnownHidden(h) { selectedHex = nil }
+        let gone = Set(allPlanes.map(\.hex) + nearMe.keys).filter(PublicBuild.isKnownHidden)
+        guard !gone.isEmpty else { return }
+        planes = planes.filter { !gone.contains($0.key) }
+        viewNetwork = viewNetwork.filter { !gone.contains($0.key) }
+        nearMe = nearMe.filter { !gone.contains($0.key) }
+        networkCount = viewNetwork.count
+        countRing()
+    }
+    #endif
     /// The follow chip's recenter: the view back on the followed aircraft,
     /// at the zoom it has now.
     func recentreOnFollow() {
@@ -1172,6 +1191,9 @@ final class RadarViewModel: ObservableObject {
                     await self?.pollNetworkAroundView()
                     // (not yet, for a watched flight looked for for half an hour, #170)
                     if self?.followAskDue ?? true { await self?.pollNetworkAroundFollow() }
+                    #if PUBLIC_BUILD
+                    self?.dropHidden()
+                    #endif
                     self?.networkTask = nil
                 }
             }
@@ -1184,6 +1206,9 @@ final class RadarViewModel: ObservableObject {
         checkFollow()
         checkPlace()
         keepPlace()
+        #if PUBLIC_BUILD
+        dropHidden()
+        #endif
         onTick?()
     }
 
@@ -1510,6 +1535,11 @@ final class RadarViewModel: ObservableObject {
                     if let w = info.wtc { p.wtc = w }
                 }
             }
+            #if PUBLIC_BUILD
+            // A radar older than the flags doesn't say who is hidden. Its type
+            // database does: read for that too, and dropHidden acts on it.
+            if raw.dbFlags == nil && !DemoFeed.isOn { Task { _ = await typeClient.lookupTypeInfo(hex: hex) } }
+            #endif
         }
 
         // A followed aircraft the radar no longer hears goes on in the

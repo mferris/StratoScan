@@ -9,6 +9,7 @@ struct AlertsSection: View {
 
     var body: some View {
         Section {
+            if !RelayClient.isSet { Text(RelayClient.missing).font(.callout).foregroundColor(.secondary) }
             // The one switch over all of it: off, the relay sends this phone
             // nothing. The choices below stay as they were for when it's on.
             Toggle(isOn: $push.alertsOn) {

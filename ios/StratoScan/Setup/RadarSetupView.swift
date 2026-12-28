@@ -284,16 +284,18 @@ struct RadarSetupView: View {
                     Text("The radar has no location yet. Set it on the radar's own screen, under Settings.")
                         .multilineTextAlignment(.center)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle("Share this phone's location with this radar", isOn: Binding(
-                        get: { setup.sharingWithRadar },
-                        set: { setup.sharePhoneLocation($0) }))
-                    Text(setup.sharingWithRadar
-                         ? "While Approaching me or alerts near you are on, this radar learns where this phone is, encrypted for it alone."
-                         : "This radar isn't told where this phone is, so it alerts only near itself. Change it in Settings › Paired radars.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                if RelayClient.isSet {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle("Share this phone's location with this radar", isOn: Binding(
+                            get: { setup.sharingWithRadar },
+                            set: { setup.sharePhoneLocation($0) }))
+                        Text(setup.sharingWithRadar
+                             ? "While Approaching me or alerts near you are on, this radar learns where this phone is, encrypted for it alone."
+                             : "This radar isn't told where this phone is, so it alerts only near itself. Change it in Settings › Paired radars.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 8)
                 }
-                .padding(.top, 8)
                 passwordSection
                     .padding(.top, 8)
                 Button("Done") { setup.cancel() }

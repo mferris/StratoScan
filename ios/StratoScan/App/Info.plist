@@ -59,9 +59,11 @@
 		<string>To place the radar you are setting up where this phone is. Its position is sent once, over your home network, to that radar only.</string>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>To show the aircraft around you and where you are on the radar, and to aim the compass and Sky view. To find nearby aircraft, the app asks StratoScan's service about an area within about 30 miles of you; the service passes only an area on to FlyItalyADSB. Turn off Public network in Settings to stop that.</string>
+	<string>To show the aircraft around you and where you are on the radar, and to aim the compass and Sky view. To find nearby aircraft, the app asks StratoScan's service about an area within about 30 miles of you; the service passes only an area on to FlyItalyADSB. Turn off Public network in Settings to stop that. The map (OpenFreeMap) and weather (NOAA or Iowa State) services see the area on screen.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>StratoScanRelayHost</key>
+	<string>$(STRATOSCAN_RELAY_HOST)</string>
 	<key>StratoScanWatchAlertGroup</key>
 	<string>$(AppIdentifierPrefix)stratoscan.watch-alert</string>
 	<key>UIBackgroundModes</key>
