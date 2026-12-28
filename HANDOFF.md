@@ -1172,8 +1172,9 @@ page, which cannot reach `/photo`, loads the same thumbnail from Wikimedia.
 The Mictronics aircraft database is credited as ODC-By 1.0 (kiosk
 statistics, app Credits, THIRD_PARTY_NOTICES). Airline marks are behind a
 Settings switch read by the app and the notification extension
-(`AirlineLogos.enabled`, app-group defaults); `AirlineLogos.defaultOn` is
-the one line a build meant for sale flips.
+(`AirlineLogos.enabled`, app-group defaults), off by default
+(`AirlineLogos.defaultOn`, #131), and come from Google's favicon service
+alone since 2026-12-28.
 
 ## The network's aircraft come from FlyItalyADSB, through the relay only (2026-12-11; built, not released)
 This replaces how the two "network's aircraft" and "grid of discs" entries

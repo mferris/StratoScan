@@ -20,9 +20,9 @@ Beside the blip, top to bottom:
 | Owner | `WHEELS TO WINGS LLC (United States)` | private aircraft, when known |
 
 The app's compact label setting (callsign and altitude only, until tapped) is
-the phone's own. The app also puts the airline's logo in the badge; the radar
-does not, as that would have every public visitor's browser ask Google and
-DuckDuckGo for icons.
+the phone's own. The app can also put the airline's logo in the badge ("Airline
+marks" in Settings, off by default); the radar does not, as that would have
+every public visitor's browser ask Google for icons.
 
 ## The map's colors
 

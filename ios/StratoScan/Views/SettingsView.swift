@@ -110,7 +110,7 @@ struct SettingsView: View {
                 Section {
                     Toggle("Airline marks", isOn: Binding(get: { AirlineLogos.enabled }, set: { AirlineLogos.enabled = $0 }))
                 } footer: {
-                    Text("Airline logos via Google and DuckDuckGo; nothing about you is sent. Logos are trademarks.")
+                    Text("Airline logos via Google; nothing about you is sent. Logos are trademarks.")
                 }
 
                 if Santa.inSeason(Date()) {

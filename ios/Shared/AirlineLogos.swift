@@ -3,15 +3,18 @@ import UIKit
 
 /// Airline logo marks (#60), so a commercial flight reads at a glance. None
 /// is shipped: an airline's logo is its trademark. The app fetches the
-/// airline's own site icon at run time (Google's favicon service first, which
-/// serves most sites' touch icons at a usable size; DuckDuckGo's as the
-/// fallback), keeps it on the phone, and shows it beside the airline's name.
+/// airline's own site icon at run time through Google's favicon service,
+/// which serves most sites' touch icons at a usable size, keeps it on the
+/// phone, and shows it beside the airline's name. An airline it has no icon
+/// for shows its name alone. (DuckDuckGo's icon service was the fallback
+/// until 2026-12-28: its acceptable use policy bars showing its services
+/// inside another one.)
 /// Nothing about the owner is sent: the request names the airline's domain
 /// and nothing else.
 enum AirlineLogos {
     /// A setting, shared with the notification extension through the app
-    /// group: the marks come from icon services with no published terms
-    /// (Google's, DuckDuckGo's), and an airline's mark is its trademark,
+    /// group: the marks come from an icon service with no published terms
+    /// (Google's), and an airline's mark is its trademark,
     /// used here only to say which airline it is. So the marks are off
     /// unless someone turns them on in Settings, until marks with clear
     /// rights exist (#131); off, labels and alerts show the airline's name
@@ -24,10 +27,9 @@ enum AirlineLogos {
         set { defaults.set(newValue, forKey: settingKey) }
     }
 
-    /// Where the mark for a domain can be fetched, in order of preference.
-    static func urls(for domain: String) -> [URL] {
-        [URL(string: "https://www.google.com/s2/favicons?domain=\(domain)&sz=128"),
-         URL(string: "https://icons.duckduckgo.com/ip3/\(domain).ico")].compactMap { $0 }
+    /// Where the mark for a domain is fetched.
+    static func url(for domain: String) -> URL? {
+        URL(string: "https://www.google.com/s2/favicons?domain=\(domain)&sz=128")
     }
 
     /// The airline for a callsign ("DAL1234" → Delta), when it is one.
@@ -37,25 +39,23 @@ enum AirlineLogos {
         return AirlineTable.byICAO[String(cs.prefix(3))]
     }
 
-    /// Downloads a mark, trying each source; nil when none has one.
+    /// Downloads a mark; nil when there is none.
     static func fetch(domain: String) async -> UIImage? {
         guard enabled else { return nil }
         let dir = cacheDir
         let file = dir.appendingPathComponent(domain + ".png")
         if let data = try? Data(contentsOf: file), let img = UIImage(data: data) { return img }
-        for url in urls(for: domain) {
-            var req = URLRequest(url: url, timeoutInterval: 8)
-            req.setValue("StratoScan/1.0 (iOS app)", forHTTPHeaderField: "User-Agent")
-            guard let (data, resp) = try? await URLSession.bounded.data(for: req),
-                  (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let img = UIImage(data: data), img.size.width >= 32 else { continue }
-            // Google answers a generic globe for a site it has no icon for;
-            // that is 16 px, and skipped above.
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? (img.pngData() ?? data).write(to: file)
-            return img
-        }
-        return nil
+        guard let url = url(for: domain) else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 8)
+        req.setValue("StratoScan/1.0 (iOS app)", forHTTPHeaderField: "User-Agent")
+        // Google answers a generic globe for a site it has no icon for; that
+        // is 16 px, and refused here.
+        guard let (data, resp) = try? await URLSession.bounded.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let img = UIImage(data: data), img.size.width >= 32 else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? (img.pngData() ?? data).write(to: file)
+        return img
     }
 
     private static var cacheDir: URL {
