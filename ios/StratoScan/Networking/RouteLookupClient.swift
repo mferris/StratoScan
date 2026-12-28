@@ -22,6 +22,12 @@ extension FeedRoute {
         return text
     }
 
+    /// "Atlanta → Raleigh/Durham": a stop without a city shows its code.
+    var citiesText: String {
+        guard let stops, stops.count >= 2 else { return text }
+        return stops.map { $0.city ?? $0.code ?? "?" }.joined(separator: " → ")
+    }
+
     /// "Atlanta (ATL) → Raleigh/Durham (RDU)": a stop without a city shows its
     /// code alone, one without a code its city alone.
     var detailText: String {
@@ -82,18 +88,7 @@ final class RouteLookupClient {
     /// no position (a watched flight's, #162) has not been judged yet: it
     /// is judged here, against this aircraft's position.
     func answer(for p: PlaneState) -> FeedRoute? {
-        if let r = p.feedRoute { return r }
-        guard let r = cache[p.cs] ?? nil else { return nil }
-        return Self.judged(r, lat: p.lat, lon: p.lon)
-    }
-
-    /// A route whose fit is not known yet, judged against a position. One
-    /// already judged, or no position, leaves it as it is.
-    static func judged(_ r: FeedRoute, lat: Double?, lon: Double?) -> FeedRoute {
-        guard r.plausible == nil, let lat, let lon else { return r }
-        let fits = RoutePlausibility.plausible(lat: lat, lon: lon,
-                                               stops: (r.stops ?? []).map { s in s.lat.flatMap { la in s.lon.map { (la, $0) } } })
-        return FeedRoute(text: r.text, plausible: fits, codes: r.codes, stops: r.stops)
+        p.feedRoute ?? (cache[p.cs] ?? nil).map { Self.now($0, for: p) }
     }
 
     /// This lookup's route as it stands for an aircraft now: cut to the leg
@@ -110,10 +105,10 @@ final class RouteLookupClient {
 
     /// The route to show for an aircraft: the radar's, else this lookup's.
     func route(for p: PlaneState) -> RouteText? {
-        guard let r = p.feedRoute ?? (cache[p.cs] ?? nil).map({ Self.now($0, for: p) }) else { return nil }
+        guard let r = answer(for: p) else { return nil }
         let plausible = r.plausible != false
         let mark = plausible ? "" : " (unconfirmed)"
-        return RouteText(cities: r.text + mark, compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
+        return RouteText(cities: r.citiesText + mark, compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
     }
 
     /// True once a lookup for this aircraft finished with no route (the
@@ -323,8 +318,14 @@ enum RoutePlausibility {
         guard !legs.isEmpty else { return (false, nil) }
         guard stops.allSatisfy({ $0 != nil }) else { return (true, nil) }
         if legs.count == 1 { return (true, legs[0].i) }
-        if legs.count == 2, legs[1].i == legs[0].i + 1, let vrate, abs(vrate) >= 300,
-           let stop = stops[legs[1].i], distanceNm(here, stop) <= 60 { return (true, legs[vrate > 0 ? 1 : 0].i) }
+        // by a stop it turns every way: only a climb out of it, or a descent
+        // into it, says which leg
+        func by(_ i: Int) -> Bool { stops[i].map { distanceNm(here, $0) <= 60 } ?? false }
+        if legs.contains(where: { by($0.i) || by($0.i + 1) }) {
+            guard let vrate, abs(vrate) >= 300 else { return (true, nil) }
+            let on = legs.filter { by(vrate > 0 ? $0.i : $0.i + 1) }
+            return (true, on.count == 1 ? on[0].i : nil)
+        }
         if track != nil {
             let best = legs.sorted { ($0.off ?? 180) < ($1.off ?? 180) }
             if let a = best[0].off, let b = best[1].off, a <= 60, b - a >= 30 { return (true, best[0].i) }

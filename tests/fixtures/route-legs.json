@@ -12,5 +12,10 @@
   {"name": "far from the route", "stops": [[39.18, -76.67], [38.75, -90.37]], "at": [30.0, -78.0], "track": 270, "vrate": 0, "fits": false, "leg": null},
   {"name": "a stop whose place is not known", "stops": [[39.18, -76.67], null, [38.75, -90.37]], "at": [38.0, -80.0], "track": 270, "vrate": 0, "fits": true, "leg": null},
   {"name": "one stop not known, on a leg that is", "stops": [[39.18, -76.67], [35.8776, -78.7875], null], "at": [37.5, -77.7], "track": 210, "vrate": 0, "fits": true, "leg": null},
-  {"name": "across north", "stops": [[26.54, -81.76], [38.94, -77.46]], "at": [33.0, -79.5], "track": 359, "vrate": 0, "fits": true, "leg": 0}
+  {"name": "across north", "stops": [[26.54, -81.76], [38.94, -77.46]], "at": [33.0, -79.5], "track": 359, "vrate": 0, "fits": true, "leg": 0},
+  {"name": "home again, on a wide downwind", "stops": [[35.8776, -78.7875], [33.64, -84.43], [35.8776, -78.7875]], "at": [35.8, -78.95], "track": 225, "vrate": -900, "fits": true, "leg": 1},
+  {"name": "out again, just off the ground", "stops": [[35.8776, -78.7875], [33.64, -84.43], [35.8776, -78.7875]], "at": [35.8, -78.95], "track": 240, "vrate": 1500, "fits": true, "leg": 0},
+  {"name": "level on a downwind", "stops": [[39.18, -76.67], [35.8776, -78.7875], [38.75, -90.37]], "at": [36.0, -78.6], "track": 285, "vrate": 0, "fits": true, "leg": null},
+  {"name": "a gentle descent on a downwind", "stops": [[39.18, -76.67], [35.8776, -78.7875], [38.75, -90.37]], "at": [36.0, -78.6], "track": 285, "vrate": -250, "fits": true, "leg": null},
+  {"name": "level on a downwind, out and back", "stops": [[33.64, -84.43], [35.8776, -78.7875], [33.64, -84.43]], "at": [36.0, -78.6], "track": 225, "vrate": 0, "fits": true, "leg": null}
 ]

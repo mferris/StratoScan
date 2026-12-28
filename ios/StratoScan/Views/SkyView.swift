@@ -131,11 +131,13 @@ struct SkyView: View {
             }
         }
         .onAppear {
+            viewModel.skyOpen = true
             location.start()
             motion.start()
             camera.start { granted in cameraDenied = !granted }
         }
         .onDisappear {
+            viewModel.skyOpen = false
             motion.stop()
             camera.stop()
             if viewModel.compass?.onRadar == false { viewModel.compass = nil }

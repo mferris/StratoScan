@@ -141,7 +141,7 @@ check("viewModel.selectedHex = nil" in sheet and "follow" not in sheet.lower(),
 wants = body(vm, "private var wantsViewNetwork: Bool")
 check("followSearching && followCentred" in wants, "the view's own question is widened round the estimate only with the view on it")
 wf = body(vm, "private var wantsFollowNetwork: Bool")
-check("!followCentred || othersHidden" in wf and "planes[h] == nil" in wf and "networkOn" in wf and "!DemoFeed.isOn" in wf,
+check("!followCentred || viewAtRest" in wf and "planes[h] == nil" in wf and "networkOn" in wf and "!DemoFeed.isOn" in wf,
       "with the view off it, the network is wanted for it when the radar doesn't hear it")
 po = body(vm, "private func pollOnce()")
 check("} else if wantsViewNetwork || wantsFollowNetwork {" in po and "if !wantsViewNetwork { clearViewNetwork() }" in po
@@ -157,7 +157,7 @@ check("let every = isIdle || followSearchSlow ? Self.networkIdleInterval : Self.
       and "guard Date().timeIntervalSince(followAskedAt) >= every else { return }" in pf,
       "at most one question for it on the view's own cadence (15 s, 30 s idle or after three minutes of looking)")
 check("NetworkFeed.fetchView(around: at, halfNm: reach ?? 1, radar: radarForView(centre: at))" in pf
-      and "if look.busy { noteNetwork(busy: true) }" in pf,
+      and "if look.busy { noteNetwork(busy: true) }" in pf and "noteNetwork(busy: look.busy)" in pf,
       "the smallest disc round it while it is found, the search's width while it is missing, the radar first when near; it only ever says busy")
 check("list.first(where: { $0.raw.hex == h })" in pf and "viewNetwork[h] = p" in pf and "followSeen(p)" in pf
       and "viewNetwork = " not in pf, "only it is taken from that answer, and it is seen")
@@ -267,9 +267,10 @@ check("guard othersHidden else { return nil }" in only and "[followHex, selected
       and "WatchMapShape.live(watchMarks)" in only, "left on the map: the followed one, a tapped one and your own flights")
 check("var othersHidden: Bool { aircraftHidden || followOnly && followHex != nil }" in vm
       and "@Published var aircraftHidden = false" in vm, "the eye beside a follow, or all aircraft put away, which is off at every start")
-check("!othersHidden" in body(vm, "private var wantsViewNetwork: Bool"), "hidden aircraft are not asked about")
+check("!viewAtRest" in body(vm, "private var wantsViewNetwork: Bool")
+      and "guard othersHidden, !skyOpen else { return false }" in body(vm, "private var viewAtRest: Bool"), "hidden aircraft are not asked about")
 eye = body(content, "private var aircraftSwitch: some View {")
-check("viewModel.aircraftHidden = !viewModel.othersHidden" in eye and '"Show aircraft" : "Hide aircraft"' in eye
+check("viewModel.toggleOthers()" in eye and '"Show aircraft" : "Hide aircraft"' in eye
       and "ColorKey.tapSide" in eye, "a switch over the color key puts every aircraft away and back")
 check("viewModel.followHex == nil || viewModel.aircraftHidden) { aircraftSwitch }" in content, "with a follow, its own eye does it")
 check('didSet { UserDefaults.standard.set(followOnly, forKey: "stratoscan.followOnly") }' in vm
@@ -606,7 +607,9 @@ enum NetworkFeed {
     static let followGraceS: TimeInterval = 30
     var networkOn = true
     var followCentred = false
-    var othersHidden = false
+    var viewAtRest = false
+    var networkFailures = 0
+    var networkFailing = false
     var followHex: String? = "a1"
     var followSearching = false
     var followSearchReachNm: Double?
@@ -644,7 +647,7 @@ answer = .init(aircraft: [item("a1", here), item("b2", Coordinate(lat: 36.95, lo
 await m.pollNetworkAroundFollow()
 say("ASKED", asked.count == 1 && asked[0].at == here && asked[0].halfNm == 1)
 say("ONLYIT", m.viewNetwork.count == 1 && m.viewNetwork["a1"] != nil && m.seen == 1)
-say("QUIETBUSY", m.busyNoted.isEmpty)
+say("QUIETBUSY", !m.busyNoted.contains(true))
 await m.pollNetworkAroundFollow()
 say("CADENCE", asked.count == 1)
 m.followAskedAt = Date().addingTimeInterval(-16)
@@ -711,17 +714,32 @@ m.followAskedAt = .distantPast
 let shut = asked.count
 await m.pollNetworkAroundFollow()
 say("SHOWN", asked.count == shut)
-m.othersHidden = true
+m.viewAtRest = true
 await m.pollNetworkAroundFollow()
 say("HIDDEN", asked.count == shut + 1 && m.viewNetwork["a1"] != nil)
-m.othersHidden = false
+m.viewAtRest = false
 m.followCentred = false
 
 // busy: said, and only ever busy
 m.followAskedAt = .distantPast
+m.busyNoted = []
+m.wantsViewNetwork = true
 answer = .init(aircraft: nil, busy: true)
 await m.pollNetworkAroundFollow()
+m.followAskedAt = .distantPast
+answer = .init(aircraft: [item("a1", here)])
+await m.pollNetworkAroundFollow()
 say("BUSY", m.busyNoted == [true])
+// the only question there is: it says busy, and no longer busy, and failing
+m.wantsViewNetwork = false
+for a in [NetworkFeed.Look(aircraft: nil, busy: true), .init(aircraft: [item("a1", here)]), .init(), .init()] {
+    m.followAskedAt = .distantPast; answer = a
+    await m.pollNetworkAroundFollow()
+}
+let failed = m.networkFailing
+m.followAskedAt = .distantPast; answer = .init(aircraft: [item("a1", here)])
+await m.pollNetworkAroundFollow()
+say("ALONE", m.busyNoted == [true, true, false, false, false, false] && failed && !m.networkFailing)
 
 // the radar hears it: no question of its own
 m.followAskedAt = .distantPast
@@ -736,6 +754,7 @@ say("RADARHEARS", asked.count == before)
         ran = subprocess.run([str(work / "run")], capture_output=True, text=True, timeout=60)
         out = dict(l.split() for l in ran.stdout.splitlines() if l.strip())
         for tag, what in (
+                ("ALONE", "with the view asking nothing, it says busy and failing, and takes both back"),
                 ("SHOWN", "with the view on it, the view's own question does it"),
                 ("HIDDEN", "with the others hidden, one small question does it instead"),
                 ("ASKED", "with the view off it, it is asked about round its blip, in the smallest disc"),

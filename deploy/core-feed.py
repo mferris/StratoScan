@@ -198,9 +198,9 @@ ROUTE_NEAR_NM, ROUTE_NEAR_SHARE = 100.0, 0.2
 # St Louis"), and is sometimes last season's. So the leg being flown is picked
 # out where that is clear, and a leg is not counted for an aircraft well away
 # from both its ends (ROUTE_OPEN_NM) and flying more than ROUTE_AWAY_DEG off
-# the way to its destination. Between legs that both fit: near the stop they
-# share, a climb is the one leaving and a descent the one arriving; otherwise
-# the one it points along, if clearly so. Not clear: the whole route.
+# the way to its destination. Between legs that fit: near a stop, a climb is
+# the one leaving it and a descent the one arriving; away from them, the one
+# it points along, if clearly so. Not clear: the whole route.
 ROUTE_OPEN_NM, ROUTE_AWAY_DEG = 100.0, 100.0
 ROUTE_STOP_NM, ROUTE_VRATE_FPM = 60.0, 300.0
 ROUTE_ALONG_DEG, ROUTE_CLEAR_DEG = 60.0, 30.0
@@ -568,9 +568,15 @@ def route_leg(points, lat, lon, track=None, vrate=None):
         return True, fits[0][0] if all(points) else None
     if not all(points):
         return True, None
-    if len(fits) == 2 and fits[1][0] == fits[0][0] + 1 and _number(vrate) and abs(vrate) >= ROUTE_VRATE_FPM \
-            and _nm(*at, *points[fits[1][0]]) <= ROUTE_STOP_NM:
-        return True, fits[1 if vrate > 0 else 0][0]
+    # by a stop it turns every way: only a climb out of it, or a descent into
+    # it, says which leg
+    by = {i for i, _ in fits} | {i + 1 for i, _ in fits}
+    by = {i for i in by if _nm(*at, *points[i]) <= ROUTE_STOP_NM}
+    if by:
+        if not _number(vrate) or abs(vrate) < ROUTE_VRATE_FPM:
+            return True, None
+        on = [i for i, _ in fits if (i if vrate > 0 else i + 1) in by]
+        return True, on[0] if len(on) == 1 else None
     if _number(track):
         best, second = sorted(fits, key=lambda f: f[1])[:2]
         if best[1] <= ROUTE_ALONG_DEG and second[1] - best[1] >= ROUTE_CLEAR_DEG:
