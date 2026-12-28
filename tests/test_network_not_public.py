@@ -200,7 +200,7 @@ check("...(networkPublic ? [] : [{\n    group: 'overlays', key: 'networkCompare'
 check("networkError = networkPublic ? null : (d.error || null);" in page
       and "networkError = networkPublic ? null : 'The comparison" in page and page.count("networkError = ") == 3,
       "and says nothing about errors in it")
-check("adsb.lol" not in page.lower() and "FROM THE NETWORK" in page and "${esc(networkCredit)} ·" in page,
+check("adsb.lol" not in page.lower() and "FROM THE NETWORK" in page and "${creditHtml(networkCredit, networkCreditUrl())} ·" in page,
       "the page names no adsb.lol, and credits the source the radar passes on")
 sub = re.search(r"key: 'networkCompare'.*?sub: '(.*?)',\n", page, re.S).group(1)
 check(sub.rstrip(".").count(". ") <= 1 and "30 miles" in sub, "the setting says in two short sentences what it does and what is sent")

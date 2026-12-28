@@ -203,10 +203,12 @@ def between(start, end):
 
 
 render_block = "function renderDeviceSetup()" + between("function renderDeviceSetup()", "\nlet fleetState")
+credit_block = "function creditHtml(" + between("function creditHtml(", "\n}\n") + "\n}\n"
 tap_block = "//" + between("// What a location change answers (#107", "\n// The logo markup")
 
 PRELUDE = r"""
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+let IS_KIOSK = true;
 const settingsPanelEl = { classList: { contains: () => true }, scrollTop: 0 };
 let settingsSection = 'device';
 let deviceView = null, deviceStatus = null, deviceMsg = '', deviceBusy = false, deviceShowsNet = false;
@@ -227,8 +229,8 @@ async function deviceApi(path, opts = {}) {
 }
 function failure(code, message) { const e = new Error(message); e.code = code; return e; }
 async function loadDeviceStatus() {} async function loadAirportConfig() {} function loadApproachPoints() {}
-const keys = [], opened = [];
-async function openKeyboard(label, initial) { opened.push(initial); return keys.shift(); }
+const keys = [], opened = [], labels = [];
+async function openKeyboard(label, initial) { opened.push(initial); labels.push(label); return keys.shift(); }
 function row(dataset) { return { dataset }; }
 const rowsOf = h => [...h.matchAll(/data-(addr|act)="([^"]+)"/g)].map(m => m[1] + ':' + m[2]);
 const msgOf = h => (h.match(/data-addrmsg style="[^"]*color:([^"]+)">([^<]*)</) || []).slice(1);
@@ -236,7 +238,7 @@ const msgOf = h => (h.match(/data-addrmsg style="[^"]*color:([^"]+)">([^<]*)</) 
 
 
 def run(scenario):
-    js = (PRELUDE + render_block + tap_block
+    js = (PRELUDE + credit_block + render_block + tap_block
           + "\nconst out = {};\n(async () => {\n" + scenario + "\nconsole.log(JSON.stringify(out));\n})().catch(e => { console.error(e); });\n")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     try:
@@ -271,6 +273,15 @@ out.opened = opened;
     check(o.get("calls") == ["/onboard/geocode?q=" + FULL.replace(" ", "%20").replace(",", "%2C")],
           "the typed text is searched, trimmed")
     check(o.get("opened") == ["", FULL], "Search again opens the keyboard with what was typed")
+
+    # who the address goes to, said before it is typed and on the answer (2026-12-28)
+    o = run(("keys.push('SHORT'); answer = { results: [HIT] };\nawait handleDeviceTap(row({ act: 'set-address' }));\n" + SNAP
+             + "out.labels = labels; IS_KIOSK = false; out.browser = renderDeviceSetup();")
+            .replace("SHORT", SHORT).replace("HIT", json.dumps(HIT)))
+    check("OpenStreetMap" in (o.get("labels") or [""])[0], "the keyboard says the address is sent to OpenStreetMap")
+    check("Your address goes to OpenStreetMap. © OpenStreetMap contributors</div>" in o.get("html", ""),
+          "the address screen says so too, with their credit, as plain text on the panel")
+    check('<a href="https://www.openstreetmap.org/copyright"' in o.get("browser", ""), "and as a link in a browser")
 
     # nothing found, no unit number to take off
     o = run("keys.push('SHORT'); answer = { results: [], query: 'SHORT' };\nawait handleDeviceTap(row({ act: 'set-address' }));\n".replace("SHORT", SHORT) + SNAP)

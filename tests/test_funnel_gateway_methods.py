@@ -223,8 +223,8 @@ fresh = getattr(fg, "PublicRangeRecords", lambda: None)()   # not the copy the r
 check(summary({"records": {"far": {"v": "x", "cs": "FARREC1"}, "near": "odd", "fast": {"v": 500}}}, fresh)
       == {"records": {"fast": {"v": 500}}} and summary([1]) == [1] and summary({"byOp": "odd"}) == {"byOp": "odd"},
       "a range record without a number goes altogether; odd answers pass through")
-check(counts({"a1b2c3": "odd", "a1b2c4": {"total": 1}}) == {"a1b2c3": "odd", "a1b2c4": {"total": 1}} and counts([1]) == [1],
-      "odd sighting counts pass through")
+check(counts({"a1b2c3": "odd", "a1b2c4": {"total": 1}}) == {"a1b2c4": {"total": 1}} and counts([1]) == {},
+      "odd sighting counts are left out")
 
 # ---- HEAD: the rewritten answer's headers, no body --------------------------
 heads = []

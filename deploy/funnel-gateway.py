@@ -45,16 +45,36 @@ ROUNDED_PATH = "/tar1090/data/receiver.json"
 # aircraft put it within 54 m, which made rounding receiver.json pointless.
 # Public requests get the feed without them; the page falls back to
 # computing range from the (rounded) receiver position.
+#
+# Since 2026-12-28 it is a list of what may leave, not of what may not: only
+# the fields named here, so anything else readsb writes, now or in a later
+# version, stays home until someone adds it on purpose. They are what an
+# aircraft says of itself, which the app reads (RawAircraft in
+# ios/Shared/Aircraft.swift) or tar1090's own page needs to draw it ("type",
+# "seen"). Nothing the receiver measures or counts belongs in this list.
 STRIPPED_PATH = "/tar1090/data/aircraft.json"
-STRIPPED_FIELDS = ("r_dst", "r_dir")
+READSB_PUBLIC_TOP = frozenset({"now", "aircraft"})
+READSB_PUBLIC_FIELDS = frozenset({
+    "hex", "type", "flight", "lat", "lon", "alt_baro", "alt_geom", "gs", "track", "true_heading", "mag_heading",
+    "calc_track", "baro_rate", "geom_rate", "squawk", "emergency", "category", "dbFlags", "seen", "seen_pos"})
 # The core feed names a private aircraft's registered owner, which for a
-# private aircraft is a person. The radar's own screens show it (public
-# registry metadata, like the registration itself); a stranger looking at
-# the public page does not get a person's name beside a live position
+# private aircraft is a person. The radar's own screens show it; a stranger
+# looking at the public page does not get a person's name beside a live position
 # (legal audit 2026-10-09 item 10; privacy audit 2026-10-12). Stripped here,
 # so the owner's screens on the LAN, which never pass this gateway, keep it.
 CORE_FEED_PATH = "/api/aircraft"
 CORE_FEED_PUBLIC_STRIPPED = ("owner",)
+# And, as for readsb's file, only the fields named here (2026-12-28): what the
+# public page (fromCore in index.html) and the app read of the core feed.
+# tests/test_public_feed_fields.py holds this to both, and to what the feed sends.
+CORE_PUBLIC_TOP = frozenset({"now", "heardAt", "flags", "counts", "aircraft"})
+CORE_PUBLIC_FIELDS = frozenset({
+    "hex", "source", "band", "flight", "lat", "lon", "alt", "gs", "track", "vrate", "squawk", "category", "emergency",
+    "seen", "seenPos", "operator", "reg", "type", "dbFlags", "notable", "rare", "sightings", "route", "owner"})
+# Where each aircraft has been: seconds ago, lat, lon, altitude.
+TRAILS_PATH = "/api/trails"
+TRAILS_PUBLIC_TOP = frozenset({"now", "keepS", "trails"})
+TRAIL_POINT_PARTS = 4
 
 # Under these, only the files named may answer publicly. readsb writes more
 # than the page needs, and the rest locate the antenna exactly, which the two
@@ -230,14 +250,23 @@ def upstream_target(path, query):
     return urllib.parse.quote(path, safe=_UPSTREAM_SAFE) + ("?" + query if query else "")
 
 
-def strip_antenna_relative(data):
-    """aircraft.json without the fields measured from the antenna (STRIPPED_FIELDS)."""
-    if isinstance(data, dict) and isinstance(data.get("aircraft"), list):
-        for a in data["aircraft"]:
-            if isinstance(a, dict):
-                for k in STRIPPED_FIELDS:
-                    a.pop(k, None)
+def _only(d, keys):
+    return {k: v for k, v in d.items() if k in keys}
+
+
+def _public_list(data, top, fields):
+    """An aircraft list with only the `top` fields, and of each aircraft only
+    `fields`. An answer of any other shape is empty: nothing unknown leaves."""
+    if not isinstance(data, dict) or not isinstance(data.get("aircraft"), list):
+        return {}
+    data = _only(data, top)
+    data["aircraft"] = [_only(a, fields) for a in data["aircraft"] if isinstance(a, dict)]
     return data
+
+
+def public_readsb(data):
+    """aircraft.json for a public viewer: READSB_PUBLIC_FIELDS and no more."""
+    return _public_list(data, READSB_PUBLIC_TOP, READSB_PUBLIC_FIELDS)
 
 
 def strip_owners(data):
@@ -329,18 +358,26 @@ def _empty_nearby(d):
 # mistake in one place is not enough.
 
 def public_core_feed(data):
-    """The core feed for a public viewer: the antenna's aircraft only, no
-    owners, no ring counts, no close-pass counts."""
-    data = strip_owners(data)
-    if isinstance(data, dict):
-        if isinstance(data.get("aircraft"), list):
-            data["aircraft"] = [a for a in data["aircraft"]
-                                if not (isinstance(a, dict) and a.get("source") == "network")]
+    """The core feed for a public viewer: the antenna's aircraft only, with
+    CORE_PUBLIC_FIELDS and no more, no owners, no ring counts, no close-pass
+    counts."""
+    data = strip_owners(_public_list(data, CORE_PUBLIC_TOP, CORE_PUBLIC_FIELDS))
+    if "aircraft" in data:
+        data["aircraft"] = [a for a in data["aircraft"] if a.get("source") != "network"]
         if "counts" in data:
             data["counts"] = None
-        for a in data.get("aircraft") if isinstance(data.get("aircraft"), list) else ():
-            if isinstance(a, dict):
-                _empty_nearby(a.get("sightings"))
+        for a in data["aircraft"]:
+            _empty_nearby(a.get("sightings"))
+    return data
+
+
+def public_trails(data):
+    """/api/trails for a public viewer: its points, and nothing added to them."""
+    if not isinstance(data, dict) or not isinstance(data.get("trails"), dict):
+        return {}
+    data = _only(data, TRAILS_PUBLIC_TOP)
+    data["trails"] = {h: [p[:TRAIL_POINT_PARTS] for p in pts if isinstance(p, list)]
+                      for h, pts in data["trails"].items() if isinstance(pts, list)}
     return data
 
 
@@ -355,10 +392,11 @@ def public_sighting_counts(data):
     """GET /sightings for a public viewer: each aircraft's visits, no close
     passes, and not the aircraft the antenna never heard (no visits): those
     are on file only because the network reported them."""
-    if isinstance(data, dict):
-        data = {h: v for h, v in data.items() if not (isinstance(v, dict) and v.get("total") == 0)}
-        for v in data.values():
-            _empty_nearby(v)
+    if not isinstance(data, dict):
+        return {}
+    data = {h: _only(v, ("total", "nearby")) for h, v in data.items() if isinstance(v, dict) and v.get("total") != 0}
+    for v in data.values():
+        _empty_nearby(v)
     return data
 
 
@@ -411,8 +449,9 @@ def refused_query(path):
 # HEAD of any spelling that reaches one is served through its rewrite.
 PUBLIC_REWRITES = {
     ROUNDED_PATH: round_receiver,
-    STRIPPED_PATH: strip_antenna_relative,
+    STRIPPED_PATH: public_readsb,
     CORE_FEED_PATH: public_core_feed,
+    TRAILS_PATH: public_trails,
     "/network": public_network,
     "/sightings": public_sighting_counts,
     "/sightings/unclassified": public_unclassified,

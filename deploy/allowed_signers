@@ -24,7 +24,11 @@
 #
 # To rotate: generate a new key, ship an update signed by the OLD key that
 # replaces this file, then start signing with the new one. Rotating in the
-# other order strands every device.
+# other order strands every device. Add the new key's fingerprint to
+# MAINTAINER_KEYS in heartbeat.py in the same commit.
+#
+# A fork puts its own key here, and names its own relay (STRATOSCAN_RELAY_URL,
+# heartbeat.py): a radar without the maintainer's key has none by default.
 # The same key under its new and old names (2026-09-30). The old line goes
 # once every unit has been through the installer with this file.
 stratoscan-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGwjYgspX5EgL4ECYiqh2IZz2lnt/NiVS5QS6ngwf8T/ stratoscan release signing
