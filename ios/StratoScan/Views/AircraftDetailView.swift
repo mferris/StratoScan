@@ -36,8 +36,9 @@ struct AircraftDetailView: View {
             ScrollView {
                 // The kiosk's detail panel, field for field and in its order
                 // (#77, docs/aircraft-fields.md): photo, callsign, operator,
-                // type · registration, owner, route, then the figures. The
-                // buttons are the phone's own.
+                // type · registration, owner, then the figures; the route is
+                // moved up under the callsign (#267). The buttons are the
+                // phone's own.
                 VStack(alignment: .leading, spacing: 16) {
                     photoView(p)
                     header(p)
@@ -124,6 +125,9 @@ struct AircraftDetailView: View {
                 .font(.system(size: 28, weight: .semibold, design: .monospaced))
                 .foregroundColor(p?.color ?? .primary)
             if let p {
+                // Above the rest: these open at half height, under a photo,
+                // and further down it was out of sight (#267).
+                routeView(p)
                 // The operator as a badge, as on the tag and the kiosk.
                 HStack(spacing: 5) {
                     if let mark = logos.mark(for: p.airlineIcao) {
@@ -140,12 +144,6 @@ struct AircraftDetailView: View {
                     Text("Registered to \(o.name)\(o.country.map { " (\($0))" } ?? "")")
                         .font(.caption).foregroundColor(.secondary)
                 }
-                if let r = viewModel.routeClient.route(for: p) {
-                    Text(r.detail).font(.callout).foregroundColor(r.plausible ? .primary : Palette.current.bad)
-                } else if viewModel.routeClient.routeUnknown(for: p) {
-                    // Looked up, and the route data has none for this flight.
-                    Text("Route unknown").font(.callout).foregroundColor(.secondary)
-                }
                 if p.isNetwork {
                     // Said plainly: this came from the network, not the antenna.
                     // The data's license (CC BY-SA 4.0) asks for this credit.
@@ -155,6 +153,31 @@ struct AircraftDetailView: View {
                         .font(.caption).foregroundColor(.orange)
                 }
             }
+        }
+    }
+
+    /// Where the flight is from and to, on a line each. A route of several
+    /// stops, with no telling which leg is flown, stays on one line.
+    @ViewBuilder private func routeView(_ p: PlaneState) -> some View {
+        if let r = viewModel.routeClient.route(for: p) {
+            let color = r.plausible ? Color.primary : Palette.current.bad
+            if r.ends.count == 2 {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 2) {
+                    ForEach([("From", r.ends[0]), ("To", r.ends[1])], id: \.0) { label, place in
+                        GridRow {
+                            Text(label).font(.caption).foregroundColor(.secondary)
+                            Text(place).font(.callout.weight(.semibold)).foregroundColor(color)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                if !r.plausible { Text("(unconfirmed)").font(.caption).foregroundColor(color) }
+            } else {
+                Text(r.detail).font(.callout).foregroundColor(color)
+            }
+        } else if viewModel.routeClient.routeUnknown(for: p) || (p.fromFeed && p.airlineIcao != nil) {
+            // Looked up, by the phone or the radar, and there is none.
+            Text("Route unknown").font(.callout).foregroundColor(.secondary)
         }
     }
 

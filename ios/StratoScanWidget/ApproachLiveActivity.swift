@@ -39,9 +39,14 @@ struct ApproachLiveActivity: Widget {
                     countdown(context).font(.title3.monospacedDigit()).foregroundColor(teal)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    // what and where it's going first: the reason is the least news
-                    Text((typeRoute(context.attributes) + [detail(context)]).filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.caption).foregroundColor(dim).lineLimit(1)
+                    // where it's from and going gets its own line (#267); the
+                    // reason is the least news
+                    VStack(alignment: .leading, spacing: 2) {
+                        routeLine(context.attributes)
+                        Text([context.attributes.type, detail(context)].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption).foregroundColor(dim).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
                 Image(systemName: icon(context.attributes)).foregroundColor(teal)
@@ -66,15 +71,20 @@ struct ApproachLiveActivity: Widget {
         }
     }
 
-    /// The type and where it's going (#225), each when known.
-    private func typeRoute(_ a: ApproachAttributes) -> [String] {
-        [a.type, a.route ?? ""].filter { !$0.isEmpty }
+    /// Where it's from and going, when known (#225), across the whole card:
+    /// sharing a line with the type, its end was cut off (#267).
+    @ViewBuilder
+    private func routeLine(_ a: ApproachAttributes) -> some View {
+        if let route = a.route, !route.isEmpty {
+            Text(route).font(.subheadline.weight(.semibold)).foregroundColor(.white)
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
     }
 
-    /// The line under the callsign: type · route · who flies it. The relay's
+    /// The line under the callsign: type · who flies it. The relay's
     /// operator when it sent one, else the airline the callsign names.
     private func identity(_ a: ApproachAttributes) -> String {
-        var parts = typeRoute(a)
+        var parts = [a.type].filter { !$0.isEmpty }
         if let op = a.`operator`, !op.isEmpty { parts.append(op) }
         else if let airline = AirlineLogos.airline(forCallsign: a.callsign) { parts.append(airline.name) }
         return parts.joined(separator: " · ")
@@ -131,7 +141,9 @@ struct ApproachLiveActivity: Widget {
     }
 
     private func lockScreen(_ context: ActivityViewContext<ApproachAttributes>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // 6, not 8: with the route's line it stays within the 160 points the
+        // lock screen allows
+        VStack(alignment: .leading, spacing: 6) {
             // whose card this is, small: the lock screen doesn't say
             HStack(spacing: 5) {
                 StratoScanMark(small: true).frame(width: 13, height: 13)
@@ -139,6 +151,7 @@ struct ApproachLiveActivity: Widget {
                     .foregroundColor(dim)
             }
             approachRow(context)
+            routeLine(context.attributes)
         }
         .foregroundColor(.white)
     }

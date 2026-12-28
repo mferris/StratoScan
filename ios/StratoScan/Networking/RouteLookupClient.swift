@@ -10,6 +10,9 @@ struct RouteText {
     let cities: String
     let compact: String
     let detail: String
+    /// Each stop as `detail` words it, for the details' From and To; empty
+    /// for a route with only its cities.
+    let ends: [String]
     let plausible: Bool
 }
 
@@ -31,7 +34,11 @@ extension FeedRoute {
     /// "Atlanta (ATL) → Raleigh/Durham (RDU)": a stop without a city shows its
     /// code alone, one without a code its city alone.
     var detailText: String {
-        guard let stops, stops.count >= 2 else { return text }
+        stopTexts.isEmpty ? text : stopTexts.joined(separator: " → ")
+    }
+
+    var stopTexts: [String] {
+        guard let stops, stops.count >= 2 else { return [] }
         return stops.map { s in
             switch (s.city, s.code) {
             case let (city?, code?): return "\(city) (\(code))"
@@ -39,7 +46,7 @@ extension FeedRoute {
             case let (nil, code?): return code
             case (nil, nil): return "?"
             }
-        }.joined(separator: " → ")
+        }
     }
 }
 
@@ -108,7 +115,8 @@ final class RouteLookupClient {
         guard let r = answer(for: p) else { return nil }
         let plausible = r.plausible != false
         let mark = plausible ? "" : " (unconfirmed)"
-        return RouteText(cities: r.citiesText + mark, compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
+        return RouteText(cities: r.citiesText + mark, compact: r.compactText + mark, detail: r.detailText + mark,
+                         ends: r.stopTexts, plausible: plausible)
     }
 
     /// True once a lookup for this aircraft finished with no route (the

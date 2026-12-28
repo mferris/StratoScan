@@ -89,7 +89,7 @@ of the screen wherever it would be over them.
 | Operator badge | as on the tag |
 | Type · registration | `Airbus A330-200 · N851NW` (`Unknown type` when not known) |
 | Owner | `Registered to …` (private aircraft) |
-| Route | as on the tag |
+| Route | as on the tag; in the app right under the callsign, as `From` and `To` (#267) |
 | Altitude | `33,000 ft`, `On ground`, `—` |
 | Speed | `495 kt` |
 | Heading | `112°`, or `—` when none is reported |
