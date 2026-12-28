@@ -194,6 +194,16 @@ ROUTE_CALLSIGN = re.compile(r"^[A-Z]{3}[0-9][0-9A-Z]{0,4}$")
 # the radar (the relay never gets positions), when the answer comes with the
 # position the callsign was queued with, and again as the feed is built.
 ROUTE_NEAR_NM, ROUTE_NEAR_SHARE = 100.0, 0.2
+# The route data lists a flight number's whole day ("Baltimore → Raleigh →
+# St Louis"), and is sometimes last season's. So the leg being flown is picked
+# out where that is clear, and a leg is not counted for an aircraft well away
+# from both its ends (ROUTE_OPEN_NM) and flying more than ROUTE_AWAY_DEG off
+# the way to its destination. Between legs that both fit: near the stop they
+# share, a climb is the one leaving and a descent the one arriving; otherwise
+# the one it points along, if clearly so. Not clear: the whole route.
+ROUTE_OPEN_NM, ROUTE_AWAY_DEG = 100.0, 100.0
+ROUTE_STOP_NM, ROUTE_VRATE_FPM = 60.0, 300.0
+ROUTE_ALONG_DEG, ROUTE_CLEAR_DEG = 60.0, 30.0
 # Callsigns waiting while the relay is away pile up; past this the oldest go
 # (most have left the sky by then, and are asked again if they come back).
 ROUTE_QUEUE_MAX = 1000
@@ -269,13 +279,17 @@ class Lookups:
                 del self.route_queue[oldest]
                 self.route_misses.pop(oldest, None)
 
-    def route_for(self, cs, lat, lon):
-        """The cached route for cs, its plausibility worked out for where the
-        aircraft is now; None while unknown or when there is none."""
+    def route_for(self, cs, lat, lon, track=None, vrate=None):
+        """The cached route for cs, cut to the leg being flown where that is
+        clear, its plausibility worked out for where the aircraft is now and
+        which way it flies; None while unknown or when there is none."""
         r = self.routes.get(cs)
         if r is None:
             return None
-        plausible = route_plausible(self.route_points.get(cs), lat, lon)
+        plausible, leg = route_leg(self.route_points.get(cs), lat, lon, track, vrate)
+        if leg is not None and len(r["stops"]) > 2:
+            stops = r["stops"][leg:leg + 2]
+            return dict(self._worded(stops), plausible=True)
         return r if r.get("plausible") == plausible else dict(r, plausible=plausible)
 
     def want_owner(self, hex_):
@@ -338,10 +352,13 @@ class Lookups:
             ok = (isinstance(lat, (int, float)) and isinstance(lon, (int, float))
                   and not isinstance(lat, bool) and not isinstance(lon, bool))
             points.append((float(lat), float(lon)) if ok else None)
-        return ({"text": " → ".join(st["city"] or "?" for st in out),
-                 "codes": " → ".join(st["code"] or "?" for st in out),
-                 "stops": out,
-                 "plausible": True}, points)
+        return dict(Lookups._worded(out), plausible=True), points
+
+    @staticmethod
+    def _worded(stops):
+        return {"text": " → ".join(st["city"] or "?" for st in stops),
+                "codes": " → ".join(st["code"] or "?" for st in stops),
+                "stops": stops}
 
     def _flush_routes(self):
         # The gap is claimed here, before the question goes, and under the
@@ -475,19 +492,22 @@ def _nm(lat1, lon1, lat2, lon2):
     return 3440.065 * 2 * math.asin(min(1.0, math.sqrt(h)))
 
 
+def _bearing(p, q):
+    """The first bearing from p to q, in radians."""
+    p1, p2 = math.radians(p[0]), math.radians(q[0])
+    dl = math.radians(q[1] - p[1])
+    return math.atan2(math.sin(dl) * math.cos(p2),
+                      math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl))
+
+
 def _nm_to_leg(lat, lon, a, b):
     """Distance in nm from (lat, lon) to the great-circle segment a-b."""
     R = 3440.065
+    bearing = _bearing
     d13 = _nm(a[0], a[1], lat, lon) / R
     d12 = _nm(a[0], a[1], b[0], b[1]) / R
     if d12 < 1e-9:
         return d13 * R
-
-    def bearing(p, q):
-        p1, p2 = math.radians(p[0]), math.radians(q[0])
-        dl = math.radians(q[1] - p[1])
-        return math.atan2(math.sin(dl) * math.cos(p2),
-                          math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl))
 
     dt = bearing(a, (lat, lon)) - bearing(a, b)
     xt = math.asin(max(-1.0, min(1.0, math.sin(d13) * math.sin(dt))))
@@ -512,6 +532,50 @@ def route_plausible(points, lat, lon):
         if _nm_to_leg(lat, lon, p, q) <= max(ROUTE_NEAR_NM, ROUTE_NEAR_SHARE * _nm(p[0], p[1], q[0], q[1])):
             return True
     return False
+
+
+def _number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def route_leg(points, lat, lon, track=None, vrate=None):
+    """(plausible, leg): whether the route fits the aircraft, and the index of
+    the leg it is flying, None when that is not clear (see ROUTE_OPEN_NM). The
+    app has the same rule (RoutePlausibility.leg), held to it by
+    tests/fixtures/route-legs.json."""
+    if not route_plausible(points, lat, lon):
+        return False, None
+    if not points or not _number(lat) or not _number(lon):
+        return True, None
+    at, fits = (lat, lon), []
+    if not any(p and q for p, q in zip(points, points[1:])):
+        return True, None
+    for i, (p, q) in enumerate(zip(points, points[1:])):
+        if not (p and q):
+            continue
+        if _nm_to_leg(lat, lon, p, q) > max(ROUTE_NEAR_NM, ROUTE_NEAR_SHARE * _nm(p[0], p[1], q[0], q[1])):
+            continue
+        off = None
+        if _number(track):
+            off = abs((track - math.degrees(_bearing(at, q)) + 180) % 360 - 180)
+            if off > ROUTE_AWAY_DEG and min(_nm(*at, *p), _nm(*at, *q)) > ROUTE_OPEN_NM:
+                continue
+        fits.append((i, off))
+    if not fits:
+        return False, None
+    # a stop between that is not known could be where it is going
+    if len(fits) == 1:
+        return True, fits[0][0] if all(points) else None
+    if not all(points):
+        return True, None
+    if len(fits) == 2 and fits[1][0] == fits[0][0] + 1 and _number(vrate) and abs(vrate) >= ROUTE_VRATE_FPM \
+            and _nm(*at, *points[fits[1][0]]) <= ROUTE_STOP_NM:
+        return True, fits[1 if vrate > 0 else 0][0]
+    if _number(track):
+        best, second = sorted(fits, key=lambda f: f[1])[:2]
+        if best[1] <= ROUTE_ALONG_DEG and second[1] - best[1] >= ROUTE_CLEAR_DEG:
+            return True, best[0]
+    return True, None
 
 
 class UatHeard:
@@ -1021,7 +1085,7 @@ class Feed:
         cs = labels.real_callsign(flight)
         route_for = getattr(self.lookups, "route_for", None)
         if cs and route_for:
-            out["route"] = route_for(cs, a.get("lat"), a.get("lon"))
+            out["route"] = route_for(cs, a.get("lat"), a.get("lon"), a.get("track"), out["vrate"])
         else:
             out["route"] = self.lookups.routes.get(cs) if cs else None
         if cs and cs not in self.lookups.routes and isinstance(a.get("lat"), (int, float)):

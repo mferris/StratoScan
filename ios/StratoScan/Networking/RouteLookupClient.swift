@@ -1,11 +1,13 @@
 import Foundation
 
-/// An aircraft's route ready to show (#77, #118). `compact` is for the map's
-/// tags: each stop's code, "ATL → RDU". `detail` is for the details:
+/// An aircraft's route ready to show (#77, #118). `cities` is for the map's
+/// full tags: "Atlanta → Raleigh/Durham". `compact` is each stop's code,
+/// "ATL → RDU". `detail` is for the details:
 /// "Atlanta (ATL) → Raleigh/Durham (RDU)". Both end "(unconfirmed)" when the
 /// route doesn't fit where the aircraft is. A route from a radar older than
 /// #118 has only its cities, and both show those.
 struct RouteText {
+    let cities: String
     let compact: String
     let detail: String
     let plausible: Bool
@@ -94,12 +96,24 @@ final class RouteLookupClient {
         return FeedRoute(text: r.text, plausible: fits, codes: r.codes, stops: r.stops)
     }
 
+    /// This lookup's route as it stands for an aircraft now: cut to the leg
+    /// being flown where that is clear, as the radar does with its own.
+    private static func now(_ r: FeedRoute, for p: PlaneState) -> FeedRoute {
+        guard let stops = r.stops, let lat = p.lat, let lon = p.lon else { return r }
+        let points = stops.map { s in s.lat.flatMap { la in s.lon.map { (la, $0) } } }
+        let (fits, leg) = RoutePlausibility.leg(lat: lat, lon: lon, track: p.realHdg, vrate: p.vrate, stops: points)
+        guard let leg, stops.count > 2 else { return FeedRoute(text: r.text, plausible: fits, codes: r.codes, stops: stops) }
+        let flown = Array(stops[leg...(leg + 1)])
+        return FeedRoute(text: flown.map { $0.city ?? $0.code ?? "?" }.joined(separator: " → "), plausible: true,
+                         codes: flown.map { $0.code ?? "?" }.joined(separator: " → "), stops: flown)
+    }
+
     /// The route to show for an aircraft: the radar's, else this lookup's.
     func route(for p: PlaneState) -> RouteText? {
-        guard let r = answer(for: p) else { return nil }
+        guard let r = p.feedRoute ?? (cache[p.cs] ?? nil).map({ Self.now($0, for: p) }) else { return nil }
         let plausible = r.plausible != false
         let mark = plausible ? "" : " (unconfirmed)"
-        return RouteText(compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
+        return RouteText(cities: r.text + mark, compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
     }
 
     /// True once a lookup for this aircraft finished with no route (the
@@ -285,6 +299,37 @@ enum RoutePlausibility {
             if segmentDistanceNm(from: (lat, lon), a, b) <= max(100, 0.2 * leg) { return true }
         }
         return !judged
+    }
+
+    /// Whether the route fits the aircraft, and which leg it is flying,
+    /// nothing when that is not clear: route_leg in deploy/core-feed.py, and
+    /// tests/fixtures/route-legs.json holds both to it.
+    static func leg(lat: Double, lon: Double, track: Double?, vrate: Double?, stops: [(Double, Double)?]) -> (fits: Bool, leg: Int?) {
+        let here = (lat, lon)
+        var known = false
+        var legs: [(i: Int, off: Double?)] = []
+        for i in 0..<max(0, stops.count - 1) {
+            guard let a = stops[i], let b = stops[i + 1] else { continue }
+            known = true
+            guard segmentDistanceNm(from: here, a, b) <= max(100, 0.2 * distanceNm(a, b)) else { continue }
+            let off = track.map { t -> Double in
+                let d = abs(t - bearing(here, b) * 180 / .pi).truncatingRemainder(dividingBy: 360)
+                return min(d, 360 - d)
+            }
+            if let off, off > 100, min(distanceNm(here, a), distanceNm(here, b)) > 100 { continue }
+            legs.append((i, off))
+        }
+        guard known else { return (true, nil) }
+        guard !legs.isEmpty else { return (false, nil) }
+        guard stops.allSatisfy({ $0 != nil }) else { return (true, nil) }
+        if legs.count == 1 { return (true, legs[0].i) }
+        if legs.count == 2, legs[1].i == legs[0].i + 1, let vrate, abs(vrate) >= 300,
+           let stop = stops[legs[1].i], distanceNm(here, stop) <= 60 { return (true, legs[vrate > 0 ? 1 : 0].i) }
+        if track != nil {
+            let best = legs.sorted { ($0.off ?? 180) < ($1.off ?? 180) }
+            if let a = best[0].off, let b = best[1].off, a <= 60, b - a >= 30 { return (true, best[0].i) }
+        }
+        return (true, nil)
     }
 
     static func distanceNm(_ p: (Double, Double), _ q: (Double, Double)) -> Double {

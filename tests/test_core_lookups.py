@@ -197,6 +197,16 @@ check(cf.route_plausible([(33.64, -84.43), (35.88, -78.79)], 38.5, -78.8) is Fal
 check(cf.route_plausible([(40.64, -73.78), (33.94, -118.41)], 33.5, -96.0) is True,
       "a long leg allows 20% of its length (~430 nm on JFK-LAX)")
 
+# the leg being flown (the app's rule too: tests/test_app_netcache.py)
+import json as _json
+for c in _json.loads((root / "tests/fixtures/route-legs.json").read_text()):
+    points = [tuple(p) if p else None for p in c["stops"]]
+    got = cf.route_leg(points, c["at"][0], c["at"][1], c["track"], c["vrate"])
+    check(got == (c["fits"], c["leg"]), "leg: %s (%s)" % (c["name"], got))
+cut = L.route_for("MUL1", 34.5, -100.0, 270, 0)
+check(cut["codes"] == "RDU → LAX" and len(cut["stops"]) == 2 and cut["plausible"] is True
+      and L.routes["MUL1"]["codes"] == "ATL → RDU → LAX", "only the leg being flown is sent; the cached route stays whole")
+
 # an omitted callsign stays queued and is asked again
 Stub.hits.clear(); Stub.omit = {"UAL5"}
 L.want_route("UAL5", 36.0, -79.0); L.want_route("UAL6", 36.0, -79.0)
