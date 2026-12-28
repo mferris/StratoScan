@@ -141,7 +141,7 @@ check("viewModel.selectedHex = nil" in sheet and "follow" not in sheet.lower(),
 wants = body(vm, "private var wantsViewNetwork: Bool")
 check("followSearching && followCentred" in wants, "the view's own question is widened round the estimate only with the view on it")
 wf = body(vm, "private var wantsFollowNetwork: Bool")
-check("!followCentred" in wf and "planes[h] == nil" in wf and "networkOn" in wf and "!DemoFeed.isOn" in wf,
+check("!followCentred || othersHidden" in wf and "planes[h] == nil" in wf and "networkOn" in wf and "!DemoFeed.isOn" in wf,
       "with the view off it, the network is wanted for it when the radar doesn't hear it")
 po = body(vm, "private func pollOnce()")
 check("} else if wantsViewNetwork || wantsFollowNetwork {" in po and "if !wantsViewNetwork { clearViewNetwork() }" in po
@@ -265,15 +265,21 @@ for theme, hexes in re.findall(r'static let (\w+) = Palette\((.*?)\n\n', palette
 only = body(vm, "var onlyShown: Set<String>? {")
 check("guard othersHidden else { return nil }" in only and "[followHex, selectedHex]" in only
       and "WatchMapShape.live(watchMarks)" in only, "left on the map: the followed one, a tapped one and your own flights")
-check("var othersHidden: Bool { followOnly && followHex != nil }" in vm, "with nothing followed nothing is hidden")
+check("var othersHidden: Bool { aircraftHidden || followOnly && followHex != nil }" in vm
+      and "@Published var aircraftHidden = false" in vm, "the eye beside a follow, or all aircraft put away, which is off at every start")
+check("!othersHidden" in body(vm, "private var wantsViewNetwork: Bool"), "hidden aircraft are not asked about")
+eye = body(content, "private var aircraftSwitch: some View {")
+check("viewModel.aircraftHidden = !viewModel.othersHidden" in eye and '"Show aircraft" : "Hide aircraft"' in eye
+      and "ColorKey.tapSide" in eye, "a switch over the color key puts every aircraft away and back")
+check("viewModel.followHex == nil || viewModel.aircraftHidden) { aircraftSwitch }" in content, "with a follow, its own eye does it")
 check('didSet { UserDefaults.standard.set(followOnly, forKey: "stratoscan.followOnly") }' in vm
       and 'UserDefaults.standard.bool(forKey: "stratoscan.followOnly")' in vm, "the choice is kept, off until asked for")
 check("if onScreen.contains(at), only?.contains(p.hex) ?? true { inView.append(p) } else { p.clearLabel() }" in radar,
       "the others are not drawn, and have no tag")
 check("allPlanes.filter { only?.contains($0.hex) ?? true }.filter { $0.labelX != nil" in vm, "nor picked by a tap")
 chip232 = body(content, "struct FollowButtons: View {")
-check("viewModel.followOnly.toggle()" in chip232 and '"Show other aircraft" : "Hide other aircraft"' in chip232
-      and 'if viewModel.othersHidden { return "OTHERS HIDDEN" }' in content, "the chip's button, and the count line says so")
+check("viewModel.toggleOthers()" in chip232 and '"Show other aircraft" : "Hide other aircraft"' in chip232
+      and 'viewModel.followHex == nil ? "AIRCRAFT HIDDEN" : "OTHERS HIDDEN"' in content, "the chip's button, and the count line says so")
 
 # ---- never an aircraft that asked not to be tracked (#152) ----------------------------------
 fo = body(vm, "    func follow(_ hex: String)")
@@ -600,6 +606,7 @@ enum NetworkFeed {
     static let followGraceS: TimeInterval = 30
     var networkOn = true
     var followCentred = false
+    var othersHidden = false
     var followHex: String? = "a1"
     var followSearching = false
     var followSearchReachNm: Double?
@@ -698,6 +705,18 @@ say("RECENTRED", m.viewNetwork["a1"] == nil && m.seen == seenBefore)
 whileAsked = {}
 m.followCentred = false
 
+// the others hidden, the view on it: the view asks nothing, so this does
+m.followCentred = true
+m.followAskedAt = .distantPast
+let shut = asked.count
+await m.pollNetworkAroundFollow()
+say("SHOWN", asked.count == shut)
+m.othersHidden = true
+await m.pollNetworkAroundFollow()
+say("HIDDEN", asked.count == shut + 1 && m.viewNetwork["a1"] != nil)
+m.othersHidden = false
+m.followCentred = false
+
 // busy: said, and only ever busy
 m.followAskedAt = .distantPast
 answer = .init(aircraft: nil, busy: true)
@@ -717,6 +736,8 @@ say("RADARHEARS", asked.count == before)
         ran = subprocess.run([str(work / "run")], capture_output=True, text=True, timeout=60)
         out = dict(l.split() for l in ran.stdout.splitlines() if l.strip())
         for tag, what in (
+                ("SHOWN", "with the view on it, the view's own question does it"),
+                ("HIDDEN", "with the others hidden, one small question does it instead"),
                 ("ASKED", "with the view off it, it is asked about round its blip, in the smallest disc"),
                 ("ONLYIT", "only it is taken from the answer, and it is seen"),
                 ("QUIETBUSY", "an answer that is not busy leaves the busy flag to the view's question"),

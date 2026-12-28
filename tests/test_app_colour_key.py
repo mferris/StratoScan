@@ -73,7 +73,8 @@ overlay = content.split(".overlay(alignment: .bottomLeading) {")[1].split("\n   
     if ".overlay(alignment: .bottomLeading) {" in content else ""
 check("colorKey" in overlay and "!showWelcome" in overlay,
       "it sits in the lower left corner, not under the welcome")
-check("selectedHex" not in overlay and "inWallMode" not in overlay,
+check("selectedHex" not in overlay
+      and [l.strip().endswith("{ aircraftSwitch }") for l in overlay.splitlines() if "inWallMode" in l] == [True],
       "it stays with the iPad's details panel open (that is on the right) and in wall mode")
 ck = body(content, "private var colorKey: some View")
 check(".keepsTagsOut()" in ck, "tags keep out of it")

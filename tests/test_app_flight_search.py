@@ -285,7 +285,7 @@ let weekAhead = watch(role: .onIt, schedule: plain(fetchedAt: DEP - 7 * 86400))
 x["sched"] = [FlightSearch.refreshDue(weekAhead, now: DEP - 3 * 86400 - 1, daysAhead: 180),
               FlightSearch.refreshDue(weekAhead, now: DEP - 3 * 86400, daysAhead: 180)]
 x["schedNext"] = FlightSearch.nextCheck(weekAhead, now: DEP - 7 * 86400)! - (DEP - 7 * 86400)
-// a copy fetched near the gate: an hour
+// a copy fetched near the gate: 35 min after departure
 let gate = watch(role: .onIt, schedule: plain(fetchedAt: DEP - 600))
 x["gateNext"] = FlightSearch.nextCheck(gate, now: DEP - 600)! - (DEP - 600)
 // final: nothing more to ask
@@ -438,7 +438,7 @@ else:
           "nothing that day, nearer: after 6 h; a word from a later build reads as empty")
     check(x.get("far") == [False, False, False, True] and x.get("farNext") == -1,
           "too far ahead: asked again only once the day is within reach and three days away (%s)" % x.get("far"))
-    check(x.get("sched") == [False, True] and x.get("schedNext") == 4 * 86400 and x.get("gateNext") == 3600,
+    check(x.get("sched") == [False, True] and x.get("schedNext") == 4 * 86400 and x.get("gateNext") == 2700,
           "a schedule is asked again by the table, from the relay's fetch (%s, %s, %s)" % (x.get("sched"), x.get("schedNext"), x.get("gateNext")))
     # The free plan: the relay's least day line, in calls of a find.
     relay = (ROOT / "relay/src/flights.js").read_text()

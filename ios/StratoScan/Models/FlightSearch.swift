@@ -606,8 +606,9 @@ enum FlightSearch {
     /// than ten on its busiest UTC day. The final rows are read first, then
     /// the arrival's, then the departure's; each boundary belongs to the
     /// row below it. For an empty answer `dep` is 00:00 UTC of the day asked
-    /// for. In the air nothing is asked until 40 minutes before landing: the
-    /// radar and the network follow the flight then.
+    /// for. In the air it is asked for soon after takeoff, half way on a long
+    /// flight, and from 40 minutes before landing: the radar and the network
+    /// follow the flight meanwhile.
     static func freshFor(dep: Int?, arr: Int?, status: String, empty: Bool, now: Int) -> Int? {
         let h = 3600, m = 60
         if empty {
@@ -618,10 +619,18 @@ enum FlightSearch {
         if let arr, now >= arr + 20 * m { return nil }
         if let arr, now >= arr - 40 * m { return 30 * m }
         guard let dep else { return 6 * h }
+        // Once it is up the airline has a new landing time, from the plan it
+        // is flying: asked for 35 min after it left the gate, and on a long
+        // flight once more half way.
+        let up = dep + 35 * m - now
         if now >= dep + 20 * m {
-            guard let arr else { return 60 * m }
+            guard let arr else { return up >= 10 * m ? up : 60 * m }
+            if up >= 10 * m { return up }
+            let half = dep + (arr - dep) / 2 - now
+            if arr - dep >= 4 * h, half >= 30 * m { return half }
             return max(arr - 40 * m - now, 30 * m)
         }
+        if now >= dep - 25 * m { return max(15 * m, min(up, 1 * h)) }
         let x = dep - now
         if x > 72 * h { return x - 72 * h }
         if x > 24 * h { return 24 * h }
