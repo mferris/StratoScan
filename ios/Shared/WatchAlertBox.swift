@@ -285,7 +285,9 @@ enum WatchAlertBox {
 
     /// One line for an alert. It stays on the screen for hours, so it gives
     /// clock times and never counts down.
-    static func words(_ a: Alert, now: Int, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+    /// A flight's says where it is going: the city `airports` has for the
+    /// code (`city`), else the code.
+    static func words(_ a: Alert, now: Int, locale: Locale = .current, timeZone: TimeZone = .current, airports: Data? = nil) -> String {
         func date(_ t: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(t)) }
         func clock(_ t: Int) -> String {
             var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)
@@ -305,7 +307,10 @@ enum WatchAlertBox {
         let at = day.map { "on \($0) at \(time)" } ?? "at \(time)"
         let bare = day.map { "\($0), \(time)" } ?? time
         let fresh = now - a.at <= freshS
-        let name = a.name ?? ""
+        var name = a.name ?? ""
+        if a.kind == .flight, let to = a.destination {
+            name += " to " + (airports.flatMap { city(of: to, in: $0) } ?? to)
+        }
         switch a.moment {
         case .tookOff:
             return a.timeEstimated == true ? "\(name) has taken off, about \(bare) (estimated)" : "\(name) took off \(at)"
@@ -324,6 +329,21 @@ enum WatchAlertBox {
         case .test:
             return "Test alert from your radar, \(bare)"
         }
+    }
+
+    /// The city people know an airport by, from the app's own list
+    /// (Airports, as AirportTable reads it): one line of it is read, not the
+    /// whole, as the notification extension has little memory and time.
+    static func city(of code: String, in airports: Data) -> String? {
+        guard !code.isEmpty else { return nil }
+        for line in String(decoding: airports, as: UTF8.self).split(separator: "\n") where !line.hasPrefix("#") {
+            let f = line.split(separator: "\t", maxSplits: 10, omittingEmptySubsequences: false)
+            guard f.count == 11, f[0] == code || f[1] == code else { continue }
+            if !f[9].isEmpty { return String(f[9]) }
+            let c = f[3].prefix { $0 != "(" && $0 != "," }.trimmingCharacters(in: .whitespaces)
+            return c.isEmpty ? nil : c
+        }
+        return nil
     }
 
     // ---- the seal both share ------------------------------------------------

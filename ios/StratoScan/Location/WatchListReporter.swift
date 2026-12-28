@@ -74,6 +74,8 @@ final class WatchListReporter: ObservableObject {
         /// The keys of the watch alerts lying in Notification Center: a
         /// backstop, should one of them not have been recorded.
         var delivered: @MainActor () async -> [String] = { [] }
+        /// The app's list of airports, for the city a flight is going to.
+        var airports: @MainActor () -> Data? = { nil }
     }
 
     // ---- its numbers ------------------------------------------------------------
@@ -633,7 +635,7 @@ final class WatchListReporter: ObservableObject {
         guard let id = a.id, let hex = a.hex, let moment = Watch.Moment(rawValue: a.moment.rawValue) else { return nil }
         return .init(alert: .init(key: r.key, watch: id, moment: moment, at: a.at, hex: hex, reg: a.reg, callsign: a.callsign,
                                   certain: a.certain, timeEstimated: a.timeEstimated, etaS: a.etaS),
-                     text: WatchAlertBox.words(a, now: world.now()), name: a.name ?? "", origin: a.origin, destination: a.destination)
+                     text: WatchAlertBox.words(a, now: world.now(), airports: a.destination == nil ? nil : world.airports()), name: a.name ?? "", origin: a.origin, destination: a.destination)
     }
 
     /// A test alert came back, and it is the one asked for.

@@ -1757,7 +1757,9 @@ class WatchEngine:
         names = (target.get("number"), target.get("callsign"), m.get("callsign")) if flight else (target.get("reg"),)
         alert["name"] = next((n for n in names if n and n.isascii() and n.isprintable()), address.upper())
         if flight:
-            alert.update({k: m[k] for k in ("origin", "destination", "reg", "callsign") if m.get(k)})
+            # the phone says where it is going: not from a route that doesn't fit
+            route = () if m.get("routeUnconfirmed") else ("origin", "destination")
+            alert.update({k: m[k] for k in (*route, "reg", "callsign") if m.get(k)})
             alert.update({k: e[k] for k in ("certain", "timeEstimated", "etaS") if k in e})
             if places["radar"] and m.get("destinationPos"):
                 alert["home"] = rules.distance_nm(places["radar"], m["destinationPos"]) <= WATCH_HOME_NM

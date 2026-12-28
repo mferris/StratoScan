@@ -67,7 +67,16 @@ final class NotificationService: UNNotificationServiceExtension {
             return c
         }
         content = made(.init())
-        deliver(made(WatchAlertPush.shown(info, now: Int(Date().timeIntervalSince1970), inbox: WatchAlertInbox())))
+        deliver(made(WatchAlertPush.shown(info, now: Int(Date().timeIntervalSince1970), inbox: WatchAlertInbox(),
+                                          airports: Self.airports)))
+    }
+
+    /// The app's own list of airports, for the city a flight is going to.
+    /// This extension lies inside the app (StratoScan.app/PlugIns), and may
+    /// read it there. Not found: the alert says the airport's code.
+    private static func airports() -> Data? {
+        let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        return Bundle(url: app).flatMap { NSDataAsset(name: "Airports", bundle: $0)?.data }
     }
 
     /// Out of time: show what there is.

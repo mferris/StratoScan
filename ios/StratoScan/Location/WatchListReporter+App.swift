@@ -88,7 +88,8 @@ extension WatchListReporter.World {
                     guard WatchAlertPush.isOne(info), info?["watch"] != nil else { return nil }
                     return info?["key"] as? String
                 }
-            })
+            },
+            airports: { NSDataAsset(name: "Airports")?.data })
     }
 }
 

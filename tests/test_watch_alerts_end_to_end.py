@@ -424,7 +424,7 @@ def build():
     models = [IOS / "StratoScan/Models" / n for n in ("Watch.swift", "WatchRules.swift", "WatchFile.swift", "WatchList.swift", "NotableGroups.swift",
                                                       "WatchMatch.swift", "FlightSearch.swift", "WatchTracker.swift", "WatchAlertList.swift")]
     shared = [IOS / "Shared" / n for n in ("Aircraft.swift", "Geo.swift", "LocationBox.swift", "WatchAlertBox.swift", "WatchAlertInbox.swift")]
-    more = [IOS / "StratoScan/Location/WatchListReporter.swift", IOS / "StratoScan/Pairing/RelayClient.swift"]
+    more = [IOS / "StratoScan/Models/Turbulence.swift", IOS / "StratoScan/Location/WatchListReporter.swift", IOS / "StratoScan/Pairing/RelayClient.swift"]
     r = subprocess.run([swiftc, "-swift-version", "5", "-D", "DEBUG", *map(str, models + shared + more + sorted(src.glob("*.swift"))), "-o", str(src / "app")],
                        capture_output=True, text=True)
     return r.returncode == 0, r.stderr
@@ -705,18 +705,18 @@ try:
         a, s = by.get((name, moment), ({}, {}))
         return a, s.get("body"), s.get("silent") is False
     a, body, sound = words("XX123", "took_off")
-    check(sound and body == "XX123 took off at " + clock(first.off) and 0 <= a["at"] - first.off <= 10, "in the app's own words: %s" % body)
+    check(sound and body == "XX123 to RDU took off at " + clock(first.off) and 0 <= a["at"] - first.off <= 10, "in the app's own words: %s" % body)
     a, body, sound = words("XX123", "approach")
-    check(sound and re.fullmatch(r"XX123 is on approach, landing about \d+:\d\d [AP]M \(estimated\)", body or "")
+    check(sound and re.fullmatch(r"XX123 to RDU is on approach, landing about \d+:\d\d [AP]M \(estimated\)", body or "")
           and clock(a["at"] + a["etaS"]) in body and abs(a["at"] + a["etaS"] - first.down) < 600, "%s" % body)
     a, body, sound = words("XX123", "landed")
-    check(sound and body == "XX123 landed at " + clock(a["at"]) and a["certain"] is True and 0 <= a["at"] - first.down <= 10 and a["home"] is True, "%s" % body)
+    check(sound and body == "XX123 to RDU landed at " + clock(a["at"]) and a["certain"] is True and 0 <= a["at"] - first.down <= 10 and a["home"] is True, "%s" % body)
     a, body, sound = words("N12345", "near")
     check(sound and body == "N12345 is near your radar, " + clock(a["at"]) and a["nm"] <= 5, "%s" % body)
     a, body, sound = words("N67890", "near")
     check(sound and body == "N67890 is near you, " + clock(a["at"]) and "nm" not in a, "%s, and not how near" % body)
     a, body, sound = words("XX129", "landed")
-    check(sound and body == "XX129 probably landed, about %s (estimated)" % clock(a["at"]) and a["certain"] is False, "%s" % body)
+    check(sound and body == "XX129 to RDU probably landed, about %s (estimated)" % clock(a["at"]) and a["certain"] is False, "%s" % body)
     check(not hidden_seen and "a00005" not in COPY.read_text(), "the hidden flight and the hidden aircraft are never told of, and their addresses are not kept")
 
     # what Apple and the relay had of all that
@@ -736,7 +736,7 @@ try:
     set_clock(now() + 600)
     s = phone("forward")
     a, info = lost[0]
-    check(s["away"] == ["XX124 was on approach at " + clock(a["at"])], "the lost push is collected when the app opens, and listed: %s" % s["away"])
+    check(s["away"] == ["XX124 to RDU was on approach at " + clock(a["at"])], "the lost push is collected when the app opens, and listed: %s" % s["away"])
     check(s["banner"] is None, "with no banner")
     check(s["watches"]["XX124"]["fired"] == ["took_off", "landed", "approach"] and s["watches"]["XX124"]["state"] == "landed"
           and s["watches"]["XX123"]["fired"] == ["took_off", "approach", "landed"], "and the app's own list has caught up")
