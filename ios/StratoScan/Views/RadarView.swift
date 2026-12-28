@@ -1081,8 +1081,10 @@ struct RadarView: View {
         }
         if let t = p.typeLabel { lines.append(LabelLine(text: t, font: fontLine, color: colorTextDim)) }
         lines.append(LabelLine(text: last + "\(PlaneState.altLabel(p.alt)) · \(speedTxt)kt", font: fontLine, color: colorTextDim))
-        if let r = viewModel.routeClient.route(for: p) {
-            lines.append(LabelLine(text: r.compact, font: fontLine, color: r.plausible ? colorTextDim : pal.bad))
+        // The cities. A route that doesn't fit where it is stays in the
+        // details, marked.
+        if let r = viewModel.routeClient.route(for: p), r.plausible {
+            lines.append(LabelLine(text: r.cities, font: fontLine, color: colorTextDim))
         }
         if let o = p.owner {
             lines.append(LabelLine(text: o.country.map { "\(o.name) (\($0))" } ?? o.name, font: fontOwner, color: colorTextDim))

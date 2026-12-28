@@ -2084,18 +2084,23 @@ final class WatchTracker: ObservableObject {
     }
 
     /// The part of a route an aircraft is flying: of two stops, those; of
-    /// more, the two whose line it is nearest. None when that cannot be told.
+    /// more, the two whose line it is nearest. Two as near (out and
+    /// back) are told apart by its track. None when that cannot be told.
     private func leg(of stops: [FeedRouteStop], at plane: PlaneState) -> (FeedRouteStop, FeedRouteStop)? {
         guard stops.count >= 2 else { return nil }
         if stops.count == 2 { return (stops[0], stops[1]) }
         guard let lat = plane.lat, let lon = plane.lon else { return nil }
-        var best: (nm: Double, from: FeedRouteStop, to: FeedRouteStop)?
+        var legs: [(nm: Double, ahead: Bool, from: FeedRouteStop, to: FeedRouteStop)] = []
         for i in 0..<(stops.count - 1) {
             guard let a = position(of: stops[i]), let b = position(of: stops[i + 1]) else { continue }
-            let nm = WatchMatch.segmentDistanceNm(from: [lat, lon], a, b)
-            if best.map({ nm < $0.nm }) ?? true { best = (nm, stops[i], stops[i + 1]) }
+            let ahead = plane.realHdg.map { WatchMatch.off($0, WatchMatch.bearingDeg([lat, lon], b)) <= 60 } ?? false
+            legs.append((WatchMatch.segmentDistanceNm(from: [lat, lon], a, b), ahead, stops[i], stops[i + 1]))
         }
-        return best.map { ($0.from, $0.to) }
+        guard let nearest = legs.map(\.nm).min() else { return nil }
+        // as near as each other: the one it is flying along
+        var on = legs.filter { $0.nm - nearest < 5 }
+        if on.count > 1 { on = on.filter(\.ahead) }
+        return on.count == 1 ? (on[0].from, on[0].to) : nil
     }
 
     /// The phone's own day, as a watch's date is written.

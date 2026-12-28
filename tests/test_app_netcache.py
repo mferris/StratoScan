@@ -114,6 +114,7 @@ else:
     main = r"""import Foundation
 final class PlaneState {
     var cs = ""; var lat: Double?; var lon: Double?; var feedRoute: FeedRoute?
+    var realHdg: Double?; var vrate: Double?
     init(_ cs: String, _ lat: Double, _ lon: Double) { self.cs = cs; self.lat = lat; self.lon = lon }
 }
 /// The relay's answer: QQA (33.5, -84.5) to RDU (35.8776, -78.7875), for any callsign asked.
@@ -137,7 +138,14 @@ struct RelayClient {
     print("BLIND_FAR", blind.route(for: far)?.plausible == false && blind.answer(for: far)?.plausible == false)
     print("BLIND_NEAR", blind.route(for: near)?.plausible == true)
     let seen = await asked(far.lat, far.lon)
-    print("SEEN_FAR", (seen.cache["XXX123"] ?? nil)?.plausible == false && seen.route(for: near)?.plausible == false)
+    print("SEEN_FAR", (seen.cache["XXX123"] ?? nil)?.plausible == false && seen.route(for: near)?.plausible == true)
+    print("CITIES", near.lat != nil && seen.route(for: near)?.cities == "QQA → RDU")
+    struct Case: Decodable { let name: String; let stops: [[Double]?]; let at: [Double]; let track: Double?; let vrate: Double?; let fits: Bool; let leg: Int? }
+    for c in try! JSONDecoder().decode([Case].self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) {
+        let got = RoutePlausibility.leg(lat: c.at[0], lon: c.at[1], track: c.track, vrate: c.vrate, stops: c.stops.map { $0.map { ($0[0], $0[1]) } })
+        if got.fits != c.fits || got.leg != c.leg { print("LEGS wrong: \(c.name) \(got)"); return }
+    }
+    print("LEGS true")
 }
 await run()
 """
@@ -152,13 +160,15 @@ await run()
                                 str(work / "main.swift")], capture_output=True, text=True)
         check(built.returncode == 0, "the route lookup compiles for the Mac" + ("" if built.returncode == 0 else ": " + built.stderr[-2000:]))
         if built.returncode == 0:
-            ran = subprocess.run([str(work / "routes")], capture_output=True, text=True, timeout=60)
+            ran = subprocess.run([str(work / "routes"), str(ROOT / "tests/fixtures/route-legs.json")], capture_output=True, text=True, timeout=60)
             out = dict(line.split(" ", 1) for line in ran.stdout.splitlines() if " " in line)
             check(out.get("BLIND_KEPT") == "true", "an answer asked with no position is kept as not judged yet")
             check(out.get("BLIND_FAR") == "true",
                   "an aircraft seen later far off that route shows it as unconfirmed, and 'This is my flight' would take it so")
             check(out.get("BLIND_NEAR") == "true", "one on the route shows it as fitting")
-            check(out.get("SEEN_FAR") == "true", "an answer asked with a position is judged once, by that position, as before")
+            check(out.get("SEEN_FAR") == "true", "an answer is judged by where the aircraft is now, not where it was asked from")
+            check(out.get("CITIES") == "true", "a full tag has the cities, or the codes for a stop without one")
+            check(out.get("LEGS") == "true", "the leg being flown is picked as the radar picks it (%s)" % out.get("LEGS"))
 
 print("app relay-question checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

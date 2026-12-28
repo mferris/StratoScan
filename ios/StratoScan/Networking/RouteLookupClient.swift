@@ -1,11 +1,13 @@
 import Foundation
 
-/// An aircraft's route ready to show (#77, #118). `compact` is for the map's
-/// tags: each stop's code, "ATL → RDU". `detail` is for the details:
+/// An aircraft's route ready to show (#77, #118). `cities` is for the map's
+/// full tags: "Atlanta → Raleigh/Durham". `compact` is each stop's code,
+/// "ATL → RDU". `detail` is for the details:
 /// "Atlanta (ATL) → Raleigh/Durham (RDU)". Both end "(unconfirmed)" when the
 /// route doesn't fit where the aircraft is. A route from a radar older than
 /// #118 has only its cities, and both show those.
 struct RouteText {
+    let cities: String
     let compact: String
     let detail: String
     let plausible: Bool
@@ -18,6 +20,12 @@ extension FeedRoute {
         if let codes, !codes.isEmpty { return codes }
         if let stops, stops.count >= 2 { return stops.map { $0.code ?? "?" }.joined(separator: " → ") }
         return text
+    }
+
+    /// "Atlanta → Raleigh/Durham": a stop without a city shows its code.
+    var citiesText: String {
+        guard let stops, stops.count >= 2 else { return text }
+        return stops.map { $0.city ?? $0.code ?? "?" }.joined(separator: " → ")
     }
 
     /// "Atlanta (ATL) → Raleigh/Durham (RDU)": a stop without a city shows its
@@ -80,18 +88,19 @@ final class RouteLookupClient {
     /// no position (a watched flight's, #162) has not been judged yet: it
     /// is judged here, against this aircraft's position.
     func answer(for p: PlaneState) -> FeedRoute? {
-        if let r = p.feedRoute { return r }
-        guard let r = cache[p.cs] ?? nil else { return nil }
-        return Self.judged(r, lat: p.lat, lon: p.lon)
+        p.feedRoute ?? (cache[p.cs] ?? nil).map { Self.now($0, for: p) }
     }
 
-    /// A route whose fit is not known yet, judged against a position. One
-    /// already judged, or no position, leaves it as it is.
-    static func judged(_ r: FeedRoute, lat: Double?, lon: Double?) -> FeedRoute {
-        guard r.plausible == nil, let lat, let lon else { return r }
-        let fits = RoutePlausibility.plausible(lat: lat, lon: lon,
-                                               stops: (r.stops ?? []).map { s in s.lat.flatMap { la in s.lon.map { (la, $0) } } })
-        return FeedRoute(text: r.text, plausible: fits, codes: r.codes, stops: r.stops)
+    /// This lookup's route as it stands for an aircraft now: cut to the leg
+    /// being flown where that is clear, as the radar does with its own.
+    private static func now(_ r: FeedRoute, for p: PlaneState) -> FeedRoute {
+        guard let stops = r.stops, let lat = p.lat, let lon = p.lon else { return r }
+        let points = stops.map { s in s.lat.flatMap { la in s.lon.map { (la, $0) } } }
+        let (fits, leg) = RoutePlausibility.leg(lat: lat, lon: lon, track: p.realHdg, vrate: p.vrate, stops: points)
+        guard let leg, stops.count > 2 else { return FeedRoute(text: r.text, plausible: fits, codes: r.codes, stops: stops) }
+        let flown = Array(stops[leg...(leg + 1)])
+        return FeedRoute(text: flown.map { $0.city ?? $0.code ?? "?" }.joined(separator: " → "), plausible: true,
+                         codes: flown.map { $0.code ?? "?" }.joined(separator: " → "), stops: flown)
     }
 
     /// The route to show for an aircraft: the radar's, else this lookup's.
@@ -99,7 +108,7 @@ final class RouteLookupClient {
         guard let r = answer(for: p) else { return nil }
         let plausible = r.plausible != false
         let mark = plausible ? "" : " (unconfirmed)"
-        return RouteText(compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
+        return RouteText(cities: r.citiesText + mark, compact: r.compactText + mark, detail: r.detailText + mark, plausible: plausible)
     }
 
     /// True once a lookup for this aircraft finished with no route (the
@@ -285,6 +294,43 @@ enum RoutePlausibility {
             if segmentDistanceNm(from: (lat, lon), a, b) <= max(100, 0.2 * leg) { return true }
         }
         return !judged
+    }
+
+    /// Whether the route fits the aircraft, and which leg it is flying,
+    /// nothing when that is not clear: route_leg in deploy/core-feed.py, and
+    /// tests/fixtures/route-legs.json holds both to it.
+    static func leg(lat: Double, lon: Double, track: Double?, vrate: Double?, stops: [(Double, Double)?]) -> (fits: Bool, leg: Int?) {
+        let here = (lat, lon)
+        var known = false
+        var legs: [(i: Int, off: Double?)] = []
+        for i in 0..<max(0, stops.count - 1) {
+            guard let a = stops[i], let b = stops[i + 1] else { continue }
+            known = true
+            guard segmentDistanceNm(from: here, a, b) <= max(100, 0.2 * distanceNm(a, b)) else { continue }
+            let off = track.map { t -> Double in
+                let d = abs(t - bearing(here, b) * 180 / .pi).truncatingRemainder(dividingBy: 360)
+                return min(d, 360 - d)
+            }
+            if let off, off > 100, min(distanceNm(here, a), distanceNm(here, b)) > 100 { continue }
+            legs.append((i, off))
+        }
+        guard known else { return (true, nil) }
+        guard !legs.isEmpty else { return (false, nil) }
+        guard stops.allSatisfy({ $0 != nil }) else { return (true, nil) }
+        if legs.count == 1 { return (true, legs[0].i) }
+        // by a stop it turns every way: only a climb out of it, or a descent
+        // into it, says which leg
+        func by(_ i: Int) -> Bool { stops[i].map { distanceNm(here, $0) <= 60 } ?? false }
+        if legs.contains(where: { by($0.i) || by($0.i + 1) }) {
+            guard let vrate, abs(vrate) >= 300 else { return (true, nil) }
+            let on = legs.filter { by(vrate > 0 ? $0.i : $0.i + 1) }
+            return (true, on.count == 1 ? on[0].i : nil)
+        }
+        if track != nil {
+            let best = legs.sorted { ($0.off ?? 180) < ($1.off ?? 180) }
+            if let a = best[0].off, let b = best[1].off, a <= 60, b - a >= 30 { return (true, best[0].i) }
+        }
+        return (true, nil)
     }
 
     static func distanceNm(_ p: (Double, Double), _ q: (Double, Double)) -> Double {

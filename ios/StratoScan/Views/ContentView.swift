@@ -485,7 +485,7 @@ struct ContentView: View {
         }
         .onChange(of: wallMode) { _, on in
             UIApplication.shared.isIdleTimerDisabled = on && canWallMode
-            if on { wallHintTick += 1 }
+            if on { wallHintTick += 1; viewModel.aircraftHidden = false }   // its eye isn't there
         }
         // In wall mode a tap on the empty map also names the way out again;
         // it doesn't take the tap from the radar (an aircraft still opens).
@@ -748,7 +748,7 @@ struct ContentView: View {
     /// Puts every aircraft away and back, for a look at the weather alone.
     /// Over the key, not beside it: there it is clear of the words below.
     private var aircraftSwitch: some View {
-        Button { viewModel.aircraftHidden = !viewModel.othersHidden } label: {
+        Button { viewModel.toggleOthers() } label: {
             HStack(spacing: 5 * ui) {
                 Image(systemName: viewModel.othersHidden ? "eye.slash" : "eye").font(.system(size: 11 * ui, weight: .semibold))
                 Text("AIRCRAFT").font(.system(size: 10 * ui, weight: .semibold, design: .monospaced)).tracking(1.5)

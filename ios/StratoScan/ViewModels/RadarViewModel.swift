@@ -411,9 +411,19 @@ final class RadarViewModel: ObservableObject {
     /// with the others hidden. Not kept: the app opens with its aircraft.
     @Published var aircraftHidden = false { didSet { touched(); noteNetwork(busy: false) } }
     var othersHidden: Bool { aircraftHidden || followOnly && followHex != nil }
-    /// The eye beside a follow: it says what the map does, whichever hid them.
+    /// Both eyes: one beside a follow, one over the color key. Whichever hid
+    /// the aircraft, either brings them all back.
     func toggleOthers() {
-        if othersHidden { followOnly = false; aircraftHidden = false } else { followOnly = true }
+        if othersHidden { followOnly = false; aircraftHidden = false } else if followHex != nil { followOnly = true } else { aircraftHidden = true }
+    }
+    /// Sky view is open: it shows the view's own aircraft.
+    var skyOpen = false
+    /// Hidden aircraft are not asked about: but for Sky view, and while one
+    /// that only the view's question finds has its details open.
+    private var viewAtRest: Bool {
+        guard othersHidden, !skyOpen else { return false }
+        guard let h = selectedHex, h != followHex else { return true }
+        return planes[h] != nil || viewNetwork[h] == nil
     }
     /// The aircraft still drawn, and still there to tap, with the others
     /// hidden: the followed one, the owner's own flights and a tapped one.
@@ -1207,15 +1217,15 @@ final class RadarViewModel: ObservableObject {
     /// While the followed aircraft is being looked for with the view on it,
     /// the network is asked round its estimate wherever that is, near the
     /// radar too (#147).
-    /// Hidden aircraft are not asked about; the followed one has a small
-    /// question of its own then too.
-    private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && !othersHidden && hasViewCentre && (!hasRadar || beyondRadar || !connected || viaAway || followSearching && followCentred) }
+    /// With them hidden (viewAtRest) the followed one has a small question of
+    /// its own.
+    private var wantsViewNetwork: Bool { networkOn && !DemoFeed.isOn && !viewAtRest && hasViewCentre && (!hasRadar || beyondRadar || !connected || viaAway || followSearching && followCentred) }
     /// The followed aircraft, with the view off it, that the radar does not
     /// hear: only the network can say where it is (#147 follow-up,
     /// 2026-12-17). Asked about in a small question of its own when the
     /// view's does not cover it (pollNetworkAroundFollow).
     private var wantsFollowNetwork: Bool {
-        guard networkOn, !DemoFeed.isOn, !followCentred || othersHidden, let h = followHex else { return false }
+        guard networkOn, !DemoFeed.isOn, !followCentred || viewAtRest, let h = followHex else { return false }
         return planes[h] == nil
     }
     /// The radar, for a view of the network near it (#88, 2026-10-26): its
@@ -1425,7 +1435,12 @@ final class RadarViewModel: ObservableObject {
         let look = await NetworkFeed.fetchView(around: at, halfNm: reach ?? 1, radar: radarForView(centre: at))
         // Only ever says busy: the view's own question, a moment before, says
         // when it is not, and the flag flickered (review, 2026-12-17).
-        if look.busy { noteNetwork(busy: true) }
+        // With the view asking nothing, this is all there is to go by.
+        if wantsViewNetwork { if look.busy { noteNetwork(busy: true) } } else {
+            noteNetwork(busy: look.busy)
+            networkFailures = look.busy || look.aircraft != nil ? 0 : networkFailures + 1
+            if networkFailing != (networkFailures >= 2) { networkFailing.toggle() }
+        }
         // the follow, and where the view is, as they are now the answer is in
         guard let list = look.aircraft, followHex == h, wantsFollowNetwork else { return }
         if let item = list.first(where: { $0.raw.hex == h }),
