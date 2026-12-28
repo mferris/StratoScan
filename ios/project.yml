@@ -8,9 +8,21 @@ options:
 # Signing team: Config/Signing.xcconfig includes Config/Team.xcconfig, which
 # is not in git. Create it with one line, DEVELOPMENT_TEAM = <your team ID>,
 # or choose a team in Xcode › Signing & Capabilities.
+#
+# The relay goes in the same file: STRATOSCAN_RELAY_HOST = relay.example.com
+# (a host name, no https://). Without it the app reads a radar at home, and
+# alerts, pairing and network aircraft are off.
 configFiles:
   Debug: Config/Signing.xcconfig
   Release: Config/Signing.xcconfig
+
+# Every target's Release build is for other people (#125): it leaves out
+# aircraft that asked to be hidden, and names no owners or notable people
+# (PublicBuild in Shared/Aircraft.swift).
+settings:
+  configs:
+    Release:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: PUBLIC_BUILD
 
 packages:
   MapLibre:
@@ -35,6 +47,15 @@ targets:
       - target: StratoScanNotificationService
       # The Watch app (roadmap 3.1) ships inside the iPhone app.
       - target: StratoScanWatch
+    preBuildScripts:
+      - name: Check the relay is set
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" = Release ]; then
+            case "$STRATOSCAN_RELAY_HOST" in
+              ""|*:|*/*) echo "warning: STRATOSCAN_RELAY_HOST is not set to a host name (ios/Config/Team.xcconfig): this build has no alerts or network aircraft" ;;
+            esac
+          fi
     entitlements:
       path: StratoScan/App/StratoScan.entitlements
       properties:
@@ -99,6 +120,8 @@ targets:
         # full name begins with the team's prefix: filled in when built, and
         # read at run time (WatchAlertKeychain).
         StratoScanWatchAlertGroup: $(AppIdentifierPrefix)stratoscan.watch-alert
+        # The relay's host name, from Config/Team.xcconfig (RelayClient).
+        StratoScanRelayHost: $(STRATOSCAN_RELAY_HOST)
         NSSupportsLiveActivities: true
         # Only HTTPS and CryptoKit signing: exempt (App Store export compliance).
         ITSAppUsesNonExemptEncryption: false
@@ -111,7 +134,7 @@ targets:
         # The radar advertises itself on the home network (#76), so the app finds
         # it again after the router gives it a new address.
         NSBonjourServices: [_stratoscan._tcp]
-        NSLocationWhenInUseUsageDescription: "To show the aircraft around you and where you are on the radar, and to aim the compass and Sky view. To find nearby aircraft, the app asks StratoScan's service about an area within about 30 miles of you; the service passes only an area on to FlyItalyADSB. Turn off Public network in Settings to stop that."
+        NSLocationWhenInUseUsageDescription: "To show the aircraft around you and where you are on the radar, and to aim the compass and Sky view. To find nearby aircraft, the app asks StratoScan's service about an area within about 30 miles of you; the service passes only an area on to FlyItalyADSB. Turn off Public network in Settings to stop that. The map (OpenFreeMap) and weather (NOAA or Iowa State) services see the area on screen."
         # Asked only at radar setup with Precise Location off (#109, 2026-12-04).
         NSLocationTemporaryUsageDescriptionDictionary:
           RadarSetup: "To place the radar you are setting up where this phone is. Its position is sent once, over your home network, to that radar only."

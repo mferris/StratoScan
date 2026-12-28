@@ -104,7 +104,11 @@ struct SettingsView: View {
                 } header: {
                     Text("Public network")
                 } footer: {
-                    Text("Aircraft from \(NetworkCredit.current.name). StratoScan's service is told only an area within about 30 miles of you or the map.")
+                    if RelayClient.isSet {
+                        Text("Aircraft from \(NetworkCredit.current.name). StratoScan's service is told only an area within about 30 miles of you or the map.")
+                    } else {
+                        Text(RelayClient.missing)
+                    }
                 }
 
                 Section {
@@ -129,6 +133,7 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink("About & credits") { CreditsView() }
+                    Link("Privacy policy", destination: CreditsView.privacyURL)
                 }
             }
             // Whether alerts with the app closed (#159) may be offered. On the

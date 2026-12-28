@@ -290,7 +290,7 @@ final class PushManager: ObservableObject {
 
     /// The relay doesn't have the current choices yet.
     var pending: Bool {
-        guard !PairingStore.savedUnits().isEmpty else { return false }
+        guard RelayClient.isSet, !PairingStore.savedUnits().isEmpty else { return false }
         let want = desired
         return want != accepted && want != refused
     }

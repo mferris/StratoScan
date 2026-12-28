@@ -17,6 +17,7 @@ struct CreditsView: View {
             Section {
                 Text("StratoScan shows the aircraft your StratoScan radar hears and the network's aircraft around you, and sends you your radar's alerts.")
                 LabeledContent("Version", value: version)
+                Link("Privacy policy", destination: Self.privacyURL)
                 Link("Source code (MIT license)", destination: URL(string: "https://github.com/mferris/StratoScan")!)
             } footer: {
                 Text("StratoScan™ and the StratoScan logo are trademarks of Michael Ferris. © 2026 Michael Ferris.")
@@ -57,16 +58,20 @@ struct CreditsView: View {
                 credit("Aircraft types and registrations: Mictronics aircraft database via tar1090-db (ODC-By 1.0), read from your radar",
                        nil, "https://github.com/wiedehopf/tar1090-db")
                 credit("Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db",
-                       "No licence stated. When your radar knows an aircraft is flagged this way, it is not alerted on, followed or watched.",
+                       PublicBuild.isOn ? "No licence stated. An aircraft known to be flagged this way is not shown."
+                           : "No licence stated. When your radar knows an aircraft is flagged this way, it is not alerted on, followed or watched.",
                        "https://github.com/wiedehopf/tar1090-db")
                 credit("Aircraft your radar didn't hear, and around you: \(network.name)",
-                       network.credit + ".", network.url)
+                       network.credit + ". Cut to the area shown.", network.url)
                 credit("The \(network.license) license", nil, network.licenseURL)
+                #if !PUBLIC_BUILD        // which names no owner (#125)
                 credit("Registered owners of private aircraft from adsbdb",
                        nil, "https://www.adsbdb.com/")
+                #endif
             }
 
             Section {
+                Link("Notices of the libraries inside it", destination: Self.mapLibreNoticesURL)
                 Text(Self.mapLibreLicence)
                     .font(.system(.caption2, design: .monospaced))
                     .textSelection(.enabled)
@@ -76,6 +81,11 @@ struct CreditsView: View {
         }
         .navigationTitle("About & credits")
     }
+
+    static let privacyURL = URL(string: "https://github.com/mferris/StratoScan/blob/main/docs/privacy.md")!
+    /// MapLibre Native's own list of what is built into it, for the version
+    /// in project.yml (its iOS package carries only the licence below).
+    static let mapLibreNoticesURL = URL(string: "https://github.com/maplibre/maplibre-native/blob/ios-v6.28.0/LICENSES.core.md")!
 
     private func credit(_ title: String, _ detail: String?, _ url: String) -> some View {
         Link(destination: URL(string: url)!) {

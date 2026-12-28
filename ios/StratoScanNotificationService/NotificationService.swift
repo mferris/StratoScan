@@ -25,6 +25,7 @@ final class NotificationService: UNNotificationServiceExtension {
         let info = request.content.userInfo["stratoscan"] as? [String: Any]
         if let info, WatchAlertPush.isOne(info) { return watchAlert(info) }
         let c = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+        c.body = Self.unnamed(c.body, operator: info?["operator"] as? String, flight: info?["flight"] as? String)
         content = c
         guard let info, let airline = AirlineLogos.airline(forCallsign: info["flight"] as? String),
               let domain = airline.domain else { deliver(c); return }
@@ -49,6 +50,18 @@ final class NotificationService: UNNotificationServiceExtension {
             }
             deliver(out)
         }
+    }
+
+    /// An alert's words without who a notable aircraft is listed under, which
+    /// can be a person, in a public build (#125). The relay writes it as one
+    /// part of the line and names it beside it; an airline's name stays.
+    static func unnamed(_ body: String, operator op: String?, flight: String?) -> String {
+        guard PublicBuild.isOn, let op, !op.isEmpty, AirlineLogos.airline(forCallsign: flight)?.name != op else { return body }
+        return body.components(separatedBy: " · ").compactMap { part in
+            if part == op { return nil }
+            // the line's last part, with the callsign after it
+            return part.hasPrefix(op + " (") ? String(part.dropFirst(op.count + 1)) : part
+        }.joined(separator: " · ")
     }
 
     /// A sealed alert from the person's own radar. Built from nothing: the

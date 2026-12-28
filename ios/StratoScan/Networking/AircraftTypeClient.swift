@@ -135,6 +135,13 @@ actor AircraftTypeClient {
         // the code still gives the code.
         var info: TypeInfo?
         if case .array(let arr)? = entry, arr.count >= 2 {
+            // The flags, one digit each: the third is PIA, the fourth LADD. For
+            // a radar whose own list hasn't said.
+            if arr.count >= 3, case .string(let f) = arr[2] {
+                let bits = Array(f)
+                let at = { (i: Int) in bits.count > i && bits[i] == "1" }
+                _ = PublicBuild.leavesOut(hex, dbFlags: (at(2) ? 4 : 0) | (at(3) ? 8 : 0))
+            }
             var code: String?
             if case .string(let c) = arr[1] { code = AircraftArt.typeCode(c) }
             let row = code.flatMap { typeCodeTable[$0] }

@@ -890,6 +890,12 @@ final class RadarSetup: ObservableObject {
         guard let u = unit, let s = secret, let store = pairing else {
             return fail("Something went missing during setup. Start again from the radar's screen.")
         }
+        // No relay in this build, so nothing to pair through: the radar is
+        // waited for on the home network, as long as pairing may take.
+        guard RelayClient.isSet else {
+            leaveSetupNetwork()
+            return await find(within: Self.pairWait)
+        }
         step = .pairing
         detail = "Waiting for the radar to come online…"
         let relay = RelayClient()
@@ -1070,24 +1076,26 @@ final class RadarSetup: ObservableObject {
     /// 6: find it on the home network, so the radar view can use it. With
     /// nowhere allowed to look (homeCandidates), the home address stays
     /// unset and the radar is paired all the same.
-    private func find() async {
+    private func find(within wait: TimeInterval = 60) async {
         step = .finding
         detail = "Finding the radar on your WiFi…"
         // The Done step says what the pairing's own message would, and that
         // message is an alert under these screens: not left to come up after.
         pairing?.message = nil
         let candidates = Self.homeCandidates(hostname: hostname, lan: link?.lan)
-        let deadline = Date().addingTimeInterval(candidates.isEmpty ? 0 : 60)
+        let deadline = Date().addingTimeInterval(candidates.isEmpty ? 0 : wait)
         while Date() < deadline, !Task.isCancelled {
             for host in candidates {
-                if let h = try? await hello("\(scheme)://\(host)", timeout: 3), h.unit == unit, !Task.isCancelled {
+                if let h = try? await hello("\(scheme)://\(host)", timeout: 3), h.unit == unit, !Task.isCancelled,
+                   // unpaired, it may still be answering over its setup network
+                   RelayClient.isSet || h.join?.state == nil || h.join?.state == "ok" {
                     pairing?.setHost(host, unit: unit ?? "")
                     // for the Done step's "Choose a password" (#142): only
                     // over the session pinned to the radar's certificate
                     if link?.fingerprint != nil { radarAddress = "\(scheme)://\(host)" }
                     if APIConfig.baseURL == APIConfig.defaultBaseURL { APIConfig.baseURL = "http://\(host)" }
                     Endpoint.shared.invalidate()
-                    detail = ""
+                    detail = RelayClient.isSet ? "" : "It's on your WiFi. " + RelayClient.missing
                     step = .done
                     return
                 }
@@ -1097,6 +1105,10 @@ final class RadarSetup: ObservableObject {
         guard !Task.isCancelled else { return }
         // Paired anyway: alerts work. The radar view can be pointed at it later.
         step = .done
+        guard RelayClient.isSet else {
+            detail = "Your phone couldn't find the radar on this WiFi yet. Its address can be typed in Settings › Radar view."
+            return
+        }
         detail = "Paired, but your phone couldn't find the radar on this WiFi yet. Alerts will still come; the radar view finds it next time it's on the same network."
     }
 

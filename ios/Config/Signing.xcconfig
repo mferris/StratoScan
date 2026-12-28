@@ -2,4 +2,10 @@
 // this file, which git ignores:
 //   DEVELOPMENT_TEAM = ABCDE12345
 // Without it, choose a team in Xcode › Signing & Capabilities.
+//
+// The relay's host name goes there too, for alerts, pairing and network
+// aircraft: your own relay's (relay/README.md). No https://: // starts a
+// comment here.
+//   STRATOSCAN_RELAY_HOST = relay.example.com
+STRATOSCAN_RELAY_HOST =
 #include? "Team.xcconfig"

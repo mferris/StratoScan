@@ -603,6 +603,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = EB0856702E95065F62DA85BE /* Build configuration list for PBXNativeTarget "StratoScan" */;
 			buildPhases = (
+				7A1C0F5E9B2D4C6688E1A3F0 /* Check the relay is set */,
 				E501E53787700CDA065B6606 /* Sources */,
 				27AE1DA84F3BBCD4E676F6D0 /* Resources */,
 				602881EEA274C379929E3C61 /* Frameworks */,
@@ -780,6 +781,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7A1C0F5E9B2D4C6688E1A3F0 /* Check the relay is set */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Check the relay is set";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$CONFIGURATION\" = Release ]; then\n  case \"$STRATOSCAN_RELAY_HOST\" in\n    \"\"|*:|*/*) echo \"warning: STRATOSCAN_RELAY_HOST is not set to a host name (ios/Config/Team.xcconfig): this build has no alerts or network aircraft\" ;;\n  esac\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		3C735D4029188E1DC2D10D62 /* Sources */ = {
@@ -1223,6 +1246,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = PUBLIC_BUILD;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;

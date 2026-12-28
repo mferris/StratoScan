@@ -33,7 +33,8 @@ struct RadarInvite: View {
         ("book.closed", "A logbook",
          "Everything your radar has heard: records, regulars, busiest hours."),
         ("info.circle", "More about each aircraft",
-         "How often it has been by and, at home, close passes and its owner."),
+         PublicBuild.isOn ? "How often it has been by and, at home, close passes."
+             : "How often it has been by and, at home, close passes and its owner."),
         ("applewatch", "On your wrist and Home Screen",
          "Widgets, StandBy and Apple Watch show your radar's count and the nearest."),
         ("circle.dashed.inset.filled", "A radar of your own",

@@ -529,6 +529,12 @@ final class WatchTracker: ObservableObject {
         for p in model.planes.values { take(p, radar: true) }
         for p in model.viewNetwork.values { take(p, radar: false) }
         for p in model.nearMe.values { take(p, radar: false) }
+        #if PUBLIC_BUILD
+        // Left out of the lists above, so said here: a watch must still let it go.
+        for h in hexes where PublicBuild.isKnownHidden(h) {
+            sky.byHex[h] = WatchAircraft(hex: h, at: 0, antenna: false, labelled: false, dbFlags: WatchRules.hiddenMask)
+        }
+        #endif
         for (hex, a) in sky.byHex {
             if let flight = a.flight { sky.byCallsign[WatchMatch.normalCallsign(flight), default: []].append(hex) }
             if let r = a.reg, !r.isEmpty, a.labelled { sky.byReg[Self.tailKey(r)] = hex }
