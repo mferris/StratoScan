@@ -496,6 +496,12 @@ r.air = [rec(pos=at_nm(60), alt=30000, gs=450, vrate=0)]
 r.tick()
 check(r.sent == [] and r.watch(p)["matched"]["fired"][0]["moment"] == "took_off", "a departure worked out to be over half an hour old is recorded, not told")
 
+r = Rig(p)
+r.hold(p.row(p.list(flight(moments=("heard",), routeUnconfirmed=True))))
+fly(r, (90, 18000, 400, -500))
+a = alerts(r)
+check(len(a) == 1 and not {"origin", "destination"} & set(a[0]) and a[0]["callsign"] == "XXX123", "a route that doesn't fit is not said to be where it is going")
+
 # silence that says nothing
 low = dict(LASTPOS, lat=at_nm(5)[0], lon=at_nm(5)[1], altFt=1500, gs=140, track=50, vrate=-700, callsign="XXX123")
 under_way = dict(hex="a00001", state="approach", airborneAt=T0 - 4000, lastSeenAt=T0 - 60, last=low, fired=[{"moment": "took_off", "at": T0 - 4000}, {"moment": "approach", "at": T0 - 600}])

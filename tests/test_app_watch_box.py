@@ -228,6 +228,16 @@ for r in rows {
     let got = [0, 300, 301, 1200, 18_000, 36_000].map { words(r.0, $0) }
     say(got == [r.1, r.1, r.2, r.2, r.2, r.3], "said fresh, 20 minutes on, 5 hours on and the next day: \(r.1)" + (got == [r.1, r.1, r.2, r.2, r.2, r.3] ? "" : " \(got)"))
 }
+// ---- where a flight is going ----
+let table = Data("# made up\nQQA\tKQQA\tMade Up Airport\tOld Town (Far, Side)\tNC\tUS\t1\t2\tL\t\t\nQQB\tKQQB\tOther\tLong Name\tNC\tUS\t1\t2\tL\tKnown City\tAlso\nQQC\tKQQC\tNo City\t\tNC\tUS\t1\t2\tL\t\t".utf8)
+func to(_ m: String, _ code: String, _ a: Data?) -> String {
+    Box.words(alert(fl(m, ",\"certain\":true,\"destination\":\"\(code)\"")), now: AT, locale: us, timeZone: zone, airports: a).replacingOccurrences(of: "\u{202f}", with: " ")
+}
+say(to("took_off", "QQB", table) == "XX123 to Known City took off at 3:10 PM" && to("landed", "KQQA", table) == "XX123 to Old Town landed at 3:10 PM",
+    "a flight's alert says the city it is going to, by either code")
+say(to("approach", "RDU", table) == "XX123 to RDU is on approach" && to("heard", "QQC", table) == "XX123 to QQC picked up by your radar at 3:10 PM"
+    && to("took_off", "RDU", nil) == "XX123 to RDU took off at 3:10 PM", "or the code, for one the list doesn't have or with no list")
+say(words(near + "\"me\",\"destination\":\"RDU\"", 0) == "N12345 is near you, 3:10 PM", "an aircraft's never does")
 say(words(fl("landed"), 0).hasPrefix("XX123 probably landed"), "a landing that does not say it is certain is only probable")
 say(words(fl("approach", ",\"etaS\":100"), 101) == "XX123 was on approach at 3:10 PM", "an approach opened after it should be down is told as past")
 let late = AT + 31_680          // 11:58 PM

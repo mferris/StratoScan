@@ -329,7 +329,7 @@ enum WatchAlertPush {
     static func isOne(_ info: [String: Any]?) -> Bool { info?["kind"] as? String == kind }
 
     static func shown(_ info: [String: Any], now: Int, inbox: WatchAlertInbox,
-                      locale: Locale = .current, timeZone: TimeZone = .current) -> Shown {
+                      locale: Locale = .current, timeZone: TimeZone = .current, airports: () -> Data? = { nil }) -> Shown {
         guard let key = info["key"] as? String, let blob = info["blob"] as? String else { return Shown() }
         var out = Shown(key: key)
         let alert: WatchAlertBox.Alert
@@ -345,7 +345,8 @@ enum WatchAlertPush {
         case .refused, .unavailable:
             return out
         }
-        out.body = WatchAlertBox.words(alert, now: now, locale: locale, timeZone: timeZone)
+        out.body = WatchAlertBox.words(alert, now: now, locale: locale, timeZone: timeZone,
+                                       airports: alert.destination == nil ? nil : airports())
         out.watch = alert.id?.uuidString
         out.moment = alert.moment.rawValue
         out.at = alert.at

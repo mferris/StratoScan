@@ -574,8 +574,8 @@ whether StratoScan may send notifications, if it hasn't asked before.
   nothing to it, "A flight or aircraft has news", and a locked part. If your
   phone can't be reached, Apple may hold the alert for up to 6 hours.
 - **Someone looking at your phone**, or at an Apple Watch that shows its
-  alerts, can see the name of the flight or aircraft on the lock screen,
-  unless previews are hidden in the iPhone's settings.
+  alerts, can see the name of the flight or aircraft, and where the flight is
+  going, on the lock screen, unless previews are hidden in the iPhone's settings.
 - **A flight you put on the Lock Screen** (on its page, "Show on the Lock
   Screen") shows its number, airports and landing time there, to anyone who
   can see the phone. Only you start it. The app keeps it up to date by
