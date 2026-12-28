@@ -59,6 +59,7 @@ struct ContentView: View {
     @State private var detailsUp = false
     @State private var afterDetails: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var watchList: WatchList
     @EnvironmentObject private var setup: RadarSetup
@@ -336,7 +337,7 @@ struct ContentView: View {
                                                findInSky: { findInSky(hex) }, inPanel: true)
                         }
                         .frame(width: panelW)
-                        .background(Color(.systemBackground).opacity(0.96))
+                        .background(Color(.systemBackground).opacity(clearDetails ? 0.85 : 1))
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .padding(.top, 64)          // below the controls, which stay usable
                         .padding([.horizontal, .bottom], 16)
@@ -370,6 +371,8 @@ struct ContentView: View {
                         ColorKey.roughStrip(pal: pal, ui: ui).keepsTagsOut().padding(.leading, 4 + ColorKey.tapPad)
                             .allowsHitTesting(false)
                     }
+                    // while one is followed, the eye beside its name does this
+                    if !inWallMode && !colorKeyOpen && !santa.riding && (viewModel.followHex == nil || viewModel.aircraftHidden) { aircraftSwitch }
                     colorKey
                 }
             }
@@ -522,6 +525,8 @@ struct ContentView: View {
             .presentationDetents([.medium, .large])
             // the map stays bright and live above it (#224)
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            // and shows a little through it, unless the phone is set not to
+            .presentationBackground(Color(.systemBackground).opacity(clearDetails ? 0.82 : 1))
             .presentationDragIndicator(.visible)
             // no dimmed map to tap: VoiceOver's own way to close it
             .accessibilityAction(.escape) { viewModel.selectedHex = nil }
@@ -740,6 +745,28 @@ struct ContentView: View {
             .padding(.leading, 4).padding(.bottom, 2 + colorKeyLift)
     }
 
+    /// Puts every aircraft away and back, for a look at the weather alone.
+    /// Over the key, not beside it: there it is clear of the words below.
+    private var aircraftSwitch: some View {
+        Button { viewModel.aircraftHidden = !viewModel.othersHidden } label: {
+            HStack(spacing: 5 * ui) {
+                Image(systemName: viewModel.othersHidden ? "eye.slash" : "eye").font(.system(size: 11 * ui, weight: .semibold))
+                Text("AIRCRAFT").font(.system(size: 10 * ui, weight: .semibold, design: .monospaced)).tracking(1.5)
+            }
+            .foregroundColor(viewModel.othersHidden ? pal.follow : pal.text)
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(pal.panel, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(pal.text.opacity(0.18), lineWidth: 1))
+            .padding(ColorKey.tapPad)
+            .frame(minWidth: ColorKey.tapSide, minHeight: ColorKey.tapSide)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(viewModel.othersHidden ? "Show aircraft" : "Hide aircraft")
+        .keepsTagsOut()
+        .padding(.leading, 4)
+    }
+
     /// Raises the color key, open or folded, just above the words at the
     /// bottom when it would be over them, at any width: on a wide screen
     /// they are clear of it, centered, and it stays in the corner.
@@ -792,6 +819,8 @@ struct ContentView: View {
         // after the details sheet has gone: one presentation at a time
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showSky = true }
     }
+
+    private var clearDetails: Bool { !reduceTransparency }
 
     /// The details are in a sheet: the iPad shows them in its side panel
     /// instead (and not under Sky view: folding there waits till it closes).
@@ -1011,7 +1040,7 @@ struct ContentView: View {
 
     private var countText: String {
         if santa.riding { return "1 SLEIGH" }
-        if viewModel.othersHidden { return "OTHERS HIDDEN" }
+        if viewModel.othersHidden { return viewModel.followHex == nil ? "AIRCRAFT HIDDEN" : "OTHERS HIDDEN" }
         // With the radar out of reach long enough for its own to be gone,
         // what is there is the network's, heard by the radar or not.
         let radarGone = !viewModel.connected && viewModel.networkOn && viewModel.planes.isEmpty
@@ -1143,6 +1172,9 @@ struct ContentView: View {
                     .font(mono).tracking(2).foregroundColor(pal.textDim)
             }
             .padding(.bottom, pad)
+        } else if viewModel.aircraftHidden && viewModel.followHex == nil && viewModel.source == .network {
+            Text("TAP THE EYE TO SHOW AIRCRAFT").font(mono).tracking(2)
+                .foregroundColor(pal.text.opacity(0.85)).shadow(color: pal.bg.opacity(0.9), radius: 2).padding(.bottom, pad)
         } else if viewModel.source == .network && viewModel.networkFailing && viewModel.networkCount == 0 {
             // Offline, or the service down: an empty map said nothing
             // (#119). Without a radar, the demo is the way on.
@@ -1243,13 +1275,13 @@ struct FollowButtons: View {
     let name: String
 
     var body: some View {
-        Button { viewModel.followOnly.toggle() } label: {
-            Image(systemName: viewModel.followOnly ? "eye.slash" : "eye")
+        Button { viewModel.toggleOthers() } label: {
+            Image(systemName: viewModel.othersHidden ? "eye.slash" : "eye")
                 .font(.system(size: 14 * ui, weight: .semibold))
                 .frame(minWidth: 40 * ui, minHeight: 40 * ui)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel(viewModel.followOnly ? "Show other aircraft" : "Hide other aircraft")
+        .accessibilityLabel(viewModel.othersHidden ? "Show other aircraft" : "Hide other aircraft")
         Button { viewModel.stopFollowing() } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 12 * ui, weight: .bold))

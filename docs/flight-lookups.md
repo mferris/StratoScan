@@ -278,8 +278,11 @@ five minutes ("Check again" included). For a flight, `dep` is the revised
 | 24 to 72 h before | 24 h |
 | 6 to 24 h before | 6 h |
 | 2 to 6 h before | 2 h |
-| from 2 h before `dep` to `dep` + 20 min | 1 h |
-| in the air (after `dep` + 20 min, until `arr` - 40 min) | at `arr` - 40 min (at least 30 min): the radar and the network follow it meanwhile |
+| from 2 h before `dep` to 25 min before it | 1 h |
+| from there to `dep` + 20 min | at `dep` + 35 min (15 min to 1 h) |
+| in the air, before `dep` + 25 min | at `dep` + 35 min: the airline has a new landing time from the plan being flown |
+| in the air on a flight of 4 h or more, 30 min or more before half way | half way |
+| otherwise in the air (after `dep` + 20 min, until `arr` - 40 min) | at `arr` - 40 min (at least 30 min): the radar and the network follow it meanwhile |
 | from `arr` - 40 min to `arr` + 20 min | 30 min |
 | after `arr` + 20 min, or status `arrived` or `cancelled` | never (final) |
 | `legs: []` for a day more than 2 days away | 24 h; nearer, 6 h |

@@ -674,6 +674,51 @@
  ],
  "fresh": [
   {
+   "name": "25 min before departure",
+   "dep": 1768050300,
+   "arr": 1768057500,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768048800,
+   "expect": 3600
+  },
+  {
+   "name": "35 min after departure, a short flight",
+   "dep": 1768050300,
+   "arr": 1768057500,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768052400,
+   "expect": 2700
+  },
+  {
+   "name": "35 min after departure, a long flight",
+   "dep": 1768050300,
+   "arr": 1768068300,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768052400,
+   "expect": 6900
+  },
+  {
+   "name": "half way on a long flight",
+   "dep": 1768050300,
+   "arr": 1768068300,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768059300,
+   "expect": 6600
+  },
+  {
+   "name": "27 min after departure, a long flight",
+   "dep": 1768050300,
+   "arr": 1768068300,
+   "status": "scheduled",
+   "empty": false,
+   "now": 1768051920,
+   "expect": 7380
+  },
+  {
    "name": "a week ahead",
    "dep": 1768050300,
    "arr": 1768054800,
@@ -779,7 +824,7 @@
    "status": "scheduled",
    "empty": false,
    "now": 1768049700,
-   "expect": 3600
+   "expect": 2700
   },
   {
    "name": "19 min after departure",
@@ -788,7 +833,7 @@
    "status": "scheduled",
    "empty": false,
    "now": 1768051440,
-   "expect": 3600
+   "expect": 960
   },
   {
    "name": "exactly 20 min after departure",
@@ -797,7 +842,7 @@
    "status": "scheduled",
    "empty": false,
    "now": 1768051500,
-   "expect": 1800
+   "expect": 900
   },
   {
    "name": "just before 40 min out",
