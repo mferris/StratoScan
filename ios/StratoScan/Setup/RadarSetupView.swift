@@ -304,7 +304,7 @@ struct RadarSetupView: View {
         }
     }
 
-    static let passwordExplainer = "This phone made a password for the radar when it set it up, and keeps it to itself. It unlocks the radar's setup web page, which has what this app doesn't, such as FlightAware sharing, fleets and the public page. Choose one you'll remember to sign in there."
+    static let passwordExplainer = "This phone made a password for the radar when it set it up, and keeps it to itself. It unlocks the radar's setup web page, which has what this app doesn't, such as fleets and the public page. Choose one you'll remember to sign in there."
     static let passwordElsewhere = "The radar's setup web page has a password this phone made and keeps to itself. To sign in there, set one on the radar's own screen: Device setup › Admin password."
 
     /// The setup page's password (#142, 2026-12-13): offered only while this
