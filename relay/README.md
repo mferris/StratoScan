@@ -241,8 +241,9 @@ Setting it up: `docs/flight-lookups.md`, "Turning it on".
 
 Alerts for the flights and aircraft a phone watches, while the app is closed
 (#156, `src/watches.js`). The phone signs its watch list and seals it to one
-of its radars. That radar follows the list with its own antenna and seals
-each alert to the phone. The relay passes both along and can open neither.
+of its radars. That radar follows the list with its own antenna, seals each
+alert to the phone, and shows on its own screen the flights the phone marked
+for it. The relay can't tell which those are, or that there are any. The relay passes both along and can open neither.
 
 **Off unless `WATCH_ALERTS` is set** under `[vars]`:
 
@@ -268,7 +269,10 @@ So the relay does see which phone and radar use this, roughly how big a list
 is, when it is written and collected, and when an alert is sent. It could
 also tell which flight a phone cares about: adding one asks this relay for its
 route, for areas along it and, on the maintainer's phones, for its times, all
-signed by the same phone ([docs/privacy.md](../docs/privacy.md)). The push it hands Apple has the same words, priority
+signed by the same phone ([docs/privacy.md](../docs/privacy.md)). For a flight
+on its screen that its antenna can't hear, the radar asks
+`/v1/net/aircraft` about rounded areas too, which line up along the flight's
+path: about 20 an hour and 120 a day at most. The push it hands Apple has the same words, priority
 and lifetime every time; the app opens the sealed part on the phone. None
 of this is logged.
 

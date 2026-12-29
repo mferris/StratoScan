@@ -42,7 +42,7 @@ STATE, RUN, SEEN = (os.path.join(tmp, d) for d in ("relay", "run", "state"))
 os.makedirs(STATE)
 os.makedirs(SEEN)
 os.environ.update(STRATOSCAN_RELAY_STATE=STATE, STRATOSCAN_RELAY_URL="https://relay.example", STRATOSCAN_EVENTS_RUN=RUN,
-                  STRATOSCAN_EVENTS_STATE=SEEN, STRATOSCAN_CORE_FEED="", STRATOSCAN_TAR1090_DB=os.path.join(tmp, "db-*"),
+                  STRATOSCAN_EVENTS_STATE=SEEN, STRATOSCAN_CORE_FEED="", STRATOSCAN_SHOWN_PORT="0", STRATOSCAN_TAR1090_DB=os.path.join(tmp, "db-*"),
                   STRATOSCAN_NOTABLE_JSON=os.path.join(tmp, "none.json"), STRATOSCAN_FLAGS_JSON=os.path.join(tmp, "none.json"),
                   STRATOSCAN_RECEIVER_JSON=os.path.join(tmp, "receiver.json"), STRATOSCAN_AIRCRAFT_JSON=os.path.join(tmp, "aircraft.json"),
                   STRATOSCAN_PAIRING_RUN=os.path.join(tmp, "pairing"))
@@ -224,8 +224,10 @@ other = Phone()
 r = Rig(other)
 r.hold(p.row(p.list(flight())))
 check(r.fetches() == 1 and not r.held(p) and not os.path.exists(ev.WATCH_SEEN), "a correctly signed list from a phone root did not name is ignored")
-r.tick(n=100)
+r.tick(n=23)
 check(r.fetches() == 1, "and a row that is nobody's here is asked about at the idle pace")
+r.tick(n=2)
+check(r.fetches() == 2, "every two minutes")
 r.e.on = False
 n = len(r.calls)
 r.tick(n=200)
@@ -348,6 +350,9 @@ for name, text in {"a NaN": "NaN", "an infinity": "Infinity", "a number too grea
         refused(p.row(None, plain=raw.replace(spot, value).encode()), "%s in %s" % (name, spot.split(":")[0]))
 refused(p.row(None, plain=b'{"v":1,"watches":' + b"[" * 8000 + b"]" * 8000 + b"}"), "16,000 brackets")
 refused(p.row(None, plain=b"[" * 16384), "nothing but brackets")
+refused(p.row(broken(put("f", "show", 1))), "a show that is a 1")
+c = ev.clean_list(p.list(dict(flight(), show=True), flight(3), dict(tail(), show=True)))
+check([w.get("show") for w in c["watches"]] == [True, None, None], "a flight says whether the screen may show it; an aircraft never does")
 c = ev.clean_list(p.list(tail(nm=99999), tail(3, nm=0.2), tail(4, nm=None), tail(5, kind="me", nm=7), dict(flight(), note="notsecret", schedule={"status": "arrived", "from": {"sched": T0, "gate": "B7"}, "to": {"sched": T0 + 9}, "until": T0 + 99}, place={"kind": "radar"}), extra=1))
 check([w["place"].get("nm") for w in c["watches"][:3]] == [50, 1, None], "a watch of 99,999 nm is held to 50, one of 0.2 to 1")
 check("nm" not in c["watches"][3]["place"], "how near to the person is not taken, even when it is sent")
@@ -517,6 +522,15 @@ again = Rig(p, fresh=False)
 again.rows = r.rows
 again.tick()
 check("schedule" in again.watch(p) and again.held(p)["rev"] == r.held(p)["rev"], "after an update the times come from the relay's copy of the same list")
+old = json.loads(pathlib.Path(ev.WATCH_COPY).read_text())
+check(old["v"] == 3, "(the copy says which version wrote it)")
+old["v"] = 2
+third = Rig(p, fresh=False)
+pathlib.Path(ev.WATCH_COPY).write_text(json.dumps(old))
+shows = p.list(dict(flight(moments=("took_off",), origin="RDU", destination="QQA", originPos=RDU, destinationPos=QQA), target=late, show=True))
+third.rows = [dict(p.row(shows), rev=old["phones"][p.id]["rev"])]
+third.tick()
+check(third.watch(p).get("show") is True, "the version before knew no \"show\": its copy is read again too, under the same number")
 again.held(p)["watches"][0].pop("schedule")
 again.tick(ev.WATCH_POLL_S + 5)
 check("schedule" not in again.watch(p), "and it is read once")
@@ -544,6 +558,33 @@ r.hold(p.row(p.list(flight(moments=("heard",), routeUnconfirmed=True))))
 fly(r, (90, 18000, 400, -500))
 a = alerts(r)
 check(len(a) == 1 and not {"origin", "destination"} & set(a[0]) and a[0]["callsign"] == "XXX123", "a route that doesn't fit is not said to be where it is going")
+
+# the screen's copy of a flight changes nothing of what is told (#168)
+def told(show, looks):
+    """A whole flight, with every alert, watch and queue on the way."""
+    r = Rig(p)
+    r.e.shown.around = lambda lat, lon: (200, {"ac": looks(r), "credit": "x"})
+    r.e.shown.network_on, ev.AIRLINES = lambda: True, {"XXX": {}}
+    said = []
+    r.hold(p.row(p.list(dict(flight(moments=("took_off", "heard", "approach", "landed")), **show), test={"key": box.b64(bytes(16)), "at": T0})))
+    for nm, alt, gs, vrate, beat in ((120, 20000, 420, 0, 1), (None, 0, 0, 0, 130), (90, 18000, 400, -500, 1), (None, 0, 0, 0, 100), (45, 12000, 300, -1200, 1),
+                                     (20, 5000, 200, -900, 1), (8, 1800, 150, -700, 1), (None, 0, 0, 0, 80)):
+        r.air = [rec(pos=at_nm(nm), alt=alt, gs=gs, vrate=vrate)] if nm else []
+        for _ in range(beat):
+            r.tick()
+            r.e.shown.tick()
+            w = {k: v for k, v in r.watch(p).items() if k != "show"} if r.watch(p) else None
+            said.append(json.dumps([w, r.held(p)["queue"], r.held(p)["here"]], sort_keys=True))
+    return [json.dumps(a, sort_keys=True) for a in alerts(r)], [s["key"] for s in r.sent], said, r
+
+
+def landed_there(r):
+    return [{"hex": "a00001", "flight": "XXX123", "lat": RDU[0], "lon": RDU[1], "alt": "ground", "seen_pos": 0}]
+
+
+plain, shown, looking = told({}, landed_there), told({"show": True}, lambda r: []), told({"show": True}, landed_there)
+check(plain[:3] == shown[:3] == looking[:3] and len(plain[0]) >= 4, "alerts, their keys and what is held are the same with a flight shown, whatever the network says of it")
+check(looking[3].e.shown.flights and next(iter(looking[3].e.shown.flights.values()))["m"]["state"] == "landed", "(which the screen's own copy took up)")
 
 # silence that says nothing
 low = dict(LASTPOS, lat=at_nm(5)[0], lon=at_nm(5)[1], altFt=1500, gs=140, track=50, vrate=-700, callsign="XXX123")
@@ -1085,8 +1126,8 @@ check("Traceback" not in log and "a step failed" not in log, "and no step failed
 svcfile = (D / "stratoscan-events.service").read_text()
 check("\nStateDirectory=stratoscan-events\nStateDirectoryMode=0700\n" in svcfile and "ProtectSystem=strict" in svcfile, "the service may write its state directory, 0700, and nothing else new")
 src = (D / "events.py").read_text()
-block = src[src.index("# ---- watch alerts (#157)"):src.index("\ndef write_status(")]
-check("network=1" not in block and "status()" not in block and "/v1/unit/phones" not in block, "it never asks the network for aircraft, nor the relay which phones to accept")
+block = src[src.index("# ---- watch alerts (#157)"):src.index("\n# ---- the watched flights on the radar's own screen (#168)")]
+check("network=1" not in block and "status()" not in block and "/v1/unit/phones" not in block, "the alerts never ask the network for aircraft, nor the relay which phones to accept")
 image = (ROOT / "image/build.sh").read_text()
 check("/var/lib/stratoscan-relay/watch-alerts.json /var/lib/stratoscan-events/seen.json" in image, "an image ships neither file")
 

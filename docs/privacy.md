@@ -80,7 +80,9 @@ the start, and each item says so or says what turns it on:
   aircraft's details on your own screens.
 - **Watch alerts with the app closed** (off until turned on, on the radar and
   in the app): your radar reads the flights and aircraft you watch, and tells
-  your phone when its antenna hears them, in a locked message. See
+  your phone when its antenna hears them, in a locked message. The flights
+  also show on that radar's screen, unless you make one private, and it asks
+  the public network where they are when its antenna can't hear them. See
   [below](#watch-alerts-with-the-app-closed).
 - **The radar's name** (from its home airport's city unless you choose one)
   stays on your home network. It's in the pairing code on the radar's
@@ -618,6 +620,18 @@ It is off in three places until each is turned on: the relay, the radar (which
 must be told your phone's id) and the app. When you turn it on, iOS asks
 whether StratoScan may send notifications, if it hasn't asked before.
 
+**Your flights on the radar's screen.** The flights you track also show on that
+radar's own screen, unless you make one private. So anyone in the room can see
+the flight, where it is and when it should land. It never says whose flight it is, and
+hidden and private aircraft never appear. Only the radar's own screen gets
+them: other devices at home, and the radar's public address, are refused. The
+flights go through the radar's screen software, which can be swapped to its
+card when memory is short.
+
+Where its antenna can't hear a flight, the radar asks the public network
+through our relay about the area the flight should be in, a place rounded to
+half a degree. Those areas line up along the flight's path. This needs health reports on.
+
 **Who knows what**
 
 - **Your phone** knows everything. Your notes stay on it.
@@ -662,6 +676,7 @@ whether StratoScan may send notifications, if it hasn't asked before.
 | What | Where | How long |
 |---|---|---|
 | The locked list | The relay | Until you turn this off, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
+| The flights on the radar's screen, and their trails | The radar, in memory (its screen's part can be swapped to the card) | Until the flight ends, you make it private or remove it, or the radar restarts |
 | The unlocked list, and alerts waiting to go | The radar, in memory only. Its log has counts, never a flight | No longer than the locked list. Gone when the radar restarts |
 | The ids of the phones it accepts | The radar's card | Until this is turned off on the radar, or the radar is reset. Turning it off in the app, or unpairing, doesn't remove them |
 | A flight's scheduled or expected times, in the unlocked list | The radar, in memory only | Until six days after the relay got them, or the list goes |
