@@ -2,9 +2,9 @@
 """The app's weather is NOAA's quality-controlled radar, IEM only while NOAA
 is down, and its lightning is gone (#130, #132, #134).
 
-The owner chose NOAA's National Weather Service base reflectivity WMS (MRMS,
+NOAA's National Weather Service base reflectivity WMS (MRMS,
 quality controlled, so clear-air speckle is gone and only rain and snow show)
-as the weather radar's main source (2026-12-12, #134), drawn for each map
+is the weather radar's main source (2026-12-12, #134), drawn for each map
 tile's own EPSG:3857 box, native to zoom 8, checked every 5 minutes, at 0.75
 opacity. Only while NOAA's tiles fail does the map use the Iowa Environmental
 Mesonet's NEXRAD n0q composite (native to zoom 10), for 30 minutes before

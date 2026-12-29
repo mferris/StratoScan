@@ -549,9 +549,9 @@ test('network blocks: /24 for IPv4, /48 for IPv6', () => {
 
 // ---- the migration --------------------------------------------------------------
 
-test('the migration adds what the new code needs to a live database, losing nothing', () => {
+test('the migration adds what the new code needs to an existing database, losing nothing', () => {
   const db = new DatabaseSync(':memory:');
-  // The two tables it changes, as the live database has them.
+  // The two tables it changes, as an older database has them.
   db.exec(`CREATE TABLE units (id TEXT PRIMARY KEY, name TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
              last_ts INTEGER NOT NULL, version TEXT, payload TEXT);
            CREATE TABLE heartbeats (unit TEXT NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL);
@@ -559,14 +559,14 @@ test('the migration adds what the new code needs to a live database, losing noth
            CREATE TABLE events (unit TEXT NOT NULL, ts INTEGER NOT NULL, received INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL);`);
   const now = Math.floor(Date.now() / 1000);
   const real = Math.floor(new Date().getTime() / 1000);   // strftime('now') is the real clock, not the test's
-  db.prepare("INSERT INTO units VALUES ('rdu', 'Test radar', ?, ?, ?, '2026.10.30.1', '{}')").run(real - 60 * 86400, real, now);
+  db.prepare("INSERT INTO units VALUES ('radar-1', 'Test radar', ?, ?, ?, '2026.10.30.1', '{}')").run(real - 60 * 86400, real, now);
   db.prepare("INSERT INTO units VALUES ('young', NULL, ?, ?, ?, NULL, '{}')").run(real - 86400, real, now);
   for (let i = 0; i < 3; i++) db.prepare("INSERT INTO heartbeats VALUES ('young', ?, '{}')").run(i);
-  db.prepare("INSERT INTO pairing_offers VALUES ('rdu', ?, ?, 0)").run('0'.repeat(64), now + 600);
+  db.prepare("INSERT INTO pairing_offers VALUES ('radar-1', ?, ?, 0)").run('0'.repeat(64), now + 600);
   db.exec(readFileSync(MIGRATION, 'utf8'));
   const units = db.prepare('SELECT id, name, reports FROM units ORDER BY id').all().map(r => ({ ...r }));
-  assert.deepEqual(units, [{ id: 'rdu', name: 'Test radar', reports: 4 }, { id: 'young', name: null, reports: 3 }]);
-  assert.deepEqual({ ...db.prepare('SELECT unit, net FROM pairing_offers').get() }, { unit: 'rdu', net: null });
+  assert.deepEqual(units, [{ id: 'radar-1', name: 'Test radar', reports: 4 }, { id: 'young', name: null, reports: 3 }]);
+  assert.deepEqual({ ...db.prepare('SELECT unit, net FROM pairing_offers').get() }, { unit: 'radar-1', net: null });
   // And the result has every column the fresh schema has.
   const fresh = new DatabaseSync(':memory:');
   fresh.exec(readFileSync(SCHEMA, 'utf8'));
@@ -579,10 +579,10 @@ test('the migration adds what the new code needs to a live database, losing noth
 test('the second migration adds the budget table and the pairings\' counters, losing nothing', () => {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE pairings (unit TEXT NOT NULL, phone TEXT NOT NULL, name TEXT, created INTEGER NOT NULL, PRIMARY KEY (unit, phone));`);
-  db.prepare("INSERT INTO pairings VALUES ('rdu', 'phone-a', 'Test iPhone', 5)").run();
+  db.prepare("INSERT INTO pairings VALUES ('radar-1', 'phone-a', 'Test iPhone', 5)").run();
   db.exec(readFileSync(MIGRATION2, 'utf8'));
   assert.deepEqual({ ...db.prepare('SELECT * FROM pairings').get() },
-    { unit: 'rdu', phone: 'phone-a', name: 'Test iPhone', created: 5, urgent_start: 0, urgent_count: 0 });
+    { unit: 'radar-1', phone: 'phone-a', name: 'Test iPhone', created: 5, urgent_start: 0, urgent_count: 0 });
   const fresh = new DatabaseSync(':memory:');
   fresh.exec(readFileSync(SCHEMA, 'utf8'));
   for (const t of ['pairings', 'write_budget']) {
@@ -876,7 +876,7 @@ const joinReq = (u, code, opts) => signed(u, JSON.stringify({ code }), { path: '
 const leaveFleet = async (e, u, opts) => worker.fetch(await signed(u, '{}', { path: '/v1/unit/fleet/leave', ...opts }), e);
 const INVITE = 'ABCD-EFGH-JKMN';       // notsecret: made for this test
 const makeFleet = async e => e.DB.raw.prepare('INSERT INTO fleets (id, name, invite_hash, created) VALUES (?, ?, ?, ?)')
-  .run('f1', 'Family', await secretHash(INVITE.replace(/-/g, '')), clock);
+  .run('f1', 'Neighbors', await secretHash(INVITE.replace(/-/g, '')), clock);
 
 // Runs `f` with the settled keys' budget set to `limits`.
 async function withSettled(limits, f) {

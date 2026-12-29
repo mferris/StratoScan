@@ -27,7 +27,7 @@ ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 # AF_NETLINK as well: libusb enumerates USB devices through a netlink
-# socket, and without it rtl_sdr finds no radio at all (seen on RDU).
+# socket, and without it rtl_sdr finds no radio at all.
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 LockPersonality=yes
 

@@ -61,5 +61,5 @@ follows the kiosk's themes.
 ## Where it came from
 
 Designed on 2026-09-30 with Claude (Anthropic), from the brief in issue #38.
-The owner chose the direction and colors from generated options. The
+The direction and colors were chosen from generated options. The
 shapes are simple geometric primitives; no third-party artwork was used.

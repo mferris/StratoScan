@@ -2,7 +2,7 @@
 """The radar keeps where each aircraft has been, for a screen that has just opened (#84).
 
 The app's trails used to start when it opened, while the kiosk's ran back a
-quarter of an hour (the owner's ask, 2026-10-25). The core feed now keeps a
+quarter of an hour (until 2026-10-25). The core feed now keeps a
 trail per aircraft, from the antenna and from the network, in memory, and
 serves it at /api/trails. Straight stretches are collapsed as they're recorded.
 

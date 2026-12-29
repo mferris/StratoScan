@@ -19,7 +19,7 @@ import UIKit
 /// aircraft or a note is ever logged.
 @MainActor
 final class WatchTracker: ObservableObject {
-    // Four switches, as the owner answered their questions (#150): the
+    // Four switches (#150): the
     // first three on, the timed landing notice off.
     /// Ask the relay for the route of a flight that is not on screen.
     static let routeLookupForAbsentFlights = true
@@ -2194,7 +2194,7 @@ final class WatchTracker: ObservableObject {
         return made
     }
 
-    // ---- the timed landing notice (owner question 4: off) -------------------------
+    // ---- the timed landing notice (off) -------------------------
 
     /// The notices asked for, by their identifiers.
     private var notices: Set<String> = []

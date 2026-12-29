@@ -1958,7 +1958,7 @@ class Service:
                         self.detector.save()
                     # Not logged one by one: the line that sends them names
                     # each, and two lines per alert were a sixth of the
-                    # journal on RDU (#78, 2026-10-23).
+                    # journal (#78, 2026-10-23).
                     self.sender.add(new)
             except (OSError, ValueError):
                 pass    # readsb mid-write or restarting; next poll

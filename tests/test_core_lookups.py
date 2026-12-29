@@ -345,7 +345,7 @@ cf.RELAY = False; FakeRelay.on = True
 check(cf.relay_on() is False, "STRATOSCAN_NET_RELAY=0 keeps everything direct")
 # The services that ask the relay run as dynamic users: without the key's
 # group they cannot see the key and quietly fall back to asking the public
-# services themselves (found live on RDU, 2026-10-09).
+# services themselves (found on a radar, 2026-10-09).
 for name in ("stratoscan-network.service", "stratoscan-core.service"):
     svc = open(root / "deploy" / name).read()
     check("DynamicUser=yes" in svc and "SupplementaryGroups=stratoscan-relay" in svc,

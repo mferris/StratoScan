@@ -9,10 +9,10 @@
 # Inside the factory-image build (nothing is started; first boot re-runs it):
 #   STRATOSCAN_CHROOT=1 KIOSK_USER=stratoscan sh deploy/install-setup-server.sh
 #
-# This used to install only the setup server and grew piece by piece; the
-# first unit was partly assembled by hand, so a fresh unit built from it was
-# missing the data stores, the public gateway's unit, six lighttpd configs,
-# the page itself, readsb and tar1090. It now installs all of it.
+# This used to install only the setup server and grew piece by piece, so a
+# fresh unit built from it was missing the data stores, the public gateway's
+# unit, six lighttpd configs, the page itself, readsb and tar1090. It now
+# installs all of it.
 set -e
 # Files made without an explicit mode come out the same whoever runs this:
 # by hand under sudo, or from first boot.
@@ -62,7 +62,7 @@ lighttpd_conf() {
   ln -sf "/etc/lighttpd/conf-available/$1" "/etc/lighttpd/conf-enabled/$1"
 }
 
-# Units installed before the rename to StratoScan carry 'flightradar' names
+# Units installed before 2026-09-30 carry older names
 # for their programs, services, data and config. Move them first, so what
 # follows installs over the moved data rather than beside a stale copy.
 # Nothing happens on a fresh install or a unit already moved.
@@ -509,9 +509,9 @@ fi
 # WiFi profiles as NetworkManager keyfiles, not netplan YAML (#80). A unit
 # whose WiFi came from Raspberry Pi Imager (cloud-init) has netplan-backed
 # profiles, and NetworkManager rewrites their YAML soon after each boot: a
-# power cut a minute later left RDU's 0 bytes and the radar with no WiFi
-# (2026-10-23). NetworkManager's own keyfile writer syncs to the card, and the
-# radar's setup already makes keyfiles. Empty YAML left by such a loss goes too.
+# power cut a minute later can leave them 0 bytes and the radar with no WiFi
+# (seen 2026-10-23). NetworkManager's own keyfile writer syncs to the card, and
+# the radar's setup already makes keyfiles. Empty YAML left by such a loss goes too.
 if command -v nmcli >/dev/null 2>&1; then
   nmcli -t -f UUID,FILENAME connection show 2>/dev/null | while IFS=: read -r uuid file; do
     case "$file" in
@@ -558,8 +558,7 @@ systemctl daemon-reload
 # makes this the last chance before a unit leaves the house.
 echo "== long-life hardening (security updates, panic reboot, logs) =="
 # The apt timer is enabled on a stock image but does nothing without
-# unattended-upgrades -- the first unit went unpatched for months behind an
-# "enabled" timer.
+# unattended-upgrades: a unit goes unpatched behind an "enabled" timer.
 install -m 0644 deploy/20auto-upgrades                   /etc/apt/apt.conf.d/20auto-upgrades
 install -m 0644 deploy/52stratoscan-unattended-upgrades /etc/apt/apt.conf.d/52stratoscan-unattended-upgrades
 install -m 0644 deploy/90-stratoscan-sysctl.conf        /etc/sysctl.d/90-stratoscan-sysctl.conf
@@ -639,7 +638,7 @@ if live; then sysctl -q -p /etc/sysctl.d/90-stratoscan-sysctl.conf; fi
 # The root filesystem's mount options, for the SD card's sake: lazytime keeps
 # timestamp-only inode updates in memory, and commit=60 lets ext4 write its
 # own journal every 60 s instead of every 5. That journal was ~300 MB/day of
-# RDU's card writes (2026-10-14). Dirty data already waits up to 2 minutes
+# card writes (measured 2026-10-14). Dirty data already waits up to 2 minutes
 # (the sysctl above), so a power cut loses no more than before; what a
 # program fsyncs is on the card at once, as ever. Only an ext4 root line
 # without commit= is changed, and a result findmnt cannot parse is undone.
@@ -649,7 +648,7 @@ if grep -Eq "$ROOT_LINE" /etc/fstab && ! grep -E "$ROOT_LINE" /etc/fstab | grep 
   cp -p /etc/fstab /etc/fstab.stratoscan-new
   sed -E -i "\\|$ROOT_LINE|s|^([^[:space:]]+[[:space:]]+/[[:space:]]+ext4[[:space:]]+)([^[:space:]]+)|\\1\\2,lazytime,commit=60|" /etc/fstab.stratoscan-new
   # findmnt ends with "0 parse errors, ..." when it has warnings (a chroot
-  # cannot see the partitions) and "Success, ..." when it has none (RDU).
+  # cannot see the partitions) and "Success, ..." when it has none.
   if findmnt --verify --tab-file /etc/fstab.stratoscan-new 2>&1 | grep -Eq '^(Success|0 parse errors)' \
      && grep -E "$ROOT_LINE" /etc/fstab.stratoscan-new | grep -q ',lazytime,commit=60[[:space:]]'; then
     mv /etc/fstab.stratoscan-new /etc/fstab
@@ -661,8 +660,8 @@ if grep -Eq "$ROOT_LINE" /etc/fstab && ! grep -E "$ROOT_LINE" /etc/fstab | grep 
   fi
 fi
 # Checked cheaply, not with `unattended-upgrade --dry-run`: on a Pi that
-# simulates every pending upgrade one at a time and ran past 40 minutes on the
-# first unit. `apt-config dump` fails on a syntax error in any apt.conf.d
+# simulates every pending upgrade one at a time and can run past 40 minutes.
+# `apt-config dump` fails on a syntax error in any apt.conf.d
 # file, and the grep proves ours is read.
 if dpkg -s unattended-upgrades >/dev/null 2>&1 \
    && apt-config dump 2>/dev/null | grep -q 'Unattended-Upgrade::Package-Blacklist:: "chromium"' \
@@ -672,10 +671,10 @@ else
   echo "  FAIL: unattended-upgrades is not installed or its config did not load"; exit 1
 fi
 
-# A MANAGED unit (docs/gifting-a-unit.md): one the maintainer keeps reachable
+# A MANAGED unit (docs/managed-radars.md): one the maintainer keeps reachable
 # over the tailnet. Security review 2026-10-04, item 8 (item 6, the stores'
-# private-address rule, is on every unit since 2026-10-26). Never on RDU
-# or on a radar its owner administers: MANAGED=1 is set only when building
+# private-address rule, is on every unit since 2026-10-26). Never on
+# a radar its owner administers: MANAGED=1 is set only when building
 # a managed radar, and nothing here runs without it.
 echo "== managed unit (MANAGED=${MANAGED:-0}) =="
 if [ "${MANAGED:-0}" = "1" ]; then
@@ -721,9 +720,9 @@ if [ "${MANAGED:-0}" = "1" ]; then
   fi
 fi
 
-# Which rollout ring this unit is in (scripts/release.sh, ota.py): 0 the
-# maintainer's own radar, 1 family, 2 early adopters, 3 everyone. RING= sets
-# it; a unit without the file is in ring 3; a managed unit starts in ring 1.
+# Which rollout ring this unit is in (scripts/release.sh, ota.py): 0 your
+# own test radar, 1 a few trusted radars, 2 early adopters, 3 everyone. RING=
+# sets it; a unit without the file is in ring 3; a managed unit starts in ring 1.
 # Re-running the installer never moves a unit that already has a ring.
 echo "== rollout ring =="
 [ -d /etc/stratoscan ] || install -d -m 0755 /etc/stratoscan
@@ -736,12 +735,12 @@ fi
 chmod 0644 /etc/stratoscan/ring
 echo "  ring $(cat /etc/stratoscan/ring)"
 
-# A radar to give away (#48, 2026-12-05): GIVE=1 writes /etc/stratoscan/give,
-# and setupd, once the radar is set up and online, asks the relay for a
+# A radar set up for someone else (#48, 2026-12-05): GIVE=1 writes
+# /etc/stratoscan/give, and setupd, once the radar is set up and online, asks the relay for a
 # one-time key to the maintainer's tailnet and turns its public address on.
 # The file holds no secret and only asks; the relay decides. GIVE=0 removes
 # it; without GIVE, as on first boot's re-run, a file already there stays.
-echo "== given radar =="
+echo "== public address from the relay =="
 case "${GIVE:-}" in
   1) echo 1 > /etc/stratoscan/give; chmod 0644 /etc/stratoscan/give; chown root:root /etc/stratoscan/give ;;
   0) rm -f /etc/stratoscan/give ;;
@@ -772,7 +771,7 @@ fi
 # Fan steps. The Pi 5 defaults step the fan up at 50/60/67.5/75C and back
 # down 5C below each. In the retro case the kiosk sits at 65-68C, right on
 # the 67.5 step, so the fan kept audibly shifting between ~6000 and ~7700rpm
-# (measured on RDU, 2026-09-30). Moving the third step to 70C keeps normal
+# (measured 2026-09-30). Moving the third step to 70C keeps normal
 # running on one steady speed; the top step moves only to 77C, so full speed
 # still arrives 3C before the Pi's 80C soft limit -- this case has reached
 # 84.5C on busy days, so it goes no further than that.
@@ -1025,7 +1024,7 @@ answers example.com / 302
 answers 127.0.0.1 '/tar1090/?aiscatcher_server=x' 403
 # 82-stratoscan-pathinfo.conf: a file only under its own name. lighttpd
 # 1.4.79 gives 403 for a file in the web root with a path after it (no module
-# takes it: seen on RDU 2026-12-03) and 404 under an alias; either refuses it.
+# takes it: seen 2026-12-03) and 404 under an alias; either refuses it.
 answers 127.0.0.1 /index.html/x '403|404'
 answers 127.0.0.1 /tar1090/data/receiver.json/x '403|404'
 # 83-stratoscan-public.conf: what the gateway marks as public is refused the

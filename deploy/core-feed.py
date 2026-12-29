@@ -137,7 +137,7 @@ UAT_JSON = ("127.0.0.1", int(os.environ.get("STRATOSCAN_UAT_JSON_PORT", "30979")
 UAT_KEEP_S = 90
 UAT_RETRY_S = 30
 # How long the decoder may say nothing before the connection is made again. A
-# quiet 978 band is normal (RDU has decoded nothing at all), and every
+# quiet 978 band is normal, and every
 # reconnect costs two "accepted a connection" lines in the journal: at 120 s
 # that was ~1,150 lines a day, ~70 MB of SD card writes (2026-10-16). A
 # decoder that restarts closes the connection, which is seen at once anyway.
@@ -711,7 +711,7 @@ def band_of(a, hex_, uat):
 # ---- trails (roadmap 2.30, #84) -------------------------------------------------
 # Where each aircraft has been, for a screen that has just opened. The app's
 # trails started from the moment it opened while the kiosk's ran back a quarter
-# of an hour (the owner's ask, 2026-10-25), so the feed keeps one per aircraft,
+# of an hour (2026-10-25), so the feed keeps one per aircraft,
 # from the antenna and from the network, in memory only, and serves them at
 # /api/trails. Straight stretches are collapsed as they are recorded, so a long
 # leg costs two points, not one every few seconds.

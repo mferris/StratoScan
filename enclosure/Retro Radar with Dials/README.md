@@ -110,10 +110,10 @@ and hertz reached them only in the later 1960s. MHZ is kept because it reads
 plainly today; "MC" in place of "MHZ" in the cover's lettering, in both
 full designs, would be the period spelling. Until 2026-11-01 the lettering was Liberation Sans Bold, 6 mm
 on the plate, 7 mm on the covers and 5.6 on the arc, made that big and
-fattened so its strokes would print; the owner found it too big.
+fattened so its strokes would print; that was too big.
 
 All of it is now **3.8 mm tall, with 0.7 mm strokes and 1.15 mm between
-letters** (4.3 mm, 0.85 mm and 1.3 mm until the owner asked for it a little
+letters** (4.3 mm, 0.85 mm and 1.3 mm until it was made a little
 smaller, the same day), set once as `lettering_cap`, `lettering_pen` and
 `lettering_track` in `retro-enclosure.scad` and
 `kitten-enclosure-twotone.scad` (shared: change both). Why those numbers:
@@ -256,15 +256,14 @@ to have a short or partial pass-through). So the plug goes on the
 FlyCatcher's pass-through, at the same pins 31 to 40. Don't fit a 2 × 20
 stacking header under the FlyCatcher: it lifts the board about 8.5 mm
 toward the back plate, and the case leaves the FlyCatcher's switches only
-10.2 mm from the plate (`hat_stack`, measured on the first unit,
+10.2 mm from the plate (`hat_stack`, measured on a built unit,
 2026-10-29), so a header would leave 1.7 mm, less than the 2 mm the case
 needs; that was what pushed the shell from 56 to 61 mm deep.
 
-**Measure on the first build:** the room from the top of the pass-through's
+**Measure before you wire the plug:** the room from the top of the pass-through's
 pins to where the back plate will be. A straight crimped housing stands
 about 14 mm off the pins with its wires; a right-angle 2 × 5 housing is
-lower, its wires leaving sideways. Use whichever fits with 2 mm to spare,
-and record it here, so every later unit takes the same plug. Before the
+lower, its wires leaving sideways. Use whichever fits with 2 mm to spare. Before the
 plug goes on, check with a meter that the pass-through really carries the
 Pi's pins: its pin 34 beeps to a ground, and its pin 33 to the Pi's own pin
 33. If the FlyCatcher has no pass-through, take pins 31 to 40 out from
@@ -302,9 +301,7 @@ display is in, there is no room for a screwdriver there.
    `{"enabled": true}` to `/etc/stratoscan/controls.json` and restart
    `stratoscan-controls`. Then turn the dial clockwise: the radar should
    zoom out. If it zooms in, this encoder's A and B are the other way round
-   from the table: swap the wires at pins 31 and 32, and if it is the
-   first unit built, correct the table to match, so every later unit is
-   wired the right way from the start.
+   from the table: swap the wires at pins 31 and 32.
 
 Work on the back with the case in its stand, or face down on a ring at least
 25 mm tall under the trim. The encoder's shaft alone stands 17 mm proud of

@@ -24,7 +24,7 @@ enum WatchWords {
     static let empty = "Nothing yet. Add a flight you are taking or meeting. While StratoScan is open on screen it looks for the flight, follows it, and tells you when it takes off, is on approach and lands."
     static let addFlight = "Add a flight"
     static let foot = "For now StratoScan can only tell you while it is open on screen. Keep it open, or open it to check."
-    /// A tester looked for turbulence, and its key, with no flight added (#256).
+    /// For someone looking for turbulence, and its key, with no flight added (#256).
     static let cardOn = "Show on the Lock Screen"
     static let cardOff = "Remove from the Lock Screen"
     static let cardsFull = "The iPhone has no room for another one just now."
@@ -1981,7 +1981,7 @@ private struct WatchFlightForm: View {
             // A row that opens a calendar inside the form, not the compact
             // picker: its pop-up closed at once whenever the form redrew,
             // which it does as the number is read and the map updates
-            // (TestFlight 15, 2026-12-18).
+            // (2026-12-18).
             Button {
                 focus = nil
                 withAnimation { showCalendar.toggle() }

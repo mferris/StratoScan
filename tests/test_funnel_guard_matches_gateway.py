@@ -2,7 +2,7 @@
 """setupd's guard turns Funnel on against the REAL public gateway (#48,
 2026-12-05).
 
-Seen on the first radar given away: it joined the tailnet within 12 s, then
+Seen on a managed radar: it joined the tailnet within 12 s, then
 said "connected, but the public page didn't come on (funnel_guard_failed)".
 The guard in setupd.tailscale_funnel probes the gateway with five paths and
 wanted 404 for each; since d82c340 (#98, 2026-11-04) the gateway answers 400
@@ -61,7 +61,7 @@ def fake_run(argv, timeout=30, check=False, input_bytes=None):
 
 
 d.run = fake_run
-d.tailscale_status = lambda: {"funnel": True, "publicUrl": "https://stratoscan-e3d54b.<tailnet>.ts.net/"}
+d.tailscale_status = lambda: {"funnel": True, "publicUrl": "https://stratoscan-000000.<tailnet>.ts.net/"}
 
 gw = subprocess.Popen([sys.executable, str(ROOT / "deploy" / "funnel-gateway.py")],
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

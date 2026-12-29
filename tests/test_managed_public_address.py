@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""A given radar gets its public address with nothing typed (#48, 2026-12-05).
+"""A managed radar gets its public address with nothing typed (#48, 2026-12-05).
 
-The owner's decision: "use my tailscale account, move #48 up and build it",
-for radars they give away only. A radar built from an image made for giving
-(/etc/stratoscan/give) asks the relay, once it is set up and online, for a
-one-time key to the owner's tailnet (tag:stratoscan), joins with it and turns
+Only a radar set up for someone else does this. A radar built from a managed
+image (/etc/stratoscan/give) asks the relay, once it is set up and online, for a
+one-time key to the maintainer's tailnet (tag:stratoscan), joins with it and turns
 its public address on, gateway guard first. Every other radar is untouched.
 The flag only asks: the relay decides (relay/test/tailnet.test.js).
 
@@ -138,17 +137,17 @@ enrol_src = src[src.index("def tailnet_enrol(now=None):"):src.index("def tailnet
 check("_take_state_lock(stack, ENROL_LOCK_WAIT_S)" in enrol_src and "with state_lock():" in enrol_src,
       "but the join and a Funnel retry are done under it")
 
-# Not a give radar: nothing at all.
+# Not a managed radar: nothing at all.
 claim(True)
 flag(False)
 check(d.tailnet_enrol(now=1000) == {"state": "not_given"} and relay_asks == [] and not os.path.exists(d.ENROL_STATE),
-      "a radar not built for giving never asks, and writes nothing")
+      "a radar not built as a managed one never asks, and writes nothing")
 check(d.tailnet_enrol_status() == {"state": "not_given"}, "and says so")
 
 flag(True)
 claim(False)
 check(d.tailnet_enrol(now=1000)["state"] == "unclaimed" and relay_asks == [],
-      "a give radar nobody has set up yet doesn't ask")
+      "a managed radar nobody has set up yet doesn't ask")
 
 # Already on someone's own tailnet: never moved.
 claim(True)
@@ -158,7 +157,7 @@ check(r["state"] == "own_account" and relay_asks == [] and ups == [],
       "a radar already on a tailnet (its owner's own account) is never asked for or moved")
 check(d.tailnet_enrol(now=5000)["state"] == "own_account" and relay_asks == [], "and it stays that way")
 
-# Waiting for the owner's approval, with backoff.
+# Waiting for the maintainer's approval, with backoff.
 reset_radar()
 t0 = 10_000
 r = d.tailnet_enrol(now=t0)
@@ -258,7 +257,7 @@ with contextlib.redirect_stdout(io.StringIO()):
     d.tailnet_enrol(now=72_000)
 up_fail.update(code=None)
 d.VERBS["tailscale_funnel"]({"enabled": True})
-check(state().get("byHand") is True, "the switch used by hand is recorded on a given radar")
+check(state().get("byHand") is True, "the switch used by hand is recorded on a managed radar")
 d.tailnet_enrol(now=72_000 + d.ENROL_RETRY_LATE_S)
 check(state()["state"] == "on" and "why" not in state() and funnels == [True],
       "a page turned on by hand after a failed Funnel reads on, and nothing more is done")
@@ -411,7 +410,7 @@ check('[TAILSCALE, "funnel", "reset"]' in rf and '[TAILSCALE, "serve", "reset"]'
 check('[TAILSCALE, "logout"]' in src[src.index("def _leave_tailnet():"):src.index("def _empty_stores():")]
       and rf.index("tailnet_enrol_forget()") < rf.index("_leave_tailnet()") < rf.index("nm_delete_profile(")
       < rf.index("forget_everything()"),
-      "a given radar tells the relay before it logs out, while it still has its id and its WiFi")
+      "a managed radar tells the relay before it logs out, while it still has its id and its WiFi")
 relay_asks.clear()
 d.tailnet_enrol_forget()
 check(relay_asks == [("POST", "/v1/unit/tailnet", {"v": 1, "ask": "reset"})] and not os.path.exists(d.ENROL_STATE),
@@ -462,9 +461,9 @@ def told(st, probe=({}, None, None)):
 
 
 p = told({"state": "waiting", "hostname": "stratoscan-1a2b3c"})
-check(p["state"] == "waiting" and "stratoscan-1a2b3c" in p["message"] and "gave you" in p["message"],
+check(p["state"] == "waiting" and "stratoscan-1a2b3c" in p["message"] and "set up this radar for you" in p["message"],
       "waiting: who to ask, and the radar's name to tell them")
-check("Tailscale" not in p["message"], "the giftee's line names no service")
+check("Tailscale" not in p["message"], "its owner's line names no service")
 on = ({}, None, {"state": "Running", "funnel": True, "publicUrl": "https://stratoscan-1a2b3c.tailnet-test.example"})
 p = told({"state": "on", "hostname": "stratoscan-1a2b3c"}, on)
 check(p["state"] == "on" and "https://stratoscan-1a2b3c.tailnet-test.example" in p["message"]
@@ -509,7 +508,7 @@ check("TS_OAUTH" not in BUILD + FLOW + INSTALL and "tskey-" not in BUILD + FLOW 
       "nothing secret is anywhere near an image")
 
 # The installer's block, run against a scratch directory.
-blk = INSTALL[INSTALL.index('echo "== given radar =="'):]
+blk = INSTALL[INSTALL.index('echo "== public address from the relay =="'):]
 blk = blk[:blk.index('else echo "  no"; fi') + len('else echo "  no"; fi')]
 etc = os.path.join(tmp, "etc-stratoscan")
 os.makedirs(etc)

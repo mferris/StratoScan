@@ -3,7 +3,7 @@
 WiFi within seconds of a cold boot instead of up to three minutes (#110,
 2026-12-04).
 
-Seen on the bench unit after its power was pulled: the kiosk started four
+Seen on a radar after its power was pulled: the kiosk started four
 seconds before wlan0 had an address, the pill's first answer had no IPv4,
 and it said NO NETWORK until its next three-minute poll. The setup screen's
 poll was asking the same endpoint every five seconds all along.

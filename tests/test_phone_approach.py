@@ -59,8 +59,8 @@ spec.loader.exec_module(ev)
 
 
 class _AtHome(ev.Detector):
-    """A detector whose readsb has said where the antenna is: RDU, 18 nm south
-    of the test phone, so every phone below is within reach unless a check
+    """A detector whose readsb has said where the antenna is: RDU airport, 18 nm
+    south of the test phone, so every phone below is within reach unless a check
     says otherwise."""
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -271,7 +271,7 @@ check("an older relay without these endpoints is quietly left alone",
       old.tick(d5, now=NOW) is None and old.next_poll >= NOW + 3600 and d5.points == {})
 
 # ---- only within the radar's reach (2026-12-20) ----------------------------------------
-HOME = (35.8776, -78.7875)                     # the antenna, at RDU
+HOME = (35.8776, -78.7875)                     # the test antenna, at RDU airport
 SFO = (37.6213, -122.3790)
 dr = ev.Detector(); dr.home = HOME
 dr.set_points({PHONE: (plat, plon, NOW), "far-phone": (SFO[0], SFO[1], NOW)}, NOW)

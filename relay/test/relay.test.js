@@ -143,14 +143,14 @@ test('naming a unit works from the fleet page, not from another site, and is esc
   await worker.fetch(await signed(u, hb()), e);
   const form = n => new URLSearchParams({ unit: u.id, name: n });
   const post = origin => new Request(BASE + '/fleet/name', {
-    method: 'POST', body: form('<b>Dad</b>'),
+    method: 'POST', body: form('<b>Attic</b>'),
     headers: { Authorization: basic('s3cret'), 'Content-Type': 'application/x-www-form-urlencoded', ...(origin ? { Origin: origin } : {}) },
   });
   assert.equal((await worker.fetch(post('https://evil.example'), e)).status, 403);
   assert.equal((await worker.fetch(post(null), e)).status, 403);
   assert.equal((await worker.fetch(post(BASE), e)).status, 303);
   const page = await (await worker.fetch(new Request(BASE + '/fleet', { headers: { Authorization: basic('s3cret') } }), e)).text();
-  assert.ok(page.includes('&lt;b&gt;Dad&lt;/b&gt;') && !page.includes('<b>Dad</b>'));
+  assert.ok(page.includes('&lt;b&gt;Attic&lt;/b&gt;') && !page.includes('<b>Attic</b>'));
 });
 
 test('assess flags what needs attention', () => {
@@ -456,7 +456,7 @@ test('a phone name is made safe', async () => {
 });
 
 // The unit signs in Python (deploy/heartbeat.py), the relay verifies in
-// JavaScript. This fixture was signed on a real unit with a throwaway key; if
+// JavaScript. This fixture was signed by that client with a throwaway key; if
 // either side's canonical message drifts, every real unit gets rejected.
 test('a request signed by the Python unit client verifies', async () => {
   const { readFileSync } = await import('node:fs');
@@ -470,7 +470,7 @@ test('a request signed by the Python unit client verifies', async () => {
   assert.equal((await worker.fetch(tampered, env())).status, 401);
 });
 
-// The phone signs in Swift (ios/Radome/Pairing/RelayIdentity.swift, CryptoKit).
+// The phone signs in Swift (ios/StratoScan/Pairing/RelayIdentity.swift, CryptoKit).
 // Same guarantee as the Python fixture above, for the other client.
 test('a request signed by the iOS app verifies', async () => {
   const { readFileSync } = await import('node:fs');
@@ -510,7 +510,7 @@ async function pushEnv(replies) {
   const key = await apnsKey();
   const a = apple(replies);
   return { e: env({ APNS_KEY: key.pem, APNS_KEY_ID: 'KEYID12345', APNS_TEAM_ID: 'TEAM123456',
-                    APNS_TOPIC: 'com.example.radome', APNS_FETCH: a.fetchImpl }), key, a };
+                    APNS_TOPIC: 'com.example.stratoscan', APNS_FETCH: a.fetchImpl }), key, a };
 }
 
 const TOKEN = 'ab'.repeat(32);
@@ -536,7 +536,7 @@ test('a paired phone gets its alerts, signed the way Apple requires', async () =
   assert.equal(a.sent.length, 1);
   const p = a.sent[0];
   assert.equal(p.url, `https://api.sandbox.push.apple.com/3/device/${TOKEN}`, 'a development build uses the sandbox');
-  assert.equal(p.headers['apns-topic'], 'com.example.radome');
+  assert.equal(p.headers['apns-topic'], 'com.example.stratoscan');
   assert.equal(p.headers['apns-push-type'], 'alert');
   assert.equal(p.body.aps.alert.title, 'Helicopter nearby');
   assert.equal(p.body.aps.alert.body, 'Bell 407 · 1,000 ft · 2 mi NE (N407XX)');
@@ -725,7 +725,7 @@ test('an approaching aircraft starts a Live Activity, and its end ends it', asyn
   assert.equal(start.body.aps.attributes.type, 'Airbus A321');
   assert.ok(start.url.endsWith(`/3/device/${LA_TOKEN}`), 'sent to the push-to-start token, not the alert token');
   assert.equal(start.headers['apns-push-type'], 'liveactivity');
-  assert.equal(start.headers['apns-topic'], 'com.example.radome.push-type.liveactivity');
+  assert.equal(start.headers['apns-topic'], 'com.example.stratoscan.push-type.liveactivity');
   assert.equal(start.body.aps.event, 'start');
   assert.equal(start.body.aps['attributes-type'], 'ApproachAttributes');
   assert.equal(start.body.aps['content-state'].etaUnix, clock + 160);

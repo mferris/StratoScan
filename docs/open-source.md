@@ -20,7 +20,7 @@ everything else the project uses: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICE
 
 ## Getting the source code
 
-If you were given a radar with this software on it, you can ask for the source
+If you got a radar with this software already on it, you can ask for the source
 code of the GPL and LGPL programs on it, in the versions your radar has. The
 offer lasts at least three years from the day you got the radar, and costs no
 more than sending it. [Open an issue](https://github.com/mferris/StratoScan/issues)

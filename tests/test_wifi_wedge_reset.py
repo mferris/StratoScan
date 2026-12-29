@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A WiFi chip that has stopped scanning is reset, not waited out (#111, 2026-12-04).
 
-On a cold start the bench unit's onboard WiFi (BCM43455, brcmfmac) failed
+On a cold start a radar's onboard WiFi (BCM43455, brcmfmac) failed
 its first join and then refused every scan, logging "brcmf_run_escan: error
 (-52)" about once a second. Both of net-watchdog's "reconnecting wlan0"
 repairs failed the same way, because the chip could not scan; only raising
@@ -81,7 +81,7 @@ class FakeClock:
 CLOCK = FakeClock()
 d.time = CLOCK
 
-# What the bench unit's kernel logged, with the name of its network and its
+# What that radar's kernel logged, with the name of its network and its
 # addresses left out.
 FIRST_JOIN = [
     "brcmfmac: brcmf_cyw_notify_ext_auth_req: Ext Auth request to supplicant failed (-22)",

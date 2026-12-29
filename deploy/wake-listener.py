@@ -50,7 +50,7 @@ _last_wake = 0.0
 # renderer keeps running -- timers still fire, fetches still succeed, the
 # page is alive by every internal measure -- but nothing is ever painted
 # again. The panel keeps showing whatever frame was up when it happened.
-# Seen on this device: the GPU command buffer failed to allocate, logged the
+# Seen on a Pi 5: the GPU command buffer failed to allocate, logged the
 # same error 345,000 times over 50 minutes, and the radar sat frozen with
 # stale traffic on screen while the receiver underneath was perfectly
 # healthy. Only someone walking up to it noticed.
@@ -151,7 +151,7 @@ def _ensure_wayland():
     WAYLAND_DISPLAY when this service started. After a fresh boot the listener
     can start first, and then every wlopm call failed ("WAYLAND_DISPLAY is not
     set"): alerts could not light the panel, and the SCREEN button could not
-    turn it on (seen on RDU 2026-10-11, after a day of restarts)."""
+    turn it on (seen 2026-10-11, after several restarts)."""
     if os.environ.get("WAYLAND_DISPLAY"):
         return
     rd = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
@@ -232,7 +232,7 @@ def _hold_loop():
 
 # The idle rule (2026-10-17). The screensaver's 20-minute timer counts from
 # the desktop's last "activity", and the desktop calls a sound activity: on
-# RDU every alert chime made it active a second before its audio stream
+# a Pi 5 every alert chime made it active a second before its audio stream
 # opened, so on a morning of alerts the countdown kept starting again and a
 # lit panel stayed lit. Like the alert hold, the rule now lives here: the
 # panel goes out IDLE_MINUTES after the later of its last real input
@@ -654,7 +654,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 alert = why.startswith(ALERT_WAKES)
                 if alert and state == "on":
                     # Already lit: an alert does not buy the panel more time
-                    # (the owner's ask, 2026-10-10), or a busy sky keeps it on.
+                    # (2026-10-10), or a busy sky keeps it on.
                     # Not logged: it is most alerts, and nothing happens.
                     pass
                 else:
@@ -709,8 +709,8 @@ def _note_watching(path=None):
     touched anything: LAST_INPUT, dated 1970, unless it is there already.
 
     A boot empties XDG_RUNTIME_DIR, and with no LAST_INPUT the script wakes
-    the panel for any activity. So after RDU's weekly restart (2026-10-26),
-    with nobody home to touch it, the quiet chimes that don't light the
+    the panel for any activity. So after a restart (seen 2026-10-26),
+    with nobody touching it, the quiet chimes that don't light the
     panel by design (a take-off or landing at the airport, an aircraft
     first seen here) lit it for 20 minutes each. Only a listener
     that can read a device able to report input says so; one that can read

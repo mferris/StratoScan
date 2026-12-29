@@ -2,7 +2,7 @@
 //
 // Each unit holds its own Ed25519 key, generated on the unit and never
 // copied anywhere. Its public key (base64url, 43 chars) IS its unit id, so
-// there is no registration secret baked into images to leak: a gifted unit
+// there is no registration secret baked into images to leak: a unit
 // in someone else's house carries nothing that can act for any other unit.
 //
 // Signed message: `${ts}\n${METHOD}\n${path}\n${hex sha256(body)}`

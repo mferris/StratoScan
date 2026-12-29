@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The panel wakes for a person, not for a sound (2026-10-16).
 
-On RDU the dark panel woke itself all night, logged as "on-touch" with
+The dark panel woke itself all night, logged as "on-touch" with
 nobody near it. The desktop reports activity for a touch and also whenever
 an application keeps the screen awake, and Chromium does for as long as the
 page plays a sound: every alert chime turned the desktop "active" two
@@ -120,10 +120,10 @@ wl._input_watch(FakeEvdev({"/dev/input/event5": Dev("/dev/input/event5", [3, 3, 
 check(os.path.exists(wl.LAST_INPUT) and os.path.getmtime(wl.LAST_INPUT) >= t0 - 1, "a touch is noted, for the screensaver")
 check(wl._input_watch(None, rounds=0) is None, "and the watcher runs without python3-evdev (it just notes nothing)")
 
-# After a boot, before anyone touches it (RDU, 2026-10-26): the weekly restart
-# emptied XDG_RUNTIME_DIR, and with nobody home the airport's take-off chime
-# lit the panel for 20 minutes, twice in an hour. A listener that can read the
-# touchscreen now says so at once, and a sound is a sound from the start.
+# After a boot, before anyone touches it (2026-10-26): the weekly restart
+# emptied XDG_RUNTIME_DIR, and the airport's take-off chime lit the panel for
+# 20 minutes. A listener that can read the touchscreen now says so at once, and
+# a sound is a sound from the start.
 wl.LAST_INPUT = str(tmp / "last-input-c")
 wl._input_watch(FakeEvdev({"/dev/input/event4": Dev("/dev/input/event4", [], caps=[0, 1, 3], pending=False)}), rounds=1)
 check(os.path.exists(wl.LAST_INPUT) and os.path.getmtime(wl.LAST_INPUT) < 86400,
@@ -158,7 +158,7 @@ check(os.access(D / "screen-resume.sh", os.X_OK), "and it is executable")
 # ---- the screensaver finds the compositor when the session hadn't said yet --------
 # After a boot it can start before the session publishes WAYLAND_DISPLAY:
 # swayidle still connects, but wlopm refuses, and the panel never went dark
-# (RDU, 2026-10-16). Run the unit's own script, as systemd hands it to sh.
+# (2026-10-16). Run the unit's own script, as systemd hands it to sh.
 line = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
 script = line.split("-c '", 1)[1].rsplit("'", 1)[0].replace("$$", "$").replace("\\\\", "\\")
 (bin_ / "swayidle").write_text('#!/bin/sh\necho "${WAYLAND_DISPLAY:-unset}" > "$XDG_RUNTIME_DIR/seen"\n'

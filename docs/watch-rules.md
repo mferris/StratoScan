@@ -862,9 +862,8 @@ and `FIRST_LOOK` free ones: 29 with a paired radar and 16 with none, however
 many flights are added, edited or looked for again, and however often the
 app is started again (rule 2). The day's cap holds over all of it.
 
-**A whole day, worked through.** The app asks these questions (the owner's
-answer to the privacy review's question 2, #150). `tests/test_app_watch_tracker.py`
-runs the app's tracker through one UTC day with the app on screen
+**A whole day, worked through.** The app asks these questions (#150).
+`tests/test_app_watch_tracker.py` runs the app's tracker through one UTC day with the app on screen
 throughout, a tick every 10 s, nothing covered by the map's own view and no
 refusals, and checks that the day stops at `DAY` and no hour passes
 `3600 / REFILL_S + BUCKET + FIRST_LOOK`. Questions in each hour, until the
@@ -881,7 +880,7 @@ look. "In the air" is found by the first question and asked about where it
 was last heard at its pace. However many flights there are, once the first
 looks are done no hour holds more than the bucket's refilling (20 an hour
 paired, 10 alone) and what the bucket held, and the day's cap ends it. Nothing here was measured on a phone or
-the live relay.
+against a running relay.
 
 **The relay says no.** "Busy": nothing is asked for
 `max(BUDGET_BUSY_MIN_S, Retry-After)`. "The allowance is used up": nothing is

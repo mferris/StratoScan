@@ -85,7 +85,7 @@
         routes and owners through StratoScan&rsquo;s service, which is told only places rounded to about
         30 miles and keeps nothing about who asked.</p>
       <label><input type="checkbox" id="claimHealth" checked> Send health reports</label>
-      <p class="note hide" id="claimHealthGiven">On from setup, because this radar was built to be given.
+      <p class="note hide" id="claimHealthGiven">On from setup, because this is a managed radar.
         Reports go to the StratoScan maintainer. Untick to turn them off; the radar won&rsquo;t turn them
         back on unless it is erased.</p>
       <p class="note">You can change this later, here or on the radar's screen.</p>
@@ -311,7 +311,7 @@
     <h2>Public web address <span class="tick hide" id="tickRem">✓</span></h2>
     <p class="note">Optional, with <b>your own</b> free Tailscale account: paste an auth
       key from it here, or skip to keep the radar on your home network only.</p>
-    <!-- A given radar sets its own up (#48, 2026-12-05): what it is doing. -->
+    <!-- A managed radar sets its own up (#48, 2026-12-05): what it is doing. -->
     <div class="msg" id="remAuto"></div>
     <!-- and its switch, once it is on (2026-12-05 review: the message said
          it could be turned off here, and nothing here did). -->
@@ -343,12 +343,12 @@
     <div id="resetBits" class="hide">
       <p class="note"><b>Reset settings</b> clears the location, home airport and what was
         chosen on the radar's screen; WiFi stays.</p>
-      <p class="note" style="margin-top:10px"><b>Erase everything</b> is for giving
-        the radar away. It removes WiFi, Tailscale, your password, the location,
+      <p class="note" style="margin-top:10px"><b>Erase everything</b> is for passing
+        the radar on to someone else. It removes WiFi, Tailscale, your password, the location,
         and the flight history and heatmap, then starts setup for the next person.</p>
       <label>Your password</label><input id="rsPw" type="password" autocomplete="current-password">
       <label>Type <b id="rsWord">RESET</b> to confirm</label><input id="rsConfirm" autocapitalize="characters">
-      <label><input type="checkbox" id="rsFull" style="width:auto"> Erase everything (giving it away)</label>
+      <label><input type="checkbox" id="rsFull" style="width:auto"> Erase everything (passing it on)</label>
       <button class="sec" id="rsBtn" style="border-color:#f85149;color:#ffb4ae">Reset</button>
       <div class="msg" id="rsMsg"></div>
     </div>
@@ -453,7 +453,7 @@ async function boot() {
       $('pwLabel').textContent = 'Choose a password';
       $('password').autocomplete = 'new-password';
       // Health reports (#136): asked unless the radar says it has none; a
-      // given radar's line says they are on from setup (#135).
+      // managed radar's line says they are on from setup (#135).
       const hh = h.health || null;
       $('claimHealthBits').classList.toggle('hide', !!hh && hh.available === false);
       $('claimHealthGiven').classList.toggle('hide', !(hh && hh.given));
@@ -533,7 +533,7 @@ async function refresh() {
   }
 }
 
-// A given radar's public address, set up with nothing typed (#48,
+// A managed radar's public address, set up with nothing typed (#48,
 // 2026-12-05). The radar writes the message. The manual form is hidden only
 // while it is joining or on, so nobody pastes a key over it; while it waits
 // for an approval that may never come, its owner can still use their own
@@ -1383,8 +1383,8 @@ function healthRender(st) {
     : !st.relayConfigured ? 'On. Waiting for the maintainer to set up the receiving service.'
     : last ? `On. Last report ${last}${st.last.ok ? '' : ' (did not go through; will retry)'}.`
     : 'On. The first report goes out within a few minutes.';
-  // A given radar starts with them on (#135): say why, and that it's theirs to change.
-  if (st.given && st.enabled) now.textContent += ' On from setup, because this radar was built to be given. Reports go to the StratoScan maintainer. Untick to turn them off; the radar won\u2019t turn them back on unless it is erased.';
+  // A managed radar starts with them on (#135): say why, and that it's theirs to change.
+  if (st.given && st.enabled) now.textContent += ' On from setup, because this is a managed radar. Reports go to the StratoScan maintainer. Untick to turn them off; the radar won\u2019t turn them back on unless it is erased.';
 }
 async function healthLoad() {
   try { healthRender((await api('health')).result); } catch (e) { healthRender(null); }

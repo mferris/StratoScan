@@ -58,7 +58,7 @@
 # AFTER ANY EDIT this file must be checked again by nft itself, on a radar,
 # in a private network namespace where it can change nothing:
 #     unshare -rn nft -c -f stratoscan-filter.nft
-# The version before this one was checked that way, and loaded there, on
+# The version before this one was checked that way on
 # 2026-11-15. This version uses the same constructs and one more, the first
 # rule's `meta nfproto ipv4`, and has not been checked that way yet. The
 # image build runs the same check and fails on an error (image/build.sh), and

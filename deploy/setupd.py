@@ -92,9 +92,9 @@ SYSTEMCTL = "/usr/bin/systemctl"
 # and a coordinate outside it means the user mistyped rather than that they
 # are genuinely in Alaska.
 # Global. These were 24..49.5 and -125..-66.5 -- the continental US -- which
-# made the device unconfigurable anywhere else on Earth: a receiver in the
-# Netherlands (52.16N, 4.49E) was rejected outright as "outside the
-# continental US". A gifted unit has no reason to be US-only.
+# made the device unconfigurable anywhere else on Earth: a receiver in
+# Europe was rejected outright as "outside the continental US". A radar has
+# no reason to be US-only.
 LAT_MIN, LAT_MAX = -90.0, 90.0
 LON_MIN, LON_MAX = -180.0, 180.0
 
@@ -1037,9 +1037,8 @@ def _promote_candidate(ssid):
     # autoconnect on but still named the candidate, which net-watchdog doesn't
     # count as a saved network. autoconnect-retries 0: NetworkManager never
     # runs out of reconnect attempts after a router outage (#83). By default
-    # it tries four times and then blocks the network for a while; on
-    # 2026-10-25 RDU's router re-keyed at 3 a.m., the first attempt failed,
-    # and the second, two minutes later, got back. A power cut after this and
+    # it tries four times and then blocks the network for a while, which a
+    # router that re-keys or restarts can use up. A power cut after this and
     # before clear_pending is safe: rollback deletes the candidate by its old
     # name, which this profile no longer has.
     #
@@ -1290,7 +1289,7 @@ def hotspot_state():
 def hotspot_active():
     """Whether the AP is actually up right now, not merely configured.
 
-    The onboarding screen branches on this: telling a recipient to join
+    The onboarding screen branches on this: telling an owner to join
     'StratoScan-Setup' when the device is already on their WiFi sends them
     looking for a network that does not exist.
     """
@@ -1474,19 +1473,19 @@ def wifi_retry_worst_s():
             + reload_worst_s() + one_try + 30 + hotspot_start_worst_s())
 
 
-# A chip that refuses to join (#240, 2026-12-22). A radar was off its network
-# for 15 hours with its router up all along. The chip scanned and found the
-# network, and then the driver turned down every try to join it on the spot:
-# wpa_supplicant logged "Association request to the driver failed" three
-# times a retry, 154 retries running, and a restart of the radar cleared it.
-# Nothing here noticed, because the reset above looks for scans that fail.
+# A chip that refuses to join (#240, 2026-12-22). With the router up all along,
+# the chip can scan and find the network while the driver turns down every try
+# to join it on the spot: wpa_supplicant logs "Association request to the
+# driver failed" three times a retry, for as long as the retries go on, and a
+# restart of the radar clears it. The reset above does not notice, because it
+# looks for scans that fail.
 #
 # The line needs a network that was just seen, so a router that is off never
 # causes it; nor does a wrong password, which the chip does try. In twenty
-# days of that radar's journal it was logged in this state and at no other
-# time. Bringing the setup network up and down did not clear it, so the
-# driver is reloaded, without trying the radio first: a chip in this state
-# scans, so the check that follows a radio reset would call it well.
+# days of journal it was logged in this state and at no other time.
+# Bringing the setup network up and down did not clear it, so the driver is
+# reloaded, without trying the radio first: a chip in this state scans, so
+# the check that follows a radio reset would call it well.
 WIFI_JOIN_REFUSED = "Association request to the driver failed"
 WIFI_JOIN_REFUSED_MIN = 2
 WPA_UNIT = "wpa_supplicant.service"
@@ -1838,7 +1837,7 @@ def hotspot_start_worst_s():
 
 # ---- Locale: timezone and WiFi regulatory domain ---------------------------
 # Both were baked into the image (America/New_York, wifi country US). A unit
-# gifted abroad showed the wrong clock on every timestamp and ran its radio on
+# set up abroad showed the wrong clock on every timestamp and ran its radio on
 # the wrong channel set, and neither was reachable from the setup page.
 TZ_RE = re.compile(r"\A[A-Za-z][A-Za-z0-9+_-]*(?:/[A-Za-z0-9+_-]+){0,2}\Z")
 COUNTRY_RE = re.compile(r"\A[A-Z]{2}\Z")
@@ -1926,7 +1925,7 @@ def set_wifi_country(cc):
        registers a custom regulatory table (phy#0 reports country 99), so the
        driver overrides `iw reg set` and the global domain reads 98 rather
        than the country asked for. Only a reboot applies it. Saying "done"
-       here without saying that would be a lie the recipient discovers later,
+       here without saying that would be a lie the owner discovers later,
        so the caller is told.
     """
     cc = v_country(cc)
@@ -2198,10 +2197,10 @@ def health_status():
     if hb is None:
         return {"available": False}
     with contextlib.suppress(Exception):
-        health_default_apply()          # #135: a given radar just set up
+        health_default_apply()          # #135: a managed radar just set up
     key = hb.load_key(create=False)
     return {"available": True, "enabled": hb.enabled(),
-            # A given radar starts with them on (#135); the screen and the
+            # A managed radar starts with them on (#135); the screen and the
             # setup page say so beside the switch.
             "given": os.path.exists(GIVE_FLAG),
             "relayConfigured": bool(hb.RELAY_URL),
@@ -2243,29 +2242,29 @@ def set_health_report(enabled):
     return health_status()
 
 
-# ---- Health reports start on for a given radar (#135) ----------------------
+# ---- Health reports start on for a managed radar (#135) --------------------
 # A radar built from a give image (GIVE_FLAG) has health reports on from its
 # first setup (they go to the relay's maintainer); every other radar keeps
 # them off until its owner turns them on. Once only, and never over a
-# choice: ensure_claim_code() marks an unclaimed given radar (on its first
+# choice: ensure_claim_code() marks an unclaimed managed radar (on its first
 # boot, and again after an erase, which makes it a new radar), and the first
 # look after it is claimed turns reports on only if heartbeat.json is still
 # missing, that is, nobody has switched them either way. The mark goes
-# then, so a recipient who turns them off later is never overridden. A
-# radar given before this existed was claimed before any mark was made, so
+# then, so an owner who turns them off later is never overridden. A
+# radar set up before this existed was claimed before any mark was made, so
 # it is left as it is. The key is made here, on the radar (set_enabled).
 HEALTH_DEFAULT_MARK = os.path.join(PRIVATE_DIR, "health-default-pending")
 _health_default_lock = threading.Lock()
 
 
 def health_default_mark():
-    """On an unclaimed given radar: reports start on once it is set up."""
+    """On an unclaimed managed radar: reports start on once it is set up."""
     if not os.path.exists(GIVE_FLAG):
         return False
     # Only a radar positively unclaimed: no setup.json (a fresh image, or just
     # erased) or one that reads "not claimed". ensure_claim_code treats an
     # UNREADABLE one as unclaimed too, so as never to lock an owner out; that
-    # must not mark a gift set up before #135, whose reports would then turn
+    # must not mark a radar set up before #135, whose reports would then turn
     # on by themselves once the file reads again.
     path = os.path.join(STATE_DIR, "setup.json")
     if os.path.lexists(path):
@@ -2281,7 +2280,7 @@ def health_default_mark():
 def health_default_apply():
     """The once-only turn-on above; True when it turned reports on now. Asked
     by tailnet_enrol (net-watchdog, every couple of minutes on a claimed
-    given radar) and by health_status, so the setup page and the screen show
+    managed radar) and by health_status, so the setup page and the screen show
     them on from the first look after setup."""
     if not os.path.exists(HEALTH_DEFAULT_MARK):
         return False
@@ -2295,7 +2294,7 @@ def health_default_apply():
         if os.path.exists(GIVE_FLAG) and not os.path.exists(hb.CONFIG):
             hb.set_enabled(True)
             turned = True
-            print("setupd: health reports on, as a given radar starts (#135)", flush=True)
+            print("setupd: health reports on, as a managed radar starts (#135)", flush=True)
         with contextlib.suppress(FileNotFoundError):
             os.unlink(HEALTH_DEFAULT_MARK)
         return turned
@@ -2853,8 +2852,7 @@ def tailscale_funnel(enabled):
         # setting a hostname during setup does) leaves the old config bound to
         # the PREVIOUS name -- serve status then shows a hostname the device no
         # longer has, funnel is off, and the public URL simply does not exist.
-        # Observed exactly that on the first unit, both times its node was
-        # renamed (the second time on 2026-09-30, to stratoscan-rdu).
+        # Observed exactly that each time a node was renamed.
         # Tailscale 1.5x changed this CLI. The old `funnel <port> on` form now
         # exits with "the CLI for serve and funnel has changed" -- and because
         # nothing checked that exit code, the device reported success while
@@ -2876,9 +2874,9 @@ def tailscale_funnel(enabled):
 def funnel_repair():
     """Put back the public address the owner turned on (#82): the same steps
     as the setup page's Public web address switch off and on, gateway guard
-    first. On 2026-10-23 Tailscale stopped publishing RDU's public name during
-    a run of restarts, while the radar still had Funnel on and saw nothing
-    wrong; re-applying Funnel brought it back. Refused when the public address
+    first. Tailscale can stop publishing a radar's public name (seen during a
+    run of restarts) while the radar still has Funnel on and sees nothing
+    wrong; re-applying Funnel brings it back. Refused when the public address
     is off: this never turns one on. net-watchdog calls it when the radar's
     own check has found the address down for a while."""
     if not tailscale_status().get("funnel"):
@@ -2886,8 +2884,8 @@ def funnel_repair():
     return tailscale_funnel(True)
 
 
-# ------------------------------------------- a given radar's public address
-# A radar built from an image made for giving away (#48, 2026-12-05) gets its
+# ----------------------------------------- a managed radar's public address
+# A radar built from a give image (GIVE=1; #48, 2026-12-05) gets its
 # public address with nothing typed: once it is set up and online, it asks
 # the relay for a one-time Tailscale key, joins the maintainer's tailnet as
 # tag:stratoscan with it, and turns Funnel on, gateway guard first. The flag
@@ -2904,7 +2902,7 @@ ENROL_STATE = os.path.join(PRIVATE_DIR, "tailnet-enrol.json")
 ENROL_RETRY_S = 120             # while the maintainer is likely setting it up
 ENROL_RETRY_LATE_S = 900        # after ENROL_EARLY_S of asking
 ENROL_EARLY_S = 30 * 60
-# Asking stops after this long without an approval (a gift erased and passed
+# Asking stops after this long without an approval (a radar erased and passed
 # on, a maintainer who never approved it): until the next restart or setup.
 ENROL_GIVE_UP_S = 14 * 86400
 ENROL_REPORT_RETRY_S = 300      # telling the relay it joined, until it hears
@@ -3022,7 +3020,7 @@ def _take_state_lock(stack, wait_s):
 
 def tailscale_funnel_by_hand(enabled):
     """The tailscale_funnel verb: the screen's or the setup page's switch.
-    On a given radar it is recorded, so the step below never turns the
+    On a managed radar it is recorded, so the step below never turns the
     public page back on after its owner turned it off, nor keeps retrying
     one they turned on themselves (2026-12-05 review)."""
     result = tailscale_funnel(enabled)
@@ -3035,7 +3033,7 @@ def tailscale_funnel_by_hand(enabled):
 
 
 def tailnet_enrol(now=None):
-    """One step of a given radar's public address; see above. A step already
+    """One step of a managed radar's public address; see above. A step already
     under way answers with the state as it stands."""
     with contextlib.suppress(Exception):
         health_default_apply()          # #135: health reports start on
@@ -3101,7 +3099,7 @@ def _tailnet_enrol(now=None):
         # Joined once and not running just now: starting after a boot, a
         # status that failed, or signed out by hand. The state stays as it
         # was and is looked at again later (2026-12-05 review: this was
-        # "used" for good, telling a working gift's owner its setup was
+        # "used" for good, telling a working radar's owner its setup was
         # spent). Only the relay's answer to a key ask means "used".
         if not st.get("reported"):
             st = _enrol_report_joined(st, now)
@@ -3194,7 +3192,7 @@ def _tailnet_enrol(now=None):
 
 def tailnet_enrol_status():
     """What the screen, the setup page and the app's hello show; None-ish
-    ({"state": "not_given"}) on every radar not built for giving."""
+    ({"state": "not_given"}) on every radar without the give flag."""
     if not os.path.exists(GIVE_FLAG):
         return {"state": "not_given"}
     st = enrol_read()
@@ -3794,7 +3792,7 @@ def _clear_logs():
 
 
 def reset_full():
-    """Prepare the unit to be given to someone else.
+    """Prepare the unit to be passed on to someone else.
 
     Everything below is either a credential or is geolocated to the current
     owner's house, so a unit handed on with any of it still present is a
@@ -3840,7 +3838,7 @@ def _erase_everything():
 
     # 1. tailscale. `funnel 443 off` is the CLI before 1.5x and newer ones
     # refuse it, so the public page stayed published until the logout below
-    # (#48, 2026-12-05): reset both. A given radar's public address is
+    # (#48, 2026-12-05): reset both. A managed radar's public address is
     # finished with as well: the relay is told while this radar still has
     # its id (step 4a1 retires it), and its state goes. Before the WiFi
     # (2026-12-23): both have to reach the internet, and until then a radar
@@ -3919,8 +3917,8 @@ def _erase_everything():
             left.append("feeding")
 
     # 4a. health reports were agreed to by the previous owner, not this one.
-    # Off; on a given radar nobody's choice at all (#135), so that its next
-    # setup starts them on again, as a new given radar's does (step 5 marks
+    # Off; on a managed radar nobody's choice at all (#135), so that its next
+    # setup starts them on again, as a new managed radar's does (step 5 marks
     # it). Off until then: enabled() is false without the file.
     with contextlib.suppress(Exception):
         hb = _heartbeat()
@@ -4073,10 +4071,10 @@ VERBS = {
     "tailscale_login_status": lambda p: tailscale_login_status(),
     "tailscale_up": lambda p: tailscale_up(p.get("authKey"), p.get("hostname"),
                                            bool(p.get("enableFunnel"))),
-    # The switch, by hand: recorded on a given radar (#48, 2026-12-05 review).
+    # The switch, by hand: recorded on a managed radar (#48, 2026-12-05 review).
     "tailscale_funnel": lambda p: tailscale_funnel_by_hand(bool(p.get("enabled"))),
     "funnel_repair": lambda p: funnel_repair(),
-    # A given radar's public address (#48, 2026-12-05). No parameters: the
+    # A managed radar's public address (#48, 2026-12-05). No parameters: the
     # radar decides from its own flag file, setup state and the relay's
     # answer. Not in MUTATING: it takes the change lock itself, only for the
     # join, so the quick "nothing due" answer never makes a WiFi change wait.
@@ -4198,7 +4196,7 @@ def ensure_claim_code():
     if gid:
         with contextlib.suppress(OSError):
             os.chown(path, 0, gid)
-    # Unclaimed: a given radar's health reports start on at setup (#135).
+    # Unclaimed: a managed radar's health reports start on at setup (#135).
     with contextlib.suppress(Exception):
         health_default_mark()
     return code

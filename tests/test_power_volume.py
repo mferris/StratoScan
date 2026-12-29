@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Alert sounds are capped while the 5 V supply is dipping (#53, 2026-10-11).
 
-On RDU most under-voltage warnings came one or two seconds after a nearby-
+Most under-voltage warnings came one or two seconds after a nearby-
 aircraft chime. net-watchdog.py writes /data/power.json; the page caps its
 volume while it says "limited", without touching the owner's setting, and the
 cap lifts by itself once the supply has been steady for the window.

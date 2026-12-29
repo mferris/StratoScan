@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What keeps the SD card's writes down, so a unit lasts a decade (2026-10-14).
 
-Measured on RDU over 15 minutes with no monitoring logins: 1.85 GB/day, from
+Measured on a Pi 5 over 15 minutes with nobody logged in: 1.85 GB/day, from
 the journal (~60 KB of writes per log line, as its indexes are updated all
 over its file), Chromium's profile, the sighting store, lighttpd's temporary
 files and ext4's own journal. Each measure below took a share of that; none
@@ -93,7 +93,7 @@ check("prune_kernels(state)" in promote, "a kept kernel removes the older ones (
 apt = (D / "20auto-upgrades").read_text()
 check('APT::Periodic::AutocleanInterval "7";' in apt, "old .debs leave apt's cache weekly")
 
-# ---- round three (#78, 2026-10-23): over half of RDU's journal lines were chatter
+# ---- round three (#78, 2026-10-23): over half of the journal lines were chatter
 check("--log-level=3" in start,
       "the browser logs only fatal messages (~340 'CompositorAnimationObserver' error lines a day)")
 saver = (D / "stratoscan-screensaver.service").read_text()

@@ -98,10 +98,11 @@ the start, and each item says so or says what turns it on:
   beside the switch. Your answer is kept either way, and a radar already
   set up is never asked or changed. A copy of the app from before this
   question sets a radar up without asking: its reports then stay off, or
-  on for a given radar, until changed under Device setup. On a radar built to be given they are
-  on from its first setup, and its recipient can turn them off right there.
+  on for a managed radar, until changed under Device setup. On a managed radar
+  (one built to be set up and looked after by someone else) they are
+  on from its first setup, and its owner can turn them off right there.
   They go to the StratoScan relay's maintainer, as every radar's do, not
-  to whoever gave you the radar. You see them, with these words, on the
+  to whoever set up the radar for you. You see them, with these words, on the
   radar's screen under Device setup and on its setup page, where you can
   turn them off. Once off they stay off until the radar is erased, which
   makes it a new radar: its next setup asks again): software version,
@@ -235,14 +236,14 @@ the start, and each item says so or says what turns it on:
 ### Who carries the public page and remote support
 
 - **The public page** is off unless it is turned on. It is carried by
-  Tailscale, through your own account or, on a radar someone gave you and
-  looks after, through theirs. Tailscale passes visitors' connections, your
+  Tailscale, through your own account or, on a radar someone else set up and
+  looks after for you, through theirs. Tailscale passes visitors' connections, your
   own app's away from home included, to the radar: it can see where they come
   from, which radar's page they go to and when. The connection is encrypted to
   the radar, so Tailscale doesn't see what is on the page. Anyone with the
   address can open the page.
-- **Remote support.** A radar that was given to you may be set up so that the
-  person who looks after it can reach it over Tailscale to fix it. That person
+- **Remote support.** A radar someone else set up for you may let the
+  person who looks after it reach it over Tailscale to fix it. That person
   can sign in to the radar and see what is on it, its location included. They
   should tell you so; ask them if you aren't sure. Tailscale sees that the two
   are connected and when, not what is sent. "Erase everything" on the radar
@@ -605,7 +606,7 @@ repository.
 
 ### Watch alerts with the app closed
 
-**This is off, except where the StratoScan maintainer is trying it first**, on
+**This is off, except where the relay's maintainer has turned it on**, for
 their own phones. On every other phone the relay refuses it and the app shows
 no switch for it, so no list and no alert is sent.
 
@@ -725,7 +726,7 @@ Pairing needs no second code. The phone makes a one-time secret and gives the ra
 
 ### Fleets
 
-A radar can join a **fleet**, a group of radars looked after by one person (the relative who gave it to you, say), but only when its owner enters the fleet's invite code on the setup page. It can leave at any time from the same place.
+A radar can join a **fleet**, a group of radars looked after by one person (the person who set yours up for you, say), but only when its owner enters the fleet's invite code on the setup page. It can leave at any time from the same place.
 
 While it's in one:
 - health reports are on;
@@ -748,7 +749,7 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 | Only with those on: each alert, sealed so only that phone can read it | Until the app is opened and confirms it, or 24 hours, then deleted within the hour |
 | Only with those on: a code for each alert that means nothing by itself, and when it was sent, so none is sent twice | 24 hours, then deleted within the hour |
 | Health reports (only while on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days. The latest report, and when the radar first and last reported, stay while it is paired with a phone, in a fleet or named by the maintainer |
-| For a radar built to be given with a public address: its id, that address's name, when it asked, was approved and joined, and what approved it (the start of a phone's id, or the maintainer's page) | Kept, so that each radar gets this only once. An ask nobody approved: 30 days after the last one |
+| For a managed radar with a public address: its id, that address's name, when it asked, was approved and joined, and what approved it (the start of a phone's id, or the maintainer's page) | Kept, so that each radar gets this only once. An ask nobody approved: 30 days after the last one |
 | The signature of each signed change, so that a copy can't be used again | About 10 minutes, then deleted within a day |
 | A one-time pairing code's fingerprint (never the code itself), and a fingerprint of the network block it came from (its /24 or /48, never the address), used only to limit how many codes one network can have open | Until used, or 10 minutes |
 | How many changes radars and phones made today, by address and by radar or phone, and how many times new ones, and phones with no radar, had the relay fetch the network's aircraft: under a fingerprint of the radar's or phone's id, or of the address's /64 (an IPv4 address itself) or IPv6 /48, mixed with the date, never the id, the address or the place asked about, used only to cap what they can use in a day | Until the day is over |
@@ -775,7 +776,7 @@ Nothing on the relay is sold, or used for advertising or tracking. What it
 passes on is what this page says: alerts to Apple's push service, a circle
 of the world or one searched aircraft to FlyItalyADSB, an aircraft's address
 to adsbdb, a flight number and day, or two airports and a day, to AeroDataBox,
-and the name of a given radar's public address to Tailscale.
+and the name of a managed radar's public address to Tailscale.
 
 ## Children
 

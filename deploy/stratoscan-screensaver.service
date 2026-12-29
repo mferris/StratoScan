@@ -35,7 +35,7 @@ Environment=IDLE_MINUTES=20
 Environment=ALERT_HOLD_S=120
 # The wake listener restarts this unit on every alert wake, and the user
 # manager logged four lines each time (Stopping, Stopped, Starting, Started):
-# 292-424 lines a day on RDU, about 60 KB of card writes each (#78). Those are
+# 292-424 lines a day, about 60 KB of card writes each (#78). Those are
 # info, so LogLevelMax=notice drops them; swayidle's and wlopm's own output is
 # raised to warning so it still gets through (a broken wlopm is how the 10-17
 # fault showed), and logger's stratoscan-screen lines are notice already.
@@ -54,7 +54,7 @@ ExecStartPre=/bin/sh -c 'i=0; while [ $i -lt 60 ]; do ls "$XDG_RUNTIME_DIR"/wayl
 # published WAYLAND_DISPLAY: after a boot this service can start first, and
 # swayidle still connects (libwayland falls back to wayland-0) but every
 # wlopm call fails with "WAYLAND_DISPLAY is not set", so the panel never went
-# dark (RDU, 2026-10-16 13:40 to the next morning). wake-listener.py does the
+# dark (seen 2026-10-16). wake-listener.py does the
 # same (2026-10-11).
 # Every wlopm call is limited to 5 s: swayidle -w waits for each command, so
 # a compositor that stopped answering held it, and the panel neither blanked

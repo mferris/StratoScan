@@ -87,7 +87,7 @@ else:
 # ---- #75: the setup https and the public address never want the same port ----
 # Both asked for 443: lighttpd on every address, Tailscale on the tailnet ones
 # for the public address. Whichever started first at boot won, and a lighttpd
-# that lost took the whole page down. Found rebuilding the first unit (2026-10-15).
+# that lost took the whole page down. Found rebuilding a unit (2026-10-15).
 import re
 socket_ports = set()
 for f in D.glob("*.conf"):
@@ -127,7 +127,7 @@ check("stratoscan-https.service" in enabling and "stratoscan-https.service" in i
 # ---- #93: lighttpd starts without waiting for the network -------------------------
 # Debian orders lighttpd After=network-online.target. After a boot with no WiFi
 # the radar's page came a minute late, and the kiosk showed "This site can't be
-# reached" until its watchdog restarted it (RDU, 2026-10-28). A drop-in cannot
+# reached" until its watchdog restarted it (2026-10-28). A drop-in cannot
 # take a dependency away -- systemd skips an empty After= -- so the installer
 # gives lighttpd a unit of its own: Debian's, less that target.
 check(re.search(r"^(After|Wants|Requires)=\s*$", drop, re.M) is None,

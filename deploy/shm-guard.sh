@@ -6,7 +6,7 @@
 #      blanked comes up with a tab bar, an address bar and the desktop behind
 #      it, even with --kiosk on its command line -- it cannot take an output
 #      that is off and never retries. This is checked every run and repaired,
-#      because it is the failure a recipient would just live with.
+#      because it is the failure an owner would just live with.
 #   2. Bound Chromium's shared-memory leak (~200 MB/h of rendering on this
 #      hardware) before /dev/shm fills and the display freezes on a stale
 #      frame. Reload first, restart only if that is not enough.
@@ -35,7 +35,7 @@ RESTART_STAMP="$STATE/last-restart"
 #
 # On a Pi with 4 GB the place for shared memory holds 2 GB, not 4, and there is
 # about 1.6 GB spare in all, so each mark is lower. Healthy is far below them:
-# 63 MB at most on an 8 GB radar in the two weeks to 2026-12-25.
+# 63 MB at most on an 8 GB Pi over two weeks.
 MEMINFO="${SHMGUARD_MEMINFO:-/proc/meminfo}"
 total_mb=$(awk '/^MemTotal:/ {print int($2 / 1024)}' "$MEMINFO" 2>/dev/null || echo 0)
 if [ "${total_mb:-0}" -gt 0 ] && [ "$total_mb" -lt 6000 ]; then
@@ -230,7 +230,7 @@ fi
 if [ "$want_reload" = "0" ]; then
     # Once an hour, not every five minutes: the hourly figure still shows a
     # leak's trend, and each journal line costs the SD card ~60 KB of writes
-    # (measured on RDU, 2026-10-14).
+    # (measured on a Pi 5, 2026-10-14).
     hour=$(date +%Y%m%d%H)
     if [ "$(cat "$STATE/last-log" 2>/dev/null)" != "$hour" ]; then
         echo "<5>shm-guard: ${mb}MB (shm=${df_mb} maps=${map_mb}) panel=${panel} -- below thresholds"

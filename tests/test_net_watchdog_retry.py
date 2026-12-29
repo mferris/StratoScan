@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """After a WiFi outage the radar rejoins its home network (#106, 2026-12-04).
 
-A bench unit's router restarted; after four failed checks net-watchdog
+A radar's router restarted; after four failed checks net-watchdog
 raised the setup hotspot, and every five minutes after that it "retried the
 known networks" by taking the hotspot down and running `nmcli device connect
 wlan0`. That lets NetworkManager choose any saved profile for the device,

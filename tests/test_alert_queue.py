@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Alerts take turns (2026-10-14).
 
-On RDU, two alerts for two aircraft close together collided: the second
+Two alerts for two aircraft close together used to collide: the second
 replaced the first's panel and both spoke at once. Now the second waits: the
 panel says how many more are waiting, each alert has its time on screen and
 its words finish before the next one's chime, closing the panel brings the

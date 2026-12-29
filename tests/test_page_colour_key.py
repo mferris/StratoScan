@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The radar page's map key: what the colors and marks on the map mean (#222).
 
-A TestFlight tester asked for a legend to the colors of the aircraft's tags.
-The page draws a small key inside the circle at the lower left, folded to a
-chip with the four altitude colors until a tap or click opens it. It lists
-what this page draws, and only what it draws now:
+The key is a legend to the colors of the aircraft's tags. The page draws a
+small key inside the circle at the lower left, folded to a chip with the four
+altitude colors until a tap or click opens it. It lists what this page draws,
+and only what it draws now:
 
 - the altitude bands, from ALT_BANDS, the table altColor itself reads, in
   the theme's own colors, with the heights written out exactly;

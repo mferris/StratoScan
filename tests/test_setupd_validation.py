@@ -47,7 +47,7 @@ REJECT = [
     # the value as an option; v_psk did not, though it reaches nmcli the same
     # way as an argument.
     ("psk", d.v_psk, ["short", "pass\nword", "a" * 100, "-injected"]),
-    # Coordinates are global now -- the device is gifted abroad. Only
+    # Coordinates are global now -- a radar can be anywhere. Only
     # genuinely impossible values are rejected; 51.5N/0.1E is London, not an
     # error, and it used to be one.
     ("lat", d.v_lat, ["35.8", True, float("nan"), float("inf"), 90.1, -90.1]),

@@ -3,7 +3,7 @@
 <!--
   Privacy manifest for this extension of the StratoScan app. It reads the
   radar's address from the app's shared settings and shows the radar's data;
-  it collects nothing and tracks nothing. See ios/Radome/App/PrivacyInfo.xcprivacy
+  it collects nothing and tracks nothing. See ios/StratoScan/App/PrivacyInfo.xcprivacy
   and docs/privacy.md for the app as a whole.
 -->
 <plist version="1.0">

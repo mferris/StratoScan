@@ -33,7 +33,7 @@ IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605
 IPAD = "Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X) AppleWebKit/605.1.15"
 MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15 Safari/605.1.15"
 BOT = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
-HOST = "stratoscan-rdu.example.ts.net"
+HOST = "stratoscan-000000.example.ts.net"
 
 # ---- classification ---------------------------------------------------------------------
 check("an iPhone is a phone", gw.device_kind(IPHONE) == "phone")

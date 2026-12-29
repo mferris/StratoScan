@@ -45,8 +45,8 @@ buy = buy[:buy.index("\n## ", 1)]
 rows = [l for l in buy.splitlines() if l.startswith("| ") and not l.startswith("| Part") and not l.startswith("|---")]
 names = [r.split("|")[1].strip() for r in rows]
 check(len(names) == len(KEY_PARTS),
-      "the README lists %d parts and the test knows %d (a part was added or removed: update KEY_PARTS, "
-      "docs/SHOPPING.md and the private order list)" % (len(names), len(KEY_PARTS)))
+      "the README lists %d parts and the test knows %d (a part was added or removed: update KEY_PARTS "
+      "and docs/SHOPPING.md)" % (len(names), len(KEY_PARTS)))
 for want, _ in KEY_PARTS:
     check(any(want in n for n in names), "the README lists: %s" % want)
 

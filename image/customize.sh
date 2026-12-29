@@ -6,7 +6,7 @@
 #   - lightdm auto-logs-in "rpi-first-boot-wizard", which runs piwiz
 #     (/etc/xdg/autostart/piwiz.desktop) with passwordless sudo
 #     (/etc/sudoers.d/010_wiz-nopasswd);
-#   - SSH is not enabled (and stays that way on a gifted unit).
+#   - SSH is not enabled (and stays that way).
 set -eu
 KIOSK_USER=stratoscan
 
@@ -35,8 +35,8 @@ apt-get update -q >/dev/null
 cd /opt/stratoscan-src
 # From build.sh: CONTROLS (1, the default, turns the control arc on), RING
 # (the rollout ring, 3 unless asked), RTC_RECHARGEABLE (1 charges an
-# ML-2020 cell; 0, the default, never does) and GIVE (1: a radar to give
-# away, which asks the relay for a public address; #48).
+# ML-2020 cell; 0, the default, never does) and GIVE (1: a managed
+# radar, which asks the relay for a public address; #48).
 STRATOSCAN_CHROOT=1 KIOSK_USER="$KIOSK_USER" CONTROLS="${CONTROLS:-1}" RING="${RING:-3}" \
   RTC_RECHARGEABLE="${RTC_RECHARGEABLE:-0}" GIVE="${GIVE:-0}" sh deploy/install-setup-server.sh
 

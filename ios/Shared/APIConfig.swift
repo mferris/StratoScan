@@ -13,10 +13,9 @@ import Network
 /// `Endpoint` picks between them automatically.
 enum APIConfig {
     private static let homeKey = "flightradar.baseURL"
-    // Stored settings keep their "radome." keys (and the Keychain its
-    // "radome.relay.identity" service) on purpose: renaming them would lose
-    // every owner's settings and unpair their radars. The App Group and
-    // bundle IDs keep "radome" until the company name is settled.
+    // Stored settings keep their keys, and the Keychain its service name, on
+    // purpose: changing them would lose every owner's settings and unpair
+    // their radars. The App Group and bundle IDs are fixed too.
     private static let awayKey = "radome.awayURL"
     private static let offeredKey = "stratoscan.awayOffered"
     static let defaultBaseURL = "http://stratoscan.local"
@@ -191,7 +190,7 @@ final class Endpoint: @unchecked Sendable {     // its state is behind `lock`
             // Before the path monitor's first report (the app has just opened)
             // the network is unknown: look anyway, or the first look-up after
             // launch skipped the finder and the radar was found only a minute
-            // later (owner's phone, 2026-10-23).
+            // later (2026-10-23).
             guard let f = finderHook, onLocalNetwork || !pathKnown,
                   Date().timeIntervalSince(foundAt) > Self.findEvery else { return nil }
             foundAt = Date()

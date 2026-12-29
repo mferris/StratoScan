@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """The app's color key on the map (#222).
 
-A TestFlight tester on an iPad asked for a legend to say what the colors of
-the aircraft's boxes mean. The radar screen has a small key in its lower
-left corner, opposite the map credits, on the iPhone, the iPad and in wall
-mode:
+The key says what the colors of the aircraft's boxes mean. The radar screen has
+a small key in its lower left corner, opposite the map credits, on the iPhone,
+the iPad and in wall mode:
 
 - folded until opened, a chip with the four altitude colors; a tap opens a
   card, and open or folded is kept (AppStorage);

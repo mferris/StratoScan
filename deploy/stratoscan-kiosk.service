@@ -32,7 +32,7 @@ TimeoutStartSec=4min
 # --disable-extensions: Raspberry Pi OS installs uBlock Origin Lite and
 # h264ify into every new profile. The kiosk shows only its own page, which
 # needs neither, and the ad blocker kept rewriting its filter store: the
-# browser's largest writer on RDU (2026-10-14, ~0.5 GB/day all told).
+# browser's largest writer (measured 2026-10-14, ~0.5 GB/day all told).
 # --log-level=3: only fatal messages. Its error lines were ~340 a day of
 # "CompositorAnimationObserver is active for too long" (the hidden tab strip's
 # sound indicator), each ~60 KB of card writes (#78, 2026-10-23). The browser

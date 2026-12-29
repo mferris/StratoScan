@@ -39,7 +39,7 @@ struct StratoScanApp: App {
                 // they survive a restart and that a finished flight goes.
                 .task { watches.seedIfAsked() }
                 #endif
-                // stratoscan://pair links (radome:// from older units): from the Camera app, the setup page,
+                // stratoscan://pair links (and older units' form of them): from the Camera app, the setup page,
                 // or anything else that opens one.
                 // stratoscan://setup links: a new radar's first-run code (2.18).
                 .onOpenURL { url in

@@ -8,7 +8,7 @@
 // whether or not anyone is sending anything, and forgets keys that made
 // first contact and then went silent.
 //
-// What it never touches: a given radar's key record (tailnet_grants, except
+// What it never touches: a managed radar's key record (tailnet_grants, except
 // asks nobody approved), a named radar, a radar in a fleet, fleets
 // themselves, and a pairing either side has used in PAIRING_IDLE_S. A
 // pairing neither side has shown any sign of in that long -- no report, no
@@ -66,7 +66,7 @@ export function cleanupStatements(db, now) {
     db.prepare('DELETE FROM live_activity_phones WHERE phone NOT IN (SELECT phone FROM pairings)'),
     db.prepare('DELETE FROM live_activities WHERE phone NOT IN (SELECT phone FROM pairings)'),
     db.prepare('DELETE FROM live_activity_ends WHERE phone NOT IN (SELECT phone FROM pairings)'),
-    // Given radars' public addresses (#48, 2026-12-05): only the asks
+    // Managed radars' public addresses (#48, 2026-12-05): only the asks
     // nobody approved, from radars silent a month. Every other row is what
     // holds a radar id to its one key, and stays.
     db.prepare("DELETE FROM tailnet_grants WHERE state = 'waiting' AND approved IS NULL AND last_ask < ?")

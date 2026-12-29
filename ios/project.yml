@@ -127,7 +127,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: com.NelsonIndustries.radome.pair
-            # stratoscan:// from units on 2026.10.01.2+; radome:// still accepted from older ones
+            # stratoscan://, and the older scheme some units still use
             CFBundleURLSchemes: [stratoscan, radome]
         NSCameraUsageDescription: "To scan a StratoScan radar's pairing code, and to show aircraft over the camera image in Sky view. Nothing is recorded or sent."
         NSLocalNetworkUsageDescription: "To reach your radar on your home WiFi, and to set up a new one."

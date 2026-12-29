@@ -44,7 +44,7 @@ _cache = collections.OrderedDict()
 def lean_sessions():
     """While Piper loads its model: no memory arena. onnxruntime's arena keeps
     the most every phrase ever needed, and phrases differ in length, so it
-    only grows: 534 MB after two days on RDU, 390 MB after ten phrases.
+    only grows: 534 MB after two days on a Pi 5, 390 MB after ten phrases.
     Without it the service stays at 138 MB and a phrase takes about 0.3 s
     longer (both measured there, 2026-12-25). One thread, since the unit gives
     it one core; onnxruntime otherwise logs an error for each it can't pin.

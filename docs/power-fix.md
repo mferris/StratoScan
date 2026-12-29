@@ -1,11 +1,10 @@
 # The power fix: 12 V into the case, 5 V made beside the Pi
 
 Roadmap 5.7, [#53](https://github.com/mferris/StratoScan/issues/53).
-**Running on the first unit since 2026-10-17.** In its first minutes, with
-the panel lit and both radios on, the Pi got 5.01–5.08 V (5.05 V on
-average), with no under-voltage. The 1090 MHz noise floor was unchanged at
-−32.4 dBFS, so the regulator adds no noise the receiver can hear. A longer
-run's numbers come next.
+Measured on a Pi 5 in its first minutes, with the panel lit and both radios
+on: 5.01–5.08 V (5.05 V on average), with no under-voltage. The 1090 MHz
+noise floor was unchanged at −32.4 dBFS, so the regulator adds no noise the
+receiver can hear.
 
 ## Why
 
@@ -32,7 +31,7 @@ flowchart LR
 
 | Part | Notes |
 |---|---|
-| A charger that offers **12 V** over USB-C PD | The official Raspberry Pi 27 W supply does (12 V at 2.25 A). A 5 V-only charger, such as a Pi-style 5 V 5 A clone, can't power this: the trigger board gets 5 V, and the regulator needs at least 9 V (found on RDU, 2026-10-23). If the label lists no 12 V output, it won't work. A back plate printed since 2026-10-29 says so beside its socket: `USB-C PD 12V 27W` |
+| A charger that offers **12 V** over USB-C PD | The official Raspberry Pi 27 W supply does (12 V at 2.25 A). A 5 V-only charger, such as a Pi-style 5 V 5 A clone, can't power this: the trigger board gets 5 V, and the regulator needs at least 9 V. If the label lists no 12 V output, it won't work. A back plate printed since 2026-10-29 says so beside its socket: `USB-C PD 12V 27W` |
 | USB-C PD trigger board, **fixed at 12 V** | 9 V also works with the official supply; 20 V doesn't, because the official supply has no 20 V. A 5 V board is no use here. Most come in packs of several voltages that look alike, so check before wiring (step 1) |
 | 5 V step-down regulator: 9–36 V in, 5.2 V out, 6 A at 9–24 V | Wire it from its screw terminals, never its USB socket |
 | 18 AWG silicone wire, red and black | About 25 cm of each, cut to 21 cm (step 2): in the case the twisted pair takes about 20 cm, from the trigger board across the lower half of the back plate, over the top of the low vent and round the far end of the regulator's tray to its input |
@@ -115,12 +114,12 @@ The Pi isn't involved until step 6.
    ```
 
    With the panel lit and both radios on, `EXT5V_V` must still read 5.0 V or
-   more (the first unit read 5.01-5.08 V, 5.05 V on average): any lower, and
+   more (5.01-5.08 V, 5.05 V on average, was measured on a Pi 5): any lower, and
    the pigtail's power wires are too thin or a terminal is loose. A switching
    regulator can add radio noise, so compare the receiver's noise floor
    (`"noise"` in `/run/readsb/stats.json`) with what it was before.
 
-10. **Soak it for an hour** before it goes into the case or leaves the house.
+10. **Soak it for an hour** before it goes into the case or to its new home.
     Keep the display at its normal brightness and the radar on its everyday
     screens. Then run the same checks again: `get_throttled` must still read
     `0x0`, and the kernel must have logged no "Undervoltage detected". The
@@ -261,8 +260,8 @@ question.
      put a tie through each of the two grooves under the tray's floor, one tie
      in each, round the tray and the board: in the case the plate stands
      nearly upright, and nothing else keeps the board in. The board should
-     drop in without forcing: the tray is drawn for the first unit's
-     regulator, measured on 2026-10-30, a 63.5 × 27.25 mm board with 0.5 mm
+     drop in without forcing: the tray is drawn for a
+     regulator measured on 2026-10-30, a 63.5 × 27.25 mm board with 0.5 mm
      to spare all round. If yours has to be forced, measure its board.
   3. Set the tray over the bosses, its two caps over them (it fits one way
      only), and screw it down with two M3 × 8 button-head screws, snug.
@@ -272,7 +271,7 @@ question.
      grips each lead just past its ferrule, and a pull on it lands on the
      tray, not on the screw. Each lead should run straight from its terminal
      onto the saddle. The saddles are set for leads that leave the terminals
-     2 mm over the board, as the first unit's do, on a 1.6 mm board; if a
+     2 mm over the board, as the measured one's do, on a 1.6 mm board; if a
      lead has to bend more than a millimeter up or down to reach its saddle,
      measure your regulator's terminals and board.
   5. Tie the 12 V pair at its four bridges and the pigtail at its four, as
@@ -298,9 +297,9 @@ question.
 
   Details and checks are in the
   [retro case's README](../enclosure/Retro%20Radar%20Enclosure/README.md#the-regulators-place).
-- **Never run the regulator's leads along an antenna cable.** On the first
-  unit (2026-10-18) its lead had ended up wrapped round the external
-  antenna's cable: 1090 MHz reception fell to a few messages a minute,
+- **Never run the regulator's leads along an antenna cable.** With a
+  lead wrapped round an external antenna's cable, 1090 MHz reception fell to
+  a few messages a minute,
   against hundreds, and came back as soon as the two were apart. The routes
   above keep them 20 mm apart or more, but for the Pi's own plug: tie every
   lead at its bridges, and keep each free run on its own side of its curb.

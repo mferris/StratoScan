@@ -1,4 +1,4 @@
--- StratoScan relay: the only server the project runs. See docs/ROADMAP.md.
+-- StratoScan relay: StratoScan's only server. See docs/ROADMAP.md.
 -- Nothing here identifies where a unit is: units never send a location.
 
 CREATE TABLE IF NOT EXISTS units (
@@ -10,8 +10,8 @@ CREATE TABLE IF NOT EXISTS units (
   version     TEXT,
   payload     TEXT,               -- latest heartbeat, its whitelisted fields only (limits.js cleanHeartbeat), JSON
   -- How many reports it has sent (security review 2026-11-03, SR-03): the
-  -- shared network cache serves only units with a few days of them. Added
-  -- to the live database by migrations/2026-11-04-relay-harden.sql.
+  -- shared network cache serves only units with a few days of them. An older
+  -- database gets it from migrations/2026-11-04-relay-harden.sql.
   reports     INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS units_last_seen ON units (last_seen);
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS pairings (
   name     TEXT,                    -- what the phone gives: its model ("iPhone 16 Pro") or a typed name
   created  INTEGER NOT NULL,
   -- A pairing's first day (SR-03): its own hourly count of emergencies and
-  -- tests (limits.js YOUNG_PAIRING_*). Added to the live database by
+  -- tests (limits.js YOUNG_PAIRING_*). An older database gets them from
   -- migrations/2026-11-04-relay-budget.sql.
   urgent_start  INTEGER NOT NULL DEFAULT 0,
   urgent_count  INTEGER NOT NULL DEFAULT 0,
@@ -158,8 +158,8 @@ CREATE TABLE IF NOT EXISTS fleet_admins (
   created     INTEGER NOT NULL,
   -- A replaced link (security review 2026-10-04, item 3): the previous
   -- token's fingerprint and when it stopped working, kept only so that
-  -- opening the old link can say so. Added to the live database on
-  -- 2026-10-08 with two ALTER TABLE ... ADD COLUMN commands.
+  -- opening the old link can say so. A database from before
+  -- 2026-10-08 needs both added with ALTER TABLE ... ADD COLUMN.
   replaced_hash TEXT,
   replaced    INTEGER
 );
@@ -184,7 +184,7 @@ CREATE INDEX IF NOT EXISTS replay_guard_expires ON replay_guard (expires);
 -- (security review 2026-11-03, SR-04; src/budget.js). The tag is a
 -- fingerprint of the key, or of the address's /64 (IPv4: the address) or
 -- IPv6 /48, mixed with the day; never the address. Deleted by the daily
--- cleanup once the day is over. Added to the live database by
+-- cleanup once the day is over. An older database gets it from
 -- migrations/2026-11-04-relay-budget.sql.
 CREATE TABLE IF NOT EXISTS write_budget (
   tag  TEXT PRIMARY KEY,
@@ -192,10 +192,10 @@ CREATE TABLE IF NOT EXISTS write_budget (
   n    INTEGER NOT NULL
 );
 
--- A public address for radars the maintainer gives away (#48, 2026-12-05;
--- src/tailnet.js). One row per radar id that has asked: it is what holds
+-- A public address for managed radars, set up for someone else (#48,
+-- 2026-12-05; src/tailnet.js). One row per radar id that has asked: it is what holds
 -- each id to its one key, so only rows nobody approved are ever swept.
--- Added to the live database by migrations/2026-12-05-tailnet-grants.sql.
+-- An older database gets it from migrations/2026-12-05-tailnet-grants.sql.
 CREATE TABLE IF NOT EXISTS tailnet_grants (
   unit         TEXT PRIMARY KEY,
   hostname     TEXT NOT NULL UNIQUE,   -- stratoscan-<6 hex of a hash of the id>
@@ -214,14 +214,14 @@ CREATE TABLE IF NOT EXISTS tailnet_grants (
 CREATE INDEX IF NOT EXISTS tailnet_grants_state ON tailnet_grants (state, last_ask);
 
 -- The maintainer's own phones, marked on /fleet: pairing one with a
--- give-image radar while it is being set up approves its key.
+-- managed radar while it is being set up approves its key.
 CREATE TABLE IF NOT EXISTS owner_phones (
   phone  TEXT PRIMARY KEY,
   added  INTEGER NOT NULL
 );
 
--- Flight times and search (docs/flight-lookups.md; src/flights.js). Added to
--- the live database by migrations/2026-12-19-flight-lookups.sql. Counters
+-- Flight times and search (docs/flight-lookups.md; src/flights.js). An older
+-- database gets them from migrations/2026-12-19-flight-lookups.sql. Counters
 -- only: no table here ever holds an answer from AeroDataBox, a flight
 -- number, an airport or a phone id. Who may ask is owner_phones, above.
 -- Units spent in each billing cycle, in totals.
@@ -244,7 +244,7 @@ CREATE TABLE IF NOT EXISTS flight_spend (
 );
 
 -- Watch alerts with the app closed (#156; src/watches.js), off unless
--- WATCH_ALERTS is set. Added to the live database by
+-- WATCH_ALERTS is set. An older database gets them from
 -- migrations/2026-12-23-watch-alerts.sql.
 -- A phone's watch list, signed by the phone and sealed to the one radar it
 -- chose: this relay can neither read nor alter it. Kept WATCH_TTL_S from the

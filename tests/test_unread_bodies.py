@@ -5,7 +5,7 @@ Chromium hands each response body to the page through a 2 MB shared-memory
 pipe, mapped until the Response is garbage-collected. The kiosk's
 fire-and-forget posts (sighting classifications and records, the wake
 pings) and the error replies nobody read left a few a minute: found with
-DevTools on the first unit, 10 of 17 sighting posts in 3 minutes never
+DevTools on a radar, 10 of 17 sighting posts in 3 minutes never
 finished, and the renderer's shared memory grew 6-10 MB a minute, so the shm
 guard reloaded the page every ~80 minutes.
 

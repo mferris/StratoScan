@@ -61,7 +61,7 @@
 // or "unconfigured" (no key set).
 //
 // COST. The free plan has 10 ms of CPU a request. FIA's body (~460 KB, 675
-// aircraft round RDU) is taken in whole or in a few big reads (readAnswer) and
+// aircraft) is taken in whole or in a few big reads (readAnswer) and
 // parsed once; the slim copy and the answer come from the same objects.
 // Measured in Node and local workerd 2026-12-11; see README.md.
 //

@@ -12,7 +12,7 @@ struct Airline {
 /// ICAO airline designators (ICAO Doc 8585, a public standard) mapped to a
 /// display name, IATA code, and a badge color loosely associated with the
 /// carrier — not an attempt at exact brand colors, just visual distinction.
-/// Scoped to carriers plausible near a US East Coast receiver; unmapped
+/// Scoped to carriers plausible near a US receiver; unmapped
 /// codes (private GA, unlisted operators) simply get no badge. Kept in sync
 /// with the AIRLINES table in the web version's index.html.
 enum AirlineTable {

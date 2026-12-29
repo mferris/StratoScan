@@ -64,7 +64,7 @@ OTHER = "ssh-ed25519 " + base64.b64encode(b"\0\0\0\x0bssh-ed25519\0\0\0\x20" + b
 hb = radar(SHIPPED)
 check(hb.RELAY_URL == OURS_URL, "a radar with the shipped allowed_signers uses the maintainer's relay")
 check(radar(f"flightradar-release {KEY} flightradar release signing\n").RELAY_URL == OURS_URL,
-      "so does one from before the rename, with the key under its old name only")
+      "so does an earlier one, with the key under its old name only")
 check(radar(f'stratoscan-release namespaces="stratoscan" {KEY}\n').RELAY_URL == OURS_URL, "and one whose line has options")
 check(radar(f"stratoscan-release {OTHER} new\nstratoscan-release {KEY} old\n").RELAY_URL == OURS_URL,
       "and one that trusts the maintainer's key among others, as in a rotation")

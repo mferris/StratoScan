@@ -2,10 +2,9 @@
 """
 The public tunnel must serve only the readsb/tar1090 data files that the
 gateway rewrites or that hold nothing measured from the receiver, never the
-ones that locate the antenna. Found 2026-10-04 on the live tunnel:
-aircraft.binCraft.zst, the binary feed tar1090 prefers, carried the
-receiver's position unrounded in its header while the rounded receiver.json
-beside it said 35.88, -78.79. history and chunk files carry past
+ones that locate the antenna. Found 2026-10-04: aircraft.binCraft.zst, the
+binary feed tar1090 prefers, carried the receiver's position unrounded in its
+header beside the rounded receiver.json. history and chunk files carry past
 aircraft.json snapshots with r_dst and r_dir intact, and outline.json is the
 range outline drawn around the antenna. stats.json joined them on 2026-10-26.
 

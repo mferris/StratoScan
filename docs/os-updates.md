@@ -4,8 +4,8 @@ Every radar installs the operating system's security updates by itself, every
 day: Debian's security fixes, the Raspberry Pi packages (OpenSSL among them)
 and Tailscale (`deploy/52stratoscan-unattended-upgrades`).
 
-A few packages are held back from that, because a bad one leaves a radar in
-someone else's house unable to boot, off the network, or with a broken screen.
+A few packages are held back from that, because a bad one leaves a radar
+unable to boot, off the network, or with a broken screen.
 They are updated on a tested path instead (`deploy/os-update.py`, #73):
 
 | Held | How it moves |

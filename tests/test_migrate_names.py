@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""deploy/migrate-names.sh: moving a unit from 'flightradar' to 'stratoscan'.
+"""deploy/migrate-names.sh: moving a unit from older names to 'stratoscan'.
 
-Builds a scratch tree laid out like the first unit (RDU) was on 2026-09-30,
+Builds a scratch tree laid out as a unit was before 2026-09-30,
 runs the script against it with ROOT set, and checks that the data a unit
 cannot lose -- its relay key above all -- moved intact, that nothing of the
 old names is left running or configured, and that a second run is a no-op.
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as t:
             f.write(f'#!/bin/sh\necho "{cmd} $*" >> "{log}"\n')
         os.chmod(p, 0o755)
 
-    # --- a unit as RDU was laid out -----------------------------------------
+    # --- a unit as it was laid out before -----------------------------------
     write(root, "opt/flightradar/ota.py", "program")
     write(root, "var/lib/flightradar-relay/unit.key", "THE-UNIT-KEY")
     write(root, "var/lib/flightradar-ota/state.json", '{"serial": 297}')
@@ -90,12 +90,12 @@ with tempfile.TemporaryDirectory() as t:
     for name in ("sightings", "approaches", "network"):
         check(rd(f"var/lib/private/stratoscan-{name}/data.json") == name, f"private {name} data moved intact")
         check(not os.path.lexists(J(f"var/lib/flightradar-{name}")), f"old /var/lib link for {name} removed")
-    check(not any(n.startswith("flightradar") for n in os.listdir(J("var/lib"))), "nothing named flightradar left in /var/lib")
+    check(not any(n.startswith("flightradar") for n in os.listdir(J("var/lib"))), "no older name left in /var/lib")
 
     # programs, and the safety net
     check(rd("opt/stratoscan/ota.py") == "program", "programs moved to /opt/stratoscan")
     check(os.path.islink(J("opt/flightradar")) and os.readlink(J("opt/flightradar")) == "/opt/stratoscan",
-          "/opt/flightradar is a link to /opt/stratoscan")
+          "the older /opt path is a link to /opt/stratoscan")
 
     # old services and config gone; unrelated config untouched
     check(not [n for n in os.listdir(J("etc/systemd/system")) if n.startswith("flightradar")], "old system units removed")

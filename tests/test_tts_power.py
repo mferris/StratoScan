@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Speech synthesis is held to one core (#53, 2026-10-13).
 
-Measured on RDU: Piper on all four cores pulled the 5 V supply to 4.67 V
+Measured on a Pi 5: Piper on all four cores pulled the 5 V supply to 4.67 V
 for 1.6 s on every spoken alert, at the moment the chime played and the
 backlight came on; on one core the supply stayed above 4.82 V.
 

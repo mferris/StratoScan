@@ -84,7 +84,7 @@ RETRY_AFTER_FAILURE_S = 6 * 3600
 # A failure with no internet at all is not a failure of the map (#116,
 # 2026-12-05). The app sets the location while the radar is still on its own
 # setup network, so the build setupd starts then always failed, and the six
-# hours above kept a given radar's map away for the rest of the day; the
+# hours above kept a new radar's map away for the rest of the day; the
 # runway outlines, waiting an hour, came back alone. Offline, the next try is
 # this soon instead, for the map and the outlines alike.
 OFFLINE_RETRY_S = 600

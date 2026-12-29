@@ -24,7 +24,7 @@ final class RadarViewModel: ObservableObject {
     /// radar and kept track of, beyond the radar's range too (#147). Whether
     /// the view stays on it is followCentred: a drag, RESET VIEW or the
     /// location arrow moves the view and the follow goes on (#147 follow-up,
-    /// 2026-12-17: the owner wanted to look round the map without losing it).
+    /// 2026-12-17: the map can be looked round without losing it).
     @Published var followHex: String? { didSet { touched(); followChanged(from: oldValue) } }
     /// The view is kept on the followed aircraft. Set by a new follow and by
     /// the follow chip's recenter button; cleared by a drag, RESET VIEW and
@@ -1006,7 +1006,7 @@ final class RadarViewModel: ObservableObject {
 
     /// The radar's trails (#84), asked for once when the app opens or comes
     /// back after a while, so each aircraft's trail starts where the radar's
-    /// does rather than when the app opened (the owner's ask, 2026-10-25).
+    /// does rather than when the app opened (2026-10-25).
     /// Kept a few minutes for aircraft that show up just after.
     private var needTrails = true
     private var radarTrails: (at: Date, points: [String: [[Double?]]])?

@@ -128,7 +128,7 @@ struct SettingsView: View {
                 Section {
                     Toggle("Demo mode", isOn: Binding(get: { viewModel.isDemo }, set: { viewModel.setDemo($0) }))
                 } footer: {
-                    Text("Plays a few minutes of traffic recorded near RDU airport, with no radar and no network.")
+                    Text("Plays a few minutes of recorded traffic, with no radar and no network.")
                 }
 
                 Section {
@@ -194,8 +194,8 @@ struct SettingsView: View {
                 .accessibilityLabel("Close")
             }
             .overlay(alignment: .bottom) {
-                // Says where the code is, not only to point at it (#123: a
-                // tester with a radar couldn't find it).
+                // Says where the code is, not only to point at it (#123: it
+                // can be hard to find).
                 VStack(spacing: 6) {
                     Text("Point at the code on the radar's screen")
                         .font(.callout.weight(.semibold))

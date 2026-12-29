@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Nothing in the pages waits without a time limit (#86, 2026-10-26).
 
-The owner asked that the radar never wait without limit on the free map or
-anything else. The kiosk page waited on several things with no limit at all:
-the Google Fonts @import held the page's script (and so the whole radar)
-until the font host answered, start() awaited /config.json and receiver.json
-before the draw loop, the aircraft poll and the heartbeat, the MapLibre
-import could wedge the map for the life of the page, and every fetch but six
-had no limit. The setup page's buttons could stay on "Joining…" for good
-once the radar had moved to another network.
+The radar should never wait without limit, on the free map or anything else.
+The kiosk page waited on several things with no limit at all: the Google Fonts
+@import held the page's script (and so the whole radar) until the font host
+answered, start() awaited /config.json and receiver.json before the draw loop,
+the aircraft poll and the heartbeat, the MapLibre import could wedge the map
+for the life of the page, and every fetch but six had no limit. The setup
+page's buttons could stay on "Joining…" for good once the radar had moved to
+another network.
 
 This scans both pages for any request without a signal, and runs the page's
 own start(), withinTime(), deviceApi() and the setup page's api() under node

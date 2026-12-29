@@ -105,7 +105,7 @@ centered at y=88 (y=81 since 2026-10-07), so at +68 the grille sat underneath it
 venting into the back of a solid disc — which is what prompted this.
 `vents_clear_of_mount` holds the new position, and `vents_were_under_mount`
 is its paired control, finding the overlap the old one had (487 mm³ with the
-flange at y=81). On 2026-10-29 the low vent moved again, with the owner's OK,
+flange at y=81). On 2026-10-29 the low vent moved again,
 up to (6, −46), just under the central one: the bottom of the plate is the
 regulator's tray's now (see the retro case's README,
 [The regulator's place](../Retro%20Radar%20Enclosure/README.md#the-regulators-place)).
@@ -538,10 +538,10 @@ and hertz reached them only in the later 1960s. MHZ is kept because it reads
 plainly today; "MC" in place of "MHZ" in the cover's lettering, in both
 full designs, would be the period spelling. Until 2026-11-01 the lettering was Liberation Sans Bold, 6 mm
 on the plate, 7 mm on the covers and 5.6 on the arc, made that big and
-fattened so its strokes would print; the owner found it too big.
+fattened so its strokes would print; that was too big.
 
 All of it is now **3.8 mm tall, with 0.7 mm strokes and 1.15 mm between
-letters** (4.3 mm, 0.85 mm and 1.3 mm until the owner asked for it a little
+letters** (4.3 mm, 0.85 mm and 1.3 mm until it was made a little
 smaller, the same day), set once as `lettering_cap`, `lettering_pen` and
 `lettering_track` in `retro-enclosure.scad` and
 `kitten-enclosure-twotone.scad` (shared: change both). Why those numbers:
@@ -652,8 +652,8 @@ into M3 × 5 inserts in two bosses on the plate, with a saddle and a cable-tie
 slot at each open end, so every lead is tied just past its ferrule, and
 clear of the 70 × 13.5 mm strip across the window, where the mount stands and
 the M2 screwdriver goes in from either side. `OUT` and `IN` are engraved at
-the tray's two ends. Its pocket and saddles are drawn for the first unit's
-regulator, measured on 2026-10-30: a 63.5 × 27.25 mm board, its leads
+the tray's two ends. Its pocket and saddles are drawn for a
+regulator measured on 2026-10-30: a 63.5 × 27.25 mm board, its leads
 leaving the terminals 2 mm over it, and nothing past its ends, so each lead
 runs straight from its terminal to its tie; measure the board's thickness,
 which isn't measured yet, before printing. Ten bridges and two curbs on the
@@ -762,7 +762,7 @@ The FlyCatcher has two antenna inputs, 1090 and 978 MHz, and the Nooelec bundle 
 
 **The plate's cable hole grew from 11 to 13 mm the same day.** A back plate printed before that — including one printed from the y=81 plate committed earlier on 2026-10-07 — will not pass the second plug and must be reprinted.
 
-**Two styles, by the jumper's bulkhead body.** Measure the body behind the shoulder across its flats: the jumpers on hand come as 8 mm and as 11 mm hexes, and `antenna_mount_twin_8` / `antenna_mount_twin_11` (with their covers) are cut for each — slot = flats + 0.8, a pocket the hex's size under the panel, the tower, bar and cover sized to suit. Both take the same 6.35 mm barrel. Any other size is one number: `antenna_mount_twin([9, 9])`, or a mixed pair. A round body has nothing for the slot to hold; the jack is then held with thin pliers through the open channel while its nut goes on, before the cover.
+**Two styles, by the jumper's bulkhead body.** Measure the body behind the shoulder across its flats: the jumpers come as 8 mm and as 11 mm hexes, and `antenna_mount_twin_8` / `antenna_mount_twin_11` (with their covers) are cut for each — slot = flats + 0.8, a pocket the hex's size under the panel, the tower, bar and cover sized to suit. Both take the same 6.35 mm barrel. Any other size is one number: `antenna_mount_twin([9, 9])`, or a mixed pair. A round body has nothing for the slot to hold; the jack is then held with thin pliers through the open channel while its nut goes on, before the cover.
 
 **Which side is which:** the cover carries each tower's frequency, engraved under it and read from behind the case — `1090` on the left, `978` on the right (`ant_twin_labels`; `ant_twin_label_on = false` for a plain cover). The 1090 whip is the shorter one.
 

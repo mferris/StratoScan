@@ -41,8 +41,8 @@ LISTEN = ("127.0.0.1", 8085)
 ROUNDED_PATH = "/tar1090/data/receiver.json"
 # readsb puts every aircraft's distance and bearing FROM THE ANTENNA in
 # aircraft.json (r_dst, r_dir). With the aircraft's own lat/lon, that locates
-# the antenna exactly: measured 2026-09-28 against RDU's public URL, three
-# aircraft put it within 54 m, which made rounding receiver.json pointless.
+# the antenna exactly: measured through a public page (2026-09-28),
+# three aircraft put it within 54 m, which made rounding receiver.json pointless.
 # Public requests get the feed without them; the page falls back to
 # computing range from the (rounded) receiver position.
 #
@@ -78,10 +78,10 @@ TRAIL_POINT_PARTS = 4
 
 # Under these, only the files named may answer publicly. readsb writes more
 # than the page needs, and the rest locate the antenna exactly, which the two
-# rewrites above exist to prevent (found 2026-10-04 on the live tunnel):
+# rewrites above exist to prevent (found 2026-10-04):
 #   aircraft.binCraft.zst  the binary feed tar1090 prefers; its header carries
-#                          the receiver's position unrounded (35.877612 where
-#                          the rounded receiver.json said 35.88)
+#                          the receiver's position unrounded, where the
+#                          receiver.json here is rounded
 #   outline.json           the range outline, drawn around the antenna
 #   history_*.json, chunks/  past aircraft.json snapshots, r_dst and r_dir intact
 #   globe_history/, traces/  per-aircraft traces, likewise
@@ -95,7 +95,7 @@ TAR1090_PRIVATE_PREFIXES = ("/tar1090/data", "/tar1090/chunks", "/tar1090/globe_
 TAR1090_PUBLIC_FILES = frozenset({"/tar1090/data/aircraft.json", "/tar1090/data/receiver.json",
                                   "/tar1090/data/status.json"})
 PUBLIC_RECEIVER_FLAGS = {"binCraft": False, "zstd": False, "outlineJson": False, "history": 0}
-COORD_PRECISION = 2  # decimal places -- ~0.7mi at this latitude
+COORD_PRECISION = 2  # decimal places -- ~0.7mi north-south
 # The address a location was set from stays in setupd's own files and the
 # owner's settings (#108, 2026-12-04); nothing the gateway passes holds it.
 # Refused here as well, so a receiver.json that ever carried one still
@@ -499,8 +499,8 @@ UPSTREAM_POLICY_HEADERS = frozenset({
 # Marks a request as having arrived from the public tunnel, so a backend can
 # refuse it even if the path filter above has a gap. setup-server.py has
 # checked for this header since it was written -- but nothing ever set it, so
-# the "belt and braces" it documented did not exist. Demonstrated against the
-# live tunnel: /setupx returned 401 (marker absent, request reached the setup
+# the "belt and braces" it documented did not exist. Demonstrated through a
+# public address: /setupx returned 401 (marker absent, request reached the setup
 # server) and 404 only when the CLIENT supplied the header itself.
 #
 # So it is set here, and any client-supplied copy is dropped first: a value

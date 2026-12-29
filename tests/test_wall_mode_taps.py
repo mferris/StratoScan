@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Wall mode: a tap that picks an aircraft leaves the way-out button alone (#213).
 
-In wall mode the "LEAVE WALL MODE" label comes back after a tap on the
-empty map (#123), but a tester found every tap flipped it, tapping an
-aircraft for its details included. Now the tap is looked at once the radar
-has settled what it chose: an aircraft chosen, no label.
+In wall mode the "LEAVE WALL MODE" label comes back after a tap on the empty
+map (#123), but every tap flipped it, tapping an aircraft for its details
+included. Now the tap is looked at once the radar has settled what it chose: an
+aircraft chosen, no label.
 
 These read the app's Swift.
 

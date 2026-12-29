@@ -1,4 +1,4 @@
--- A public address for radars the maintainer gives away (#48, 2026-12-05).
+-- A public address for managed radars, set up for someone else (#48, 2026-12-05).
 -- Run ONCE, before deploying the Worker that uses it:
 --
 --   npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-05-tailnet-grants.sql

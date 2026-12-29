@@ -10,7 +10,7 @@ r() {  # name, part, camera, size, projection, [viewall]
         ${6:+--autocenter --viewall} -D "dpart=\"$2\"" --camera="$3" --imgsize="$4" --projection="$5" \
         "$DIR/kitten-dials.scad" >/dev/null 2>&1 && echo "  images/$1.png"
 }
-# the head in two colors, its inner ears lined, as the owner prints it
+# the head in two colors, its inner ears lined
 r front          in_stand_twotone 0,0,0,72,0,0,0      1500,1500 o 1
 r three-quarter  in_stand_twotone 0,0,0,68,0,-28,0    1600,1300 p 1
 r side           in_stand_twotone 0,0,0,90,0,-90,0    1500,1300 o 1

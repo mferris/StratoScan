@@ -6,7 +6,7 @@ Without this, a power-on showed the picture three times with gaps between:
 the boot splash, then the desktop background (swaybg), then -- after a
 white flash while Chromium's window was still empty, and a black frame
 while the page started -- the page's own splash. A recording of a boot on
-RDU showed the white for about 0.7 s and the black for about 0.4 s.
+a Pi 5 showed the white for about 0.7 s and the black for about 0.4 s.
 
 This window sits on the compositor's overlay layer, above Chromium, showing
 the same picture on the same background. The page posts /wake/painted once
@@ -59,7 +59,7 @@ def main():
     # panel it is outside the circle. A window that is completely hidden gets
     # no frame callbacks from the compositor, so Chromium stops drawing and
     # the page's requestAnimationFrame never runs: covered whole, the page
-    # could not report that it had painted until MAX_S ran out (seen on RDU,
+    # could not report that it had painted until MAX_S ran out (seen
     # 2026-10-11: the cover stayed 60 s). With one column showing, the page
     # draws behind the cover and reports at once.
     GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, UNCOVERED_PX)

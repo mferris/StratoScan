@@ -3,7 +3,7 @@
 
 The interesting cases are all REFUSALS. An updater that installs a good build
 is easy; one that installs a tampered, downgraded, or hostile build is a way
-into every unit that was ever given away. So each test below is a thing that
+into every radar that takes updates. So each test below is a thing that
 must NOT happen, and each has a matching positive control so a refusal for the
 wrong reason (a broken server, a missing file) cannot pass as a refusal for
 the right one.

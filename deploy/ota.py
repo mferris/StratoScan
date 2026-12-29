@@ -22,9 +22,9 @@ not the download. It is three things that happen around it:
 
   4. A RELEASE REACHES UNITS IN RINGS (performance audit, 2026-10-09). The
      release carries a signed rollout policy saying how far it may go -- ring
-     0 is the maintainer's own radar, 1 family, 2 early adopters, 3 everyone
+     0 is your own test radar, 1 a few trusted radars, 2 early adopters, 3 everyone
      -- and a unit installs it only when its own ring (RING_FILE) is within
-     that. The maintainer widens the policy after the canary has run it;
+     that. The maintainer widens the policy after ring 0 has run it;
      pausing it stops the spread. A unit that already has it keeps it: there
      is no downgrade (point 2), a fix is the next release. Without a policy
      a release goes nowhere, so a hand-made one cannot reach every unit at
@@ -58,11 +58,11 @@ REPO = os.environ.get("STRATOSCAN_OTA_REPO", "mferris/StratoScan")
 API_BASE = os.environ.get("STRATOSCAN_OTA_API", "https://api.github.com")
 ALLOWED_SIGNERS = os.environ.get(
     "STRATOSCAN_ALLOWED_SIGNERS", "/opt/stratoscan/allowed_signers")
-# Release signing moved from the project's old 'flightradar' names to
-# 'stratoscan' (2026-09-30): the signature's namespace, and the key's name in
-# allowed_signers. Same key throughout. During the move a release carries a
+# Release signing moved to the 'stratoscan' names (2026-09-30): the
+# signature's namespace, and the key's name in allowed_signers. Same key
+# throughout. During the move a release carries a
 # signature in each namespace: updaters from before it read only
-# manifest.json.sig ('flightradar'); this one prefers the new signature and
+# manifest.json.sig (the older namespace); this one prefers the new signature and
 # falls back to the old. It also accepts the key under either name, because
 # allowed_signers changes only when the installer runs -- never by an update,
 # since an update must not be able to replace the key that vouches for it.
@@ -105,7 +105,7 @@ LIGHTDM_CONFS = ["/etc/lightdm/lightdm.conf"]
 def detect_kiosk_user(confs=None):
     """The desktop user the kiosk runs as, without assuming a name.
 
-    The first unit's user was hard-coded here, which a unit built from the
+    One user name was hard-coded here, which a unit built from the
     factory image (user "stratoscan") would not have -- every update would
     then have restarted a user that doesn't exist and waited for a paint that
     could never be reported. Order: explicit override, then the display
@@ -225,7 +225,7 @@ DEPLOY_ALLOWED = {
     # bought nothing: ota.py is on this list and also runs as root, so anyone
     # who can sign a release can already run code as root. All excluding it
     # achieved was making a bug in the privileged helper unfixable on a unit
-    # that has been given away. The signature is the protection here, not the
+    # in someone else's house. The signature is the protection here, not the
     # file list.
     "setupd.py",
 }
@@ -653,7 +653,7 @@ def paint_stamp():
 
 
 # systemd-run's --on-active timers default to AccuracySec=1min, so "in 2
-# seconds" meant anywhere up to a minute: measured on RDU, restarts asked for
+# seconds" meant anywhere up to a minute: measured on a Pi 5, restarts asked for
 # at 13:09:17 ran at 13:09:38. Service restarts landed after this process had
 # already reported success -- and, worse, see kiosk_started_at().
 TIMER_ACCURACY = "--timer-property=AccuracySec=100ms"

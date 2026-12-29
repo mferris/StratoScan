@@ -262,9 +262,9 @@ def call_setupd(verb, params=None, timeout=120):
 # Every first-setup surface (this page, the radar's screen, the app) asks
 # about health reports with on pre-selected, and sends the answer with the
 # claim. It is saved as an explicit choice either way (heartbeat.json),
-# BEFORE the claim is saved, so a given radar's #135 mark, which acts only
+# BEFORE the claim is saved, so a managed radar's #135 mark, which acts only
 # on a claimed radar with no heartbeat.json, finds the answer already there
-# and never turns on reports its recipient unticked. Only on a radar being
+# and never turns on reports its owner unticked. Only on a radar being
 # set up now: one already set up is never asked or changed.
 
 def first_health_choice(body):
@@ -281,7 +281,7 @@ HEARTBEAT_PY = "/opt/stratoscan/heartbeat.py"   # setupd's HEARTBEAT: installed 
 def first_health_offer(st):
     """What a radar not yet set up offers to ask, for the claim's surfaces
     before anyone signs in (hello, /onboard): whether health reporting is
-    installed, and whether this is a given radar (#135), whose question says
+    installed, and whether this is a managed radar (#135), whose question says
     they are on from setup. From two files, never setupd, so a busy or
     restarting setupd can't make a first setup skip the question. None once
     the radar is set up: it is never asked again."""
@@ -292,7 +292,7 @@ def first_health_offer(st):
 
 class HealthUnsaved(Exception):
     """The first-setup answer could not be saved: the claim must not go on,
-    or a given radar's #135 mark would later turn on reports its recipient
+    or a managed radar's #135 mark would later turn on reports its owner
     unticked, and a new radar would be set up with no answer at all."""
 
 
@@ -651,7 +651,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         # A read that works is routine: the phone app and the heartbeat ask
-        # /setup/api/hello (30 times in 15 minutes on RDU), and each journal
+        # /setup/api/hello (30 times in 15 minutes), and each journal
         # line costs the SD card ~60 KB of writes (measured 2026-10-14).
         # Changes and failures are still logged.
         try:
@@ -759,11 +759,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # on the setup network after one failed, before it signs in:
                 # a state and a reason, never the network's name.
                 "join": join_public(st, _probe_cached()[1]),
-                # A given radar's public address being set up (#48,
+                # A managed radar's public address being set up (#48,
                 # 2026-12-05); absent on every other radar.
                 "publicSetup": public_setup(_probe_cached()),
                 # Before setup only (#136): whether first setup asks about
-                # health reports, and whether this is a given radar.
+                # health reports, and whether this is a managed radar.
                 "health": first_health_offer(st),
             })
         if path == "/setup/api/visits":
@@ -1126,7 +1126,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _locale(self):
         """Current timezone/WiFi country, plus the zones for a country.
 
-        The country comes from the chosen home airport, so a recipient never
+        The country comes from the chosen home airport, so an owner never
         scrolls 485 timezones: they see the handful their country actually
         uses, with the full list still available.
         """
@@ -1183,10 +1183,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 # the receiver, keep or drop the address, and judge the home airport alike.
 #
 # The home airport drives the landing highlight, the approach heatmap, the
-# radar's suggested name and the time zone offered. A radar moved about
-# 2,000 nm kept its old one (#107). Past AIRPORT_STALE_NM it no longer
+# radar's suggested name and the time zone offered. A radar moved far
+# away kept its old one (#107). Past AIRPORT_STALE_NM it no longer
 # describes the place, but the radar only says so (airportStale) and never
-# switches by itself: the owner decided the surfaces ask, naming the nearest
+# switches by itself: the surfaces ask, naming the nearest
 # with its distance and the next two, or keeping the old one. Closer than
 # that it stays, with the nearest NEAREST_OFFERED a tap away, since an owner
 # may well pick a bigger field a short drive off. With none set at all, the
@@ -1401,8 +1401,8 @@ def public_address_check():
     return out
 
 
-# A given radar's public address (#48, 2026-12-05): set up by setupd with
-# nothing typed, on a radar built from an image made for giving. The flag is
+# A managed radar's public address (#48, 2026-12-05): set up by setupd with
+# nothing typed, on a radar built from a give image (GIVE=1). The flag is
 # world-readable, so every other radar pays nothing here. The message names
 # no service: whoever has the radar needs only to know whether it is on, and
 # who to ask if not.
@@ -1419,7 +1419,7 @@ def _minutes_until(t):
 
 def public_setup(probe=None):
     """{state, hostname, message} for the screen, the setup page and the app's
-    hello, or None on a radar not built for giving (or one on its owner's
+    hello, or None on a radar without the give flag (or one on its owner's
     own Tailscale account, where the usual lines say it all)."""
     if not os.path.exists(GIVE_FLAG):
         return None
@@ -1441,7 +1441,7 @@ def public_setup(probe=None):
     messages = {
         "starting": "Public address: it will be set up in a few minutes, once this radar is set up and online.",
         "unclaimed": "Public address: it will be set up in a few minutes, once this radar is set up and online.",
-        "waiting": "Public address: waiting for the person who gave you this radar to approve it."
+        "waiting": "Public address: waiting for the person who set up this radar for you to approve it."
                    + (f" Radar name: {host}." if host else ""),
         "unavailable": "Public address: not available right now. " + later,
         "connecting": "Public address: setting up…",
@@ -1456,8 +1456,8 @@ def public_setup(probe=None):
         "funnel_failed": f"Public address: connected, but the public page didn't come on ({why}). " + later,
         "failed": f"Public address: couldn't connect ({why}). " + later,
         "used": "Public address: this radar's one-time setup was already used. "
-                "Ask the person who gave it to you.",
-        "gave_up": "Public address: nobody approved it. Ask the person who gave you this radar;"
+                "Ask the person who set up this radar for you.",
+        "gave_up": "Public address: nobody approved it. Ask the person who set up this radar for you;"
                    " it asks again after a restart.",
     }
     return {"state": state, "hostname": host, "message": messages.get(state, "Public address: setting up…")}
@@ -1803,7 +1803,7 @@ def pair_verb(action, phone=None):
 
 # ------------------------------------------------- on-screen onboarding tier
 #
-# The radar's own display is the only channel a recipient has before the
+# The radar's own display is the only channel its owner has before the
 # device is on their network: no SSH, no LAN address, nothing. It has to be
 # able to show them the hotspot name, its password, and the claim code.
 #
@@ -1814,7 +1814,7 @@ def pair_verb(action, phone=None):
 # proxied by lighttpd, so only software running on the device itself -- i.e.
 # the kiosk browser -- can read it.
 ONBOARD_LISTEN = ("127.0.0.1", 8090)
-# The screen is trusted as the owner (#112, 2026-12-05). The owner's rule:
+# The screen is trusted as the owner (#112, 2026-12-05). The rule:
 # nothing done on the radar itself asks for the admin password. Until then,
 # on a radar already set up, a new admin password, another WiFi network, a
 # tailnet sign-in, the public page, and pairing a phone or removing one asked
@@ -2139,7 +2139,7 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                 return self._json(400, {"error": {"message": "Say which radio: 1090 or 978."}})
             return self._verb("set_radios", params, timeout=90)
         if path == "/onboard/locale":
-            # Same locale step as the phone page, for a recipient who only
+            # Same locale step as the phone page, for an owner who only
             # ever uses the touchscreen. Both surfaces must be able to finish
             # setup on their own.
             out = {}
@@ -2229,7 +2229,7 @@ class OnboardHandler(http.server.BaseHTTPRequestHandler):
                 return self._json(400, {"error": {"message": "Confirmation missing."}})
             return self._verb("reboot", timeout=30)
         if path == "/onboard/reset":
-            # Erasing everything from the screen is the give-it-away path AND
+            # Erasing everything from the screen is the pass-it-on path AND
             # the forgotten-password path, so it deliberately needs no
             # credential -- only the typed word, checked here as well as in
             # the UI so a stray tap can never reach it.
@@ -2492,7 +2492,7 @@ def actual_location():
 
 # ---- the radar's name (roadmap 2.17) ----------------------------------------
 # The owner's label for this radar, shown on its screen and on paired phones
-# ("Raleigh", "Mom's radar"). Until one is set, it is suggested from the home
+# ("Raleigh", "Kitchen radar"). Until one is set, it is suggested from the home
 # airport's city. It goes into the pairing link and the LAN-only hello, never
 # anything public: it may well be a family or street name.
 NAME_MAX = 32
@@ -2548,11 +2548,10 @@ def set_name(v):
 
 # The Pi's reset flags at boot (the bootloader's copy of PM_RSTS). HADPOR, bit
 # 12, is set when the power came on, and it STAYS set through later reboots:
-# a reboot adds its own bit beside it. RDU read 0x1000 after the owner
-# replugged it (2026-10-23) and 0x1020 after the weekly patch restart
-# (2026-10-26, HADWRF, bit 5). So a power-on is HADPOR with none of the reset
-# bits below it; anything unexpected there counts as a restart, and the
-# take-off sound stays quiet rather than playing after one.
+# a reboot adds its own bit beside it. A Pi 5 reads 0x1000 after a power-on
+# and 0x1020 after a patch restart (HADWRF, bit 5). So a power-on is HADPOR
+# with none of the reset bits below it; anything unexpected there counts as a
+# restart, and the take-off sound stays quiet rather than playing after one.
 RSTS_PATH = "/proc/device-tree/chosen/bootloader/rsts"
 RSTS_HADPOR = 0x1000
 RSTS_RESET_BITS = 0x0FFF

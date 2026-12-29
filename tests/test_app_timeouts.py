@@ -2,11 +2,10 @@
 """Nothing in the app waits without a time limit (#86), and its runway
 outlines come from the radar (#87) (2026-10-26).
 
-The owner asked that nothing wait without a time limit, for the free map or
-anything else. In the app a URLRequest's timeoutInterval is only how long a
-request may go quiet: on URLSession.shared a server that keeps trickling holds
-it for up to 7 days. And several waits a person sees were longer than they
-needed to be:
+Nothing should wait without a time limit, for the free map or anything else. In
+the app a URLRequest's timeoutInterval is only how long a request may go quiet:
+on URLSession.shared a server that keeps trickling holds it for up to 7 days.
+And several waits a person sees were longer than they needed to be:
 
 - the network's aircraft (up to nine adsb.lol discs then, minutes when it was
   silent) were fetched inside the radar's polling, so the radar's own

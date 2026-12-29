@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The app's runway outlines never hold up its first look at the radar (2026-10-25).
 
-Away from home the owner saw "connecting" for over a minute at every launch.
+Away from home the app said "connecting" for over a minute at every launch.
 The app fetched runway outlines from OpenStreetMap's public Overpass service
 with no timeout of its own, so up to iOS's 60 s default, before it asked the
-radar for aircraft at all. Overpass was answering 502 and 406 that morning.
+radar for aircraft at all. Overpass was answering 502 and 406 at the time.
 
 Now the outlines load in the background, from the phone's copy when it has
 one, which is kept a month. The request has a 15 s timeout. Its box is centered

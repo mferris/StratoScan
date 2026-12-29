@@ -2,7 +2,7 @@
 """A pinch zooms about the spot under the fingers, wherever the view is
 (2026-10-14).
 
-On RDU's panel, panned far from the radar and pinching in, the view "zooms in
+On the panel, panned far from the radar and pinching in, the view "zooms in
 and jumps to the right and down": setView limited the view's offset in screen
 pixels, and zooming in multiplies the offset of a far-off place until it hit
 that limit, which dragged the view back towards the radar. Near the radar it

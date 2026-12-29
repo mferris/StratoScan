@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Health reports are asked at first setup, with on pre-selected (#136).
 
-The owner's decision (2026-12-12): first setup asks about health reports
-outright, ticked, with the words about what goes out, instead of leaving
-them off until someone finds a switch. The answer is saved as an explicit
-choice either way (setupd's set_health_report, which writes heartbeat.json),
-before the claim is saved. A given radar (#135) shows them on there too, and
-an untick is kept: the #135 mark then finds heartbeat.json and does nothing.
-A radar already set up is never asked and never changed.
+Since 2026-12-12 first setup asks about health reports outright, ticked, with
+the words about what goes out, instead of leaving them off until someone finds
+a switch. The answer is saved as an explicit choice either way (setupd's
+set_health_report, which writes heartbeat.json), before the claim is saved. A
+managed radar (#135) shows them on there too, and an untick is kept: the #135
+mark then finds heartbeat.json and does nothing. A radar already set up is
+never asked and never changed.
 
 Covered: the setup page's claim and the screen's /onboard/password (server),
 setupd's answer against the #135 mark, and a static check that each first
@@ -134,7 +134,7 @@ for want in (True, False):
     hc = health_calls()
     check(code == 200 and claimed() and len(hc) == 1 and hc[0][1] == {"enabled": want},
           f"setup page: a claim with health reports {'on' if want else 'off'} saves that answer")
-    check(hc and hc[0][2] is False, "   before the claim is saved (so a gift's #135 mark can't come between)")
+    check(hc and hc[0][2] is False, "   before the claim is saved (so a managed radar's #135 mark can't come between)")
     check(isinstance(body.get("health"), dict) and body.get("token"), "   and the reply carries its outcome beside the session")
 reset()
 code, body = claim({})
@@ -211,7 +211,7 @@ code, _ = ask(screen, "/onboard/health", {"enabled": False}, SCREEN)
 check(code == 200 and [c[1] for c in health_calls()] == [{"enabled": False}], "   and with it, goes ahead")
 
 
-# ---- before setup, hello and /onboard say whether to ask, and if it's a gift -------
+# ---- before setup, hello and /onboard say whether to ask, and if it's managed ------
 def get(srv, path, headers=None):
     h = {"Host": "127.0.0.1"}
     h.update(headers or {})
@@ -234,7 +234,7 @@ check(code == 200 and h.get("health") == {"available": False, "given": False},
 open(ss.HEARTBEAT_PY, "w").write("#\n")
 open(ss.GIVE_FLAG, "w").write("1\n")
 code, h = get(page, "/setup/api/hello")
-check(h.get("health") == {"available": True, "given": True}, "hello: a given radar with it says both")
+check(h.get("health") == {"available": True, "given": True}, "hello: a managed radar with it says both")
 setupd_answer.update(ok=False, code="timeout")
 code, h = get(page, "/setup/api/hello")
 setupd_answer.update(ok=True, code="unavailable")
@@ -250,7 +250,7 @@ check(o.get("firstHealth") is None, "/onboard: nor there")
 page.shutdown()
 screen.shutdown()
 
-# ---- setupd: the answer against a gift's #135 mark ------------------------------
+# ---- setupd: the answer against a managed radar's #135 mark ------------------------------
 d = load("setupd_firsthealth", ROOT / "deploy" / "setupd.py")
 hb = load("heartbeat_firsthealth", ROOT / "deploy" / "heartbeat.py")
 
@@ -296,44 +296,44 @@ def config():
 
 
 radar(give=True)
-check(os.path.exists(d.HEALTH_DEFAULT_MARK), "a new gift is marked (#135)")
-d.set_health_report(False)            # the recipient unticked, saved before the claim
+check(os.path.exists(d.HEALTH_DEFAULT_MARK), "a new managed radar is marked (#135)")
+d.set_health_report(False)            # its owner unticked, saved before the claim
 set_claimed(True)
 st = d.health_status()
 d.health_default_apply()
 check(st["enabled"] is False and config() == {"enabled": False},
-      "a gift unticked at first setup stays off once claimed")
+      "a managed radar unticked at first setup stays off once claimed")
 check(not os.path.exists(d.HEALTH_DEFAULT_MARK), "   and the mark is dropped, changing nothing")
 
 radar(give=True)
 d.set_health_report(True)
 set_claimed(True)
 check(d.health_status()["enabled"] is True and config() == {"enabled": True} and os.path.exists(hb.KEY_PATH),
-      "a gift left ticked is on, with its key")
+      "a managed radar left ticked is on, with its key")
 
 radar(give=True)                      # a save that failed: nothing claimed, the mark waits
 d.health_default_apply()
 check(config() is None and os.path.exists(d.HEALTH_DEFAULT_MARK),
-      "a gift whose answer couldn't be saved is not set up, so nothing turns on")
+      "a managed radar whose answer couldn't be saved is not set up, so nothing turns on")
 
 radar(give=True)                      # switched later in Device setup: claimed first, answered after
 set_claimed(True)
 d.health_status()                     # the app's look turns them on (#135)
 d.set_health_report(False)
 d.health_default_apply()
-check(config() == {"enabled": False}, "a gift claimed first, then unticked: off is kept")
+check(config() == {"enabled": False}, "a managed radar claimed first, then unticked: off is kept")
 
 radar(give=False)
-check(not os.path.exists(d.HEALTH_DEFAULT_MARK), "a radar that isn't a gift has no mark")
+check(not os.path.exists(d.HEALTH_DEFAULT_MARK), "a radar that isn't managed has no mark")
 d.set_health_report(True)
 set_claimed(True)
 check(config() == {"enabled": True} and os.path.exists(hb.KEY_PATH) and d.health_status()["enabled"] is True,
-      "not a gift, left ticked at first setup: on, with its key")
+      "not a managed radar, left ticked at first setup: on, with its key")
 radar(give=False)
 d.set_health_report(False)
 set_claimed(True)
 check(config() == {"enabled": False} and d.health_status()["enabled"] is False,
-      "not a gift, unticked: off, saved as a choice")
+      "not a managed radar, unticked: off, saved as a choice")
 
 # ---- every first setup asks, ticked, with the same words ----------------------------
 WORDS = ("never your location, network or what flew overhead", "(from FlyItalyADSB)",
@@ -364,7 +364,7 @@ check("$('claimHealthBits').classList.toggle('hide', !!hh && hh.available === fa
       "   not on a radar whose hello says it has no health reporting")
 check('id="claimHealthGiven"' in bits and "Untick to turn them off" in bits
       and "$('claimHealthGiven').classList.toggle('hide', !(hh && hh.given))" in ui,
-      "   a given radar's line, for a tickbox")
+      "   a managed radar's line, for a tickbox")
 check("r.health && r.health.saved === false" in ui, "   and an answer that wasn't saved is said")
 page_words = re.search(r'id="claimHealthBits">\s*<label>Health reports</label>\s*<p class="note">(.*?)</p>', ui, re.S)
 card = re.search(r"<h2>Health reports</h2>\s*<p class=\"note\">(.*?)</p>", ui, re.S)
@@ -380,7 +380,7 @@ check("act === 'set-password' && firstSetup && !(offer && offer.available === fa
 check("healthReports: firstHealth" in idx and "'/onboard/password'" in idx, "   and sends the answer with the password")
 check("hs.saved === false" in idx, "   and an answer that wasn't saved is said")
 check("HEALTH_GIVEN_LINE + ' Tap to turn them off; '" in idx and "Untick" not in idx[idx.index("const HEALTH_GIVEN_LINE"):][:300],
-      "   a given radar's line, for a tap")
+      "   a managed radar's line, for a tap")
 consent = re.search(r"const HEALTH_CONSENT = '([^']*)'", idx)
 check(consent is not None and words_ok(consent.group(1)), "   with the words about what goes out")
 check(idx.count("esc(HEALTH_CONSENT)") >= 2, "   the same words in the question and the Device setup row")
@@ -399,7 +399,7 @@ check('e.code == "health_unsaved"' in claimf and "step = .health" in claimf and 
       "   an answer not saved asks again; one the radar couldn't keep is said")
 check("case .health: healthStep" in rv and 'Toggle("Send health reports", isOn: $setup.sendHealthReports)' in rv
       and "setup.answerHealth()" in rv, "   on a step of its own")
-check("Switch them off here" in rv and "Untick" not in rv, "   a given radar's line, for a switch")
+check("Switch them off here" in rv and "Untick" not in rv, "   a managed radar's line, for a switch")
 app_words = re.search(r'static let healthConsent = "([^"]*)"', rv)
 check(app_words is not None and words_ok(app_words.group(1)), "   with the words about what goes out")
 check(consent is not None and app_words is not None and page_words is not None
@@ -408,11 +408,11 @@ check(consent is not None and app_words is not None and page_words is not None
 
 priv = (ROOT / "docs" / "privacy.md").read_text()
 check("asked at first setup" in priv and "on pre-selected" in priv and "on from its first setup" in priv,
-      "the privacy page says first setup asks, on pre-selected, and gifts are on from it")
+      "the privacy page says first setup asks, on pre-selected, and a managed radar has them on from it")
 readme = (ROOT / "README.md").read_text()
 check("asked at first setup, on pre-selected" in readme, "the README says so")
-gift = (ROOT / "docs" / "gifting-a-unit.md").read_text()
-check("First setup (#136)" in gift, "the gifting steps say the question shows ticked")
+managed = (ROOT / "docs" / "managed-radars.md").read_text()
+check("First setup (#136)" in managed, "the managed radar steps say the question shows ticked")
 
 print("\n%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
