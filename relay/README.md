@@ -152,8 +152,10 @@ in the same form as above, or `{"found":false,"source":{...}}`. In short:
 
 For **turbulence** (`src/turbulence.js`, #256): `GET /v1/net/turbulence`,
 signed by any radar or phone, gives where turbulence is forecast, for the
-flights a phone follows. It takes no place and no flight, and everyone gets
-the same answer: the phone does the matching. It comes from the US National
+flights a phone follows or a radar shows on its screen. It takes no place and
+no flight, and everyone gets the same answer: the phone or the radar does the
+matching. A radar asks about every ten minutes, only while it shows such a
+flight and its health reports are on. It comes from the US National
 Weather Service's [Aviation Weather Center](https://aviationweather.gov/)
 (public domain, no key): moderate turbulence over the 48 states (G-AIRMET,
 up to 12 hours ahead), US warnings of severe turbulence and thunderstorms
@@ -161,7 +163,7 @@ up to 12 hours ahead), US warnings of severe turbulence and thunderstorms
 (light ones apart, as `light`),
 without the aircraft or the words. Each data center asks at most every ten
 minutes and shares its copy. A part that can't be read is served from its
-last copy for up to an hour, then named in `missing`, so that a phone never
+last copy for up to an hour, then named in `missing`, so that nobody ever
 says "none forecast" for it. Nothing is kept about who asked.
 
 For **the shared cache** (`src/netcache.js`, 2026-10-09): nothing per
@@ -241,8 +243,9 @@ Setting it up: `docs/flight-lookups.md`, "Turning it on".
 
 Alerts for the flights and aircraft a phone watches, while the app is closed
 (#156, `src/watches.js`). The phone signs its watch list and seals it to one
-of its radars. That radar follows the list with its own antenna and seals
-each alert to the phone. The relay passes both along and can open neither.
+of its radars. That radar follows the list with its own antenna, seals each
+alert to the phone, and shows on its own screen the flights the phone marked
+for it. The relay can't tell which those are, or that there are any. The relay passes both along and can open neither.
 
 **Off unless `WATCH_ALERTS` is set** under `[vars]`:
 
@@ -268,7 +271,10 @@ So the relay does see which phone and radar use this, roughly how big a list
 is, when it is written and collected, and when an alert is sent. It could
 also tell which flight a phone cares about: adding one asks this relay for its
 route, for areas along it and, on the maintainer's phones, for its times, all
-signed by the same phone ([docs/privacy.md](../docs/privacy.md)). The push it hands Apple has the same words, priority
+signed by the same phone ([docs/privacy.md](../docs/privacy.md)). For a flight
+on its screen that its antenna can't hear, the radar asks
+`/v1/net/aircraft` about rounded areas too, which line up along the flight's
+path: about 20 an hour and 120 a day at most. The push it hands Apple has the same words, priority
 and lifetime every time; the app opens the sealed part on the phone. None
 of this is logged.
 

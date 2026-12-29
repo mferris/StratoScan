@@ -1,14 +1,15 @@
 import CryptoKit
 import Foundation
 
-/// What of the person's list goes to their radar for alerts with the app
-/// closed (#159): which watches, and which of their fields. Each field is
+/// What of the person's list goes to their radar, for its screen (#168) and
+/// for alerts with the app closed (#159): which watches, and which of their
+/// fields. A flight goes when either wants it, and says which. Each field is
 /// copied by name into the sealed list's own types, so the note, a saved
 /// place, who the list is shared with, and all of the airline's schedule but
 /// its two times can't go by mistake. The time is passed in; nothing here is kept, sent or
 /// logged.
 enum WatchAlertList {
-    /// Why a watch does not go.
+    /// Why a watch is not told about.
     enum Out: Equatable {
         /// Switched off for this one.
         case off
@@ -35,17 +36,15 @@ enum WatchAlertList {
     private static let rejectedMost = 20
     private static let firedMost = 20
 
-    /// Nothing when it goes. `sharesLocation`: the chosen radar is told
-    /// where the phone is.
+    /// Nothing when the radar is to tell of it. `sharesLocation`: the chosen
+    /// radar is told where the phone is.
     static func why(_ w: Watch, sharesLocation: Bool, now: Int) -> Out? {
         switch w.target.kind {
         case .type, .group: return .notOffered
         case .flight:
             if w.alertsClosed == false { return .off }
-            let status = w.schedule?.status
+            if isOver(w, now: now) { return .over }
             let told = Set((w.matched?.fired ?? []).map(\.moment))
-            if WatchRules.isExpired(w, now: now) || w.matched?.over == true || status == "cancelled" || status == "arrived"
-                || told.contains(.landed) || w.matched?.state == .landed { return .over }
             let wanted = Set(w.moments).subtracting([.near])
             if wanted.isEmpty { return .noMoments }
             if wanted.isSubset(of: told) { return .over }
@@ -63,29 +62,61 @@ enum WatchAlertList {
         }
     }
 
+    static func isOver(_ w: Watch, now: Int) -> Bool {
+        let status = w.schedule?.status
+        return WatchRules.isExpired(w, now: now) || w.matched?.over == true || status == "cancelled" || status == "arrived"
+            || w.matched?.state == .landed || (w.matched?.fired ?? []).contains { $0.moment == .landed }
+    }
+
+    /// Whether the radar's screen is to show it (#168): a flight not made
+    /// private and not over, that the radar can find. With its aircraft known
+    /// it needs no route: it then has no path and no landing time there.
+    static func shown(_ w: Watch, now: Int) -> Bool {
+        guard w.target.kind == .flight, w.showOnRadar, !isOverOnScreen(w, now: now) else { return false }
+        return findable(w)
+    }
+
+    /// Over, as the app's own list has it: the airline's word alone doesn't
+    /// end a flight whose aircraft is still in the air.
+    static func isOverOnScreen(_ w: Watch, now: Int) -> Bool {
+        guard w.matched?.state != .probablyLanded else { return true }
+        var w = w
+        if w.matched?.hex != nil, (w.matched?.state ?? .waiting) != .waiting { w.schedule?.status = "unknown" }
+        return isOver(w, now: now)
+    }
+
+    /// The radar has something to know the flight by.
+    static func findable(_ w: Watch) -> Bool {
+        address(w.matched?.hex) != nil || (short(w.target.callsign) != nil && position(w.matched?.destinationPos) != nil)
+    }
+
     struct Made: Equatable {
         var entries: [WatchAlertBox.List.Entry] = []
+        /// Why each watch that is not in the list isn't.
         var out: [UUID: Out] = [:]
     }
 
-    /// The list, flights by their day and then aircraft, at most twenty.
-    static func make(_ watches: [Watch], sharesLocation: Bool, now: Int) -> Made {
+    /// The list, at most twenty. What the radar is to tell of comes first,
+    /// flights by their day and then aircraft; flights only shown come last,
+    /// so that none of them costs an alert its place. `alerting`: alerts with
+    /// the app closed are on.
+    static func make(_ watches: [Watch], sharesLocation: Bool, now: Int, alerting: Bool = true) -> Made {
         var made = Made()
-        var going: [Watch] = []
+        var going: [(watch: Watch, alerts: Bool)] = []
         for w in watches {
-            if let why = why(w, sharesLocation: sharesLocation, now: now) { made.out[w.id] = why } else { going.append(w) }
+            let why = alerting ? Self.why(w, sharesLocation: sharesLocation, now: now) : .off
+            if let why, !shown(w, now: now) { made.out[w.id] = why } else { going.append((w, why == nil)) }
         }
-        going.sort { a, b in
-            let fa = a.target.kind == .flight, fb = b.target.kind == .flight
-            return fa == fb ? Watch.chronological(a, b) : fa
-        }
-        for w in going.dropFirst(most) { made.out[w.id] = .tooMany }
-        made.entries = going.prefix(most).map(entry)
+        func rank(_ x: (watch: Watch, alerts: Bool)) -> Int { !x.alerts ? 2 : x.watch.target.kind == .flight ? 0 : 1 }
+        going.sort { a, b in rank(a) == rank(b) ? Watch.chronological(a.watch, b.watch) : rank(a) < rank(b) }
+        for x in going.dropFirst(most) { made.out[x.watch.id] = .tooMany }
+        made.entries = going.prefix(most).map { entry($0.watch, alerts: $0.alerts, shows: shown($0.watch, now: now)) }
         return made
     }
 
-    /// One watch as the radar gets it.
-    static func entry(_ w: Watch) -> WatchAlertBox.List.Entry {
+    /// One watch as the radar gets it. With no alerts wanted it asks for no
+    /// moment, and the radar tells of none.
+    static func entry(_ w: Watch, alerts: Bool = true, shows: Bool = false) -> WatchAlertBox.List.Entry {
         let flight = w.target.kind == .flight
         let t = w.target
         let target = flight
@@ -95,8 +126,17 @@ enum WatchAlertList {
         let place = flight ? nil : WatchAlertBox.List.Place(kind: w.place.kind == .me ? "me" : "radar",
                                                             nm: w.place.nm.flatMap { $0.isFinite ? min(max($0, 1), nearMostNm) : nil })
         return .init(id: w.id, created: w.created, expires: flight ? WatchRules.expiresAt(w) : nil, target: target, place: place,
-                     moments: w.moments.filter { ($0 == .near) != flight }.map(\.rawValue), secret: w.secret,
-                     matched: w.matched.map(matched), schedule: flight ? schedule(w) : nil)
+                     moments: alerts ? w.moments.filter { ($0 == .near) != flight }.map(\.rawValue) : [], secret: w.secret,
+                     matched: w.matched.map(matched), schedule: flight ? schedule(w) : nil, show: shows ? true : nil)
+    }
+
+    /// What is known of a shown flight's aircraft: nothing, which it is, or
+    /// that it has flown too. Each change is worth a new list
+    /// (WatchListReporter). A digest: no aircraft is named beside the list.
+    static func found(_ e: WatchAlertBox.List.Entry) -> String {
+        guard let m = e.matched, let hex = m.hex else { return "" }
+        let flown = m.airborneAt != nil || !["waiting", nil].contains(m.state)
+        return Data(SHA256.hash(data: e.secret + Data("\(hex) \(flown)".utf8)).prefix(12)).base64EncodedString()
     }
 
     /// The airline's two times, by the rules' own reading of them, and until
@@ -171,7 +211,7 @@ enum WatchAlertList {
 enum WatchAlertWords {
     static let title = "Flights and aircraft, app closed"
     static let offered = "Your radar can tell you about them while StratoScan is closed."
-    static let who = "Your radar gets a locked copy of what you watch. Our server can't read it."
+    static let who = "Your radar gets a locked copy of what you watch, and shows your flights. Our server can't read it."
     static let ending = "Taking your list back. It keeps trying until that's done."
     static let lost = "This was turned off: its settings couldn't be read."
     static let phoneID = "This phone's id, for your radar"
@@ -193,6 +233,15 @@ enum WatchAlertWords {
 
     /// In place of the lines that say "while it is open on screen".
     static let nearAdded = "StratoScan will tell you when it is near your radar."
+    // on the radar's screen (#168)
+    static func showSwitch(_ radar: String?) -> String { "Show on \(radar ?? "your radar")" }
+    static let pick = "Your flights aren't shown until you choose a radar."
+    static let pickLabel = "Show my flights on"
+    static let pickNone = "Choose"
+    static let showNote = "Anyone near your radar can see it there."
+    static let showNeeds = "Your radar needs its callsign and where it flies to, or its aircraft."
+    static let showTooMany = "Not shown: your radar takes \(WatchAlertList.most) at most."
+
     static let empty = "Nothing yet. Add a flight you are taking or meeting, to be told when it takes off, is on approach and lands."
 
     /// Only that it was sent. A radar quietly leaves out an aircraft that is

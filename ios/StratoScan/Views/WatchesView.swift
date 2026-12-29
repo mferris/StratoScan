@@ -1067,6 +1067,7 @@ private struct WatchesSheet: View {
                     }
                 }
                 WatchAwaySection()
+                if alerts.picking(for: list.watches) { Section { WatchRadarPick() } }
                 if !tracker.news.isEmpty {
                     // The airline's news (AeroDataBox): here and on the
                     // flight's page only, never over the map.
@@ -1188,7 +1189,7 @@ private struct WatchesSheet: View {
             // whether this phone may look up flight times (at most every 10 minutes)
             .task { await viewModel.flightClient.refreshStatus() }
             // whether the radar has collected the list (#159)
-            .task { if alerts.covering { await alerts.look(unit: nil) } }
+            .task { if alerts.offered, alerts.saved.running { await alerts.look(unit: nil) } }
         }
     }
 
@@ -1398,6 +1399,13 @@ private struct WatchPage: View {
     private func turnClosed(on: Bool) {
         guard var w = watch else { return }
         w.alertsClosed = on ? nil : false
+        saved(w)
+    }
+
+    /// Shown on the radar's screen, or private (#168): saved at once.
+    private func turnShown(on: Bool) {
+        guard var w = watch else { return }
+        w.showOnRadar = on
         saved(w)
     }
 
@@ -1629,6 +1637,7 @@ private struct WatchPage: View {
             }
         }
         WatchClosedSection(watch: w, locked: locked, turn: { turnClosed(on: $0) })
+        WatchShownSection(watch: w, locked: locked, turn: { turnShown(on: $0) })
         Section {
             // only where it can do something: for a flight not found yet,
             // with the network or its route to ask
@@ -1869,6 +1878,8 @@ private struct WatchFlightForm: View {
     /// "I'm meeting it" until the person chooses.
     @State private var alerts = true
     @State private var alertsChosen = false
+    /// On the radar's screen (#168): on until the person makes it private.
+    @State private var showOnRadar = true
 
     /// The airports chosen by hand.
     @State private var from: Airport?
@@ -1948,6 +1959,13 @@ private struct WatchFlightForm: View {
                 Text("Tell me when it")
             } footer: {
                 if alertsClosed.covering { Text(WatchAlertWords.flightHeard) } else { Text(WatchWords.onScreenOnly) }
+            }
+            if let radar = alertsClosed.showsOn {
+                Section {
+                    Toggle(WatchAlertWords.showSwitch(radar.name), isOn: $showOnRadar)
+                } footer: {
+                    Text(WatchAlertWords.showNote)
+                }
             }
             Section("Note (stays on this phone)") {
                 TextField("Note", text: $note).focused($focus, equals: .note)
@@ -2236,6 +2254,7 @@ private struct WatchFlightForm: View {
         day = WatchWords.day(w.target.date) ?? Date()
         wanted = Set(w.moments)
         note = w.note ?? ""
+        showOnRadar = w.showOnRadar
         from = w.matched?.origin.flatMap { AirportTable.byCode($0) }
         to = w.matched?.destination.flatMap { AirportTable.byCode($0) }
     }
@@ -2260,6 +2279,7 @@ private struct WatchFlightForm: View {
                                      wasFrom: old.matched?.origin.flatMap { AirportTable.byCode($0) }?.code, from: end(from),
                                      wasTo: old.matched?.destination.flatMap { AirportTable.byCode($0) }?.code, to: end(to))
             if alertsChosen { w.scheduleAlerts = alerts }
+            w.showOnRadar = showOnRadar
             // Nothing is shown as saved that was not.
             if tracker.edited(w) { done() } else { refuse(list.readOnly ? WatchWords.newerFile : WatchWords.notSaved) }
             return
@@ -2284,7 +2304,7 @@ private struct WatchFlightForm: View {
         // rules refuse a hidden or private one when it is matched.
         switch list.add(target: made.target, role: role, place: Watch.Place(kind: .open), moments: moments,
                         note: WatchForm.note(note), dbFlags: nil, rarePrivate: nil, category: nil,
-                        matched: made.matched, groups: NotableGroups.shared) {
+                        matched: made.matched, showOnRadar: showOnRadar, groups: NotableGroups.shared) {
         case .added(let w):
             // "Not right? Choose airports", and none chosen: the route is not put back later
             if chooseAirports, route.origin == nil, route.destination == nil { tracker.routeTurnedDown(w.id) }
@@ -2308,7 +2328,7 @@ extension WatchFlightForm {
     fileprivate func savePrefilled() {
         guard let p = prefill else { return }
         let moments = WatchForm.moments(wanted: wanted, offered: offered)
-        switch tracker.searched(p.leg, answer: p.answer, role: role, also: nil) {
+        switch tracker.searched(p.leg, answer: p.answer, role: role, also: nil, showOnRadar: showOnRadar) {
         case .added(var w):
             w.moments = moments
             w.note = WatchForm.note(note)

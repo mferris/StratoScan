@@ -71,6 +71,16 @@ final class PairingStore: ObservableObject {
         return Set(saved.map(\.unit))
     }
 
+    /// The radars as saved, for where no store is about.
+    nonisolated static func savedRadars() -> [Radar] {
+        UserDefaults.standard.data(forKey: storeKey).flatMap { try? JSONDecoder().decode([Radar].self, from: $0) } ?? []
+    }
+
+    /// The one the map reads, when it is among them; else the first.
+    nonisolated static func main(of radars: [Radar]) -> String? {
+        (radars.first { r in r.host.map { APIConfig.baseURL == "http://\($0)" } ?? false } ?? radars.first)?.unit
+    }
+
     /// The radar view isn't reading a radar of its own yet: the home address
     /// is still the factory default and there is no away address. Only then
     /// does a pairing link set them (2026-10-26). A link can come from any
@@ -195,6 +205,8 @@ final class PairingStore: ObservableObject {
                 said += " It isn't told where this phone is. For alerts about where you are, turn that on under Settings › Paired radars, on this radar's page."
             }
             message = said
+            // a phone's first radar gets its flights (#168)
+            WatchListReporter.shared.choicesChanged()
             // Now the reason for notifications is obvious; ask (once) and register.
             await PushManager.shared.enable()
         } catch {
@@ -216,6 +228,7 @@ final class PairingStore: ObservableObject {
         }
         save()
         ApproachReporter.shared.forgetStranger(unit)
+        WatchListReporter.shared.choicesChanged()
         message = "Set up and paired. Alerts from \(name) will come to this phone."
         if radars.first(where: { $0.unit == unit })?.shareLocation == false {
             message = (message ?? "") + " It doesn't get this phone's location; for alerts about where you are, turn that on under Settings › Paired radars › \(name)."

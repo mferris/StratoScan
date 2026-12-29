@@ -91,9 +91,13 @@ check(num(events, r"\nLOCATION_POLL_S = (\d+)") == 60 and num(events, r"\nLOCATI
       "the relay is asked for phone locations every minute only while a phone shares one, else every 10 minutes")
 
 # watch alerts (#157): off, nothing; on, a question every two minutes, and only while there is a list
-check(num(events, r"\nWATCH_POLL_S = (\d+)") == 120 and num(events, r"\nWATCH_IDLE_POLL_S = (\d+)") == 600
+check(num(events, r"\nWATCH_POLL_S = (\d+)") == 120 and num(events, r"\nWATCH_IDLE_POLL_S = (\d+)") == 120
       and num(events, r"\nWATCH_OFF_POLL_S = (\d+)") == 3600,
-      "watch lists are asked for every 2 minutes while there is one, 10 with none, an hour after the relay says off")
+      "watch lists are asked for every 2 minutes for a phone the radar accepts, an hour after the relay says off")
+# a flight on the radar's screen that the antenna can't hear (#168)
+check("rules.Budget(True, now" in events and num((ROOT / "deploy/watchrules.py").read_text(), r"\nBUDGET_RADAR_DAY = (\d+)") == 120
+      and num(events, r"SHOWN_FAR_EVERY_S = \d+, (\d+)") == 600,
+      "the network is asked about the flights on the screen at most 120 times a day, every 10 minutes for one far from both ends")
 
 # the app away from home
 check(num(vm, r"let awayFetchInterval: TimeInterval = ([\d.]+)") == 4.0, "away from home the app reads the radar every 4 s")

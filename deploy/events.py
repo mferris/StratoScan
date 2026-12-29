@@ -35,6 +35,7 @@ expire. Nothing is written to storage while it runs.
 
 Watch alerts (#157) are a second, separate job, off unless root has named a
 phone with "watch-alerts on": see "watch alerts" below and docs/watch-alerts.md.
+The flights a phone marks for it are shown on the radar's own screen too (#168).
 They run in a thread of their own, so nothing they wait for holds up an
 alert above. With them on, one small file is written to storage: when each
 accepted phone's last list was made, and never what is in it.
@@ -51,7 +52,10 @@ accepted phone's last list was made, and never what is in it.
 """
 import base64
 import collections
+import copy
 import ctypes
+import hmac
+import http.server
 import importlib.util
 import json
 import math
@@ -68,7 +72,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from labels import (MILITARY_HEX_RANGES, NOTABLE_TYPES, NOTABLE_LABELS, NOTABLE_GROUPS,  # noqa: E402
                     military_operator, humanize_type, rare_reason, reason_alerts,
-                    hidden_flags, flag_source, TypeDb, NotableDb, HiddenDb)
+                    hidden_flags, flag_source, HIDDEN_MASK, AIRLINES, TypeDb, NotableDb, HiddenDb)
 AIRCRAFT_JSON = os.environ.get("STRATOSCAN_AIRCRAFT_JSON", "/run/readsb/aircraft.json")
 # The core feed (core-feed.py) knows each flight's route, looked up once there
 # (through the StratoScan relay, from Virtual Radar Server's standing data);
@@ -878,7 +882,7 @@ WATCH_COPY = os.path.join(RUN_DIR, "watches.json")
 WATCH_SEEN = os.path.join(os.environ.get("STRATOSCAN_EVENTS_STATE", "/var/lib/stratoscan-events"), "seen.json")
 
 WATCH_POLL_S = 120                    # while an accepted phone has a list
-WATCH_IDLE_POLL_S = 600
+WATCH_IDLE_POLL_S = 120              # a first flight to show must not take ten minutes to appear (#168)
 WATCH_OFF_POLL_S = 3600               # after a 404: switched off, or an older relay
 WATCH_FAILED_POLL_S = 300
 WATCH_REPLY_MAX = 262144
@@ -1186,7 +1190,8 @@ _SCHEDULE = {"from": lambda v: _fields(v, {"sched": _time}, ("sched",)), "to": l
 _WATCH = {"id": _matching(RE_UUID), "created": _time, "expires": _time,
           "target": lambda v: _fields(v, _TARGET, ("kind",)), "place": lambda v: _fields(v, _PLACE, ("kind",)),
           "moments": _listed(_one_of(*WATCH_MOMENTS), len(WATCH_MOMENTS)), "secret": _secret,
-          "matched": lambda v: _fields(v, _MATCHED), "schedule": lambda v: _fields(v, _SCHEDULE, ("from", "to", "until"))}
+          "matched": lambda v: _fields(v, _MATCHED), "schedule": lambda v: _fields(v, _SCHEDULE, ("from", "to", "until")),
+          "show": _flag}                # whether this radar's screen may show it: missing is no
 _LIST = {"at": _time, "until": _time, "alert": lambda v: _fields(v, {"pub": _raw_key(32), "auth": _raw_key(32)}, ("pub", "auth")),
          "test": lambda v: _fields(v, {"key": _raw_key(16), "at": _time}, ("key", "at"))}
 
@@ -1198,6 +1203,7 @@ def _clean_watch(v):
         w.pop("place", None)
     else:
         w.pop("schedule", None)
+        w.pop("show", None)
         if "hex" not in w["target"] or "place" not in w:
             raise ValueError("an aircraft without an address or a place")
         place = w["place"]
@@ -1352,7 +1358,7 @@ class WatchLists:
                 self.stored = ""
                 self.pin(None)
             return
-        text = json.dumps({"v": 2, "phones": self.held}, separators=(",", ":"))
+        text = json.dumps({"v": 3, "phones": self.held}, separators=(",", ":"))
         if text != self.stored:
             os.makedirs(RUN_DIR, exist_ok=True)
             _write_private(WATCH_COPY, text)
@@ -1392,7 +1398,7 @@ class WatchLists:
                                                   "until": _time, "tries": lambda v: _whole(v, 0, WATCH_TRIES), "alert": dict},
                                               ("moment", "key", "at", "until", "tries", "alert")) for q in p["queue"]])
                     self.held[phone] = got
-                    if d.get("v") != 2:
+                    if d.get("v") != 3:
                         self.reread.add(phone)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             pass                        # nothing to go on from: the relay still has the lists
@@ -1543,6 +1549,7 @@ class WatchEngine:
         self.thread = None
         self.tidied = None
         self.said = {}
+        self.shown = ShownFlights(detector, lambda: self.feed(), clock=self.clock, unit_key=self.lists.unit_key)
         self.reset()
 
     def reset(self):
@@ -1570,6 +1577,7 @@ class WatchEngine:
         if on and watch_phones():
             self.thread = threading.Thread(target=self.run, name="watches", daemon=True)
             self.thread.start()
+            self.shown.start()
         else:
             self.clear(self.clock())
 
@@ -1583,6 +1591,7 @@ class WatchEngine:
 
     def clear(self, now):
         """Off: nothing is held, and the marks still go when their week is up."""
+        self.shown.give({})
         if self.phones or self.lists.held or self.lists.stored != "":
             self.reset()
             self.lists.save()
@@ -1606,6 +1615,7 @@ class WatchEngine:
             return self.say("held", None)
         modules = _watch_modules()
         if modules is None:
+            self.shown.give({})
             return self.say("held", "the watch rules are not on this radar yet; nothing is asked for")
         rules, box = modules
         lists = self.lists
@@ -1613,6 +1623,7 @@ class WatchEngine:
         if not self.locked:
             lists.forget()
             lists.save()
+            self.shown.give({})
             return self.say("held", "this radar cannot keep a list off its card, so none is accepted; run the installer again")
         if phones != self.phones:
             self.phones = phones
@@ -1622,6 +1633,7 @@ class WatchEngine:
         if not lists.marks.ready():
             lists.forget()
             lists.save()
+            self.shown.give({})
             return self.say("held", "this radar cannot read its own record of past lists; none is accepted")
         if not self.loaded:
             self.loaded = True
@@ -1630,7 +1642,7 @@ class WatchEngine:
             self.tidied = now
             lists.marks.tidy(now)
         for part in (lambda: lists.poll(phones, now, rules, box), lambda: self.look(rules),
-                     self.answer_tests, lambda: self.send(box)):
+                     lambda: self.shown.give(lists.held), self.answer_tests, lambda: self.send(box)):
             # A list is never used past its own end, however long the relay has been away.
             for phone in [p for p, got in lists.held.items() if self.clock() >= got["until"]]:
                 lists.forget(phone)
@@ -1662,6 +1674,7 @@ class WatchEngine:
         if not watched and not waiting:
             return
         doc = self.feed()
+        self.shown.saw(doc)
         # With "none" the radar cannot tell who is hidden, and nothing runs or is sent at all.
         self.telling = bool(doc) and doc.get("flags") in ("installed", "weekly", "both") and isinstance(doc.get("aircraft"), list)
         if self.telling and waiting:
@@ -1886,6 +1899,856 @@ class WatchEngine:
         else:
             n = self.retry.get(phone, (0, 0))[1]
             self.retry[phone] = (now + WATCH_RETRY_S[min(n, len(WATCH_RETRY_S) - 1)], n + 1)
+
+
+# ---- the watched flights on the radar's own screen (#168) --------------------------
+#
+# A phone marks the flights the radar's screen may show ("show" in its list; a
+# list without the word shows nothing). This works out where those are, with
+# the same rules, on copies of its own: nothing here is written back to a list,
+# and nothing here can raise, hold or change an alert.
+#
+# It looks further than the alerts do. Where the antenna can't hear a flight
+# the public network is asked, through network-compare.py on this radar, which
+# rounds the place: the relay sees an area and a time, never a flight. What the
+# network says is drawn, and tells nobody anything.
+#
+# Turbulence ahead of them is the app's too (TurbulenceWatch): the relay hands
+# out one forecast for everyone, asked for with no flight and no place, and
+# what of it lies on a flight's way is worked out here.
+#
+# The flights are in memory only, and are handed to the core feed alone
+# (ShownServer), which gives them to this radar's screen alone. None is logged.
+
+SHOWN_LISTEN = ("127.0.0.1", int(os.environ.get("STRATOSCAN_SHOWN_PORT", "8092")))
+SHOWN_PATH = "/api/watch-positions"
+AROUND_URL = os.environ.get("STRATOSCAN_AROUND_URL", "http://127.0.0.1:8087/network/around")
+# How many questions this UTC day has had, and when the last was: bare numbers, in memory.
+SHOWN_BOOK = os.path.join(RUN_DIR, "network-looks.json")
+SHOWN_CREDIT = "Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0"     # until an answer names its own
+SHOWN_STATES = ("airborne", "estimated", "approach", "lost")
+SHOWN_OLD_S = 60                      # what is older than this is not given out
+SHOWN_SILENT_S = 720                  # asked about, and not heard for this long: silent (the app's silentAfterS)
+SHOWN_TRAIL_MOST = 200                # points
+SHOWN_LEG_S = 1800                    # a trail's leg ends after this long unheard, as in the app
+SHOWN_HALF_NM = 80                    # half the width asked about: one of the discs every radar shares
+SHOWN_ASK_S = 60                      # how long one question may take to be answered
+SHOWN_OFF_S = 60                      # before it looks again whether there is a network to ask
+SHOWN_ANTENNA_S = 180                 # a flight the antenna heard this lately is not asked about
+SHOWN_FAR_S, SHOWN_FAR_EVERY_S = 3600, 600      # this far from both ends, it is asked about this often
+SHOWN_REFUSED_S = WATCH_LIFE_S        # an aircraft found to be hidden stays off for as long as a list can last
+SHOWN_UNFOUND_MOST = 60               # with a flight in the air to ask about, the others leave it the rest of the day's questions
+SHOWN_OWN_SPEED_NM = 150              # the app's shownOwnSpeedNm
+SHOWN_RING_NM = 20                    # inside it the antenna answers for the sky (the app's ringNm)
+SHOWN_HOLD_S = 30                     # the longest a flight not heard here waits for the network's first word of it
+SHOWN_NOT_AIRLINES = ("EJA", "LXJ", "FDX", "UPS", "GTI", "ABX")     # in the badge table, but not for passengers (the app's leftOut)
+TURB_EVERY_S, TURB_AGAIN_S, TURB_KEEP_S = 600, 60, 3600      # the app's everyS, againS, keepS
+TURB_LOOK_S = 15                      # a flight's way is looked along this often, as in the app
+TURB_READ_MAX = 2 << 20               # an answer longer than this is not one
+TURB_POINTS_MOST = 60                 # of one stretch, on the screen
+
+
+def around(lat, lon):
+    """(status, answer or None) from this radar's own network-compare."""
+    url = f"{AROUND_URL}?lat={lat:.4f}&lon={lon:.4f}&half={SHOWN_HALF_NM}"
+    try:
+        with urllib.request.urlopen(url, timeout=TIMEOUT_S) as r:
+            status, raw = r.status, r.read(WATCH_FEED_MAX)
+    except urllib.error.HTTPError as e:
+        try:
+            status, raw = e.code, e.read(WATCH_ERROR_MAX)
+        except Exception:
+            status, raw = e.code, b""
+    except Exception:
+        return None, None
+    try:
+        doc = json.loads(raw)
+    except (ValueError, RecursionError):
+        doc = None
+    return status, doc if isinstance(doc, dict) else None
+
+
+def long_trails(prefix):
+    """The core feed's long trails (#171) for a block of addresses, or None."""
+    if not CORE_FEED_URL.endswith("/api/aircraft"):
+        return None
+    try:
+        with urllib.request.urlopen(CORE_FEED_URL[:-len("aircraft")] + "watch-trails?prefix=" + prefix, timeout=3) as r:
+            d = json.loads(r.read(WATCH_FEED_MAX))
+    except Exception:
+        return None
+    return d if isinstance(d, dict) and isinstance(d.get("trails"), dict) else None
+
+
+def shown_eta(rules, last, origin, dest):
+    """Seconds to go from the last position, as the app shows it (its
+    shownEta): climbing out, an aircraft's speed says little of the flight, so
+    this starts at a usual cruise speed and moves over to its own."""
+    gs = last.get("gs")
+    if dest is None or gs is None or gs < rules.ESTIMATE_MIN_GS_KT:
+        return None
+    here = [last["lat"], last["lon"]]
+    if origin is not None:
+        flown = rules.distance_nm(origin, here)
+        own = min(1.0, flown / max(1.0, min(SHOWN_OWN_SPEED_NM, (flown + rules.distance_nm(here, dest)) / 3)))
+    else:
+        own = 0.0 if (last.get("vrate") or 0) >= rules.MATCH_CLIMB_FPM else 1.0
+    cruise = rules.MATCH_CRUISE_KT
+    return rules.eta(here, max(gs, cruise + (gs - cruise) * own), dest)
+
+
+def thinned(points, most=SHOWN_TRAIL_MOST):
+    """A trail with at most `most` points. The ones that go leave the shortest
+    gaps, so that few are left long enough to be drawn as a gap."""
+    points = list(points)
+    while len(points) > most:
+        i = min(range(1, len(points) - 1), key=lambda i: points[i + 1][3] - points[i - 1][3])
+        del points[i]
+    return points
+
+
+def heard_leg(runs, callsign, since, rules):
+    """Of an aircraft's long trail ([{"flight", "points": [[at, lat, lon, alt]]}])
+    the leg that is this flight: the last one flown under its callsign, unless
+    that had ended before `since`. [] when there is none."""
+    legs, leg = [], []
+    points = sorted(p for run in runs if rules.normal_callsign(run["flight"]) == callsign for p in run["points"])
+    for p in points:
+        if leg and p[0] - leg[-1][0] > SHOWN_LEG_S:
+            legs.append(leg)
+            leg = []
+        if p[3] == 0:                   # on the ground: the leg before it is over
+            if leg:
+                legs.append([])
+            leg = []
+        else:
+            leg.append(p)
+    if leg:
+        legs.append(leg)
+    leg = legs[-1] if legs else []
+    return leg if leg and leg[-1][0] >= since - SHOWN_LEG_S else []
+
+
+def turbulence_forecast(rules):
+    """(the relay's forecast read, its Retry-After in seconds), either None."""
+    try:
+        req = _relay_request("GET", "/v1/net/turbulence")
+        if req is None:
+            return None, None
+        deadline = time.monotonic() + 3 * TIMEOUT_S
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            raw = _read_by(r, TURB_READ_MAX + 1, deadline)
+        return rules.turbulence_read(json.loads(raw)) if len(raw) <= TURB_READ_MAX else None, None
+    except urllib.error.HTTPError as e:
+        e.close()
+        wait = (e.headers.get("Retry-After") or "").strip()
+        return None, int(wait) if re.match(r"[0-9]{1,6}\Z", wait) else None
+    except Exception:
+        return None, None
+
+
+class TurbulenceWatch:
+    """The app's TurbulenceWatch.swift: the forecast, read every ten minutes
+    while a flight on the screen needs it, and matched to each flight's way.
+    It is asked for in a thread of its own, so the flights never wait for it."""
+
+    def __init__(self, clock, ask=None, spawn=None):
+        self.clock, self.ask = clock, ask or turbulence_forecast
+        self.spawn = spawn or (lambda work: threading.Thread(target=work, name="turbulence", daemon=True).start())
+        self.kept = None                # (the forecast, when it was read, whether it was whole)
+        self.not_before = self.misses = 0
+        self.asking = False
+
+    def look(self, f, here, dest, last, eta_s, airliner, rules, now):
+        """What lies ahead of one flight (rules.turbulence_ahead), or None
+        when nothing can be worked out. `f` keeps it until the next look."""
+        self.read(rules, now)
+        kept = self.kept
+        if kept is None or not 0 <= now - kept[1] <= TURB_KEEP_S:
+            return None
+        key = (kept[1], tuple(dest))
+        was = f.get("rough")
+        if was and was[0] == key and 0 <= now - was[1] < TURB_LOOK_S:
+            return was[2]
+        got = rules.turbulence_ahead(kept[0], here, dest, last["altFt"], last.get("vrate"), last.get("gs") or 0,
+                                     airliner, last["at"], eta_s, now)
+        if got:
+            got["stretches"] = [dict(s, points=[[round(x, 4) for x in p] for p in self.few(s["points"])]) for s in got["stretches"]]
+        f["rough"] = (key, now, got)
+        return got
+
+    @staticmethod
+    def few(points):
+        """At most TURB_POINTS_MOST of a stretch's points, evenly, both ends kept."""
+        n = len(points) - 1
+        if n < TURB_POINTS_MOST:
+            return points
+        return [points[i * n // (TURB_POINTS_MOST - 1)] for i in range(TURB_POINTS_MOST)]
+
+    def read(self, rules, now):
+        if self.asking or _waiting(self.not_before, now):
+            return
+        self.asking = True
+
+        def work():
+            try:
+                forecast, retry = self.ask(rules)
+                self.took(forecast, retry, rules, int(self.clock()))
+            except Exception:
+                self.not_before = int(self.clock()) + TURB_EVERY_S
+            finally:
+                self.asking = False
+        try:
+            self.spawn(work)
+        except RuntimeError:            # no thread to be had: again at the next look
+            self.asking = False
+
+    def took(self, forecast, retry, rules, now):
+        whole = forecast is not None and rules.turbulence_whole(forecast)
+        kept = self.kept
+        # a whole forecast is not given up for a part of one while it is good
+        if forecast is not None and (whole or kept is None or not 0 <= now - kept[1] <= TURB_KEEP_S or not kept[2]):
+            self.kept = (forecast, now, whole)
+        self.misses = 0 if whole else self.misses + 1
+        # no answer, or part of one: again in a minute, then less often
+        wait = TURB_EVERY_S if whole else min(TURB_EVERY_S, TURB_AGAIN_S << min(self.misses - 1, 4))
+        self.not_before = now + max(wait, min(3600, retry or 0))
+
+
+class ShownFlights:
+    """Where the flights are that the screen may show.
+
+    In a thread of its own: the lists' thread can wait half a minute for a slow
+    relay, and the flights would leave the screen meanwhile. That one gives it
+    the lists it holds (`give`) and the antenna's aircraft (`saw`); this one
+    keeps a copy of each flight, by its aircraft, and publishes what is drawn.
+    One flight that several phones watch is one flight."""
+
+    def __init__(self, detector, feed, clock=None, unit_key=None, ask=None, trails=None, rough=None):
+        self.detector, self.feed = detector, feed
+        self.clock = clock or time.time
+        self.unit_key = unit_key or _unit_key
+        self.around, self.trails = ask or around, trails or long_trails
+        self.network_on = hb.relay_on
+        self.rough = rough or TurbulenceWatch(lambda: self.clock())
+        # Its own copies: these are read from another thread than the alerts'.
+        self.types, self.hidden = TypeDb(), HiddenDb()
+        self.table = {"groups": [], "private": NOTABLE_GROUPS["private"]}
+        self.lock = threading.Lock()    # for the next five, which two threads touch
+        self.given, self.turn = [], 0
+        self.frame = None               # (when, the antenna's aircraft)
+        self.out = None                 # (when, credit, flights, when the turbulence forecast was read)
+        self.ready = False
+        self.thread = self.server = None
+        self.budget = None
+        self.forget()
+
+    def forget(self):
+        self.flights = {}               # (address, callsign) -> a flight whose aircraft is known
+        self.waiting = {}               # (callsign, date, which day it is) -> the watch of one not found yet
+        self.learned = {}               # the same -> the address found for it here
+        self.refused = {}               # address -> when it was found to be hidden or private
+        self.flown = set()              # the watches of a flight that is over, once its aircraft flies the next day's
+        self.question = None            # the one being answered
+        self.no_network_until = 0
+        self.credit = SHOWN_CREDIT
+
+    # ---- from the lists' thread
+
+    def give(self, held):
+        """The lists as they are now: of each, the flights that may be shown,
+        with no phone, no secret and nothing of what it wants to be told."""
+        given = [dict({k: copy.deepcopy(w[k]) for k in ("id", "created", "target", "matched", "schedule") if k in w},
+                      until=min(p["until"], w.get("expires", p["until"])))
+                 for _, p in sorted(held.items()) for w in p["watches"]
+                 if w.get("show") is True and w["target"]["kind"] == "flight"]
+        with self.lock:
+            if [w["id"] for w in given] != [w["id"] for w in self.given]:
+                self.turn += 1          # a look under way was at other flights: it isn't published
+            self.given = given
+            if not given:
+                self.out, self.ready = None, True
+
+    def saw(self, doc):
+        with self.lock:
+            self.frame = (self.clock(), doc)
+
+    # ---- its own thread
+
+    def start(self):
+        if self.thread is None or not self.thread.is_alive():
+            self.thread = threading.Thread(target=self.run, name="shown", daemon=True)
+            self.thread.start()
+
+    def run(self):
+        while True:
+            try:
+                if self.server is None:
+                    self.server = ShownServer(SHOWN_LISTEN, self)
+                    threading.Thread(target=self.server.serve_forever, name="shown-server", daemon=True).start()
+            except OSError:
+                pass                    # its port is taken: again at the next look
+            try:
+                self.tick()
+            except Exception:
+                pass                    # never a traceback with a flight in it; what is published goes by itself
+            time.sleep(POLL_S)
+
+    def tick(self):
+        with self.lock:
+            given, turn, frame = self.given, self.turn, self.frame
+        if not given:
+            if self.flights or self.waiting or self.refused:
+                self.forget()
+            return
+        modules = _watch_modules()
+        if modules is None:
+            return
+        rules, now = modules[0], int(self.clock())
+        doc = frame[1] if frame and 0 <= self.clock() - frame[0] <= POLL_S + 2 else self.feed()
+        if not doc:
+            return                      # the core feed is down: so is the screen's way here
+        if doc.get("flags") not in ("installed", "weekly", "both") or not isinstance(doc.get("aircraft"), list):
+            return self.publish(turn, None, [])         # who is hidden can't be told: nothing is shown
+        self.refused = {h: t for h, t in self.refused.items() if now - t < SHOWN_REFUSED_S}
+        records = self.antenna(doc, now, rules)
+        self.follow(given, records, rules, now, listening=records is not None)
+        # Started again, with a flight held back for the network's word: the
+        # screen keeps what it has until that is in, or the flight would leave it.
+        first = not self.ready and any(self.held_back(f, rules, now) for f in self.flights.values())
+        if not first:
+            self.publish(turn, *self.drawn(rules, now))
+        records, missed = self.look_beyond(rules, now)
+        now = int(self.clock())
+        if records is not None:
+            self.follow(given, records, rules, now, missed=missed)
+        if records is not None or first:
+            self.publish(turn, *self.drawn(rules, now))
+
+    def publish(self, turn, credit, flights, forecast_at=None):
+        with self.lock:
+            if turn == self.turn:
+                self.out, self.ready = (self.clock(), credit, flights, forecast_at), True
+
+    def answer(self):
+        """What the screen gets, or None before the first look."""
+        now = self.clock()
+        with self.lock:
+            if not self.ready:
+                return None
+            at, credit, flights, forecast_at = self.out or (now, None, [], None)
+        if not abs(now - at) <= SHOWN_OLD_S:
+            credit, flights, forecast_at = None, [], None
+        return {"v": 1, "now": int(now), "credit": credit, "forecastAt": forecast_at, "flights": flights}
+
+    # ---- the aircraft records, each with its position dated by this clock
+
+    def hides(self, hex_, flags=None):
+        """Hidden, or in a category about private people: by the aircraft's
+        own record and everything this radar has."""
+        listed = self.detector.notable.get(hex_)
+        return hidden_flags(hex_, flags, self.types.lookup(hex_, remember=False), self.hidden) != 0 \
+            or bool(isinstance(listed, list) and listed and listed[0] in self.table["private"])
+
+    @staticmethod
+    def index(records, rules):
+        by_address, by_callsign = {}, {}
+        for r in records:
+            by_address.setdefault(r["hex"], []).append(r)
+            if isinstance(r.get("flight"), str):
+                by_callsign.setdefault(rules.normal_callsign(r["flight"]), set()).add(r["hex"])
+        return by_address, by_callsign
+
+    def antenna(self, doc, now, rules):
+        """The antenna's aircraft, or None while the receiver says nothing."""
+        heard = doc.get("heardAt")
+        if type(heard) not in (int, float) or not abs(now - heard) <= SHOWN_OLD_S:
+            return None
+        out = []
+        for r in doc["aircraft"]:
+            if isinstance(r, dict) and isinstance(r.get("hex"), str) and r.get("source") == "antenna":
+                age = r.get("seenPos")
+                age = rules.rnd(age) if type(age) in (int, float) and math.isfinite(age) else 0
+                out.append(dict(r, hex=r["hex"].lower(), seenPos=now - int(heard) + age))
+        return self.index(out, rules)
+
+    def network(self, doc, now, rules):
+        out = []
+        for a in doc["ac"]:
+            if not isinstance(a, dict) or not isinstance(a.get("hex"), str) or not RE_ADDRESS.match(a["hex"]):
+                continue
+            age = a.get("seen_pos")
+            if type(age) not in (int, float) or not 0 <= age <= WATCH_FAILED_POLL_S:
+                continue                # a position nobody can date is no position
+            r = dict(a, hex=a["hex"].lower(), source="network", seenPos=age)
+            r.pop("seen_pos")
+            out.append(r)
+        return self.index(out, rules)
+
+    # ---- the flights
+
+    @staticmethod
+    def day(w, rules):
+        """What a flight not found yet goes by, or None: no callsign, nothing to find it by."""
+        t = w["target"]
+        callsign = rules.normal_callsign(t.get("callsign"))
+        return (callsign, t.get("date"), t.get("dateIs") or "departure") if callsign else None
+
+    def sort(self, given, rules, now):
+        """(found, unfound): {(address, callsign): [watches]} and {day: [watches]}.
+        By the aircraft first: two phones may have written one flight down
+        differently. One aircraft's next flight is another flight."""
+        aircraft, unfound = {}, {}
+        # What one phone knows of a flight, or this radar, is so for every phone's.
+        known = dict(self.learned)
+        for w in given:
+            hex_ = (w.get("matched") or {}).get("hex")
+            if hex_ and now < w["until"] and not rules.expired(w, now):
+                known[self.day(w, rules)] = hex_
+        for w in given:
+            m = w.get("matched") or {}
+            if now >= w["until"] or rules.expired(w, now) or w["id"] in self.flown:
+                continue
+            day = self.day(w, rules)
+            hex_ = m.get("hex") or day and known.get(day)
+            if hex_ and hex_ not in (m.get("rejected") or []):
+                if hex_ not in self.refused:
+                    aircraft.setdefault(hex_, []).append((day[0] if day else rules.normal_callsign(m.get("callsign")), w))
+            elif day:
+                unfound.setdefault(day, []).append(w)
+        found = {}
+        for hex_, rows in aircraft.items():
+            names = list(dict.fromkeys(name for name, _ in rows if name)) or [""]
+            for name, w in rows:
+                found.setdefault((hex_, name or names[0]), []).append(w)
+        return found, unfound
+
+    @staticmethod
+    def one(key, watches, matched):
+        """The one watch that stands for all of a flight's: what a person chose
+        comes from the phone that knows most of the route, and of those the
+        one that heard of it last."""
+        best = max(watches, key=lambda w: (bool((w.get("matched") or {}).get("destinationPos")), bool(w["target"].get("callsign")),
+                                           (w.get("matched") or {}).get("lastSeenAt") or 0))
+        w = {"id": "|".join(str(k) for k in key), "created": best["created"], "target": best["target"], "moments": [],
+             "matched": dict({k: v for k, v in (best.get("matched") or {}).items() if k not in WATCH_AIRCRAFT_KEYS and k != "fired"},
+                             **matched)}
+        if "schedule" in best:
+            w["schedule"] = best["schedule"]
+        return w
+
+    @staticmethod
+    def newest(sides):
+        """What is known of an aircraft, from whoever heard it last; the last
+        position is the newest of all."""
+        def seen(m):
+            return max(m.get("lastSeenAt") or 0, (m.get("last") or {}).get("at") or 0)
+        best = max(sides, key=seen)     # of two alike the first, which is this radar's own
+        m = {k: best[k] for k in (*WATCH_AIRCRAFT_KEYS, "fired") if k in best}
+        last = max((s["last"] for s in sides if s.get("last")), key=lambda p: p["at"], default=None)
+        if last:
+            m["last"] = last
+        for k in ("airborneAt", "firstMatchedAt", "reg", "callsign") if m.get("state") in SHOWN_STATES else ():
+            known = next((s[k] for s in sides if k in s), None)
+            if known is not None:
+                m.setdefault(k, known)
+        return m
+
+    def follow(self, given, records, rules, now, missed=None, listening=False):
+        """One look: `records` are the antenna's aircraft or the network's.
+        `missed` is the flight the network was asked about, when its answer
+        was whole: not in it, it is silent. `listening`: they are what the
+        antenna hears just now, which misses a flight inside the ring."""
+        records, waiting = records or ({}, {}), {}
+        for day, watches in self.sort(given, rules, now)[1].items():
+            w = self.one(day, watches, {})
+            rejected = sorted({h for x in watches for h in (x.get("matched") or {}).get("rejected") or []})
+            if rejected:
+                w["matched"]["rejected"] = rejected
+            out = self.step(w, self.mine(w, records, rules), rules, now)
+            m = (out or w).get("matched") or {}
+            if m.get("hex"):
+                self.learned[day] = m["hex"]
+                self.next_day((m["hex"], day[0]), m, watches)
+                self.flights.setdefault((m["hex"], day[0]), self.fresh(m))
+                if self.budget:
+                    self.budget.forget(w["id"])
+            else:
+                waiting[day] = w
+        for w in given:
+            m = w.get("matched") or {}
+            if m.get("hex") and w["id"] not in self.flown:
+                self.next_day((m["hex"], rules.normal_callsign(w["target"].get("callsign"))), m, [w])
+        self.flown &= {w["id"] for w in given}
+        found, flights = self.sort(given, rules, now)[0], {}
+        for key, watches in found.items():
+            f = self.flights.get(key) or next((f for k, f in self.flights.items() if k[0] == key[0] and k not in found
+                                                    and self.same_leg(f, watches)), None) or self.fresh(None)
+            try:
+                f = self.move(key, f, watches, records, rules, now, missed, listening)
+            except Exception:
+                f = None                # this one is not shown; the others are
+            if f:
+                flights[key] = f
+        days = {self.day(w, rules) for w in given}
+        self.learned = {d: h for d, h in self.learned.items() if d in days and h not in self.refused}
+        self.flights, self.waiting = flights, waiting
+
+    def next_day(self, key, m, watches):
+        """An airline can fly one number with one aircraft day after day.
+        `watches` are found on an aircraft (as `m` says) whose flight under
+        this number is kept here: when that one is over, was another watch's
+        and was heard before, this is the next, and starts afresh."""
+        f = self.flights.get(key)
+        was = f and f["m"]
+        if not was or f["ids"] & {w["id"] for w in watches}:
+            return
+        over = ("landed", "probably_landed", "lost")
+        if (was.get("over") is True or was.get("state") in over) and m.get("over") is not True and m.get("state") not in over \
+                and (m.get("lastSeenAt") or 0) > (was.get("lastSeenAt") or 0):
+            self.flown |= f["ids"]
+            del self.flights[key]
+
+    @staticmethod
+    def same_leg(f, watches):
+        """Whether what is kept of an aircraft is of these watches' flight, now
+        under another number, and not of the one it flew before."""
+        def flown(m):
+            return (m.get("last") or {}).get("callsign") or m.get("callsign")
+        was = flown(f["m"] or {})
+        return any(flown(w.get("matched") or {}) in (None, was) for w in watches)
+
+    @staticmethod
+    def fresh(m):
+        return {"m": m, "ids": set(), "watch": None, "trail": [], "network": False, "seeded": False, "seed_at": 0,
+                "since": None, "told": False}       # when it was first looked at, and whether anybody has spoken of it since
+
+    def mine(self, w, records, rules):
+        """The records that matter to one flight, marked when hidden by
+        anything this radar knows."""
+        return [dict(r, dbFlags=HIDDEN_MASK) if r["hex"] in self.refused or self.hides(r["hex"], r.get("dbFlags")) else r
+                for r in WatchEngine.records(w, *records, rules)]
+
+    def step(self, w, mine, rules, now):
+        try:
+            return rules.step(w, mine, {}, self.table, now)["watch"]
+        except Exception:
+            return None
+
+    def in_ring(self, last, m, rules, now):
+        """Whether it should be where this antenna hears everything."""
+        home = self.detector.home
+        return home is not None and rules.distance_nm(
+            list(home), rules.estimate(last, m.get("destinationPos"), rules.turned_away(m), now)) <= SHOWN_RING_NM
+
+    def move(self, key, f, watches, records, rules, now, missed, listening=False):
+        """A flight brought up to date, or None when it isn't one to show."""
+        hex_ = key[0]
+        sides = ([f["m"]] if f["m"] else []) + [w["matched"] for w in watches if (w.get("matched") or {}).get("hex") == hex_]
+        if self.hides(hex_):
+            self.refuse(hex_, now)
+            return None
+        if not sides:
+            self.learned = {d: h for d, h in self.learned.items() if h != hex_}
+            return None                 # nothing left to know it by: it is looked for again
+        w = self.one(key, watches, self.newest(sides))
+        mine = self.mine(w, records, rules)
+        last = w["matched"].get("last")
+        seen = [rules.aircraft_from(r, now, self.table) for r in mine if r["hex"] == hex_]
+        if any(a["refused"] for a in seen):
+            self.refuse(hex_, now)
+            return None
+        if last and last["antenna"] and now - last["at"] <= rules.ESTIMATE_AFTER_S:
+            # The antenna hears it: an answer about its neighbor doesn't take its place.
+            mine = [r for r in mine if r["source"] == "antenna"]
+            seen = [a for a in seen if a["antenna"]]
+        newer = any(a["pos"] and (last is None or a["at"] > last["at"]) for a in seen)
+        # Between two answers it flies on, as in the app: silence counts once
+        # something has looked where it should be (the antenna, inside its
+        # ring), when nothing will, or after a long while. Only then is it
+        # "estimated", here as there.
+        if newer or not last or last["ground"] or missed == w["id"] or now - last["at"] > SHOWN_SILENT_S \
+                or listening and self.in_ring(last, w["matched"], rules, now) or not self.looked_for(w, rules, now):
+            w = self.step(w, mine, rules, now)
+            if w is None:
+                return None
+            if (w.get("matched") or {}).get("hex") != hex_:
+                self.learned = {d: h for d, h in self.learned.items() if h != hex_}
+                return None             # it flies as another flight
+        m = w["matched"]
+        f = dict(f, m={k: m[k] for k in (*WATCH_AIRCRAFT_KEYS, "fired") if k in m}, watch=w, ids={x["id"] for x in watches},
+                 since=now if f["since"] is None else f["since"], told=f["told"] or bool(seen) or missed == w["id"])
+        last = m.get("last")
+        if last and not last["ground"]:
+            f["network"] = f["network"] or not last["antenna"]
+            if not f["trail"] or last["at"] > f["trail"][-1][3]:
+                f["trail"] = thinned(rules.trail_add(f["trail"], last))
+            if m.get("state") in SHOWN_STATES:
+                self.seed(f, key, rules, now)
+        return f
+
+    def refuse(self, hex_, now):
+        """Hidden or private: off the screen, and no trace of it kept but the
+        address, so that it does not come back when nobody mentions it."""
+        self.refused[hex_] = now
+
+    def seed(self, f, key, rules, now):
+        """Once: what the antenna heard of the flight before it was followed
+        here (a restart, or a phone that has only just asked)."""
+        if f["seeded"] or now < f["seed_at"]:
+            return
+        f["seed_at"] = now + SHOWN_OLD_S
+        got = self.trails(key[0][:2])
+        if got is None:
+            return                      # again in a minute
+        f["seeded"] = True
+        m = f["m"]
+        off = next((x["at"] for x in m.get("fired") or [] if x["moment"] == "took_off"), None)
+        began = off or m.get("airborneAt") or m["last"]["at"]
+        try:
+            runs = [{"flight": r["flight"], "points": [[int(got["now"] - p[0]), p[1], p[2], p[3]] for p in r["points"]]}
+                    for r in got["trails"].get(key[0]) or []]
+            leg = heard_leg(runs, rules.normal_callsign(m.get("callsign")) or key[1], began, rules)
+        except (KeyError, IndexError, TypeError, ValueError):
+            return
+        kept = [p[3] for p in f["trail"]]
+        f["trail"] = thinned(sorted(f["trail"] + [[p[1], p[2], p[3], p[0]] for p in leg
+                                                  if all(abs(p[0] - t) >= rules.TRAIL_MIN_S for t in kept)], key=lambda p: p[3]))
+
+    # ---- what is drawn
+
+    def drawn(self, rules, now):
+        """(the credit line or None, the flights as the screen gets them,
+        when the forecast of turbulence on their way was read, or None)."""
+        rows, network, on = {}, False, self.network_on()
+        for key, f in self.flights.items():
+            row = None if self.held_back(f, rules, now) else self.row(key, f, rules, now, on)
+            # one aircraft once: as the flight it says it is
+            if row and (key[0] not in rows or f["m"]["last"].get("callsign") == key[1]):
+                rows[key[0]] = row
+                network = network or f["network"]
+        read = self.rough.kept[0]["at"] if any(r["cover"] for r in rows.values()) else None
+        return self.credit if network else None, list(rows.values()), read
+
+    def held_back(self, f, rules, now):
+        """A flight nobody has spoken of here yet, while the network is about
+        to be asked: only the network may know that it is hidden."""
+        return not f["told"] and 0 <= now - f["since"] < SHOWN_HOLD_S and not _waiting(self.no_network_until, now) \
+            and self.looked_for(f["watch"], rules, now) and not _waiting(self.count(rules, now).quiet_until, now)
+
+    def row(self, key, f, rules, now, network_on=False):
+        m, target = f["watch"]["matched"], f["watch"]["target"]
+        state, last = m.get("state"), m.get("last")
+        if state not in SHOWN_STATES or m.get("over") is True or m.get("elsewhere") is True or not last:
+            return None
+        origin, dest = m.get("originPos"), m.get("destinationPos")
+        away, flying = rules.turned_away(m), not last["ground"]
+        # `at` is the time of the position given. One that is worked out is for now.
+        pos, at, track, gs = [last["lat"], last["lon"]], last["at"], last.get("track"), last.get("gs")
+        if flying and (state in ("estimated", "lost") or now - at > rules.ESTIMATE_AFTER_S):
+            pos, at = rules.estimate(last, dest, away, now), now
+            left = rules.distance_nm(pos, dest) if dest and not away else None
+            if left is not None and left > 1:
+                track = rules.bearing_deg(pos, dest)
+            elif left is not None:
+                gs = None               # it should be there: it goes no further
+        eta = shown_eta(rules, last, origin, dest) if flying else None
+        sure = m.get("routeUnconfirmed") is not True
+        left_s = max(0, eta - max(0, now - last["at"])) if eta is not None else None
+        path = bool(dest and sure and not away and state != "lost")
+        # The app's own gates (TurbulenceWatch.look).
+        rough = self.rough.look(f, pos, dest, last, left_s, self.scheduled(target.get("callsign"), rules), rules, now) \
+            if network_on and path and left_s and last.get("altFt") is not None else None
+        # Spaced as the app's rows are (WatchWords.name): what the person typed.
+        names = (rules.display_number(target.get("number") or ""), target.get("callsign"), m.get("callsign"), m.get("reg"))
+        return {"hex": key[0],
+                "name": next((n for n in names if n and n.isascii() and n.isprintable()), key[0].upper()),
+                "callsign": m.get("callsign") or key[1] or None,
+                "state": state,
+                "how": "estimated" if state in ("estimated", "lost") else "antenna" if last["antenna"] else "network",
+                "lat": round(pos[0], 4), "lon": round(pos[1], 4), "at": at,
+                "altFt": rules.rnd(last["altFt"]) if last.get("altFt") is not None else None,
+                "gs": rules.rnd(gs) if gs is not None and flying else None,
+                "track": rules.rnd(track) % 360 if track is not None else None,
+                "etaS": left_s,
+                "from": m.get("origin") if sure else None, "to": m.get("destination") if sure else None,
+                "dest": dest if sure else None,
+                "path": path,
+                "ahead": rough["stretches"] if rough else [], "cover": rough["cover"] if rough else None,
+                "trail": [[round(p[0], 4), round(p[1], 4), None if p[2] is None else rules.rnd(p[2]), p[3]] for p in f["trail"]]}
+
+    # ---- where the antenna can't hear
+
+    def looked_for(self, w, rules, now):
+        """Whether the network will be asked about this flight."""
+        return bool(self.asks(w, rules) and self.network_on() and not self.count(rules, now).cap_reached(now)
+                    and rules.search(self.ahead(w, rules, now), now)["waiting"])
+
+    @staticmethod
+    def ahead(w, rules, now):
+        """The flight as the search takes it. One with no known destination is
+        looked for straight on, as far as its place can be worked out."""
+        m = w.get("matched") or {}
+        last = m.get("last")
+        if m.get("destinationPos") or not last or last["ground"] or last.get("track") is None \
+                or now - last["at"] > rules.ESTIMATE_NO_DEST_MAX_S:
+            return w
+        far = rules.destination([last["lat"], last["lon"]], last["track"], 3000)
+        return dict(w, matched=dict(m, destinationPos=far))
+
+    @staticmethod
+    def asks(w, rules):
+        """Only a scheduled airline's flight is ever asked about, as in the app."""
+        return ShownFlights.scheduled(w["target"].get("callsign") or (w.get("matched") or {}).get("callsign"), rules)
+
+    @staticmethod
+    def scheduled(callsign, rules):
+        return rules.is_scheduled_airline(callsign, AIRLINES) and rules.normal_callsign(callsign)[:3] not in SHOWN_NOT_AIRLINES
+
+    def due(self, w, rules, now, first=False):
+        """Whether it is a flight to ask about just now, before the budget is
+        asked. `first`: it is held back until the network has been asked."""
+        m = w.get("matched") or {}
+        last = m.get("last")
+        if not self.asks(w, rules):
+            return False
+        if not last or first:
+            return True
+        if now - last["at"] < (SHOWN_ANTENNA_S if last["antenna"] else rules.ESTIMATE_AFTER_S):
+            return False
+        # Far from both its ends little happens, and a day's questions must last a long flight.
+        asked = self.budget.asked.get(w["id"])
+        if asked is None or now - asked >= SHOWN_FAR_EVERY_S or not m.get("airborneAt"):
+            return True
+        off = next((x["at"] for x in m.get("fired") or [] if x["moment"] == "took_off"), m["airborneAt"])
+        eta = shown_eta(rules, last, m.get("originPos"), m.get("destinationPos"))
+        return now - off <= SHOWN_FAR_S or eta is not None and eta - (now - last["at"]) <= SHOWN_FAR_S
+
+    def count(self, rules, now):
+        """The one budget (watch rules, section 11), going on from the day's
+        count when the service was started again."""
+        if self.budget is None:
+            d = hb._json(SHOWN_BOOK)
+            d = d if isinstance(d, dict) and all(type(d.get(k)) is int and d[k] >= 0 for k in ("day", "used", "last")) else None
+            self.budget = rules.Budget(True, now, **({k: d[k] for k in ("day", "used", "last")} if d else {}))
+        return self.budget
+
+    def note_count(self):
+        b = self.budget
+        try:
+            os.makedirs(RUN_DIR, exist_ok=True)
+            _write_private(SHOWN_BOOK, json.dumps({"day": int(b.day), "used": b.used, "last": int(b.last or 0)}))
+        except OSError:
+            pass
+
+    def look_beyond(self, rules, now):
+        """(the network's aircraft as `antenna` gives them, the id of the
+        flight asked about if the answer was whole), or (None, None). One
+        question at a time, and one answer serves every flight in it."""
+        first = self.question is None
+        if first:
+            if _waiting(self.no_network_until, now):
+                return None, None
+            if not self.network_on():
+                self.no_network_until = now + SHOWN_OFF_S
+                return None, None
+            budget = self.count(rules, now)
+            watches = [f["watch"] for f in self.flights.values()] + list(self.waiting.values())
+            flying = [w for w in watches if (w.get("matched") or {}).get("state") in ("airborne", "estimated", "approach")]
+            if budget.used >= SHOWN_UNFOUND_MOST and any(self.looked_for(w, rules, now) for w in flying):
+                watches = flying
+            first_word = {f["watch"]["id"] for f in self.flights.values() if self.held_back(f, rules, now)}
+            watches = [self.ahead(w, rules, now) for w in watches if self.due(w, rules, now, w["id"] in first_word)]
+            if not watches:
+                return None, None
+            before = copy.deepcopy(budget)
+            q = budget.next(watches, now)
+            if q is None:
+                return None, None
+            self.question = {"id": q["watch"], "area": q["area"], "at": now}
+        q = self.question
+        status, doc = self.around(q["area"][0], q["area"][1])
+        reason = (doc or {}).get("reason")
+        if first and (status == 429 or status == 503 and reason == "off"):
+            # Not asked: this radar is busy with its screen's own view, or
+            # there is no network. The question is still to come.
+            self.question, self.budget = None, before
+            if status == 503:
+                self.no_network_until = now + SHOWN_OFF_S
+            return None, None
+        if first:
+            self.note_count()
+        if reason and status in (200, 503):
+            self.budget.refused("quota" if reason == "quota" else "busy", None, now)
+        if status != 200 or not doc or not isinstance(doc.get("ac"), list):
+            self.question = None
+            for f in self.flights.values():
+                f["told"] = True        # it can't be asked: no flight waits for its word
+            return None, None
+        coming = bool(doc.get("pending"))
+        if not coming or not 0 <= now - q["at"] < SHOWN_ASK_S:
+            self.question = None        # else it is asked for again at the next look, at no cost
+            for f in self.flights.values():
+                f["told"] = f["told"] or f["watch"]["id"] == q["id"]
+        credit = doc.get("credit")
+        if isinstance(credit, str) and 0 < len(credit) <= 200 and credit.isprintable():
+            self.credit = credit
+        now = int(self.clock())
+        records = self.network(doc, now, rules)
+        for key, f in self.flights.items():
+            if key[0] in records[0]:
+                self.budget.asked[f["watch"]["id"]] = now       # this answer has it too
+        return records, None if coming or doc.get("partial") or reason else q["id"]
+
+
+class ShownServer(http.server.ThreadingHTTPServer):
+    """Hands the flights to the core feed, on loopback. Any program on the
+    radar can call here, so the caller signs its question with the radar's
+    own key, which only the radar's own services can read."""
+    daemon_threads = True
+
+    def __init__(self, address, shown):
+        self.shown = shown
+        super().__init__(address, ShownHandler)
+
+    def handle_error(self, request, client_address):
+        pass
+
+    def is_ours(self, headers):
+        key = self.shown.unit_key()
+        try:
+            ts = int(headers.get("X-FR-Time"))
+        except (TypeError, ValueError):
+            return False
+        if key is None or not abs(time.time() - ts) <= SHOWN_OLD_S:
+            return False
+        want = hb.sign_headers(key, "GET", SHOWN_PATH, b"", ts=ts)["X-FR-Sig"]
+        return hmac.compare_digest(want.encode(), str(headers.get("X-FR-Sig")).encode())
+
+
+class ShownHandler(http.server.BaseHTTPRequestHandler):
+    timeout = 10
+
+    def version_string(self):
+        return "StratoScan"
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        doc = None
+        if self.path != SHOWN_PATH or not self.server.is_ours(self.headers):
+            status, doc = 404, {"error": "not found"}
+        else:
+            doc = self.server.shown.answer()
+            status, doc = (200, doc) if doc else (503, {"error": "unavailable"})
+        raw = json.dumps(doc, separators=(",", ":")).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
 
 
 def write_status(detector, sender, on):

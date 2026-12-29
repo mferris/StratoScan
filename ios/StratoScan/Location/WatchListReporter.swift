@@ -2,20 +2,27 @@ import Combine
 import CryptoKit
 import Foundation
 
-/// Alerts about the person's flights and aircraft while the app is closed
-/// (#159). Off until the person turns it on, and offered only when the relay
-/// says this phone may use it.
+/// The person's flights on their radar's screen (#168), and alerts about
+/// their flights and aircraft while the app is closed (#159). Only when the
+/// relay says this phone may. Showing is on for every flight not made
+/// private; alerting is off until the person turns it on. Neither needs the
+/// other.
 ///
-/// It keeps ONE radar, the one the person chose, supplied with a sealed copy
-/// of the watch list (WatchAlertList, WatchAlertBox), and takes in what that
-/// radar told of meanwhile. The relay between them can read neither.
+/// It keeps ONE radar, the phone's main one, supplied with a sealed copy of
+/// the watch list (WatchAlertList, WatchAlertBox), and takes in what that
+/// radar told of meanwhile. The relay between them can read neither. The
+/// phone's first radar is the main one until the person chooses another. Once
+/// it is unpaired with others still paired, nothing goes until they pick one:
+/// another radar may be someone else's.
 ///
-/// A list goes when the person changes something; when something changed by
-/// itself, once, as the app leaves the screen; and when the app is opened
-/// and the last one is 12 hours old. Never for a position alone. It is taken
-/// back when the switch or all alerts go off, notifications are refused, or
-/// the radar is unpaired or changed. Both are owed, across launches, until
-/// the relay has confirmed them.
+/// A list goes when the person changes something; when a flight that is shown
+/// is found or takes off; when something else changed by itself, once, as
+/// the app leaves the screen; and when the app is opened and the last one is
+/// 12 hours old. Never for a position alone. When the switch or all alerts go
+/// off or notifications are refused, the next list asks for no alert, or with
+/// nothing shown it is taken back, as it is when the radar is unpaired or
+/// changed. Both are owed, across launches, until the relay has confirmed
+/// them.
 ///
 /// While the phone hasn't been unlocked since a restart, or the watch file
 /// can't be read, nothing is sent, taken back or made anew: an unreadable
@@ -76,6 +83,11 @@ final class WatchListReporter: ObservableObject {
         var delivered: @MainActor () async -> [String] = { [] }
         /// The app's list of airports, for the city a flight is going to.
         var airports: @MainActor () -> Data? = { nil }
+        /// The radar that becomes the main one when there has been none:
+        /// paired here, the one the map reads.
+        var mainRadar: @MainActor () -> String? = { nil }
+        /// What this phone calls a radar.
+        var radarName: @MainActor (String) -> String? = { _ in nil }
     }
 
     // ---- its numbers ------------------------------------------------------------
@@ -110,14 +122,25 @@ final class WatchListReporter: ObservableObject {
             var rev: Int
             var marks: [String: String]
             var collected = false
+            /// Of the flights shown, by the watch's id, what was known of
+            /// each one's aircraft (WatchAlertList.found).
+            var found: [String: String]?
         }
         struct Test: Codable, Equatable { var key: String; var at: Int }
         var v = 1
         /// The person's switch.
         var on = false
+        /// The phone's main radar.
         var unit: String?
-        /// On, and nothing else stands in its way.
+        /// The main radar went and others are still paired: the person is to
+        /// pick one.
+        var pick: Bool?
+        /// The radar is kept supplied with a list: for alerts, to show
+        /// flights, or both.
         var running = false
+        /// While running: the list asks for alerts too. Nothing means yes, as
+        /// it always did before flights were shown.
+        var alerting: Bool?
         /// A new key is to be made before the next list.
         var rekey = false
         /// The highest time a list was signed with.
@@ -169,6 +192,9 @@ final class WatchListReporter: ObservableObject {
     /// What was told has been collected since the app came to the front.
     private var caughtUp = false
     private var holds = 0
+    /// When the relay was last asked, in this run of the app, whether flights
+    /// may be shown.
+    private var asked: Int?
 
     init(directory: URL = WatchFile.defaultDirectory(), world: World) {
         file = directory.appendingPathComponent("alerts.json")
@@ -238,7 +264,13 @@ final class WatchListReporter: ObservableObject {
             var had = false
             if case .kept = current { had = true }
             setAside()
-            guard change({ $0.withdrawal = .init(since: world.now(), unit: nil); $0.lost = had ? true : nil }) else { return false }
+            // Which radar was the main one is lost too, or that one was to be picked: the person says.
+            let any = world.paired()?.isEmpty == false
+            guard change({
+                $0.withdrawal = .init(since: world.now(), unit: nil)
+                $0.lost = had ? true : nil
+                $0.pick = any ? true : nil
+            }) else { return false }
             _ = keys.retire(now: world.now())
         case .state(let state):
             saved = state
@@ -292,17 +324,19 @@ final class WatchListReporter: ObservableObject {
         guard load() else { release(); return }
         tidy()
         settle()
-        guard saved.running else {
-            // opened while it was on, and not taken in yet
+        guard alerting || owes || saved.sent?.marks.isEmpty == false else {
+            // opened while it was on, and not taken in yet; or it has only
+            // shown flights, and there is none now
             tellTracker()
             release()
             kick()
+            await mayShow()
             return
         }
-        if !caughtUp { holdTracker() }
+        if alerting, !caughtUp { holdTracker() }
         await catchUp()
         release()
-        guard saved.running else { return }
+        guard saved.running else { return await mayShow() }
         if case .none = keys.current(), !saved.rekey { owe() }         // the key is lost: another, and the list again
         if let sent = saved.sent, !sent.marks.isEmpty, world.now() - sent.at >= Self.renewAfterS { owe() }
         failures = 0
@@ -315,7 +349,7 @@ final class WatchListReporter: ObservableObject {
         caughtUp = false
         guard load() else { return }
         settle()
-        if saved.running { tracker?.held = true }
+        if alerting { tracker?.held = true }
         let done = world.stayAwake()
         defer { done() }
         if saved.running, !saved.listOwed, needsList() {
@@ -329,7 +363,19 @@ final class WatchListReporter: ObservableObject {
 
     /// The list was saved.
     func listChanged(_ by: WatchList.By) {
-        guard ready, saved.running, by == .person || justAdded(), needsList() else { return }
+        guard ready else { return }
+        var first = false
+        if !saved.running {
+            settle()        // the first flight to show
+            guard saved.running else { Task { await mayShow() }; return }
+            first = true
+        }
+        // One that can't be sent now is owed already, and tried again in its
+        // own time. What the person changes while a list is on its way always
+        // makes another: put back as it was before, it looks like what the
+        // relay last confirmed, and is not what it is getting.
+        guard first || by == .person || justAdded() || (!saved.listOwed && justFound()),
+              needsList() || (by == .person && working) else { return }
         owe()
         soon?.cancel()
         soon = Task { [weak self] in
@@ -351,21 +397,26 @@ final class WatchListReporter: ObservableObject {
             change { $0.on = false }
         } else if let unit, world.paired()?.contains(unit) == true {
             if saved.on, saved.unit == unit { return }
-            if saved.running {
+            if saved.running, saved.unit != unit {
                 // another radar: the first one's list is taken back
                 stop()
             }
-            change { $0.on = true; $0.unit = unit; $0.lost = nil }
+            change { $0.on = true; $0.unit = unit; $0.pick = nil; $0.lost = nil }
         }
         settle()
         failures = 0
         kick()
     }
 
-    /// Another radar chosen while it is off.
+    /// A radar chosen while alerts are off: flights are shown there from now
+    /// on.
     func choose(_ unit: String) {
-        guard ready, !saved.on, world.paired()?.contains(unit) == true else { return }
-        change { $0.unit = unit }
+        guard ready, !saved.on, saved.unit != unit, world.paired()?.contains(unit) == true else { return }
+        if saved.running { stop() }
+        change { $0.unit = unit; $0.pick = nil }
+        settle()
+        failures = 0
+        kick()
     }
 
     /// Read in Settings: that a damaged file turned it off.
@@ -376,7 +427,7 @@ final class WatchListReporter: ObservableObject {
 
     /// Asks the radar for a test alert.
     func testAgain() {
-        guard ready, saved.running, testState != .waiting else { return }
+        guard ready, alerting, testState != .waiting else { return }
         newTest()
         failures = 0
         kick()
@@ -399,27 +450,83 @@ final class WatchListReporter: ObservableObject {
     private func settle() {
         guard ready else { return }
         if let unit = saved.unit, let paired = world.paired(), !paired.contains(unit) {
-            // unpaired, here or at the radar: chosen again, never moved to
-            // another radar by itself
+            // Unpaired, here or at the radar: neither alerts nor flights
+            // move to another by themselves.
             if saved.running { stop() }
             _ = keys.removeAll()
-            change { $0.on = false; $0.unit = nil }
+            change { $0.on = false; $0.unit = nil; $0.pick = true }
         }
-        let want = saved.on && saved.unit != nil && world.mayAlert()
-        guard want != saved.running else { return }
-        if want { start() } else { stop() }
+        chooseFirst()
+        let alerts = saved.on && saved.unit != nil && world.mayAlert()
+        guard alerts || shows() else {
+            if saved.running { stop() }
+            return
+        }
+        guard saved.running else { return start(alerts: alerts) }
+        guard alerts != alerting else { return }
+        // the radar goes on having a list, with other things asked of it
+        change {
+            $0.alerting = alerts
+            if !alerts { $0.test = nil; $0.worked = false }
+        }
+        if alerts { newTest() } else { tracker?.held = false; owe() }
     }
 
-    private func start() {
+    /// With no main radar yet, the one there is becomes it, whether or not
+    /// there is anything to send: so it is known which one it was when it
+    /// goes. With none paired there is nothing to pick from, and the next one
+    /// paired is the first again.
+    private func chooseFirst() {
+        guard saved.unit == nil, let paired = world.paired() else { return }
+        if paired.isEmpty {
+            change { $0.pick = nil }
+        } else if saved.pick != true, let main = world.mainRadar(), paired.contains(main) {
+            change { $0.unit = main }
+        }
+    }
+
+    /// The list asks for alerts with the app closed.
+    var alerting: Bool { saved.running && saved.alerting != false }
+
+    /// The radar has flights to show, or had: once it does, it is kept
+    /// supplied, so that the last one landing makes an empty list like any
+    /// other. A list that can't be read now starts nothing.
+    private func shows() -> Bool {
+        if saved.running, !alerting { return true }
+        guard saved.allowed, let unit = saved.unit, world.paired()?.contains(unit) == true else { return false }
+        return hasShown()
+    }
+    private func hasShown() -> Bool { watches()?.contains { WatchAlertList.shown($0, now: world.now()) } ?? false }
+
+    /// With a flight to show and no yes from the relay yet, it is asked, at
+    /// most once in 12 hours while the app runs. It is told the phone and the
+    /// radar, and nothing of the flight.
+    private func mayShow() async {
+        guard ready, !saved.running, !saved.allowed, asked.map({ world.now() - $0 >= Self.renewAfterS }) ?? true,
+              let unit = saved.unit ?? world.mainRadar(), world.paired()?.contains(unit) == true, hasShown() else { return }
+        asked = world.now()
+        let held = await world.held(unit, [])
+        guard held.status == 200, held.allowed, !saved.running else {
+            if held.status == 0 { asked = nil }
+            return
+        }
+        change { $0.allowed = true }
+        settle()
+        kick()
+    }
+
+    private func start(alerts: Bool) {
         turns += 1
         change {
             $0.running = true
+            $0.alerting = alerts
             $0.rekey = true
             $0.sent = nil
             // back on for the same radar: the new list takes the old one's place
             if $0.withdrawal?.unit == $0.unit { $0.withdrawal = nil }
         }
-        newTest()
+        // the test belongs to alerts: a flight only shown sends none
+        if alerts { newTest() } else { owe() }
     }
 
     private func stop() {
@@ -453,7 +560,7 @@ final class WatchListReporter: ObservableObject {
 
     private func made() -> WatchAlertList.Made? {
         guard let unit = saved.unit, let watches = watches() else { return nil }
-        return WatchAlertList.make(watches, sharesLocation: world.sharesLocation(unit), now: world.now())
+        return WatchAlertList.make(watches, sharesLocation: world.sharesLocation(unit), now: world.now(), alerting: alerting)
     }
 
     private static func marks(_ entries: [WatchAlertBox.List.Entry]) -> [String: String] {
@@ -474,6 +581,15 @@ final class WatchListReporter: ObservableObject {
         guard let made = made(), let watches = watches() else { return false }
         let new = Set(watches.filter { world.now() - $0.created <= Self.justAddedS && $0.matched?.hex == nil }.map(\.id))
         return made.entries.contains { new.contains($0.id) && saved.sent?.marks[$0.id.uuidString] == nil }
+    }
+
+    /// A flight is newly shown, has an aircraft (or another, or none after
+    /// all), or has taken off, and the radar was not told. Once for each, so
+    /// someone beside the radar sees it appear.
+    private func justFound() -> Bool {
+        guard let made = made() else { return false }
+        let sent = saved.sent?.found ?? [:]
+        return made.entries.contains { $0.show == true && !leftOut.contains($0.id) && sent[$0.id.uuidString] != WatchAlertList.found($0) }
     }
 
     // ---- sending -----------------------------------------------------------------------
@@ -568,11 +684,14 @@ final class WatchListReporter: ObservableObject {
         switch answer.status {
         case 200:
             change {
-                $0.sent = .init(at: at, rev: answer.rev ?? 0, marks: Self.marks(entries))
+                $0.sent = .init(at: at, rev: answer.rev ?? 0, marks: Self.marks(entries),
+                                found: Dictionary(entries.filter { $0.show == true }.map { ($0.id.uuidString, WatchAlertList.found($0)) },
+                                                  uniquingKeysWith: { a, _ in a }))
                 $0.allowed = true
                 if version == changes { $0.listOwed = false }
             }
-            if version != changes { again = true }
+            if version == changes, justFound() { owe() }        // found while this one was on its way
+            if saved.listOwed { again = true }
             return true
         case 404:
             change { $0.allowed = false }       // switched off at the relay; the list stays owed
@@ -608,7 +727,7 @@ final class WatchListReporter: ObservableObject {
         tracker.awayRead = { [weak self] keys in keys.forEach { self?.inbox.change($0) { $0.listed = false } } }
         guard load() else { return }
         tellTracker()
-        if saved.running, !caughtUp { holdTracker() }
+        if alerting, !caughtUp { holdTracker() }
     }
 
     /// Everything opened and not used yet, and the keys of all the rest.
@@ -712,6 +831,8 @@ final class WatchListReporter: ObservableObject {
         let held = await world.held(unit, [])
         guard held.status == 200 || held.status == 404 else { return }
         if saved.allowed != held.allowed { change { $0.allowed = held.allowed } }
+        settle()
+        kick()
     }
 
     private func holdTracker() {
@@ -747,23 +868,55 @@ final class WatchListReporter: ObservableObject {
 
     /// Nothing of this is on any screen unless the relay offers it.
     var offered: Bool { saved.allowed }
-    var covering: Bool { offered && saved.running }
+    var covering: Bool { offered && alerting }
+    /// The main radar was unpaired, and the person hasn't picked another.
+    var picking: Bool { offered && saved.pick == true }
+    /// And one of these flights waits for that.
+    func picking(for watches: [Watch]) -> Bool {
+        picking && watches.contains { WatchAlertList.shown($0, now: world.now()) }
+    }
+    /// The radar a flight is, or would be, shown on, as this phone calls it:
+    /// neither while the person is to pick one. Nothing when none may be.
+    var showsOn: (unit: String?, name: String?)? {
+        if picking { return (nil, nil) }
+        guard offered, let unit = saved.unit else { return nil }
+        return (unit, world.radarName(unit))
+    }
 
     /// Where one watch stands; nothing when there is nothing to say.
     func line(_ w: Watch) -> String? {
         guard covering, let unit = saved.unit else { return nil }
         if let why = WatchAlertList.why(w, sharesLocation: world.sharesLocation(unit), now: world.now()) { return WatchAlertWords.out(why) }
-        if leftOut.contains(w.id) { return WatchAlertWords.out(.tooMany) }
-        guard let sent = saved.sent, let mark = sent.marks[w.id.uuidString],
-              !(saved.listOwed && mark != WatchAlertList.mark(WatchAlertList.entry(w))) else {
-            if let made = made(), made.out[w.id] == .tooMany { return WatchAlertWords.out(.tooMany) }
-            return WatchAlertWords.notSentYet
-        }
+        let made = made()
+        if leftOut.contains(w.id) || made?.out[w.id] == .tooMany { return WatchAlertWords.out(.tooMany) }
+        guard went(w, made), let sent = saved.sent else { return WatchAlertWords.notSentYet }
         return sent.collected && saved.worked ? WatchAlertWords.sent : WatchAlertWords.waiting
     }
 
+    /// Where a flight stands with the radar's screen; nothing when there is
+    /// nothing to say.
+    func showLine(_ w: Watch) -> String? {
+        guard showsOn != nil, w.target.kind == .flight, w.showOnRadar else { return nil }
+        guard WatchAlertList.shown(w, now: world.now()) else {
+            return WatchAlertList.isOverOnScreen(w, now: world.now()) ? nil : WatchAlertWords.showNeeds
+        }
+        if picking { return WatchAlertWords.pick }
+        if notVetted { return WatchAlertWords.stranger }
+        guard saved.running else { return WatchAlertWords.notSentYet }
+        let made = made()
+        if leftOut.contains(w.id) || made?.out[w.id] == .tooMany { return WatchAlertWords.showTooMany }
+        guard went(w, made), let sent = saved.sent else { return WatchAlertWords.notSentYet }
+        return sent.collected ? WatchAlertWords.sent : WatchAlertWords.waiting
+    }
+
+    /// The relay has this watch as it is, or nothing newer of it is owed.
+    private func went(_ w: Watch, _ made: WatchAlertList.Made?) -> Bool {
+        guard let mark = saved.sent?.marks[w.id.uuidString] else { return false }
+        return !saved.listOwed || mark == made?.entries.first { $0.id == w.id }.map(WatchAlertList.mark)
+    }
+
     var lasts: String? {
-        guard covering, let sent = saved.sent else { return nil }
+        guard offered, saved.running, let sent = saved.sent else { return nil }
         return WatchAlertWords.lasts(until: sent.at + WatchAlertBox.listLifeS)
     }
 }

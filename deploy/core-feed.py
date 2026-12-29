@@ -47,6 +47,11 @@ alerts use -- and the lookups are made once and cached.
                                   by callsign (#171): for the trail of a
                                   flight the app follows, closed or not. The
                                   same block, and the same are left out
+    GET /api/watch-positions      the flights a phone marked for this radar's
+                                  screen (#168), as events.py works them out.
+                                  For that screen alone: nobody else is
+                                  answered, at home or away. Passed on, never
+                                  kept and never logged
 
 Hidden aircraft (#151, #152). An operator can ask the FAA to limit its
 aircraft's tracking data (LADD) or fly under a privacy address (PIA). Every
@@ -76,6 +81,7 @@ import email.utils
 import hashlib
 import http.client
 import http.server
+import ipaddress
 import json
 import math
 import os
@@ -170,6 +176,14 @@ NETWORK_OLD_S = 120.0
 # lighttpd: the request came from the public internet, and gets no network
 # aircraft, in the list or in the trails (2026-12-11).
 PUBLIC_MARKER = "X-FR-Public"
+# The watched flights for the radar's own screen, from the events service, and
+# lighttpd's user: the one caller whose X-Forwarded-For is believed.
+SHOWN_URL = os.environ.get("STRATOSCAN_SHOWN_URL", "http://127.0.0.1:8092/api/watch-positions")
+SHOWN_PATH = "/api/watch-positions"
+SHOWN_READ_MAX = 4 << 20
+SHOWN_GONE_S = 60.0     # the events service away for longer than this: there is nothing to show
+PROXY_USER = os.environ.get("STRATOSCAN_PROXY_USER", "www-data")
+PROC_NET_TCP = ("/proc/net/tcp", "/proc/net/tcp6")
 LOOKUP_TICK_S = 4.0     # how often the lookup thread wakes (owners go every tick)
 # One /v1/routes question per ROUTE_BATCH_S at most, kept by _flush_routes
 # itself whoever calls it, with up to ROUTE_BATCH_MAX callsigns (the relay's
@@ -1286,6 +1300,89 @@ class Feed:
 FEED = None
 
 
+# ---- who is asking, for the one answer that is the screen's alone (#168) ---------
+# As setup-server.py tells it: every caller is 127.0.0.1, and the kernel's list
+# of connections says which user has the far end.
+
+def _proc_addr(host, port):
+    """An address as /proc/net/tcp{,6} spells it (32-bit words, host order)."""
+    packed = ipaddress.ip_address(host).packed
+    words = "".join("%08X" % int.from_bytes(packed[i:i + 4], sys.byteorder) for i in range(0, len(packed), 4))
+    return f"{words}:{port:04X}"
+
+
+def peer_uid(peer, local, tables=None):
+    """The user at the far end of the loopback connection peer -> local, or
+    None when that can't be found (never a guess)."""
+    try:
+        want = {(_proc_addr(p + peer[0], peer[1]), _proc_addr(p + local[0], local[1])) for p in ("", "::ffff:")}
+    except (ValueError, TypeError, IndexError):
+        return None
+    for path in tables or PROC_NET_TCP:
+        try:
+            with open(path) as f:
+                next(f, None)
+                for line in f:
+                    cols = line.split()
+                    if len(cols) > 7 and (cols[1], cols[2]) in want:
+                        return int(cols[7])
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def proxy_uid():
+    try:
+        import pwd
+        return pwd.getpwnam(PROXY_USER).pw_uid
+    except (KeyError, ImportError):
+        return None
+
+
+def from_the_screen(uid, forwarded):
+    """Whether the question came from this radar itself, through lighttpd,
+    which adds the real address as the last entry of X-Forwarded-For. What
+    comes before it a client wrote, and is not read."""
+    if uid is None or uid != proxy_uid():
+        return False
+    try:
+        ip = ipaddress.ip_address((forwarded or "").split(",")[-1].strip())
+    except ValueError:
+        return False
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
+
+
+class Shown:
+    """The events service's answer, fetched afresh each time."""
+
+    def __init__(self):
+        self.last = None        # when it last answered
+
+    def get(self):
+        """Its answer; an empty one when nothing listens there (watch alerts
+        are off); None when it can't be had just now."""
+        try:
+            key = heartbeat.load_key(create=False)
+            headers = heartbeat.sign_headers(key, "GET", SHOWN_PATH, b"") if key else {}
+            with urllib.request.urlopen(urllib.request.Request(SHOWN_URL, headers=headers), timeout=3) as r:
+                doc = json.loads(r.read(SHOWN_READ_MAX))
+            if isinstance(doc.get("flights"), list):
+                self.last = time.monotonic()
+                return doc
+        except urllib.error.HTTPError as e:
+            e.close()
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, ConnectionRefusedError) \
+                    and (self.last is None or time.monotonic() - self.last > SHOWN_GONE_S):
+                return {"v": 1, "now": int(_now()), "credit": None, "flights": []}
+        except Exception:
+            pass
+        return None
+
+
+SHOWN = Shown()
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     # A client that connects and then sends nothing (or reads nothing) held a
     # thread for good; now the socket gives up after this many seconds
@@ -1335,6 +1432,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._block(url.query, FEED.heard_for)
         if url.path == "/api/watch-trails":
             return self._block(url.query, FEED.long_trails_for)
+        if url.path == SHOWN_PATH:
+            return self._watch_positions()
         if url.path == "/api/trails":
             return self._send(200, FEED.trails.payload(_now(), None if public else FEED.network_trails))
         if url.path == "/api/runways":
@@ -1359,6 +1458,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:  # never a traceback to a client
             print(f"core: a block of aircraft failed: {e}", flush=True)
             got = None
+        return self._send(200, got) if got else self._send(503, {"error": "unavailable"})
+
+    def _watch_positions(self):
+        uid = peer_uid(self.client_address, self.connection.getsockname())
+        if not from_the_screen(uid, ",".join(self.headers.get_all("X-Forwarded-For") or [])):
+            return self._send(404, {"error": "not found"})
+        got = SHOWN.get()
         return self._send(200, got) if got else self._send(503, {"error": "unavailable"})
 
     def _hidden_flags(self, query):

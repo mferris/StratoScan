@@ -61,8 +61,12 @@ reads, in the theme in use. They list only what the page draws:
 - a note that bigger marks fly higher and the shape shows the kind of
   aircraft (left out on a small screen).
 
-The radar's screen draws no hollow marks and no predicted paths, so the key
-names neither. The page has no metres setting, so heights are in feet. The
+While a phone's flights are on the screen a row says how they are drawn: a
+ring and a trail in the follow color, dashed where it is an estimate. The
+radar's screen draws no other predicted paths, and no other hollow marks.
+While a band of turbulence is on the dial three rows, in the app's words,
+name its colors: light, moderate, and severe or thunderstorms.
+The page has no metres setting, so heights are in feet. The
 key sits right of the zoom, home and lock buttons, is sized by the screen,
 and tags keep off it. While an aircraft is followed, the open card moves up
 off its tag, blip and ring, but never with its top past the middle of the
@@ -70,6 +74,34 @@ dial; where there is no such room it folds back to the chip, and opens again
 by itself when there is. It steps aside, not over, for Settings, an
 aircraft's details, the empty-sky clock, setup, the keyboard and night
 dimming. A tap on it never picks the aircraft under it.
+Under the card of a phone's flights it is cut off at that card's foot, and
+scrolls.
+
+### The count at the top
+
+It counts what the dial shows, each aircraft once, whether the antenna, the
+network or a phone tells of it. `2 AIRCRAFT` are heard by this radar's
+antenna; `1 NOT HEARD` is drawn but not heard, one of the network's or a
+phone's flight. `ON 978` says how many of the heard came in on 978 MHz.
+
+- Round the radar it counts everything inside the ring, also what a zoom has
+  put off the dial, since the tags still name it.
+- Beyond the ring (following a flight far off, `Show all`, a view moved away
+  or zoomed out) it counts only what is on the dial there, as one number,
+  since "not heard" says nothing there.
+
+So the flights' card can have more rows than the count: it lists them
+wherever they are. `NO LOCAL DATA HERE` shows only where nothing is drawn.
+
+### Turbulence on a phone's flight
+
+The radar sends what lies ahead of each flight with its place (`ahead`,
+`cover` and `forecastAt` of `/api/watch-positions`), and the screen shows it
+as the app does (`Turbulence.swift`): a wide band with an edge on the dashed
+path, yellow, orange or red, the worst on top; `TURBULENCE AHEAD` beside the
+key while one is on the dial; the next moderate or severe stretch as a line
+in the flight's row; and the rest, with its source, in its details. A radar
+that sends none of these shows nothing of it.
 
 ### The key in the app
 

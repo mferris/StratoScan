@@ -42,10 +42,12 @@ The code for all three is public at
   The app works without your location too: say no, or turn off "Use my
   location" in its Settings, and you can still look around the map.
 - The flights you watch in the app stay on your phone: the list, your
-  notes and each flight's trail go to no one. One exception, off unless you
-  turn it on: [watch alerts with the app closed](#watch-alerts-with-the-app-closed).
-  A locked copy of the list, without your notes, then goes through our relay
-  to one radar you choose, which can read it.
+  notes and each flight's trail go to no one. One exception, only where the
+  relay's maintainer allows it: your radar can [show your flights on its
+  screen](#your-flights-on-your-radars-screen), on until you make a flight
+  private, and send you [watch alerts with the app closed](#watch-alerts-with-the-app-closed),
+  off unless you turn them on. A locked copy of the list, without your notes,
+  then goes through our relay to your one radar, which can read it.
   Adding a flight asks the StratoScan relay for that flight's route, by
   its callsign: the relay sees which flight a phone asked about, and its
   code keeps and logs none of it.
@@ -80,7 +82,9 @@ the start, and each item says so or says what turns it on:
   aircraft's details on your own screens.
 - **Watch alerts with the app closed** (off until turned on, on the radar and
   in the app): your radar reads the flights and aircraft you watch, and tells
-  your phone when its antenna hears them, in a locked message. See
+  your phone when its antenna hears them, in a locked message. The flights
+  also show on that radar's screen, unless you make one private, and it asks
+  the public network where they are when its antenna can't hear them. See
   [below](#watch-alerts-with-the-app-closed).
 - **The radar's name** (from its home airport's city unless you choose one)
   stays on your home network. It's in the pairing code on the radar's
@@ -260,9 +264,10 @@ it gives the StratoScan relay:
 - a name for the phone, so a radar can list the phones paired with it: its
   model (for example "iPhone 16 Pro"), or a name you type in Settings.
   iOS doesn't give apps the name you gave the phone itself;
-- only with watch alerts turned on for when the app is closed: a locked copy
-  of the flights and aircraft you watch, which the relay can't read
-  ([below](#watch-alerts-with-the-app-closed)).
+- only where the relay's maintainer allows it: a locked copy of the flights
+  your radar shows and, with watch alerts turned on for when the app is
+  closed, of the flights and aircraft you watch, which the relay can't read
+  ([below](#your-flights-on-your-radars-screen)).
 
 It collects nothing else: no contacts, usage analytics or advertising
 identifiers, and no location except as the sections below say (sealed for
@@ -420,9 +425,11 @@ With the public network off it asks nothing.
 flight you are taking or meeting. The app then looks for it, follows it, and
 tells you on its own screen when it takes off, is on approach and lands. All
 of that is worked out on your phone, and only while the app is open on
-screen. This part describes the app with watch alerts for a closed app off,
-which they are unless you turn them on. What changes when you do is
-[below](#watch-alerts-with-the-app-closed).
+screen. This part describes the app where the relay doesn't let it send a
+list to your radar, which is every phone but the maintainer's own. What
+changes where it does is below: [your flights on your radar's
+screen](#your-flights-on-your-radars-screen) and [watch alerts with the app
+closed](#watch-alerts-with-the-app-closed).
 
 - **Your list stays on your phone.** The list, your notes and the
   trails go to no one: not the relay, not your radar, not another phone.
@@ -573,10 +580,10 @@ flight is in the air until shortly before it lands. On your phone the
 times are kept with the flight in the watch file (not in backups) and shown
 in the list of flights, the search and the flight's own page, never on the
 map, and nothing of them decides which aircraft on the map is your flight:
-only its callsign, or your own "This is my flight", does. If you turned on
-watch alerts with the app closed (below), its departure and arrival times also
-go to the one radar you chose, locked, so it knows which day's flight it
-hears; that radar deletes them by the same six days. They are deleted
+only its callsign, or your own "This is my flight", does. If your radar
+shows the flight or watches for it with the app closed (below), its departure
+and arrival times also go to that one radar, locked, so it knows which day's
+flight it hears; that radar deletes them by the same six days. They are deleted
 six days after the relay got them, whatever you chose ("I'm on it", "I'm
 meeting it" or "Just following"), also when the app has been closed all
 that time (they are gone when it next opens, before the list shows), and
@@ -601,27 +608,85 @@ repository.
 
 **Sky view away from home, or with no radar** (with the public network on). When the phone is more than 3 nm from the radar, or no radar is set up, Sky view shows the aircraft around the phone, asked of the StratoScan relay the same way as above: your location rounded to half a degree, every 15 seconds while Sky view is open.
 
+### Your flights on your radar's screen
+
+**Only where the relay's maintainer has turned it on**, for their own phones,
+and only on a radar that has been told your phone's id. On every other phone
+no list is sent and the app shows no switch for it.
+
+Where it is on, **every flight you add shows on your radar's screen until you
+make it private**, alerts or no alerts. Flights already in your list when the
+app first has this are shown too. Anyone who can see the radar can see the
+flight there: its number, where it is and where it is going. It is never on
+the radar's public page. The radar gets no note, and not whether you are on
+the flight or meeting it.
+
+- **To keep one private**, turn off "Show on" your radar when you add the
+  flight or on its page. It leaves the radar's list with the next one sent, a
+  few seconds later with a signal, and its screen a few minutes after. A
+  private flight with no alerts asked for isn't sent at all. With alerts on,
+  the radar still gets it, without the mark that lets it be shown, so that it
+  can tell you.
+- **One radar.** It is the first one you paired, until you choose another in
+  Settings; pointing the map elsewhere doesn't move your flights. (On a phone
+  that already had several when the app first got this, it is the one the map
+  read.) If you unpair it and others are still paired, your flights go to none
+  of them until you choose one. If none is left, the next one you pair gets
+  them.
+- **How it travels** is the same as for the alerts below: one locked list
+  for both, kept as long, that our relay carries and can't read. Aircraft you
+  keep an eye on are in it only for alerts. A flight leaves it once it has
+  landed and the app has updated the list.
+- **When it is sent.** When you change something; once when a flight that is
+  shown is found (again if its aircraft changes), and once when it takes off, if the app is open then; when
+  the app leaves the screen, if something else changed; and when you open the
+  app and the last one is 12 hours old. So the relay sees a new list at about
+  the time a flight is found or takes off, another clue to which one it is.
+- With a flight to show and a radar paired, an app that hasn't been allowed
+  this yet asks the relay whether it may, at most every 12 hours while it
+  runs. That names the phone and the radar, and no flight.
+
 ### Watch alerts with the app closed
 
 **This is off, except where the relay's maintainer has turned it on**, for
 their own phones. On every other phone the relay refuses it and the app shows
 no switch for it, so no list and no alert is sent.
 
-**What it does.** Your phone gives one radar, which you choose, a locked copy
-of the flights and aircraft you watch. When that radar's antenna hears
+**What it does.** Your phone gives one radar (the one above) a locked copy
+of the flights and aircraft you watch (the same list as for the radar's
+screen, above). When that radar's antenna hears
 something you asked about, it sends your phone a locked message. Your phone
 unlocks it and shows, for example, "XX123 landed at 3:41 PM". One switch turns
-it on for your whole list, up to 20 at a time. You can leave out any one
+it on for your whole list, up to 20 at a time; flights only shown on the
+radar take what room is left. You can leave out any one
 flight or aircraft on its own page.
 
 It is off in three places until each is turned on: the relay, the radar (which
 must be told your phone's id) and the app. When you turn it on, iOS asks
 whether StratoScan may send notifications, if it hasn't asked before.
 
+**Your flights on the radar's screen.** The flights you track also show on that
+radar's own screen, unless you make one private. So anyone in the room can see
+the flight, where it is and when it should land. It never says whose flight it is, and
+hidden and private aircraft never appear. Only the radar's own screen gets
+them: other devices at home, and the radar's public address, are refused. The
+flights go through the radar's screen software, which can be swapped to its
+card when memory is short.
+
+Where its antenna can't hear a flight, the radar asks the public network
+through our relay about the area the flight should be in, a place rounded to
+half a degree. Those areas line up along the flight's path. This needs health reports on.
+
+While a flight on its screen is in the air, the radar also asks our relay about
+every ten minutes (sooner for a few tries when there is no answer) for all the
+turbulence forecast in the US, as the app does. The question names no flight and
+no place, and everyone gets the same answer; the radar finds what is on the
+flight's way. This too needs health reports on.
+
 **Who knows what**
 
 - **Your phone** knows everything. Your notes stay on it.
-- **The radar you choose** can read what is in the copy: each flight's number,
+- **That radar** can read what is in the copy: each flight's number,
   callsign, day and route; its scheduled or expected departure and arrival
   times, when your phone has them (only the maintainer's phones do); each
   aircraft's address and registration, a flight's too once it is found; the
@@ -661,7 +726,8 @@ whether StratoScan may send notifications, if it hasn't asked before.
 
 | What | Where | How long |
 |---|---|---|
-| The locked list | The relay | Until you turn this off, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
+| The locked list | The relay | Until you turn this off with no flight shown on the radar, or unpair it, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
+| The flights on the radar's screen, and their trails | The radar, in memory (its screen's part can be swapped to the card) | Until the flight ends, you make it private or remove it, or the radar restarts |
 | The unlocked list, and alerts waiting to go | The radar, in memory only. Its log has counts, never a flight | No longer than the locked list. Gone when the radar restarts |
 | The ids of the phones it accepts | The radar's card | Until this is turned off on the radar, or the radar is reset. Turning it off in the app, or unpairing, doesn't remove them |
 | A flight's scheduled or expected times, in the unlocked list | The radar, in memory only | Until six days after the relay got them, or the list goes |
@@ -670,7 +736,7 @@ whether StratoScan may send notifications, if it hasn't asked before.
 | A code for each alert that means nothing by itself, and its time, to stop repeats | The relay | 24 hours, then deleted within the hour |
 | Alerts your phone has opened | Your phone's keychain, not in backups | About a day, once the app has added them to your list; otherwise 7 days. They go the next time the app or an alert runs |
 | The keys that open alerts | Your phone's keychain, not in backups | While this is on, and about a day after. They go the next time the app runs |
-| Which radar you chose and what was last sent, as codes that name no flight | Your phone, not in backups | Until you delete the app |
+| Which radar that is and what was last sent, as codes that name no flight | Your phone, not in backups | Until you delete the app |
 
 A flight leaves the radar's copy once it has landed and the app has updated
 the list, which it does when you use it.
@@ -681,10 +747,13 @@ alert in it is still locked.
 
 **How to stop it.** Turn off the switch in the app, or unpair the radar. The
 relay deletes the list and the locked alerts, and the radar forgets the list
-within a few minutes, as soon as it next reaches the relay. If your phone has
+within a few minutes, as soon as it next reaches the relay. While the radar
+shows any of your flights, turning off the switch sends a new list instead,
+which holds those flights alone and asks for no alerts; make them private or
+unpair the radar to end that too. If your phone has
 no signal, the app keeps trying whenever iOS lets it run, until it's done or
 the list has run out by itself. Turning off all alerts, or notifications for
-StratoScan in iOS, stops it too, the next time the app runs. If you unpair at
+StratoScan in iOS, stops the alerts the same way, the next time the app runs. If you unpair at
 the radar and your phone has another radar, the list goes at once, and the
 locked alerts when the app next runs or after 24 hours. If you delete the
 app without turning this off first, the relay's list runs out within 7 days,
@@ -707,7 +776,8 @@ deletes them if you install it again.
   aircraft whose operators asked not to be tracked.
 
 An app that has the switch asks the relay, when you open its Settings with a
-radar paired, whether this phone may use it. That names the phone and the
+radar paired, whether this phone may use it (and for flights to show, as said
+above). That names the phone and the
 radar, and nothing you watch. Ordinary alerts don't change: the relay can
 still read helicopter, notable and emergency alerts.
 
@@ -742,7 +812,7 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 | A phone's push address and alert choices, and the push addresses of its Live Activities | Until it is no longer paired with any radar (a Live Activity's, until it ends) |
 | A phone's location, if it shares one with its radar for approach alerts: sealed so only that radar can read it | At most 7 days, replaced each time the phone moves |
 | A record of each alert a radar sent, which can hold what the alert said. It is only counted; alerts go out as they arrive | At most 48 hours (500 per radar) |
-| Only with watch alerts on for a closed app: a phone's list of flights and aircraft, sealed so only the radar it chose can read it; which radar that is, when the list was written and when the radar collected it | Until it is turned off or that radar is unpaired, or 7 days from its last update, then deleted within the hour |
+| Only with flights shown on a radar, or watch alerts on for a closed app: a phone's list of flights and aircraft, sealed so only its one radar can read it; which radar that is, when the list was written and when the radar collected it | Until neither is on any more or that radar is unpaired, or 7 days from its last update, then deleted within the hour |
 | Only with those on: each alert, sealed so only that phone can read it | Until the app is opened and confirms it, or 24 hours, then deleted within the hour |
 | Only with those on: a code for each alert that means nothing by itself, and when it was sent, so none is sent twice | 24 hours, then deleted within the hour |
 | Health reports (only while on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days. The latest report, and when the radar first and last reported, stay while it is paired with a phone, in a fleet or named by the maintainer |

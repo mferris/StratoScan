@@ -38,7 +38,9 @@ check("WATCH_ALERTS === 'owner' || env.WATCH_ALERTS === 'all' ? env.WATCH_ALERTS
 link = "(#watch-alerts-with-the-app-closed)"
 short = flat[flat.index("## The short version"):flat.index("## The radar ")]
 flights = flat[flat.index("**Flights you watch**"):flat.index("**Flight times.**")]
-check(link in short and "One exception, off unless you turn it on" in short and link in flights
+shown = "(#your-flights-on-your-radars-screen)"
+check(link in short and shown in short and "on until you make a flight private" in short and "off unless you turn them on" in short
+      and link in flights and shown in flights
       and "never leaves your phone" not in flat,
       "the short version and the watched flights both name the exception")
 
@@ -91,6 +93,14 @@ if listed.exists():
     check(keep and "until = s.fetchedAt + FlightSearch.keepS" in listed.read_text() and "lists.drop_times(self.clock())" in events
           and "scheduled or expected departure and arrival times" in part and "six days after the relay got them" in part,
           "the airline's two times go, and the radar drops them after six days")
+    screen = flat[flat.index("### Your flights on your radar's screen"):flat.index("### Watch alerts with the app closed")]
+    rules = (ROOT / "ios/StratoScan/Models/WatchRules.swift").read_text()
+    check("**every flight you add shows on your radar's screen until you make it private**" in screen
+          and "target.kind == .flight\n    }" in rules and "showFlightsOnce(in: .standard)" in (ROOT / "ios/StratoScan/App/StratoScanApp.swift").read_text()
+          and "Flights already in your list when the app first has this are shown too" in screen,
+          "flights show on the radar until made private, the ones from before too, and the page says so")
+    check("var show: Bool? = nil" in box and "show: shows ? true : nil" in listed.read_text() and "without the mark that lets it be shown" in screen,
+          "a private flight never says it may be shown")
     check("listMostWatches = 20" in box and "up to 20 at a time" in part, "at most 20 go")
     inbox = (ROOT / "ios/Shared/WatchAlertInbox.swift").read_text()
     check("usedKeepS = 87_000" in inbox and "keepS = 604_800" in inbox and "previousKeepS = 86_400" in inbox

@@ -1786,13 +1786,14 @@ final class WatchTracker: ObservableObject {
     /// buttons): the leg with its schedule, the role's moments, place open.
     /// `also` is the next leg of a "Both legs" add, added the same way once
     /// the first is. The result is the first leg's.
-    func searched(_ leg: FlightSearch.Leg, answer: FlightSearch.Answer, role: Watch.Role, also: FlightSearch.Leg?) -> WatchList.AddResult {
-        let first = add(leg, answer: answer, role: role)
-        if case .added = first, let also { _ = add(also, answer: answer, role: role) }
+    func searched(_ leg: FlightSearch.Leg, answer: FlightSearch.Answer, role: Watch.Role, also: FlightSearch.Leg?,
+                  showOnRadar: Bool? = nil) -> WatchList.AddResult {
+        let first = add(leg, answer: answer, role: role, showOnRadar: showOnRadar)
+        if case .added = first, let also { _ = add(also, answer: answer, role: role, showOnRadar: showOnRadar) }
         return first
     }
 
-    private func add(_ leg: FlightSearch.Leg, answer: FlightSearch.Answer, role: Watch.Role) -> WatchList.AddResult {
+    private func add(_ leg: FlightSearch.Leg, answer: FlightSearch.Answer, role: Watch.Role, showOnRadar: Bool?) -> WatchList.AddResult {
         guard let list, let number = Self.tidyNumber(leg.number ?? leg.callsign),
               let leaves = leg.from.sched ?? leg.from.revised else { return .failed }
         let now = clock()
@@ -1807,7 +1808,8 @@ final class WatchTracker: ObservableObject {
                                   dateIs: .departure)
         let made = list.add(target: target, role: role, place: Watch.Place(kind: .open),
                             moments: WatchRules.defaultMoments(target: target, role: role),
-                            dbFlags: nil, rarePrivate: nil, category: nil, matched: nil, groups: groups, now: now)
+                            dbFlags: nil, rarePrivate: nil, category: nil, matched: nil, showOnRadar: showOnRadar,
+                            groups: groups, now: now)
         guard case .added(var w) = made else { return made }
         var s = FlightSearch.schedule(from: leg, answer: answer, shown: nil)
         // what the card showed is not told again (4.3)
