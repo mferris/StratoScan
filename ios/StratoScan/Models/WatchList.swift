@@ -70,13 +70,13 @@ final class WatchList: ObservableObject {
     @discardableResult
     func add(target: Watch.Target, role: Watch.Role? = nil, place: Watch.Place, moments: [Watch.Moment],
              note: String? = nil, dbFlags: Int?, rarePrivate: Bool?, category: String?,
-             matched: Watch.Matched? = nil, fromSearch: Bool = false, groups: NotableGroups,
-             now: Int = WatchList.now()) -> AddResult {
+             matched: Watch.Matched? = nil, fromSearch: Bool = false, showOnRadar: Bool? = nil,
+             groups: NotableGroups, now: Int = WatchList.now()) -> AddResult {
         if let no = WatchRules.refusal(target: target, dbFlags: dbFlags, rarePrivate: rarePrivate,
                                        category: category, groups: groups) { return .refused(no) }
         guard !readOnly,
               var watch = WatchRules.make(target: target, role: role, place: place, moments: moments,
-                                          note: note, now: now, secret: Self.randomBytes) else { return .failed }
+                                          showOnRadar: showOnRadar, note: note, now: now, secret: Self.randomBytes) else { return .failed }
         watch.matched = matched
         if fromSearch { watch.fromSearch = true }
         guard save(watches + [watch]) else { return .failed }
@@ -105,12 +105,15 @@ final class WatchList: ObservableObject {
 
     /// Several changed watches in one write: what the rules worked out in
     /// one pass, already put to the rules there. One whose id is not in the
-    /// list (it was removed meanwhile) is left out.
+    /// list (it was removed meanwhile) is left out. Whether a flight is
+    /// private is the person's alone: never taken from an older copy here.
     @discardableResult
     func update(all changed: [Watch]) -> Bool {
         var next = watches
         for watch in changed {
             guard let i = next.firstIndex(where: { $0.id == watch.id }) else { continue }
+            var watch = watch
+            watch.showOnRadar = next[i].showOnRadar
             next[i] = WatchRules.normalized(watch)
         }
         guard next != watches else { return !readOnly }
@@ -142,6 +145,23 @@ final class WatchList: ObservableObject {
         #endif
         // Dropped from the list shown even where the file cannot be written.
         if !save(kept, by: .itself) { watches = kept }
+    }
+
+    static let shownOnceKey = "stratoscan.flights.showOnRadar"
+
+    /// Once on each phone: the flights already in the list are shown on the
+    /// radar, as a new one is (#168). Until then `showOnRadar` was kept but
+    /// no screen offered it, so none of them was ever made private. Tried
+    /// again when the list can't be read or saved now.
+    func showFlightsOnce(in defaults: UserDefaults) {
+        guard !readOnly, !defaults.bool(forKey: Self.shownOnceKey) else { return }
+        let next = watches.map { watch -> Watch in
+            var w = watch
+            if w.target.kind == .flight { w.showOnRadar = true }
+            return w
+        }
+        guard next == watches || save(next, by: .itself) else { return }
+        defaults.set(true, forKey: Self.shownOnceKey)
     }
 
     /// The list as it is shown is only ever what was saved.

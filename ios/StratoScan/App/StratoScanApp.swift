@@ -7,8 +7,9 @@ struct StratoScanApp: App {
     @StateObject private var pairing = PairingStore()
     @StateObject private var push = PushManager.shared
     @StateObject private var setup = RadarSetup()
-    /// The owner's watches (#153), kept on this phone; with alerts for a
-    /// closed app on, WatchListReporter seals some of each for one radar.
+    /// The owner's watches (#153), kept on this phone; WatchListReporter
+    /// seals some of each for one radar, for its screen (#168) and for alerts
+    /// with the app closed (#159).
     @StateObject private var watches = WatchList()
 
     init() {
@@ -75,6 +76,7 @@ struct StratoScanApp: App {
                     WatchSync.shared.push()
                     // Flights that are over are dropped from the watches.
                     watches.becameActive()
+                    watches.showFlightsOnce(in: .standard)
                     // Where the phone is, sent again if it is old: the radar
                     // forgets a position after a week, and iOS only says
                     // when the phone moves (2026-12-20).

@@ -81,6 +81,9 @@ enum WatchAlertBox {
             var matched: Matched?
             /// Flights only, when the phone has both.
             var schedule: Schedule?
+            /// Flights only: true when the radar's screen may show it (#168).
+            /// Never sent as false: a radar takes a missing one for no.
+            var show: Bool? = nil
         }
 
         /// The airline's departure and arrival, so the radar knows which

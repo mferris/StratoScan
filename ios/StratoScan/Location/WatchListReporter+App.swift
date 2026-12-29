@@ -89,7 +89,9 @@ extension WatchListReporter.World {
                     return info?["key"] as? String
                 }
             },
-            airports: { NSDataAsset(name: "Airports")?.data })
+            airports: { NSDataAsset(name: "Airports")?.data },
+            mainRadar: { PairingStore.main(of: PairingStore.savedRadars()) },
+            radarName: { unit in PairingStore.savedRadars().first { $0.unit == unit }?.name })
     }
 }
 
@@ -106,7 +108,7 @@ private final class WatchListReporterRuns {
             MainActor.assumeIsolated { self.run(task, reporter) }
         }
         // the network is watched only while this is on, or a list is to be taken back
-        reporter.$saved.map { $0.on || $0.withdrawal != nil }.removeDuplicates()
+        reporter.$saved.map { $0.on || $0.running || $0.withdrawal != nil }.removeDuplicates()
             .sink { [weak self, weak reporter] on in self?.watchNetwork(on, reporter) }.store(in: &bag)
     }
 

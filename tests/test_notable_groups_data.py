@@ -565,7 +565,7 @@ def well_formed(w):
             and (("role" in w) == (t["kind"] == "flight")) and w.get("role") in (None, "on_it", "meeting", "following")
             and set(p) <= {"kind", "unit", "name", "lat", "lon"} and p.get("kind") in ("radar", "me", "saved", "open")
             and w["moments"] == [x for x in MOMENTS if x in w["moments"]]
-            and w["showOnRadar"] is (t["kind"] == "flight" and w.get("role") in ("on_it", "meeting"))
+            and (w["showOnRadar"] is False or w["showOnRadar"] is True and t["kind"] == "flight")
             and set(m) <= MATCHED_KEYS and m.get("state") in STATES | {None}
             and all(isinstance(m[k], int) for k in ("firstMatchedAt", "lastSeenAt", "landedAt") if k in m)
             and None not in set(walk({k: v for k, v in w.items()})))

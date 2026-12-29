@@ -360,6 +360,8 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
         case "aircraft":
             _ = list.add(target: .init(kind: .aircraft, hex: s("hex"), reg: s("reg")), role: nil, place: .init(kind: c["me"] != nil ? .me : .radar, nm: 5),
                          moments: [.near], note: nil, dbFlags: nil, rarePrivate: nil, category: nil, matched: nil, groups: .shared, now: Clock.t)
+        case "private":             // every flight's "Show on" switch, off
+            for var w in list.watches where w.target.kind == .flight { w.showOnRadar = false; _ = list.update(w) }
         case "share":               // ApproachReporter.report
             shares = true
             return await answer {
@@ -664,7 +666,7 @@ try:
         return set().union(*[{k} | names(v) for k, v in x.items()]) if isinstance(x, dict) else set().union(*map(names, x)) if isinstance(x, list) else set()
     MAY = set("v at until alert pub auth test key watches id created expires target kind number date dateIs callsign hex reg place nm moments secret "
               "matched origin destination originPos destinationPos routeUnconfirmed confirmed rejected state firstMatchedAt lastSeenAt landedAt last "
-              "lat lon altFt ground gs track vrate antenna airborneAt awaySince elsewhere over nearAt visit fired moment certain timeEstimated etaS schedule from to sched".split())
+              "lat lon altFt ground gs track vrate antenna airborneAt awaySince elsewhere over nearAt visit fired moment certain timeEstimated etaS schedule from to sched show".split())
     check(raw is not None and len(raw["watches"]) == 7 and names(raw) <= MAY and "Aunt" not in json.dumps(raw) and "meeting" not in json.dumps(raw),
           "the note, and whether the person is meeting the flight, are not in the list the radar opens" + ("" if raw is None else ": %s" % sorted(names(raw) - MAY)))
 
@@ -839,6 +841,19 @@ try:
     phone("pass", s=8.0)
     tick(n=30)
     check(any(w["target"].get("number") == "XX128" for w in engine.lists.held[PHONE]["watches"]), "(another flight, on the radar)")
+    s = phone("turn", on=False)
+    phone("pass", s=10.0)
+    tick(n=30)
+    held = engine.lists.held.get(PHONE, {"watches": []})["watches"]
+    check(not s["on"] and len(tables()["phone_watches"]) == 1 and held and all(w["target"]["kind"] == "flight" and w["moments"] == [] for w in held),
+          "turned off with flights shown on the radar: it keeps those alone, and is asked to tell of nothing")
+    phone("turn", on=True, unit=UNIT)
+    phone("pass", s=10.0)
+    tick(n=30)
+    check([a["moment"] for a, _ in new_pushes()] == ["test"], "(on again, and tested)")
+    phone("private")
+    phone("pass", s=10.0)
+    tick(n=30)
     check(alert(rev=tables()["phone_watches"][0]["rev"])[0] == 200 and any(r["blob"] for r in tables()["watch_sent"]), "(an alert the phone has not collected)")
     s = phone("turn", on=False)
     t = tables()

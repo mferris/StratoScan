@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Settings: alerts for the person's flights and aircraft with the app
-/// closed (#159). Nothing at all shows until the relay says this phone may
+/// closed (#159), and which radar they and the flights shown on a radar
+/// (#168) are for. Nothing at all shows until the relay says this phone may
 /// use them; once on, it stays in sight until it has been turned off.
 ///
 /// SettingsView asks the relay (`look`), not this view: it is empty until the
@@ -16,9 +17,7 @@ struct WatchAlertsSection: View {
     @State private var copied = false
 
     /// The one the map reads, when it is paired here; else the first.
-    static func onTheMap(_ pairing: PairingStore) -> String? {
-        (pairing.radars.first { r in r.host.map { APIConfig.baseURL == "http://\($0)" } ?? false } ?? pairing.radars.first)?.unit
-    }
+    static func onTheMap(_ pairing: PairingStore) -> String? { PairingStore.main(of: pairing.radars) }
     private var unit: String? { alerts.saved.unit ?? picked ?? Self.onTheMap(pairing) }
 
     /// Still being taken back from the relay.
@@ -48,8 +47,10 @@ struct WatchAlertsSection: View {
                 }
             }
             if alerts.saved.running {
-                TimelineView(.periodic(from: .now, by: 30)) { _ in test }
-                if alerts.testState != .waiting { Button(WatchAlertWords.test) { alerts.testAgain() } }
+                if alerts.alerting {
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in test }
+                    if alerts.testState != .waiting { Button(WatchAlertWords.test) { alerts.testAgain() } }
+                }
                 if alerts.notVetted { Text(WatchAlertWords.stranger).font(.callout).foregroundColor(.orange) }
                 if let lasts = alerts.lasts { Text(lasts).font(.callout).foregroundColor(.secondary) }
             } else if ending {
@@ -89,7 +90,7 @@ struct WatchAlertsSection: View {
 
     private func pick(_ unit: String) {
         picked = unit
-        if alerts.saved.on { alerts.turn(on: true, unit: unit) } else if alerts.saved.unit != nil { alerts.choose(unit) }
+        if alerts.saved.on { alerts.turn(on: true, unit: unit) } else { alerts.choose(unit) }
     }
 }
 
@@ -109,6 +110,27 @@ struct WatchClosedSection: View {
                 if let line = alerts.line(watch) { Text(line).font(.footnote).foregroundColor(.secondary) }
             } footer: {
                 Text(watch.target.kind == .flight ? WatchAlertWords.flightHeard : WatchAlertWords.heard)
+            }
+        }
+    }
+}
+
+/// On a flight's page: whether the radar's screen shows it (#168), and how
+/// that stands. Only where it can.
+struct WatchShownSection: View {
+    @ObservedObject private var alerts = WatchListReporter.shared
+    let watch: Watch
+    let locked: Bool
+    let turn: (Bool) -> Void
+
+    var body: some View {
+        if let radar = alerts.showsOn {
+            Section {
+                Toggle(WatchAlertWords.showSwitch(radar.name), isOn: Binding(get: { watch.showOnRadar }, set: turn))
+                    .disabled(locked)
+                if let line = alerts.showLine(watch) { Text(line).font(.footnote).foregroundColor(.secondary) }
+            } footer: {
+                Text(WatchAlertWords.showNote)
             }
         }
     }
