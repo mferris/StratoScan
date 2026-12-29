@@ -71,6 +71,16 @@ final class PairingStore: ObservableObject {
         return Set(saved.map(\.unit))
     }
 
+    /// The radars as saved, for where no store is about.
+    nonisolated static func savedRadars() -> [Radar] {
+        UserDefaults.standard.data(forKey: storeKey).flatMap { try? JSONDecoder().decode([Radar].self, from: $0) } ?? []
+    }
+
+    /// The one the map reads, when it is among them; else the first.
+    nonisolated static func main(of radars: [Radar]) -> String? {
+        (radars.first { r in r.host.map { APIConfig.baseURL == "http://\($0)" } ?? false } ?? radars.first)?.unit
+    }
+
     /// The radar view isn't reading a radar of its own yet: the home address
     /// is still the factory default and there is no away address. Only then
     /// does a pairing link set them (2026-10-26). A link can come from any

@@ -321,11 +321,12 @@ say("ROLE_FLIGHT_ONLY", made[0].role == .meeting && made[1...].allSatisfy { $0.r
 say("CREATED_NOW", made.allSatisfy { $0.created == now && $0.matched == nil && $0.note == "placeholder note" })
 var shows: [String] = []
 for k in Watch.Target.Kind.allCases {
-    for r in [nil] + Watch.Role.allCases.map(Optional.some) where WatchRules.defaultShowOnRadar(target: target(k), role: r) {
+    for r in [nil] + Watch.Role.allCases.map(Optional.some)
+    where WatchRules.make(target: target(k), role: r, place: me, moments: [.near], now: now, secret: random)!.showOnRadar {
         shows.append("\(k.rawValue)/\(r?.rawValue ?? "-")")
     }
 }
-say("DEFAULT_SHOW", shows == ["flight/on_it", "flight/meeting"], shows.joined(separator: " "))
+say("DEFAULT_SHOW", shows == ["flight/-", "flight/on_it", "flight/meeting", "flight/following"], shows.joined(separator: " "))
 let forced = WatchRules.make(target: target(.group), place: me, moments: [.near], showOnRadar: true, now: now, secret: random)!
 var g = fx.expiry.last!.watch; g.showOnRadar = true
 say("GROUP_NEVER_ON_RADAR", !forced.showOnRadar && g.target.kind == .group && !WatchRules.normalized(g).showOnRadar)
@@ -666,7 +667,7 @@ MainActor.assumeIsolated { listChecks() }     // main.swift runs on the main thr
                 ("MOMENTS_SORTED", "moments are kept in order with no repeats"),
                 ("ROLE_FLIGHT_ONLY", "a role is kept on a flight only"),
                 ("CREATED_NOW", "made at the time passed in, unmatched, with its note"),
-                ("DEFAULT_SHOW", "shown on the radar by default only for a flight the owner is on or is meeting"),
+                ("DEFAULT_SHOW", "shown on the radar by default: every flight, whatever the role, and nothing else"),
                 ("GROUP_NEVER_ON_RADAR", "a group is never shown on the radar, asked for or not"),
                 ("OTHERS_AS_ASKED", "an aircraft is shown when asked"),
                 ("NEW_ROUND_TRIP", "new watches of every kind come back equal from the file"),

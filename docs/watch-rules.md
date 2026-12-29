@@ -137,14 +137,14 @@ The rules are pure: everything they use is passed in, the time included.
 | `place.kind` | `radar` (with `unit`), `me`, `saved` (with `name`, `lat`, `lon`) or `open` (only while the app is open) |
 | `place.nm` | how near counts as near; `NEAR_DEFAULT_NM` when missing |
 | `moments` | any of `took_off`, `heard`, `near`, `approach`, `landed`; kept in that order, none twice |
-| `showOnRadar` | whether the radar's screen may show it. By default true for every flight, until the person makes it private; always false for a group |
+| `showOnRadar` | whether the radar's screen may show it (#168). True for every flight until the person makes it private; always false for a group |
 | `secret` | 32 random bytes in base64, made on the phone, for the once-only key of section 6 |
 | `note` | the person's own words; never leaves the phone |
 | `matched` | what the rules have filled in (below) |
 | `schedule` | a flight: the airline's schedule, from the relay's flight lookup, when the phone has one (section 14). Only `status`, `from.sched`, `from.revised`, `to.sched` and `to.revised` are read by the rules |
 | `scheduleAlerts`, `lookup` | the phone's own: never read by the rules |
 | `fromSearch` | an aircraft made by "Keep an eye on" after a search that did not see it (#219; missing means no). The phone's own: never read by the rules. On the phone a hidden or private aircraft is never seen for it, and the watch is never removed for that (docs/flight-lookups.md) |
-| `alertsClosed` | tell of it with the app closed too, once that is on in Settings (#159; missing means yes). The phone's own: never read by the rules, and never sent; a watch switched off is left out of the radar's list (section 15) |
+| `alertsClosed` | tell of it with the app closed too, once that is on in Settings (#159; missing means yes). The phone's own: never read by the rules, and never sent; a watch switched off asks the radar for no moment, and is left out of its list unless its screen shows it (section 15) |
 
 `matched`, every key optional:
 
@@ -996,28 +996,34 @@ first.
 
 ## 15. The list the radar gets
 
-With alerts for a closed app turned on (off until then, and offered only when
-the relay allows the phone), the phone seals some of its watches for the one
-radar the person chose, and that radar runs the rules above on what its own
-antenna hears, and may show its flights on its screen. `ios/StratoScan/Models/WatchAlertList.swift` picks them. A
-watch goes when it is not switched off (`alertsClosed`) and is
+Where the relay allows the phone, it seals some of its watches for one radar:
+the one the person chose, or until they choose, the one the map read when the
+first flight went. That
+radar runs the rules above on what it knows.
+`ios/StratoScan/Models/WatchAlertList.swift` picks them. A watch goes to be
+told about when alerts for a closed app are on (off until the person turns
+them on), it is not switched off (`alertsClosed`), and it is
 
 - a flight with a callsign and a destination, not over, cancelled or landed
   (certain or probable), and with a moment it asked for still to come; or
 - one aircraft with an address and `near`, about the radar, or about the
   phone while that radar is told where the phone is.
 
-**A flight the radar's screen may show** goes too, with `show: true`, whether or
-not it is alerted on; one that is only shown has no `moments`. For that an
-address is enough: a flight with no callsign or destination is shown with no path and no
-landing time. Without `show` the radar shows nothing: a missing word is no. A
-private flight goes only for its alerts, with `show` false or missing. What
-the radar does with the mark is in [watch-alerts.md](watch-alerts.md),
+A flight goes to be shown on the radar's screen (#168), alerts or none, with
+`show` true, when `showOnRadar` is true, it is not over or landed (certain or
+probable; the airline's word alone doesn't end one whose aircraft is flying),
+and it has either its aircraft's address or a callsign and a destination. One
+that goes only for that has empty `moments`. A private flight's entry has no
+`show`: a missing one means not shown.
+
+What the radar does with the mark is in [watch-alerts.md](watch-alerts.md),
 "Flights on the radar's screen": it runs these rules on a copy of its own,
 which may also hear a flight by the public network (sections 10 and 11, one
-budget for the radar). It raises nothing from that copy.
+budget for the radar). It raises nothing from that copy. A flight with no
+callsign or destination is shown with no path and no landing time.
 
-At most twenty go, those with an alert first, then those only shown, each by date. When the airline's times are
+At most twenty go: those to be told about first, flights by date and then
+aircraft, and those only shown last. When the airline's times are
 used (section 14), `dep` and `arr` go along as `schedule.from.sched` and
 `schedule.to.sched`, with `schedule.until`, six days from the relay's fetch:
 the radar deletes them then, whatever else becomes of the list. Without them a
@@ -1029,6 +1035,9 @@ position alone never causes a new list (a flight that is shown and has just been
 matched to its aircraft, or has just taken off, does), nor does the same schedule looked up
 again, unless the radar could not have kept the last copy until
 `arr + DEPART_LATE_S` and can keep this one.
+
+A shown flight causes one, with the app open, when it is first shown, when its
+aircraft is found or changes, and when it takes off.
 
 An alert that opened is applied (section 6) before the phone's own rules run
 again, and its moment is not raised a second time.

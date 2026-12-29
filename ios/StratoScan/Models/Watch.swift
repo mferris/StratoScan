@@ -2,9 +2,9 @@ import Foundation
 
 /// One thing the owner asked to be told about: a flight on a date, one
 /// aircraft, a type, or a group of notable aircraft (#153). Kept on this
-/// phone (WatchFile) and never sent as it is: with alerts for a closed app
-/// turned on, the few fields WatchAlertList picks go, sealed, to the one
-/// radar the person chose (#159).
+/// phone (WatchFile) and never sent as it is: the few fields WatchAlertList
+/// picks go, sealed, to the phone's one radar, for its screen (#168) and for
+/// alerts with the app closed (#159).
 ///
 /// Not the Apple Watch: that is ios/StratoScan/Watch and StratoScanWatch.
 /// All times are Unix seconds.
@@ -18,6 +18,8 @@ struct Watch: Codable, Identifiable, Equatable {
     /// Kept sorted, in the order of `Moment.allCases`, with no repeats
     /// (WatchRules.normalized).
     var moments: [Moment]
+    /// Flights: whether the screen of this phone's radar shows it (#168).
+    /// Yes, until the person makes the flight private.
     var showOnRadar: Bool
     /// 32 random bytes, base64 in the file. Kept with the watch so that
     /// removing a watch removes its secret. Never logged.
@@ -58,8 +60,8 @@ struct Watch: Codable, Identifiable, Equatable {
     var heardAt: Int? = nil
     /// Told about by the radar while the app is closed (#159), once that is
     /// turned on in Settings. Nothing means yes. The phone's own, never read
-    /// by the rules and never sent: a watch switched off is left out of the
-    /// list the radar gets.
+    /// by the rules and never sent: a watch switched off asks the radar for
+    /// no alert, and is left out of its list unless its screen shows it.
     var alertsClosed: Bool? = nil
 
     struct Target: Codable, Equatable {

@@ -64,10 +64,10 @@ enum WatchRules {
 
     // ---- a new watch ----------------------------------------------------------
 
-    /// Shown on the radar by default only for a flight the owner is on or
-    /// is meeting.
-    static func defaultShowOnRadar(target: Watch.Target, role: Watch.Role?) -> Bool {
-        target.kind == .flight && (role == .onIt || role == .meeting)
+    /// Every flight is shown on the radar until the person makes it private
+    /// (#168), whatever the role.
+    static func defaultShowOnRadar(target: Watch.Target) -> Bool {
+        target.kind == .flight
     }
 
     /// What a new watch asks to be told, until the person says otherwise
@@ -99,7 +99,7 @@ enum WatchRules {
         guard let bytes = secret(secretBytes), bytes.count == secretBytes else { return nil }
         return normalized(Watch(id: id, created: now, target: target, role: role, place: place,
                                 moments: moments,
-                                showOnRadar: showOnRadar ?? defaultShowOnRadar(target: target, role: role),
+                                showOnRadar: showOnRadar ?? defaultShowOnRadar(target: target),
                                 secret: bytes, note: note, matched: nil))
     }
 

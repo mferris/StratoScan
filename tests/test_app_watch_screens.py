@@ -284,7 +284,12 @@ check('"takes off"' in words and '"is picked up by my radar"' in words and '"is 
 check("WatchRules.defaultMoments(target: Watch.Target(kind: .flight), role: role)" in form,
       "the switches start as the rules say for the role")
 check('Section("Note (stays on this phone)")' in form, "the note stays on this phone, and says so")
-check("showOnRadar" not in view and "Show on the radar" not in view, "nothing about the radar's screen yet")
+check("@State private var showOnRadar = true" in form and "showOnRadar = w.showOnRadar" in block(form, "private func load(")
+      and "Toggle(WatchAlertWords.showSwitch(radar.name), isOn: $showOnRadar)" in form and "if let radar = alertsClosed.showsOn {" in form
+      and view.count("showOnRadar: showOnRadar") == 2 and "w.showOnRadar = showOnRadar" in block(form, "private func save("),
+      "a flight is shown on the radar until made private, and is private from its first save (#168)")
+check("w.showOnRadar = on" in block(view, "private func turnShown(") and "WatchShownSection(watch: w, locked: locked" in view,
+      "its page has the same switch")
 check("WatchWords.onScreenOnly" in form
       and '"For now StratoScan can only tell you while it is open on screen."' in words,
       "under the switches: only while it is open on screen")
@@ -498,7 +503,7 @@ check('static let timesSwitch = "Delays, gate changes and cancellations"' in wor
       and "if !alertsChosen { alerts = role != .following }" in form,
       "the form's switch for delays, gate changes and cancellations: on for on it and meeting, off for following")
 check("\"From \\(Self.end(p.leg.from)) to \\(Self.end(p.leg.to)), from the airline's schedule.\"" in form
-      and "tracker.searched(p.leg, answer: p.answer, role: role, also: nil)" in view
+      and "tracker.searched(p.leg, answer: p.answer, role: role, also: nil, showOnRadar: showOnRadar)" in view
       and "w.scheduleAlerts = alertsChosen ? alerts : nil" in view,
       "a result's form keeps the airline's number, day and airports, and is added by the tracker with the person's choices")
 bt = block(words, "static func bannerTitle(")
