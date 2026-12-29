@@ -35,6 +35,7 @@ sudo python3 /opt/stratoscan/events.py watch-alerts off        # or: off <phone 
 | `/var/lib/stratoscan-relay/watch-alerts.json` | the accepted phones' ids. Root writes it; the service can only read it | turned off |
 | `/run/stratoscan-events/watches.json` (0600, in memory) | the open lists, what the radar has worked out, and alerts waiting | the phone's list goes or ends, or the radar restarts |
 | `/run/stratoscan-events/network-looks.json` (0600, in memory) | how many questions the network was asked today for the screen, and when the last was. No flight | the radar restarts |
+| `/var/lib/stratoscan-events/screen-removed.json` (0600) | what was removed at the radar's screen: the random ids of those entries and when each can go. No flight | they are put back, the phone stops showing them, or the list ends |
 | `/var/lib/stratoscan-events/seen.json` (0600) | per phone, when its last list was made and whether it is over. No flight | 7 days after that list was made |
 
 The service locks its memory, and the copy in `/run`, so that neither is swapped
@@ -110,7 +111,33 @@ A list goes from the screen within about two minutes of the phone taking it
 back or being unpaired. While the relay can't be reached the radar can't know,
 so the flights stay until the list's own end, seven days at most.
 
-The answer holds, for each flight, `hex`, `name`, `callsign`, `state`, `how`
+### "My flights"
+
+The screen lists every flight it may show, in the air or not: to come, on the
+ground and landed too. One not in the air says the day the person gave and
+how it stands, never the airline's times.
+
+**Remove** takes a flight off this radar's screen, for every phone that shows
+it, and the radar stops asking the network about it. The phones' lists and
+their alerts stay as they are, and the phones aren't told. **Put back** brings
+back all that were removed. So does switching a flight off and on again in the
+app. Another phone that adds the flight later shows it again. An aircraft the
+antenna hears is still on the map, as any other is.
+
+A flight flown by an aircraft that may not be shown is not listed at all, not
+even as one not found.
+
+`list`, beside `flights`, has a row for each: `id` (what this screen calls it,
+made anew at each start of the service), `hex` (only when it is in `flights`),
+`name`, `state` (as below, or `waiting`, `ground`, `elsewhere`, `landed` or
+`probably_landed`), `date`, `landedAt`, `from` and `to`. `removed` is how many
+were removed here. The screen removes one with
+`POST /api/watch-remove` and `{"id": …}`, and puts all back with
+`{"putBack": true}`. Both answer this radar's own screen alone, as below.
+
+### The answer
+
+It holds, for each flight, `hex`, `name`, `callsign`, `state`, `how`
 (`antenna`, `network` or `estimated`), `lat`, `lon`, `at`, `altFt`, `gs`,
 `track`, `etaS`, `from`, `to`, `dest`, `path`, `trail` (at most 200
 points of `[lat, lon, altFt, at]`), `ahead` and `cover`. `name` is the number

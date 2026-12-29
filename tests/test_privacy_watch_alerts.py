@@ -74,11 +74,12 @@ if "WATCH_SWITCH" in events:
     check("WATCH_LIFE_S = 7 * 86400" in events and "7 days after that list was made" in part, "the radar's note: 7 days")
     check('WATCH_COPY = os.path.join(RUN_DIR, "watches.json")' in events and "The radar, in memory only" in part,
           "the open list is in memory only")
-    check("for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN):" in events and "_events().forget_watches()" in (ROOT / "deploy/pairing.py").read_text()
+    check("for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN, SHOWN_AWAY):" in events and "_events().forget_watches()" in (ROOT / "deploy/pairing.py").read_text()
           and "Until this is turned off on the radar, or the radar is reset" in part,
           "the accepted phones' ids: until turned off or reset")
 else:
     print("--   the radar's half is not here yet")
+check("A flight you removed at the radar's screen" in part, "and what was removed at its screen")
 check("The ids of the phones it accepts | The radar's card" in part, "the page says the radar's card keeps the phones' ids")
 
 # ---- the app ----------------------------------------------------------------------

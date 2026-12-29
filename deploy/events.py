@@ -1001,7 +1001,7 @@ def set_watch_phones(phones):
 def forget_watches():
     """For a factory reset: the accepted phones, their lists, and the note of
     when those were made, all the last owner's."""
-    for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN):
+    for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN, SHOWN_AWAY):
         try:
             _remove(path)
         except OSError:
@@ -1922,6 +1922,14 @@ class WatchEngine:
 
 SHOWN_LISTEN = ("127.0.0.1", int(os.environ.get("STRATOSCAN_SHOWN_PORT", "8092")))
 SHOWN_PATH = "/api/watch-positions"
+SHOWN_REMOVE_PATH = "/api/watch-remove"
+# The flights taken off the screen at the screen: their watches' random ids and
+# when each can be forgotten. No flight, phone or time of one. On storage, or a
+# restart would bring them back.
+SHOWN_AWAY = os.path.join(os.path.dirname(WATCH_SEEN), "screen-removed.json")
+SHOWN_AWAY_MOST = 400                 # more than every phone's list can hold at once
+SHOWN_BODY_MAX = 512                  # what the screen can say in one go
+SHOWN_TOKEN_S = 600                   # a row the screen still has can be removed this long after it changed
 AROUND_URL = os.environ.get("STRATOSCAN_AROUND_URL", "http://127.0.0.1:8087/network/around")
 # How many questions this UTC day has had, and when the last was: bare numbers, in memory.
 SHOWN_BOOK = os.path.join(RUN_DIR, "network-looks.json")
@@ -2134,11 +2142,19 @@ class ShownFlights:
         # Its own copies: these are read from another thread than the alerts'.
         self.types, self.hidden = TypeDb(), HiddenDb()
         self.table = {"groups": [], "private": NOTABLE_GROUPS["private"]}
-        self.lock = threading.Lock()    # for the next five, which two threads touch
-        self.given, self.turn = [], 0
+        self.lock = threading.Lock()    # for the next nine, which three threads touch
+        self.offered = []               # every flight the lists would show here
+        self.away = self.read_away(self.clock())        # watch id -> until when it stays off this screen
+        kept = hb._json(SHOWN_AWAY)     # the same, as it is on storage: with anything else in it, it is written again
+        self.away_saved = {i: t if type(t) is int else 0 for i, t in kept.items()} if isinstance(kept, dict) else {"": 0}
+        self.given, self.turn = [], 0   # what is left of them, and a count of its changes
+        self.away_n = 0                 # how many flights were taken off here
+        self.rows = {}                  # what the screen calls a flight -> (its watches, when it last did)
         self.frame = None               # (when, the antenna's aircraft)
-        self.out = None                 # (when, credit, flights, when the turbulence forecast was read)
+        self.out = None                 # (when, credit, flights, when the turbulence forecast was read, the list)
         self.ready = False
+        self.saving = threading.Lock()
+        self.salt = os.urandom(16)      # what a flight is called on the screen says nothing of it
         self.thread = self.server = None
         self.budget = None
         self.forget()
@@ -2148,6 +2164,8 @@ class ShownFlights:
         self.waiting = {}               # (callsign, date, which day it is) -> the watch of one not found yet
         self.learned = {}               # the same -> the address found for it here
         self.refused = {}               # address -> when it was found to be hidden or private
+        self.shut = {}                  # as `learned` -> when an aircraft flying it was: not on the list as one not found
+        self.unsure = {}                # the same -> a watch whose aircraft flies something else just now: listed as not found
         self.flown = set()              # the watches of a flight that is over, once its aircraft flies the next day's
         self.question = None            # the one being answered
         self.no_network_until = 0
@@ -2163,11 +2181,72 @@ class ShownFlights:
                  for _, p in sorted(held.items()) for w in p["watches"]
                  if w.get("show") is True and w["target"]["kind"] == "flight"]
         with self.lock:
-            if [w["id"] for w in given] != [w["id"] for w in self.given]:
-                self.turn += 1          # a look under way was at other flights: it isn't published
-            self.given = given
-            if not given:
-                self.out, self.ready = None, True
+            self.offered, now = given, self.clock()
+            self.away = {i: t for i, t in self.away.items() if t > now}
+            if held:                    # with no list at all nothing is known of what a phone wants
+                until = {w["id"].lower(): int(w["until"]) for w in given}
+                # A phone that stopped showing a flight and shows it again wants it back.
+                self.away = {i: until[i] for i in self.away if i in until}
+            self.choose()
+            was = self.away_saved       # a list made again lasts longer; once a day is often enough to write
+            changed = self.away.keys() != was.keys() or any(t - was[i] > 86400 for i, t in self.away.items())
+        if changed:
+            self.save_away()
+
+    def choose(self):
+        """What is shown of what is offered. Under the lock."""
+        given = [w for w in self.offered if w["id"].lower() not in self.away]
+        if [w["id"] for w in given] != [w["id"] for w in self.given]:
+            self.turn += 1              # a look under way was at other flights: it isn't published
+        self.given = given
+        off = [w for w in self.offered if w["id"].lower() in self.away]
+        self.away_n = len({(w["target"].get("callsign"), w["target"].get("date")) if w["target"].get("callsign") else w["id"] for w in off})
+        if not given:
+            self.out, self.ready = None, True
+
+    # ---- from the screen: Remove, and Put back
+
+    def remove(self, name):
+        """Take a flight off this screen: every phone's watch of it. The lists
+        stay as they are, and so do the alerts. False: no such row."""
+        with self.lock:
+            ids, _ = self.rows.pop(name, (None, 0))
+            if not ids:
+                return False
+            until = {w["id"].lower(): int(w["until"]) for w in self.offered}
+            self.away.update({i: until[i] for i in ids if i in until})
+            out = self.out
+            self.choose()
+            if self.out is not None:    # gone at once, not at the next look
+                at, credit, flights, forecast_at, listed = out
+                gone = {r["hex"] for r in listed if r["id"] == name}
+                self.out = (at, credit, [f for f in flights if f["hex"] not in gone], forecast_at, [r for r in listed if r["id"] != name])
+        self.save_away()
+        return True
+
+    def put_back(self):
+        with self.lock:
+            self.away = {}
+            self.choose()
+        self.save_away()
+
+    @staticmethod
+    def read_away(now):
+        d = hb._json(SHOWN_AWAY)
+        d = d if isinstance(d, dict) else {}
+        return {i: t for i, t in list(d.items())[:SHOWN_AWAY_MOST] if RE_UUID.match(i) and type(t) is int and now < t <= now + 2 * WATCH_LIFE_S}
+
+    def save_away(self):
+        with self.saving:
+            with self.lock:
+                away = self.away_saved = dict(self.away)
+            try:
+                if away:
+                    _write_private(SHOWN_AWAY, json.dumps(away, separators=(",", ":")), lasting=True)
+                else:
+                    _remove(SHOWN_AWAY)
+            except OSError:
+                pass                    # off the screen all the same, until a restart
 
     def saw(self, doc):
         with self.lock:
@@ -2209,8 +2288,9 @@ class ShownFlights:
         if not doc:
             return                      # the core feed is down: so is the screen's way here
         if doc.get("flags") not in ("installed", "weekly", "both") or not isinstance(doc.get("aircraft"), list):
-            return self.publish(turn, None, [])         # who is hidden can't be told: nothing is shown
+            return self.publish(turn, None, [], None, {})        # who is hidden can't be told: nothing is shown
         self.refused = {h: t for h, t in self.refused.items() if now - t < SHOWN_REFUSED_S}
+        self.shut = {d: t for d, t in self.shut.items() if now - t < SHOWN_REFUSED_S}
         records = self.antenna(doc, now, rules)
         self.follow(given, records, rules, now, listening=records is not None)
         # Started again, with a flight held back for the network's word: the
@@ -2225,10 +2305,14 @@ class ShownFlights:
         if records is not None or first:
             self.publish(turn, *self.drawn(rules, now))
 
-    def publish(self, turn, credit, flights, forecast_at=None):
+    def publish(self, turn, credit, flights, forecast_at, listed):
+        """`listed`: {what the screen calls it: (its row in the list, its watches)}."""
+        now = self.clock()
         with self.lock:
             if turn == self.turn:
-                self.out, self.ready = (self.clock(), credit, flights, forecast_at), True
+                self.out, self.ready = (now, credit, flights, forecast_at, [row for row, _ in listed.values()]), True
+                self.rows = {n: x for n, x in self.rows.items() if 0 <= now - x[1] < SHOWN_TOKEN_S}
+                self.rows.update({n: (ids, now) for n, (_, ids) in listed.items()})
 
     def answer(self):
         """What the screen gets, or None before the first look."""
@@ -2236,10 +2320,11 @@ class ShownFlights:
         with self.lock:
             if not self.ready:
                 return None
-            at, credit, flights, forecast_at = self.out or (now, None, [], None)
+            at, credit, flights, forecast_at, listed = self.out or (now, None, [], None, [])
+            away = self.away_n
         if not abs(now - at) <= SHOWN_OLD_S:
-            credit, flights, forecast_at = None, [], None
-        return {"v": 1, "now": int(now), "credit": credit, "forecastAt": forecast_at, "flights": flights}
+            credit, flights, forecast_at, listed = None, [], None, []
+        return {"v": 1, "now": int(now), "credit": credit, "forecastAt": forecast_at, "flights": flights, "list": listed, "removed": away}
 
     # ---- the aircraft records, each with its position dated by this clock
 
@@ -2307,7 +2392,7 @@ class ShownFlights:
                 known[self.day(w, rules)] = hex_
         for w in given:
             m = w.get("matched") or {}
-            if now >= w["until"] or rules.expired(w, now) or w["id"] in self.flown:
+            if now >= w["until"] or rules.expired(w, now) or w["id"].lower() in self.flown:
                 continue
             day = self.day(w, rules)
             hex_ = m.get("hex") or day and known.get(day)
@@ -2359,13 +2444,16 @@ class ShownFlights:
         `missed` is the flight the network was asked about, when its answer
         was whole: not in it, it is silent. `listening`: they are what the
         antenna hears just now, which misses a flight inside the ring."""
-        records, waiting = records or ({}, {}), {}
+        records, waiting, unsure = records or ({}, {}), {}, {}
         for day, watches in self.sort(given, rules, now)[1].items():
-            w = self.one(day, watches, {})
+            w = dict(self.one(day, watches, {}), ids=[x["id"].lower() for x in watches])
             rejected = sorted({h for x in watches for h in (x.get("matched") or {}).get("rejected") or []})
             if rejected:
                 w["matched"]["rejected"] = rejected
-            out = self.step(w, self.mine(w, records, rules), rules, now)
+            mine = self.mine(w, records, rules)
+            if any(rules.refusal(None, r, self.table) for r in mine if r["hex"] not in rejected):
+                self.shut[day] = now
+            out = self.step(w, mine, rules, now)
             m = (out or w).get("matched") or {}
             if m.get("hex"):
                 self.learned[day] = m["hex"]
@@ -2377,9 +2465,9 @@ class ShownFlights:
                 waiting[day] = w
         for w in given:
             m = w.get("matched") or {}
-            if m.get("hex") and w["id"] not in self.flown:
+            if m.get("hex") and w["id"].lower() not in self.flown:
                 self.next_day((m["hex"], rules.normal_callsign(w["target"].get("callsign"))), m, [w])
-        self.flown &= {w["id"] for w in given}
+        self.flown &= {w["id"].lower() for w in given}
         found, flights = self.sort(given, rules, now)[0], {}
         for key, watches in found.items():
             f = self.flights.get(key) or next((f for k, f in self.flights.items() if k[0] == key[0] and k not in found
@@ -2390,9 +2478,14 @@ class ShownFlights:
                 f = None                # this one is not shown; the others are
             if f:
                 flights[key] = f
+            elif key[0] not in self.refused:
+                for w in watches:
+                    day = self.day(w, rules) or (w["id"],)
+                    unsure[day] = dict(self.one(day, [w], {}), ids=[*unsure.get(day, {}).get("ids", []), w["id"].lower()])
+        self.shut.update({d: now for d, h in self.learned.items() if h in self.refused})
         days = {self.day(w, rules) for w in given}
         self.learned = {d: h for d, h in self.learned.items() if d in days and h not in self.refused}
-        self.flights, self.waiting = flights, waiting
+        self.flights, self.waiting, self.unsure = flights, waiting, unsure
 
     def next_day(self, key, m, watches):
         """An airline can fly one number with one aircraft day after day.
@@ -2401,7 +2494,7 @@ class ShownFlights:
         and was heard before, this is the next, and starts afresh."""
         f = self.flights.get(key)
         was = f and f["m"]
-        if not was or f["ids"] & {w["id"] for w in watches}:
+        if not was or f["ids"] & {w["id"].lower() for w in watches}:
             return
         over = ("landed", "probably_landed", "lost")
         if (was.get("over") is True or was.get("state") in over) and m.get("over") is not True and m.get("state") not in over \
@@ -2476,7 +2569,7 @@ class ShownFlights:
                 self.learned = {d: h for d, h in self.learned.items() if h != hex_}
                 return None             # it flies as another flight
         m = w["matched"]
-        f = dict(f, m={k: m[k] for k in (*WATCH_AIRCRAFT_KEYS, "fired") if k in m}, watch=w, ids={x["id"] for x in watches},
+        f = dict(f, m={k: m[k] for k in (*WATCH_AIRCRAFT_KEYS, "fired") if k in m}, watch=w, ids={x["id"].lower() for x in watches},
                  since=now if f["since"] is None else f["since"], told=f["told"] or bool(seen) or missed == w["id"])
         last = m.get("last")
         if last and not last["ground"]:
@@ -2519,16 +2612,64 @@ class ShownFlights:
 
     def drawn(self, rules, now):
         """(the credit line or None, the flights as the screen gets them,
-        when the forecast of turbulence on their way was read, or None)."""
-        rows, network, on = {}, False, self.network_on()
+        when the forecast of turbulence on their way was read, or None, and
+        the whole list as `publish` takes it: those not in the air too)."""
+        rows, network, on, listed, chosen, shared = {}, False, self.network_on(), {}, {}, {}
         for key, f in self.flights.items():
-            row = None if self.held_back(f, rules, now) else self.row(key, f, rules, now, on)
+            wait = self.held_back(f, rules, now)
+            row = None if wait else self.row(key, f, rules, now, on)
+            if not row:
+                listed[self.called(key)] = (self.listed(key, f["watch"], None, wait, rules), set(f["ids"]))
+                continue
+            shared[key[0]] = shared.get(key[0], set()) | f["ids"]
             # one aircraft once: as the flight it says it is
-            if row and (key[0] not in rows or f["m"]["last"].get("callsign") == key[1]):
-                rows[key[0]] = row
+            if key[0] not in rows or f["m"]["last"].get("callsign") == key[1]:
+                rows[key[0]], chosen[key[0]] = row, key
                 network = network or f["network"]
+        for hex_, key in chosen.items():        # one row, and Remove is for every flight it stands for
+            listed[self.called(key)] = (self.listed(key, self.flights[key]["watch"], rows[hex_], False, rules), shared[hex_])
+        for day, w in {**self.unsure, **self.waiting}.items():
+            if day in self.shut:
+                continue                # what flies it may not be shown: nothing is said of it, "not found" least of all
+            listed[self.called(day)] = (self.listed(day, w, None, True, rules), set(w["ids"]))
         read = self.rough.kept[0]["at"] if any(r["cover"] for r in rows.values()) else None
-        return self.credit if network else None, list(rows.values()), read
+        return self.credit if network else None, list(rows.values()), read, listed
+
+    def called(self, key):
+        return hmac.new(self.salt, repr(key).encode(), "sha256").hexdigest()[:24]
+
+    @staticmethod
+    def spoken_name(w, other, rules):
+        """Spaced as the app's rows are (WatchWords.name): what the person typed."""
+        m, target = w.get("matched") or {}, w["target"]
+        names = (rules.display_number(target.get("number") or ""), target.get("callsign"), m.get("callsign"), m.get("reg"))
+        return next((n for n in names if n and n.isascii() and n.isprintable()), other)
+
+    def listed(self, key, w, row, waiting, rules):
+        """A flight's row in "My flights". One in the air is `row`'s, which
+        says the rest; of another, how it stands: never the airline's times
+        (docs/flight-lookups.md), and no address while it waits for the
+        network's word."""
+        m, target = w.get("matched") or {}, w["target"]
+        sure = m.get("routeUnconfirmed") is not True
+        state, landed_at = "waiting", None
+        if row:
+            state = row["state"]
+        elif not waiting:
+            landing = next((x for x in m.get("fired") or [] if x["moment"] == "landed"), {})
+            if m.get("over") is True or m.get("state") == "probably_landed":
+                state, landed_at = "probably_landed", m.get("landedAt")
+            elif m.get("state") == "landed":
+                state = "landed"
+                landed_at = None if landing.get("timeEstimated") else m.get("landedAt") or landing.get("at")
+            elif m.get("elsewhere") is True:
+                state = "elsewhere"
+            elif (m.get("last") or {}).get("ground"):
+                state = "ground"
+        return {"id": self.called(key), "hex": key[0] if row else None,
+                "name": self.spoken_name(w, "Flight" if waiting else key[0].upper(), rules),
+                "state": state, "date": target.get("date"), "landedAt": landed_at,
+                "from": m.get("origin") if sure else None, "to": m.get("destination") if sure else None}
 
     def held_back(self, f, rules, now):
         """A flight nobody has spoken of here yet, while the network is about
@@ -2559,10 +2700,8 @@ class ShownFlights:
         # The app's own gates (TurbulenceWatch.look).
         rough = self.rough.look(f, pos, dest, last, left_s, self.scheduled(target.get("callsign"), rules), rules, now) \
             if network_on and path and left_s and last.get("altFt") is not None else None
-        # Spaced as the app's rows are (WatchWords.name): what the person typed.
-        names = (rules.display_number(target.get("number") or ""), target.get("callsign"), m.get("callsign"), m.get("reg"))
         return {"hex": key[0],
-                "name": next((n for n in names if n and n.isascii() and n.isprintable()), key[0].upper()),
+                "name": self.spoken_name(f["watch"], key[0].upper(), rules),
                 "callsign": m.get("callsign") or key[1] or None,
                 "state": state,
                 "how": "estimated" if state in ("estimated", "lost") else "antenna" if last["antenna"] else "network",
@@ -2714,7 +2853,7 @@ class ShownServer(http.server.ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         pass
 
-    def is_ours(self, headers):
+    def is_ours(self, headers, method="GET", path=SHOWN_PATH, body=b""):
         key = self.shown.unit_key()
         try:
             ts = int(headers.get("X-FR-Time"))
@@ -2722,7 +2861,7 @@ class ShownServer(http.server.ThreadingHTTPServer):
             return False
         if key is None or not abs(time.time() - ts) <= SHOWN_OLD_S:
             return False
-        want = hb.sign_headers(key, "GET", SHOWN_PATH, b"", ts=ts)["X-FR-Sig"]
+        want = hb.sign_headers(key, method, path, body, ts=ts)["X-FR-Sig"]
         return hmac.compare_digest(want.encode(), str(headers.get("X-FR-Sig")).encode())
 
 
@@ -2742,6 +2881,32 @@ class ShownHandler(http.server.BaseHTTPRequestHandler):
         else:
             doc = self.server.shown.answer()
             status, doc = (200, doc) if doc else (503, {"error": "unavailable"})
+        self.reply(status, doc)
+
+    def do_POST(self):
+        """{"id": a row's} takes that flight off the screen; {"putBack": true}
+        brings back all that were taken off."""
+        shown = self.server.shown
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = -1
+        body = self.rfile.read(size) if 0 < size <= SHOWN_BODY_MAX else b""
+        if self.path != SHOWN_REMOVE_PATH or not body or not self.server.is_ours(self.headers, "POST", SHOWN_REMOVE_PATH, body):
+            return self.reply(404, {"error": "not found"})
+        try:
+            d = json.loads(body)
+        except (ValueError, RecursionError):
+            d = None
+        if d == {"putBack": True}:
+            shown.put_back()
+        elif not isinstance(d, dict) or set(d) != {"id"} or not isinstance(d["id"], str):
+            return self.reply(400, {"error": "bad request"})
+        elif not shown.remove(d["id"]):
+            return self.reply(404, {"error": "no such flight"})
+        self.reply(200, {"ok": True})
+
+    def reply(self, status, doc):
         raw = json.dumps(doc, separators=(",", ":")).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

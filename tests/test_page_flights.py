@@ -83,7 +83,7 @@ CHROMES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/App
 chrome = next((c for c in CHROMES if shutil.which(c)), None)
 node = shutil.which("node")
 HOME = {"lat": 35.8776, "lon": -78.7875}
-state = {"flights": [], "aircraft": [], "watch": 200, "v": 1, "credit": None, "forecast": None}   # forecast: how long ago it was read, s
+state = {"flights": [], "aircraft": [], "watch": 200, "v": 1, "credit": None, "forecast": None, "list": None, "removed": 0, "refuse": 0}   # forecast: how long ago it was read, s
 asked = []
 TYPES = {".html": "text/html", ".mjs": "text/javascript", ".css": "text/css"}
 # the only files the stand-in serves, listed beforehand: a request picks one, it never makes a path
@@ -104,6 +104,19 @@ class Radar(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         if self.path == "/test/state":
             state.update(json.loads(body))
+            return self.reply(200)
+        if self.path == "/api/watch-remove":
+            asked.append(["remove", body.decode(), self.headers.get("Content-Type")])
+            if state["refuse"]:
+                return self.reply(state["refuse"])
+            d = json.loads(body)
+            if d.get("putBack"):
+                state["list"], state["removed"] = state["whole"], 0
+            else:
+                state.setdefault("whole", state["list"])
+                state["list"], state["removed"] = [r for r in state["list"] if r["id"] != d["id"]], state["removed"] + 1
+            on = {r["hex"] for r in state["list"]}
+            state["flights"] = [f for f in state["flights"] if f["hex"] in on]
             return self.reply(200)
         self.reply(204, b"")
 
@@ -139,6 +152,8 @@ class Radar(http.server.BaseHTTPRequestHandler):
                     f["ahead"] = [dict(a, **{"from": now + a["from"], "to": now + a["to"]}) if isinstance(a, dict) and "from" in a else a for a in f["ahead"]]
                 out.append(f)
             top = {} if state["forecast"] is None else {"forecastAt": now - state["forecast"]}      # an older radar leaves these out
+            if state["list"] is not None:
+                top.update(list=[dict(x, landedAt=x.get("landedAt") and now - x["landedAt"]) for x in state["list"]], removed=state["removed"])
             return self.reply(200, json.dumps({"v": state["v"], "now": now, "credit": state["credit"], "flights": out, **top}).encode())
         self.reply(404)
 
@@ -187,7 +202,7 @@ const look = () => run(`const c = viewCentreLatLon(); return { lat: c.lat, lon: 
   returns: !!viewResetTimer, hud: locEl.textContent, toast: toastEl.classList.contains('show') ? toastEl.textContent : '',
   card: flightCardEl.hidden ? null : [...flightCardEl.querySelectorAll('.fc-row')].map(r => [r.querySelector('b').textContent, r.querySelector('.fc-words span').textContent, r.classList.contains('on')]),
   foot: [...flightCardEl.querySelectorAll('.fc-foot button')].map(b => b.textContent), seen: getComputedStyle(flightCardEl).display !== 'none' && !flightCardEl.hidden };`);
-const reset = () => run(`hideDetailPanel(); goHome(); flightPage = 0; toastEl.classList.remove('show');`);
+const reset = () => run(`hideDetailPanel(); goHome(); toastEl.classList.remove('show');`);
 
 const F = (hex, name, lat, lon, more = {}) => ({ hex, name, callsign: name, state: 'airborne', how: 'network', lat, lon, altFt: 34000, gs: null, track: 90, etaS: 7800, from: 'ATL', to: 'RDU', dest: null, path: false, trail: [], ...more });
 const FAR = [F('a00001', 'XXX101', 41.98, -87.9), F('a00002', 'XXX102', 33.94, -118.4, { state: 'estimated', how: 'estimated', etaS: null }), F('a00003', 'XXX103', 51.47, -0.45, { state: 'approach', etaS: 600 }),
@@ -203,12 +218,76 @@ try {
   // the words, the rows, more
   await show({ flights: FAR });
   out.five = await look();
-  await tap('more'); out.more = (await look()).card.map(r => r[0]);
-  await tap('more'); out.round = (await look()).card.map(r => r[0]);
-  await tap('more'); await tap('go a00004'); out.paged = await look();
-  await tap('more'); out.pagedMore = (await look()).card.map(r => r[0]);
+  await run(`followFlight('a00004')`); await frame(); out.paged = await look();
   await reset();
   await show({ flights: FAR.slice(0, 1) }); out.one = await look();
+
+  // "My flights"
+  const L = (id, name, state, more = {}) => ({ id: id.repeat(12), hex: null, name, state, date: '2026-01-10', landedAt: null, from: 'ATL', to: 'RDU', ...more });
+  const whole = [L('a1', 'XXX500', 'landed', { landedAt: 600 }), L('a2', 'XXX400', 'waiting', { date: '2099-01-10' }), L('a3', 'XXX101', 'airborne', { hex: 'a00001' }), L('a4', 'XXX103', 'approach', { hex: 'a00003' }),
+                 L('a5', 'XXX600', 'probably_landed', { landedAt: 60 }), L('a6', 'XXX700', 'waiting'), L('a7', 'XXX800', 'ground'), L('a8', '<b>x</b>', 'elsewhere', { from: null, to: null })];
+  const flying = [F('a00001', 'XXX101', 41.98, -87.9, { dest: [35.8776, -78.7875], path: true }), FAR[2]];
+  const openList = async () => { await tap('list'); await sleep(450); await frame(); };   // presses just after it opens are not taken
+  const list = () => run(`return { open: !flightListEl.hidden, rows: [...flightListEl.querySelectorAll('.fl-row')].map(r => r.innerText.split('\\n').filter(Boolean)), on: flightListEl.querySelectorAll('.fl-row.on').length, end: [...flightListEl.querySelectorAll('.fl-end button')].map(b => b.textContent), note: flightListEl.querySelector(':scope > .fl-none')?.textContent ?? null }`);
+  const pick = async (act, sel = '#flightList') => { const b = await run(`const e = document.querySelector('${sel} [data-act="${act}"]'); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];`); if (!b) throw new Error('no list button ' + act); await tapAt(...b); await sleep(700); await frame(); };
+  out.list = {};
+  await show({ flights: flying, list: whole }); out.list.foot = (await look()).foot;
+  await show({ flights: FAR }); out.list.foot5 = (await look()).foot; await show({ flights: flying });
+  await openList(); out.list.all = await list();
+  await pick('follow a00001'); out.list.followed = { ...(await look()), open: (await list()).open };
+  await openList(); out.list.on = await list();
+  await pick('remove ' + 'a1'.repeat(12)); out.list.removed = await list();
+  out.list.sent = (await (await fetch(base + '/test/asked')).json()).filter(a => a[0] === 'remove');
+  await radar({ refuse: 503 }); await pick('remove ' + 'a2'.repeat(12)); out.list.refused = await list(); await radar({ refuse: 0 });
+  await pick('remove ' + 'a3'.repeat(12)); out.list.gone = { ...(await look()), list: await list() };
+  await pick('back'); out.list.back = await list();
+  await pick('close'); out.list.closed = await list();
+  // quick second taps: on Remove, on the way in, and on the map behind
+  const at2 = (sel) => run(`const e = document.querySelector('${sel}'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`);
+  const twice = async (x, y, gap = 60) => { for (const n of [1, 2]) { await mouse('mousePressed', x, y, { clickCount: n }); await mouse('mouseReleased', x, y, { clickCount: n }); await sleep(gap); } await sleep(700); await frame(); };
+  const viewNow = () => run(`return [view.scale, view.ox, view.oy].join()`);
+  await reset(); const viewWas = await viewNow();
+  await twice(...await at2('#flightCard [data-act="list"]')); out.list.twiceOpen = (await list()).open;
+  await twice(...await at2('#flightList .fl-row b')); out.list.zoomed = (await viewNow()) !== viewWas;
+  await twice(...await at2('#flightList [data-act^="remove"]')); out.list.twiceGone = 8 - (await list()).rows.length;
+  await pick('back');
+  // an answer while a finger scrolls: the rows stay under it, and are written after
+  await size(480); await run(`window.dispatchEvent(new Event('resize')); flightListEl.querySelector('.fl-rows').scrollTop = 0`); await sleep(400);
+  const touch = (type, ...p) => send('Input.dispatchTouchEvent', { type, touchPoints: p.length ? [{ x: p[0], y: p[1] }] : [] });
+  const topOf = () => run(`return flightListEl.querySelector('.fl-rows').scrollTop`);
+  await touch('touchStart', 240, 330); for (let i = 1; i <= 6; i++) await touch('touchMove', 240, 330 - 10 * i); const half = await topOf();
+  await radar({ flights: [{ ...flying[0], altFt: 21000 }, flying[1]] }); await run(`await refreshWatchFlights()`);
+  for (let i = 7; i <= 18; i++) await touch('touchMove', 240, 330 - 10 * i); const whole2 = await topOf(); await touch('touchEnd'); await sleep(900);
+  out.list.scrolled = [half, whole2, await run(`return /21,000 ft/.test(flightListEl.innerText)`)];
+  await size(1080); await run(`window.dispatchEvent(new Event('resize'))`); await pick('close');
+  // an alert opens over it, the settings too, and a tap beside it closes it
+  await openList(); await run(`showFlight('a00003')`); out.list.under = (await list()).open; await run(`hideDetailPanel()`); await frame();
+  await openList(); await run(`showSettingsPanel()`); out.list.settings = (await list()).open; await run(`hideSettingsPanel()`); await frame();
+  await openList(); await tapAt(540, 30); out.list.beside = (await list()).open;
+  // a finger that scrolls the list chooses nothing
+  await openList();
+  out.list.fromTop = await run(`return flightListEl.querySelector('.fl-rows').scrollTop === 0`);
+  out.list.scrolls = await run(`const e = flightListEl.querySelector('.fl-rows'); return e.scrollHeight > e.clientHeight`);
+  const at = await run(`const r = flightListEl.querySelector('[data-act^="follow"]').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]`);
+  await drag(at[0], at[1], 60, 0); out.list.slid = { open: (await list()).open, follow: (await look()).follow };
+  // on every size of dial: inside it, whole, and big enough to press
+  out.list.boxes = {};
+  for (const s of [1080, 720, 480]) {
+    await size(s); await run(`window.dispatchEvent(new Event('resize'))`); await frame();
+    out.list.boxes[s] = await run(`const r = flightListEl.getBoundingClientRect(); return { box: [r.left, r.top, r.right, r.bottom], small: Math.min(...[...flightListEl.querySelectorAll('button')].map(e => e.offsetHeight)), cut: [...flightListEl.querySelectorAll('button')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent), rows: flightListEl.querySelector('.fl-rows').clientHeight }`);
+  }
+  await size(1080); await run(`window.dispatchEvent(new Event('resize')); hideFlightList()`);
+  // none in the air: the way to it stays, under the clock's screen too
+  await show({ flights: [], list: whole.slice(1, 2) }); await run(`emptySinceAt = performance.now() - 60000;`); await frame(); await sleep(1300);
+  out.list.only = { ...(await look()), clock: await run(`return emptySkyShown`), apart: {} };
+  for (const s of [480, 720, 1080]) { await size(s); await run(`window.dispatchEvent(new Event('resize'))`); await frame(); out.list.only.apart[s] = await run(`const a = flightCardEl.getBoundingClientRect(); return Math.min(...[...emptySkyEl.children].map(e => e.getBoundingClientRect()).filter(r => r.height).map(r => r.top)) - a.bottom`); }
+  if (shots) { const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/radar-list-clock.png', Buffer.from(r.result.data, 'base64')); }
+  await openList(); out.list.onlyOpen = await list();
+  await show({ flights: [], list: [], removed: 2 }); out.list.empty = await list();
+  await show({ flights: [], list: [], removed: 0 }); await run(`hideFlightList()`); await frame(); out.list.nothing = await look();
+  await run(`emptySkyShown = false; emptySkyEl.classList.remove('show'); emptySinceAt = null;`);
+  await show({ flights: flying, list: null }); await run(`showFlightList()`); out.list.older = (await list()).open;
+  await reset();
 
   // the empty-sky clock and the night
   await run(`emptySinceAt = performance.now() - 60000; document.getElementById('nightDim').classList.add('on');`); await frame();
@@ -464,7 +543,10 @@ try {
     await tap('go a00002'); await sleep(1500); await frame(); await snap(shots + '/radar-follow.png');
     await tap('go a00002'); await sleep(600); await frame(); await snap(shots + '/radar-turbulence-details.png'); await run(`hideDetailPanel()`);
     await reset();
-    await show({ aircraft: [heard], flights: [
+    await show({ list: [L('a1', 'XXX 101', 'airborne', { hex: 'a00001', from: 'ATL' }), L('a2', 'XXX 2345', 'airborne', { hex: 'a00002', from: 'ORD' }), L('a3', 'XXX 77', 'estimated', { hex: 'a00003', from: 'LHR', to: 'JFK' }), L('a4', 'XXX 900', 'waiting', { date: '2027-01-09', to: 'SFO' })], removed: 1 });
+    await tap('go a00002'); await tap('list'); await sleep(500); await frame(); await snap(shots + '/radar-my-flights.png'); await run(`hideFlightList()`);
+    await reset();
+    await show({ list: null, removed: 0, aircraft: [heard], flights: [
       F('a00002', 'XXX 2345', 44.8, -61.5, { callsign: 'XXX2345', gs: 480, track: 60, etaS: 17400, dest: [51.47, -0.45], path: true, cover: 'none', ahead: [], trail: T([[40.6, -73.8], [41.6, -71.2], [42.7, -68], [43.8, -64.8], [44.6, -62.2]]) }),
       F('a00003', 'XXX 77', 53.5, -31, { callsign: 'XXX77', state: 'estimated', how: 'estimated', gs: 450, track: 260, etaS: 15000, dest: [40.64, -73.78], path: true, trail: [[52.9, -9, 34000, 5400], [53.5, -14, 34000, 5000], [53.8, -19, 34000, 4600]] })] });
     await tap('all'); await sleep(1500); await frame(); await snap(shots + '/radar-showall.png');
@@ -495,12 +577,39 @@ def judge(o):
     check(not o["errors"], "without an error in the page %s" % o["errors"][:3])
     check(o["askedAtStart"] and o["none"]["card"] is None and o["none"]["home"], "asked from the start; with no flight nothing shows")
     five = o["five"]
-    check([r[0] for r in five["card"]] == ["XXX101", "XXX102", "XXX103"] and five["foot"] == ["2 more", "Show all 5"], "three rows at most, then '2 more' and 'Show all 5': %s" % five["foot"])
+    check([r[0] for r in five["card"]] == ["XXX101", "XXX102", "XXX103"] and five["foot"] == ["Show all 5"], "three rows at most, then 'Show all 5'; a radar that sends no list has no way to one: %s" % five["foot"])
+    li = o["list"]
+    check(li["foot"] == ["My flights", "Show both"] and li["foot5"] == ["2 more", "Show all 5"], "'My flights', which says how many have no row: %s, %s" % (li["foot"], li["foot5"]))
+    names = [x[0] for x in li["all"]["rows"]]
+    check(li["all"]["open"] and names == ["XXX103", "XXX101", "XXX700", "XXX800", "XXX400", "<b>x</b>", "XXX500", "XXX600"], "the list: in the air, soonest landing first; to come; over: %s" % names)
+    lines = {x[0]: x[1:] for x in li["all"]["rows"]}
+    check(lines["XXX101"][:3] == ["From a phone", "ATL → RDU", "Lands in about 2 h 10 min (estimated)"] and re.fullmatch(r"34,000 ft, \d+ nm to go", lines["XXX101"][3]) and lines["XXX101"][-2:] == ["Follow", "Remove"], "one in the air: %s" % lines["XXX101"])
+    said = {k: v[1 if k == "<b>x</b>" else 2] for k, v in lines.items()}
+    check(said["XXX400"] == "Sat, Jan 10" and said["XXX700"] == "Looking for it" and said["XXX800"] == "On the ground" and said["<b>x</b>"] == "On the ground, not at its destination"
+          and re.match(r"Landed \d+:\d\d", said["XXX500"]) and re.fullmatch(r"Probably landed about \d+:\d\d.*\(estimated\)", said["XXX600"]), "how each of the others stands: %s" % said)
+    check(all(("Follow" in v) == (k in ("XXX101", "XXX103")) and v[-1] == "Remove" for k, v in lines.items()), "Follow for one in the air, Remove for all")
+    check(li["all"]["end"] == ["Back to the map"] and li["followed"]["follow"] == "a00001" and li["followed"]["centred"] and not li["followed"]["open"], "Follow follows it and closes the list")
+    check(li["on"]["on"] == 1 and any("Stop following" in x for x in li["on"]["rows"]), "the followed one is marked, and can be let go")
+    check(li["sent"] == [["remove", '{"id":"%s"}' % ("a1" * 12), "application/json"]], "Remove tells the radar which, once: %s" % li["sent"])
+    check(len(li["removed"]["rows"]) == 7 and li["removed"]["end"] == ["Put back 1 removed", "Back to the map"], "it is gone, and can be put back: %s" % li["removed"]["end"])
+    check(len(li["refused"]["rows"]) == 7 and li["refused"]["note"] == "Couldn't remove it. Try again.", "when it can't be done it says so")
+    check(li["gone"]["follow"] is None and len(li["gone"]["list"]["rows"]) == 6 and li["gone"]["list"]["note"] is None and "XXX101" not in str(li["gone"]["card"]), "the followed one removed: let go, and off the card")
+    check(len(li["back"]["rows"]) == 8 and li["back"]["end"] == ["Back to the map"] and not li["closed"]["open"], "Put back brings all of them back")
+    check(not (li["under"] or li["settings"] or li["beside"]), "an aircraft's details and the settings take its place; a tap beside it closes it")
+    check(li["twiceOpen"] and li["twiceGone"] == 1 and not li["zoomed"], "a quick second tap does not close it, remove the next flight or zoom the map: %s" % [li["twiceOpen"], li["twiceGone"], li["zoomed"]])
+    check(li["scrolled"][0] > 20 and li["scrolled"][1] > li["scrolled"][0] + 60 and li["scrolled"][2], "an answer while a finger scrolls does not stop it, and shows after: %s" % li["scrolled"])
+    check(li["fromTop"], "it opens at its top, wherever it was left")
+    check(li["scrolls"] and li["slid"]["open"] and li["slid"]["follow"] is None, "a finger that slides chooses nothing")
+    for size, b in li["boxes"].items():
+        n, (x0, y0, x1, y1) = int(size), b["box"]
+        check(max(((x - n / 2) ** 2 + (y - n / 2) ** 2) ** 0.5 for x in (x0, x1) for y in (y0, y1)) < n / 2 and b["small"] >= 37 and not b["cut"] and b["rows"] > 0.3 * n,
+              "%s px: the list is inside the round dial, its buttons big enough: %s" % (size, b))
+    check(li["only"]["card"] == [] and li["only"]["foot"] == ["My flights"] and li["only"]["clock"] and min(li["only"]["apart"].values()) > 0, "none in the air: the way to the list alone, clear of the clock: %s" % li["only"]["apart"])
+    check([x[0] for x in li["onlyOpen"]["rows"]] == ["XXX400"] and li["empty"]["rows"] == [] and li["empty"]["end"][0] == "Put back 2 removed", "and with all removed, the way back")
+    check(li["nothing"]["card"] is None and not li["older"], "nothing at all: no card; an older radar: no list")
     check([r[1] for r in five["card"]] == ["Lands in about 2 h 10 min (estimated)", "Position estimated", "On approach, about 10 min (estimated)"], "in the app's words: %s" % [r[1] for r in five["card"]])
     check(five["home"], "and the view stays home until someone touches it")
-    check(o["more"] == ["XXX103", "XXX104", "XXX105"] and o["round"] == ["XXX101", "XXX102", "XXX103"], "'2 more' goes on to the rest and round again")
-    check([r[0] for r in o["paged"]["card"]] == ["XXX103", "XXX104", "XXX105"] and o["paged"]["card"][1] == ["XXX104", "Lost, still looking", True], "following one of those keeps the rows where they are: %s" % o["paged"]["card"])
-    check("XXX104" in o["pagedMore"] and len(o["pagedMore"]) == 3 and o["pagedMore"][0] == "XXX101", "and the followed one is on every page: %s" % o["pagedMore"])
+    check([r[0] for r in o["paged"]["card"]] == ["XXX101", "XXX102", "XXX104"] and o["paged"]["card"][2][2], "the followed one is always among them: %s" % o["paged"]["card"])
     check(len(o["one"]["card"]) == 1 and not o["one"]["foot"], "one flight: its row alone")
     check(o["night"]["seen"] and not o["night"]["clock"] and o["clockBack"], "the card shows at night and with an empty sky, whose clock waits until no flight is left")
     for hexa, name in (("a00001", "Chicago"), ("a00002", "Los Angeles"), ("a00003", "London")):
