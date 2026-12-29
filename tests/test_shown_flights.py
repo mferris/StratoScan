@@ -67,7 +67,7 @@ def check(ok, what):
 T0 = 1_768_068_000
 RDU, FAR = [35.8776, -78.7875], [51.0, -1.0]
 SECRETS = [base64.b64encode(bytes([i]) * 32).decode() for i in range(9)]       # notsecret
-KEYS = {"hex", "name", "callsign", "state", "how", "lat", "lon", "at", "altFt", "gs", "track", "etaS", "from", "to", "dest", "path", "trail"}
+KEYS = {"hex", "name", "callsign", "state", "how", "lat", "lon", "at", "altFt", "gs", "track", "etaS", "from", "to", "dest", "path", "trail", "ahead", "cover"}
 
 
 def flight(n=1, cs="XXX123", show=True, day="2026-01-10", **matched):
@@ -112,6 +112,7 @@ class Rig:
         self.s = ev.ShownFlights(det, self.feed, clock=lambda: self.now, unit_key=lambda: None, ask=self.around,
                                  trails=lambda prefix: self.trails)
         self.s.network_on = lambda: self.net
+        self.s.rough.ask = lambda rules: (None, None)       # tests/test_radar_turbulence.py's
 
     def lists(self, *lists):
         """One list for each phone."""
@@ -121,6 +122,10 @@ class Rig:
                                  "watches": copy.deepcopy(watches)})
             assert got is not None
             self.held["phone%d" % i] = got
+        self.s.give(self.held)
+        return self
+
+    def lists_again(self):
         self.s.give(self.held)
         return self
 
@@ -151,7 +156,7 @@ class Rig:
 
 # ---- what may be shown ------------------------------------------------------------------
 r = Rig()
-check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "flights": []}, "nothing watched: an empty answer")
+check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": []}, "nothing watched: an empty answer")
 r = Rig([flight(show=None, **heard(100, antenna=True)), flight(2, show=False, **heard(100, hex="a00002"))])
 r.air = [rec(90), rec(90, hex="a00002")]
 r.tick(n=3)
@@ -160,14 +165,20 @@ r = Rig([flight(**heard(100))])
 check(r.doc is None, "before the first look there is no answer, not an empty one")
 r.air = [rec(90, seen=2)]
 r.tick()
-check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "flights"} and r.doc["v"] == 1, "the answer holds these fields and no others")
+check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights"} and r.doc["v"] == 1, "the answer holds these fields and no others")
 f = r.rows[0]
-check((f["hex"], f["name"], f["callsign"], f["state"], f["how"], f["at"]) == ("a00001", "XXX123", "XXX123", "airborne", "antenna", T0 + 3), "heard by the antenna, and when")
+check((f["hex"], f["name"], f["callsign"], f["state"], f["how"], f["at"]) == ("a00001", "XXX 123", "XXX123", "airborne", "antenna", T0 + 3), "heard by the antenna, and when")
 check((f["altFt"], f["gs"], f["track"], f["from"], f["to"], f["dest"], f["path"]) == (34000, 440, 250, "QQA", "RDU", RDU, True) and 700 < f["etaS"] < 1500, "where it goes, and about when")
 check(all(type(f[k]) is int for k in ("at", "altFt", "gs", "track", "etaS")) and f["trail"][-1] == [f["lat"], f["lon"], 34000, f["at"]] and json.dumps(r.doc), "in whole numbers, its trail ending where it is")
 text = json.dumps(r.doc)
 check(not [x for x in (SECRETS[1], "phone0", "0000-4000", "moments", "landed", "secret", "fired") if x in text] and "secret" not in json.dumps(r.s.given), "nothing of a phone, a secret or an alert")
 check(r.doc["credit"] is None, "with the antenna's positions alone there is nobody to credit")
+for number, more, name in ((" xx0123", {}, "XX 0123"), ("XXX 123", {}, "XXX 123"), (None, {}, "XXX123"), ("  ", {}, "XXX123"), ("XX123", {}, "XX 123")):
+    r = Rig([flight(**heard(100))])
+    t = r.held["phone0"]["watches"][0]["target"]
+    t.pop("number") if number is None else t.update(number=number)
+    r.lists_again().tick()
+    check(r.rows[0]["name"] == name, "named as the app's rows are: %r is %r (%r)" % (number, r.rows[0]["name"], name))
 r = Rig([flight()])
 r.air = [rec(600)]
 r.tick()
@@ -198,6 +209,57 @@ gone = rules.distance_nm([f["lat"], f["lon"]], rules.toward(RDU, FAR, 2000))
 check((f["state"], f["how"], f["at"]) == ("estimated", "estimated", int(r.now)) and 380 < gone < 480, "an hour on it is where it should be by now, and says it is estimated")
 r.tick(5 * 3600)
 check(r.rows[0]["state"] == "lost" and r.rows[0]["path"] is False, "long after it was due it is lost, and still listed")
+
+# "Estimated" is said exactly when the app says it: its state is estimated or
+# lost. Silence counts at once inside the antenna's ring, and beyond it once
+# the network was asked and does not have it, when nothing will ask, or after
+# twelve minutes (WatchTracker.tick and mark).
+tracker = (ROOT / "ios/StratoScan/Models/WatchTracker.swift").read_text()
+view = (ROOT / "ios/StratoScan/ViewModels/RadarViewModel.swift").read_text()
+check("if state == .estimated || state == .lost {\n                    estimated = true" in tracker
+      and "self.lookedAndMissed($0, at: $1, model: model) || !self.isLookedFor($0, now: now, model: model)\n                    || self.unheardLong($0, now: now)" in tracker
+      and "WatchMatch.distanceNm(radar, place) <= model.ringNm" in tracker and "let ringNm: Double = %d" % ev.SHOWN_RING_NM in view
+      and "silentAfterS = 2 * WatchBudget.budgetAloneAirborneS" in tracker and ev.SHOWN_SILENT_S == 2 * rules.BUDGET_ALONE_AIRBORNE_S,
+      "the app's own rules for it are still these")
+leftout = (ROOT / "ios/StratoScan/Models/WatchMatch.swift").read_text()
+check("leftOut: Set<String> = [%s]" % ", ".join('"%s"' % x for x in ev.SHOWN_NOT_AIRLINES) in leftout, "and so are the airlines it leaves out")
+
+
+def silent(nm, seconds, net=True, home=RDU, **more):
+    """Heard once by the antenna `nm` from RDU, then not for `seconds`."""
+    r = Rig([flight(**heard(nm + 1, altFt=9000))], net=net)
+    r.s.detector.home = home and tuple(home)
+    r.air = [rec(nm, alt=9000, **more)]
+    r.tick()
+    r.air = []
+    r.answer = (429, {})                # the network never gets to say anything
+    return r.tick(5, n=seconds // 5)
+
+
+def said(r):
+    return r.rows[0]["state"], r.rows[0]["how"]
+
+
+check(said(silent(18, 55)) == ("airborne", "antenna"), "silent under a minute: as heard")
+r = silent(18, 120)
+check(said(r) == ("estimated", "estimated") and r.rows[0]["at"] == int(r.now), "two minutes silent inside the antenna's ring: estimated")
+r.air = [rec(12, alt=7000)]
+check(said(r.tick()) == ("airborne", "antenna"), "heard again: not any more")
+check(said(silent(60, 120)) == ("airborne", "antenna") and said(silent(60, 725)) == ("estimated", "estimated"),
+      "outside it, while the network is still to be asked: after twelve minutes")
+check(said(silent(60, 120, net=False)) == ("estimated", "estimated"), "or at once when nothing will ask")
+check(said(silent(18, 120, home=None)) == ("airborne", "antenna"), "a radar that does not know where it is has no ring")
+r = silent(18, 30)
+r.feed = r.s.feed = lambda: {"heardAt": r.now - 500, "flags": "installed", "aircraft": []}
+check(said(r.tick(5, n=12)) == ("airborne", "antenna"), "a receiver that says nothing has not missed it")
+r = silent(60, 30)
+r.answer = None
+r.tick(5, n=40)
+check(r.asked and said(r) == ("estimated", "estimated"), "asked about, and not in the answer: estimated")
+r = Rig([flight(cs="FDX123", **heard(100))], net=True)
+ev.AIRLINES["FDX"] = {}
+check(r.tick(60, n=9).asked == [], "a cargo airline's flight is not asked about, as in the app")
+del ev.AIRLINES["FDX"]
 
 # ---- hidden and private ---------------------------------------------------------------------
 for name, more in {"hidden": dict(dbFlags=8), "under a privacy address": dict(dbFlags=4), "in a private category": dict(rare={"private": True})}.items():
@@ -240,6 +302,46 @@ r.flags = "none"
 r.tick()
 check(r.rows == [], "where nobody can say who is hidden, nothing is shown")
 
+# Only the network knows: held back until it has spoken, or can't, or 30 s.
+hidden, plain = [rec(60, source="network", dbFlags=8)], [rec(60, source="network")]
+r = Rig([flight(**heard(100))], net=True)
+r.sky = hidden
+seen = []
+publish = r.s.publish
+r.s.publish = lambda *a: (publish(*a), seen.append(len(r.rows)))
+r.tick(n=12)
+check(len(r.asked) == 1 and set(seen) == {0} and not r.s.flights, "hidden by the network's word alone: not shown for a moment, not even at the start")
+r = Rig([flight(**heard(100))], net=True)
+r.sky, r.answer = plain, (429, {})
+r.tick()
+check(r.doc["flights"] == [] and len(r.asked) == 1, "held back while the network is busy with the screen's own view")
+r.answer = None
+check(len(r.tick().rows) == 1 and r.rows[0]["how"] == "network", "shown with the first answer")
+r = Rig([flight(**heard(100))], net=True)
+r.answer = (200, {"ac": [], "pending": 1, "partial": True})
+gone = [len(r.tick().rows) for _ in range(9)]
+check(gone == [0] * 6 + [1] * 3, "no answer: shown after 30 s (%s)" % gone)
+r = Rig([flight(**heard(100))], net=True)
+check(len(r.tick().rows) == 1 and len(r.asked) == 1, "asked, and not in the answer: shown")
+for answer in ((None, None), (500, {}), (503, {"reason": "quota"}), (503, {"reason": "busy"}), (503, {"reason": "off"}), (200, {"ac": [], "reason": "busy"})):
+    r = Rig([flight(1, **heard(100)), flight(2, "XXX9", **heard(900, hex="a00002"))], net=True)
+    r.answer = answer
+    check(len(r.tick().rows) == 2, "a try that fails or is refused holds nothing back: %s" % (answer,))
+r = Rig([flight(**heard(100))])
+r.sky = hidden
+check(len(r.tick().rows) == 1 and r.asked == [], "with the look off there is no wait")
+r = Rig([flight(cs="ABC9", **heard(100))], net=True)
+check(len(r.tick().rows) == 1, "nor for one the network is never asked about")
+r = Rig([flight(1, **heard(100)), flight(2, "XXX9", **heard(900, hex="a00002"))], net=True)
+r.tick()
+r.start()
+r.now += 400                            # a new count has a question to ask again
+r.s.give(r.held)
+r.s.around = lambda lat, lon: seen.append(r.doc) or (429, {})
+r.air, seen = [rec(90)], []
+r.tick()
+check(seen[0] is None and [f["hex"] for f in r.rows] == ["a00001"], "what the antenna hears waits for nobody, but a start's first answer is not half a list")
+
 # ---- several phones, one flight ----------------------------------------------------------------
 r = Rig([flight(1, **heard(100))], [flight(2, **heard(90, at=T0 + 1))], [flight(3, show=False, **heard(100, hex="a00003"))])
 r.tick()
@@ -278,6 +380,30 @@ r.air = [rec(90)]
 r.tick(50, n=3)
 r.lists([flight(2, "XXX9", **heard(100))]).tick()
 check(len(r.rows) == 1 and len(r.rows[0]["trail"]) > 2, "one written down under another number keeps its own")
+# One number, one aircraft, two days running: yesterday's is still in the list.
+for name, phones in {"found here": lambda: [flight(2, day="2026-01-11")], "found by the phone": lambda: [flight(2, day="2026-01-11", **heard(2100, at=T0 + 20 * 3600 + 60, airborneAt=T0 + 17 * 3600))]}.items():
+    r = Rig([flight(1, **heard(100)), flight(2, day="2026-01-11")])
+    r.trails = {"now": T0, "trails": {}}
+    for nm in range(90, 0, -10):
+        r.air = [rec(nm)]
+        r.tick(60)
+    r.air = [rec(0, alt="ground", gs=20)]
+    r.tick(60, n=2)
+    check(r.rows == [], "(landed)")
+    r.now = T0 + 20 * 3600 + 60
+    r.lists([flight(1, **heard(100)), *phones()])
+    r.air = [rec(2090)]
+    r.tick(5, n=3)
+    f = r.rows[0] if r.rows else {"state": None, "trail": []}
+    check(len(r.rows) == 1 and f["state"] == "airborne" and all(p[3] > T0 + 20 * 3600 for p in f["trail"]) and [w["target"]["date"] for w in [r.s.flights[("a00001", "XXX123")]["watch"]]] == ["2026-01-11"],
+          "the next day's flight by the same aircraft is shown, with a trail of its own: " + name)
+    r.lists(phones()).tick()
+    check(len(r.rows) == 1 and not r.s.flown, "and stays when the list lets go of the first")
+r = Rig([flight(1, **heard(100))], [flight(2, day="2026-01-09")])
+r.air = [rec(0, alt="ground", gs=20)]
+r.tick(60, n=5)
+check(r.rows == [] and not r.s.flown, "another phone's word for the one that landed does not bring it back")
+
 r = Rig([flight(1, rejected=["a00001"])])
 r.air = [rec(690)]
 r.tick(n=3)
@@ -327,6 +453,27 @@ check(r.rows == [] and len(r.asked) < 60, "landed, it leaves the screen (%d ques
 n = len(r.asked)
 r.tick(60, n=30)
 check(len(r.asked) == n, "and is not asked about again")
+
+# The area asked about is where it was last heard: ten minutes on, with a jet
+# stream behind it, it must still be in the answer.
+nc = load("network-compare")
+r = Rig([flight(**heard(3000, gs=580))], net=True)
+r.trails, missed, states = {"now": T0, "trails": {}}, [], set()
+
+
+def there(lat, lon):
+    circles, reach = nc.view_circles(lat, lon, ev.SHOWN_HALF_NM)
+    a = rec(3000 - (r.now - T0) / 3600 * 580, source="network", seen=3, gs=580)
+    at = [a["lat"], a["lon"]]
+    got = rules.distance_nm([lat, lon], at) <= reach and any(rules.distance_nm(c[:2], at) <= c[2] for c in circles)
+    missed.append(not got)
+    return 200, {"ac": [a] if got else [], "pending": 0, "partial": False}
+
+
+r.s.around = there
+while r.now < T0 + 4.8 * 3600:
+    states |= {f["state"] for f in r.tick().rows}
+check(len(missed) > 25 and not any(missed) and states == {"airborne"}, "a fast one is in every area asked about (%d of %d missed)" % (sum(missed), len(missed)))
 
 r = Rig([flight(i, "XXX%d" % i, **heard(2500 - i, hex="a0000%d" % i)) for i in range(1, 6)], net=True)
 n = 0
@@ -496,7 +643,9 @@ check(real.peer_uid(("127.0.0.1", 5001), ("127.0.0.1", 8088), [table]) is None a
 src = (D / "events.py").read_text()
 part = src[src.index("# ---- the watched flights on the radar's own screen (#168)"):src.index("\ndef write_status(")]
 check('SOURCE_CREDIT = "%s"' % ev.SHOWN_CREDIT in (D / "network-compare.py").read_text(), "the credit is the one network-compare begins with")
-check("print(" not in part and "/v1/" not in part and ".queue" not in part, "it logs nothing, asks the relay nothing itself, and touches no alert")
+import re
+check("print(" not in part and re.findall(r"/v1/[\w/-]+", part) == ["/v1/net/turbulence"] and ".queue" not in part,
+      "it logs nothing, asks the relay itself for the forecast alone, and touches no alert")
 check(LOG.getvalue() == "", "and nothing was logged here")
 r = Rig([flight(**heard(100))]).tick()
 ev.POLL_S, r.s.clock = 0.05, lambda: r.now

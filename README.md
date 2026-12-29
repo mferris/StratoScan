@@ -58,7 +58,8 @@ too.
 - **Flights from a phone** — the flights a phone tracks and shows on this radar
   appear on its screen as they do in the app: a row each with when it lands, a
   tap to follow one anywhere in the world, and "Show all" to fit them all in.
-  An estimated place or path is dashed. Only the radar's own screen shows them,
+  An estimated place or path is dashed, and turbulence ahead is a colored band
+  on it, as in the app. Only the radar's own screen shows them,
   never its public page or another browser
 - **Airline & route lookup** — badges each flight with its airline and shows
   its route where one's known, including multi-stop regional rotations: the

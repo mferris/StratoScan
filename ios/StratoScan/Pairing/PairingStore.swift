@@ -205,6 +205,8 @@ final class PairingStore: ObservableObject {
                 said += " It isn't told where this phone is. For alerts about where you are, turn that on under Settings › Paired radars, on this radar's page."
             }
             message = said
+            // a phone's first radar gets its flights (#168)
+            WatchListReporter.shared.choicesChanged()
             // Now the reason for notifications is obvious; ask (once) and register.
             await PushManager.shared.enable()
         } catch {
@@ -226,6 +228,7 @@ final class PairingStore: ObservableObject {
         }
         save()
         ApproachReporter.shared.forgetStranger(unit)
+        WatchListReporter.shared.choicesChanged()
         message = "Set up and paired. Alerts from \(name) will come to this phone."
         if radars.first(where: { $0.unit == unit })?.shareLocation == false {
             message = (message ?? "") + " It doesn't get this phone's location; for alerts about where you are, turn that on under Settings › Paired radars › \(name)."

@@ -19,6 +19,9 @@ final class WatchList: ObservableObject {
 
     private let file: WatchFile
     private var retry = false
+    /// Where "done" is noted once flights from before are shown, while that
+    /// couldn't be saved yet.
+    private var showing: UserDefaults?
 
     init(file: WatchFile = WatchFile(directory: WatchFile.defaultDirectory()), now: Int = WatchList.now()) {
         self.file = file
@@ -151,8 +154,12 @@ final class WatchList: ObservableObject {
 
     /// Once on each phone: the flights already in the list are shown on the
     /// radar, as a new one is (#168). Until then `showOnRadar` was kept but
-    /// no screen offered it, so none of them was ever made private. Tried
-    /// again when the list can't be read or saved now.
+    /// no screen offered it, so none of them was ever made private.
+    ///
+    /// When it can't be saved the screens still say what will be so, and the
+    /// next save of anything finishes it, with a flight made private
+    /// meanwhile left private; else this is tried again. Nothing is shown on
+    /// a radar before it is saved: what goes there is read from the file.
     func showFlightsOnce(in defaults: UserDefaults) {
         guard !readOnly, !defaults.bool(forKey: Self.shownOnceKey) else { return }
         let next = watches.map { watch -> Watch in
@@ -160,17 +167,21 @@ final class WatchList: ObservableObject {
             if w.target.kind == .flight { w.showOnRadar = true }
             return w
         }
-        guard next == watches || save(next, by: .itself) else { return }
-        defaults.set(true, forKey: Self.shownOnceKey)
+        if next == watches, showing == nil { return defaults.set(true, forKey: Self.shownOnceKey) }
+        showing = defaults
+        if !save(next, by: .itself), !readOnly { watches = next }
     }
 
-    /// The list as it is shown is only ever what was saved.
+    /// The list as it is shown is only ever what was saved, but for `prune`
+    /// and `showFlightsOnce`.
     @discardableResult
     private func save(_ next: [Watch], by: By = .person) -> Bool {
         guard !readOnly else { return false }
         do {
             try file.save(next)
             watches = next
+            showing?.set(true, forKey: Self.shownOnceKey)
+            showing = nil
             changed.send(by)
             return true
         } catch {

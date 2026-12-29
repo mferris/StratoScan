@@ -152,8 +152,10 @@ in the same form as above, or `{"found":false,"source":{...}}`. In short:
 
 For **turbulence** (`src/turbulence.js`, #256): `GET /v1/net/turbulence`,
 signed by any radar or phone, gives where turbulence is forecast, for the
-flights a phone follows. It takes no place and no flight, and everyone gets
-the same answer: the phone does the matching. It comes from the US National
+flights a phone follows or a radar shows on its screen. It takes no place and
+no flight, and everyone gets the same answer: the phone or the radar does the
+matching. A radar asks about every ten minutes, only while it shows such a
+flight and its health reports are on. It comes from the US National
 Weather Service's [Aviation Weather Center](https://aviationweather.gov/)
 (public domain, no key): moderate turbulence over the 48 states (G-AIRMET,
 up to 12 hours ahead), US warnings of severe turbulence and thunderstorms
@@ -161,7 +163,7 @@ up to 12 hours ahead), US warnings of severe turbulence and thunderstorms
 (light ones apart, as `light`),
 without the aircraft or the words. Each data center asks at most every ten
 minutes and shares its copy. A part that can't be read is served from its
-last copy for up to an hour, then named in `missing`, so that a phone never
+last copy for up to an hour, then named in `missing`, so that nobody ever
 says "none forecast" for it. Nothing is kept about who asked.
 
 For **the shared cache** (`src/netcache.js`, 2026-10-09): nothing per

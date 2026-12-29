@@ -18,7 +18,8 @@ struct WatchAlertsSection: View {
 
     /// The one the map reads, when it is paired here; else the first.
     static func onTheMap(_ pairing: PairingStore) -> String? { PairingStore.main(of: pairing.radars) }
-    private var unit: String? { alerts.saved.unit ?? picked ?? Self.onTheMap(pairing) }
+    /// None while the person is to pick one: it isn't picked for them.
+    private var unit: String? { alerts.saved.unit ?? (alerts.saved.pick == true ? nil : picked ?? Self.onTheMap(pairing)) }
 
     /// Still being taken back from the relay.
     private var ending: Bool { !alerts.saved.on && alerts.saved.withdrawal != nil }
@@ -35,13 +36,15 @@ struct WatchAlertsSection: View {
                     Text(WatchAlertWords.offered).font(.caption).foregroundColor(.secondary)
                 }
             }
-            .disabled(!alerts.saved.on && (!push.alertsOn || push.permission == .denied))
+            .disabled(!alerts.saved.on && (unit == nil || !push.alertsOn || push.permission == .denied))
             .accessibilityHint(push.alertsOn ? "" : AlertsSection.offHint)
             if alerts.saved.lost == true {
                 Text(WatchAlertWords.lost).font(.callout).foregroundColor(.orange)
                 Button("OK") { alerts.lostRead() }
             }
-            if pairing.radars.count > 1 {
+            if alerts.picking {
+                WatchRadarPick()
+            } else if pairing.radars.count > 1 {
                 Picker("Radar", selection: Binding(get: { unit ?? "" }, set: pick)) {
                     ForEach(pairing.radars) { Text($0.name).tag($0.unit) }
                 }
@@ -94,6 +97,21 @@ struct WatchAlertsSection: View {
     }
 }
 
+/// Once the main radar is unpaired with others still paired: that no flight
+/// is shown, and the radars to choose from (#168). In Settings, over the
+/// list and on a flight's page.
+struct WatchRadarPick: View {
+    @EnvironmentObject private var pairing: PairingStore
+
+    var body: some View {
+        Text(WatchAlertWords.pick).font(.callout).foregroundColor(.orange)
+        Picker(WatchAlertWords.pickLabel, selection: Binding(get: { "" }, set: { WatchListReporter.shared.choose($0) })) {
+            Text(WatchAlertWords.pickNone).tag("")
+            ForEach(pairing.radars) { Text($0.name).tag($0.unit) }
+        }
+    }
+}
+
 /// On a flight's or an aircraft's page: whether the radar tells of it while
 /// the app is closed, and how that stands. Only with those alerts on.
 struct WatchClosedSection: View {
@@ -128,7 +146,11 @@ struct WatchShownSection: View {
             Section {
                 Toggle(WatchAlertWords.showSwitch(radar.name), isOn: Binding(get: { watch.showOnRadar }, set: turn))
                     .disabled(locked)
-                if let line = alerts.showLine(watch) { Text(line).font(.footnote).foregroundColor(.secondary) }
+                if alerts.picking(for: [watch]) {
+                    WatchRadarPick()
+                } else if let line = alerts.showLine(watch) {
+                    Text(line).font(.footnote).foregroundColor(.secondary)
+                }
             } footer: {
                 Text(WatchAlertWords.showNote)
             }

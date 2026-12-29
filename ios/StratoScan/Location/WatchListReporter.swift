@@ -8,10 +8,12 @@ import Foundation
 /// private; alerting is off until the person turns it on. Neither needs the
 /// other.
 ///
-/// It keeps ONE radar, the one the person chose (until they choose, the one
-/// the map read when the first flight went), supplied with a sealed copy of the watch list
-/// (WatchAlertList, WatchAlertBox), and takes in what that radar told of
-/// meanwhile. The relay between them can read neither.
+/// It keeps ONE radar, the phone's main one, supplied with a sealed copy of
+/// the watch list (WatchAlertList, WatchAlertBox), and takes in what that
+/// radar told of meanwhile. The relay between them can read neither. The
+/// phone's first radar is the main one until the person chooses another. Once
+/// it is unpaired with others still paired, nothing goes until they pick one:
+/// another radar may be someone else's.
 ///
 /// A list goes when the person changes something; when a flight that is shown
 /// is found or takes off; when something else changed by itself, once, as
@@ -81,7 +83,7 @@ final class WatchListReporter: ObservableObject {
         var delivered: @MainActor () async -> [String] = { [] }
         /// The app's list of airports, for the city a flight is going to.
         var airports: @MainActor () -> Data? = { nil }
-        /// The radar flights are shown on until the person chooses one:
+        /// The radar that becomes the main one when there has been none:
         /// paired here, the one the map reads.
         var mainRadar: @MainActor () -> String? = { nil }
         /// What this phone calls a radar.
@@ -128,7 +130,11 @@ final class WatchListReporter: ObservableObject {
         var v = 1
         /// The person's switch.
         var on = false
+        /// The phone's main radar.
         var unit: String?
+        /// The main radar went and others are still paired: the person is to
+        /// pick one.
+        var pick: Bool?
         /// The radar is kept supplied with a list: for alerts, to show
         /// flights, or both.
         var running = false
@@ -258,7 +264,13 @@ final class WatchListReporter: ObservableObject {
             var had = false
             if case .kept = current { had = true }
             setAside()
-            guard change({ $0.withdrawal = .init(since: world.now(), unit: nil); $0.lost = had ? true : nil }) else { return false }
+            // Which radar was the main one is lost too, or that one was to be picked: the person says.
+            let any = world.paired()?.isEmpty == false
+            guard change({
+                $0.withdrawal = .init(since: world.now(), unit: nil)
+                $0.lost = had ? true : nil
+                $0.pick = any ? true : nil
+            }) else { return false }
             _ = keys.retire(now: world.now())
         case .state(let state):
             saved = state
@@ -324,7 +336,7 @@ final class WatchListReporter: ObservableObject {
         if alerting, !caughtUp { holdTracker() }
         await catchUp()
         release()
-        guard saved.running else { return }
+        guard saved.running else { return await mayShow() }
         if case .none = keys.current(), !saved.rekey { owe() }         // the key is lost: another, and the list again
         if let sent = saved.sent, !sent.marks.isEmpty, world.now() - sent.at >= Self.renewAfterS { owe() }
         failures = 0
@@ -389,19 +401,19 @@ final class WatchListReporter: ObservableObject {
                 // another radar: the first one's list is taken back
                 stop()
             }
-            change { $0.on = true; $0.unit = unit; $0.lost = nil }
+            change { $0.on = true; $0.unit = unit; $0.pick = nil; $0.lost = nil }
         }
         settle()
         failures = 0
         kick()
     }
 
-    /// Another radar chosen while alerts are off: flights are shown there
-    /// from now on.
+    /// A radar chosen while alerts are off: flights are shown there from now
+    /// on.
     func choose(_ unit: String) {
         guard ready, !saved.on, saved.unit != unit, world.paired()?.contains(unit) == true else { return }
         if saved.running { stop() }
-        change { $0.unit = unit }
+        change { $0.unit = unit; $0.pick = nil }
         settle()
         failures = 0
         kick()
@@ -438,13 +450,13 @@ final class WatchListReporter: ObservableObject {
     private func settle() {
         guard ready else { return }
         if let unit = saved.unit, let paired = world.paired(), !paired.contains(unit) {
-            // Unpaired, here or at the radar: alerts are turned on again by
-            // the person, never moved by themselves. Flights are then shown
-            // on the radar the map reads, as before any was chosen.
+            // Unpaired, here or at the radar: neither alerts nor flights
+            // move to another by themselves.
             if saved.running { stop() }
             _ = keys.removeAll()
-            change { $0.on = false; $0.unit = nil }
+            change { $0.on = false; $0.unit = nil; $0.pick = true }
         }
+        chooseFirst()
         let alerts = saved.on && saved.unit != nil && world.mayAlert()
         guard alerts || shows() else {
             if saved.running { stop() }
@@ -460,6 +472,19 @@ final class WatchListReporter: ObservableObject {
         if alerts { newTest() } else { tracker?.held = false; owe() }
     }
 
+    /// With no main radar yet, the one there is becomes it, whether or not
+    /// there is anything to send: so it is known which one it was when it
+    /// goes. With none paired there is nothing to pick from, and the next one
+    /// paired is the first again.
+    private func chooseFirst() {
+        guard saved.unit == nil, let paired = world.paired() else { return }
+        if paired.isEmpty {
+            change { $0.pick = nil }
+        } else if saved.pick != true, let main = world.mainRadar(), paired.contains(main) {
+            change { $0.unit = main }
+        }
+    }
+
     /// The list asks for alerts with the app closed.
     var alerting: Bool { saved.running && saved.alerting != false }
 
@@ -468,7 +493,7 @@ final class WatchListReporter: ObservableObject {
     /// other. A list that can't be read now starts nothing.
     private func shows() -> Bool {
         if saved.running, !alerting { return true }
-        guard saved.allowed, let unit = saved.unit ?? world.mainRadar(), world.paired()?.contains(unit) == true else { return false }
+        guard saved.allowed, let unit = saved.unit, world.paired()?.contains(unit) == true else { return false }
         return hasShown()
     }
     private func hasShown() -> Bool { watches()?.contains { WatchAlertList.shown($0, now: world.now()) } ?? false }
@@ -492,11 +517,9 @@ final class WatchListReporter: ObservableObject {
 
     private func start(alerts: Bool) {
         turns += 1
-        let main = world.mainRadar()
         change {
             $0.running = true
             $0.alerting = alerts
-            if $0.unit == nil { $0.unit = main }
             $0.rekey = true
             $0.sent = nil
             // back on for the same radar: the new list takes the old one's place
@@ -846,10 +869,17 @@ final class WatchListReporter: ObservableObject {
     /// Nothing of this is on any screen unless the relay offers it.
     var offered: Bool { saved.allowed }
     var covering: Bool { offered && alerting }
-    /// The radar a flight is, or would be, shown on, as this phone calls it;
-    /// nothing when none may be.
-    var showsOn: (unit: String, name: String?)? {
-        guard offered, let unit = saved.unit ?? world.mainRadar() else { return nil }
+    /// The main radar was unpaired, and the person hasn't picked another.
+    var picking: Bool { offered && saved.pick == true }
+    /// And one of these flights waits for that.
+    func picking(for watches: [Watch]) -> Bool {
+        picking && watches.contains { WatchAlertList.shown($0, now: world.now()) }
+    }
+    /// The radar a flight is, or would be, shown on, as this phone calls it:
+    /// neither while the person is to pick one. Nothing when none may be.
+    var showsOn: (unit: String?, name: String?)? {
+        if picking { return (nil, nil) }
+        guard offered, let unit = saved.unit else { return nil }
         return (unit, world.radarName(unit))
     }
 
@@ -870,6 +900,7 @@ final class WatchListReporter: ObservableObject {
         guard WatchAlertList.shown(w, now: world.now()) else {
             return WatchAlertList.isOverOnScreen(w, now: world.now()) ? nil : WatchAlertWords.showNeeds
         }
+        if picking { return WatchAlertWords.pick }
         if notVetted { return WatchAlertWords.stranger }
         guard saved.running else { return WatchAlertWords.notSentYet }
         let made = made()

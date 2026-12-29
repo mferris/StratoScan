@@ -235,6 +235,9 @@ enum WatchAlertWords {
     static let nearAdded = "StratoScan will tell you when it is near your radar."
     // on the radar's screen (#168)
     static func showSwitch(_ radar: String?) -> String { "Show on \(radar ?? "your radar")" }
+    static let pick = "Your flights aren't shown until you choose a radar."
+    static let pickLabel = "Show my flights on"
+    static let pickNone = "Choose"
     static let showNote = "Anyone near your radar can see it there."
     static let showNeeds = "Your radar needs its callsign and where it flies to, or its aircraft."
     static let showTooMany = "Not shown: your radar takes \(WatchAlertList.most) at most."

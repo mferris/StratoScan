@@ -87,7 +87,22 @@ at `/api/watch-positions` every few seconds (#168).
   part from the network goes when the service restarts.
 - **Hidden and private aircraft** never appear, checked at every look against
   the aircraft's own record and everything the radar has. While the radar can't
-  tell who is hidden, nothing is shown.
+  tell who is hidden, nothing is shown. Some are known only to the public
+  network, so a flight the antenna isn't hearing waits for its first answer
+  before it is shown, 30 seconds at most. There is no wait with health reports
+  off, once a question fails or is refused, or for a flight the network is
+  never asked about.
+- **Estimated** is said when the app says it: the flight's state is
+  `estimated` or `lost`. Silence counts after a minute inside the antenna's
+  20 nm ring. Beyond it, it counts once the network was asked and didn't have
+  the flight, when nothing will ask, or after twelve minutes. Between two
+  answers the place is moved on and still says where it came from.
+- **Turbulence ahead** is the app's (watch rules, section 16): `ahead` and
+  `cover`, below. The radar reads the relay's one forecast for everyone
+  (`/v1/net/turbulence`) every ten minutes, only while a flight on the screen
+  has a known path, height and landing time, and only with health reports on.
+  The question names no flight and no place. With no answer it asks again
+  after a minute, then less often. A forecast is used for an hour.
 - **It changes no alert.** It works on its own copies, in its own thread, and
   what the network says is only drawn.
 
@@ -97,8 +112,14 @@ so the flights stay until the list's own end, seven days at most.
 
 The answer holds, for each flight, `hex`, `name`, `callsign`, `state`, `how`
 (`antenna`, `network` or `estimated`), `lat`, `lon`, `at`, `altFt`, `gs`,
-`track`, `etaS`, `from`, `to`, `dest`, `path` and `trail` (at most 200
-points of `[lat, lon, altFt, at]`). `at` is the time of the position given: when
+`track`, `etaS`, `from`, `to`, `dest`, `path`, `trail` (at most 200
+points of `[lat, lon, altFt, at]`), `ahead` and `cover`. `name` is the number
+as typed, spaced as in the app. `ahead` lists the rough stretches on its way:
+`kind` (`turbulence` or `storms`), `level` (`light`, `moderate` or `severe`),
+`reported` (by pilots, not forecast), `from` and `to` (times) and `points`.
+`cover` is how much of the way the forecast covers: `whole`, `part`, `none`,
+`unread`, or null when nothing was worked out. `forecastAt`, beside `flights`,
+is when the forecast was read, or null. `at` is the time of the position given: when
 it was heard, or now for one that is worked out. `etaS` counts from the
 answer's `now`, worked out as the app does.
 

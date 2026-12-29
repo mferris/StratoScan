@@ -627,10 +627,12 @@ the flight or meeting it.
   private flight with no alerts asked for isn't sent at all. With alerts on,
   the radar still gets it, without the mark that lets it be shown, so that it
   can tell you.
-- **One radar.** It is the one the app's map read when your first flight
-  went, until you choose another in Settings; pointing the map elsewhere
-  doesn't move your flights. After you unpair it, your flights go to the next one the map
-  reads, if you have paired one.
+- **One radar.** It is the first one you paired, until you choose another in
+  Settings; pointing the map elsewhere doesn't move your flights. (On a phone
+  that already had several when the app first got this, it is the one the map
+  read.) If you unpair it and others are still paired, your flights go to none
+  of them until you choose one. If none is left, the next one you pair gets
+  them.
 - **How it travels** is the same as for the alerts below: one locked list
   for both, kept as long, that our relay carries and can't read. Aircraft you
   keep an eye on are in it only for alerts. A flight leaves it once it has
@@ -650,7 +652,7 @@ the flight or meeting it.
 their own phones. On every other phone the relay refuses it and the app shows
 no switch for it, so no list and no alert is sent.
 
-**What it does.** Your phone gives one radar, which you choose, a locked copy
+**What it does.** Your phone gives one radar (the one above) a locked copy
 of the flights and aircraft you watch (the same list as for the radar's
 screen, above). When that radar's antenna hears
 something you asked about, it sends your phone a locked message. Your phone
@@ -675,10 +677,16 @@ Where its antenna can't hear a flight, the radar asks the public network
 through our relay about the area the flight should be in, a place rounded to
 half a degree. Those areas line up along the flight's path. This needs health reports on.
 
+While a flight on its screen is in the air, the radar also asks our relay about
+every ten minutes (sooner for a few tries when there is no answer) for all the
+turbulence forecast in the US, as the app does. The question names no flight and
+no place, and everyone gets the same answer; the radar finds what is on the
+flight's way. This too needs health reports on.
+
 **Who knows what**
 
 - **Your phone** knows everything. Your notes stay on it.
-- **The radar you choose** can read what is in the copy: each flight's number,
+- **That radar** can read what is in the copy: each flight's number,
   callsign, day and route; its scheduled or expected departure and arrival
   times, when your phone has them (only the maintainer's phones do); each
   aircraft's address and registration, a flight's too once it is found; the
@@ -728,7 +736,7 @@ half a degree. Those areas line up along the flight's path. This needs health re
 | A code for each alert that means nothing by itself, and its time, to stop repeats | The relay | 24 hours, then deleted within the hour |
 | Alerts your phone has opened | Your phone's keychain, not in backups | About a day, once the app has added them to your list; otherwise 7 days. They go the next time the app or an alert runs |
 | The keys that open alerts | Your phone's keychain, not in backups | While this is on, and about a day after. They go the next time the app runs |
-| Which radar you chose and what was last sent, as codes that name no flight | Your phone, not in backups | Until you delete the app |
+| Which radar that is and what was last sent, as codes that name no flight | Your phone, not in backups | Until you delete the app |
 
 A flight leaves the radar's copy once it has landed and the app has updated
 the list, which it does when you use it.

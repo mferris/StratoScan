@@ -41,6 +41,12 @@
        the app's Palette.follow (one per theme, held together by
        tests/test_page_colour_key.py). */
     --follow: #ff4fd8;
+    /* Turbulence ahead on a flight's path: the app's colors (ColorKey.rough),
+       the same in every theme; only the edge follows the background. */
+    --rough-light: #ffe14d;
+    --rough-moderate: #ff7a1a;
+    --rough-severe: #d0021b;
+    --rough-edge: #ffffff;
     --panel-bg: rgba(5, 8, 10, 0.78);
     --panel-bg-strong: rgba(8, 12, 14, 0.96);
     --panel-border: rgba(255, 255, 255, 0.1);
@@ -76,6 +82,7 @@
     --ghost: #1d4e6b;
     --airport-highlight: #0f9d4a;
     --follow: #d4127a;
+    --rough-edge: #000000;
     --panel-bg: rgba(255, 255, 255, 0.82);
     --panel-bg-strong: rgba(255, 255, 255, 0.95);
     --panel-border: rgba(16, 24, 26, 0.14);
@@ -258,6 +265,10 @@
     pointer-events: auto;
   }
   #mapCredits a { color: var(--text-dim); text-decoration: none; }
+  /* More of them than the dial is wide so low down: two lines, not cut off. */
+  @media (min-width: 1000px) and (min-height: 1000px) {
+    #mapCredits { bottom: 2.5%; width: max-content; max-width: 37%; white-space: normal; text-align: center; text-wrap: balance; }
+  }
 
   canvas {
     position: relative;
@@ -328,6 +339,12 @@
     color: var(--text);
     margin-top: 2px;
     letter-spacing: 0.05em;
+  }
+
+  /* On a small dial the N lies just under the count. */
+  @media (max-width: 600px), (max-height: 600px) {
+    .hud .loc { line-height: 1.1; }
+    .hud .count { margin-top: 0; font-size: 0.8rem; line-height: 1; }
   }
 
   /* Empty-sky screen: a clock, the weather and today's tally in the middle
@@ -566,6 +583,9 @@
     line-height: 1.5;
     margin-top: 8px;
   }
+  #detailPanel .dp-rough { margin-top: 12px; font-size: 0.8rem; line-height: 1.4; }
+  #detailPanel .dp-rough .dp-label { font-size: 0.58rem; letter-spacing: 0.1em; color: var(--text-dim); text-transform: uppercase; }
+  #detailPanel .dp-rough .dp-ghost-note { margin-top: 3px; }
   #detailPanel .dp-ghost-tag {
     color: var(--ghost);
     font-size: 0.7rem;
@@ -898,6 +918,9 @@
     line-height: 1.35;
     color: var(--text);
     cursor: pointer;
+    overflow-y: auto;                    /* only under a phone's flights is it ever cut short (setMapKeyCardCap) */
+    scrollbar-width: thin;
+    touch-action: pan-y;
   }
   #mapKeyCard[hidden] { display: none; }
   /* Open, but folded back to the chip while there is no room for the card
@@ -917,7 +940,10 @@
   #mapKeyList .mk-sw.ring { border: 2.5px solid; }
   #mapKeyList .mk-sw.dashed { border: 2.5px dashed; }
   #mapKeyList .mk-sw.badge { width: 18px; height: 10px; border-radius: 2px; }
-  #mapKeyList .mk-sw:not(.badge) { margin: 0 3px; }   /* the words line up after the wider badge */
+  .rough, #mapKeyList .mk-sw.rough { border-radius: 99px; border: 1.5px solid var(--rough-edge); box-sizing: border-box; }
+  #mapKeyList .mk-sw.rough { width: 18px; margin: 0; }
+  .rough.r0, #mapKeyList .r0 { height: 7px; } .rough.r1, #mapKeyList .r1 { height: 10px; } .rough.r2, #mapKeyList .r2 { height: 14px; }
+  #mapKeyList .mk-sw:not(.badge, .rough) { margin: 0 3px; }   /* the words line up after the wider badge */
   /* The Retro Radar's network green is meant to be dim on the map; on the
      card's swatch it is lightened, the map keeps its own. */
   html[data-theme="radar"] #mapKeyList .mk-sw.dashed { border-color: color-mix(in srgb, var(--ghost), var(--text) 55%) !important; }
@@ -967,7 +993,7 @@
   }
   #flightCard .fc-row, #flightCard .fc-foot {
     display: flex;
-    height: max(38px, calc(56 * var(--u)));
+    min-height: max(38px, calc(56 * var(--u)));
     border-top: 1px solid color-mix(in srgb, var(--follow) 30%, transparent);
   }
   #flightCard .fc-row.on { background: color-mix(in srgb, var(--follow) 14%, transparent); }
@@ -993,12 +1019,38 @@
   #flightCard .fc-words > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #flightCard .fc-words b { font-size: max(12px, calc(19 * var(--u))); font-weight: 600; }
   #flightCard .fc-words span { font-size: max(10px, calc(17 * var(--u))); color: var(--text); }
+  /* Turbulence ahead, only in a row that has some, which is a little taller. */
+  #flightCard .fc-words .fc-rough { font-size: max(9px, calc(15 * var(--u))); }
+  #flightCard .rougher .fc-words { line-height: 1.12; padding: calc(4 * var(--u)) 0; }
+  #flightCard .rougher .fc-go { padding-right: calc(8 * var(--u)); }
   #flightCard .fc-x { flex: none; justify-content: center; width: max(38px, calc(56 * var(--u))); padding: 0; font-size: max(14px, calc(22 * var(--u))); }
   #flightCard .fc-foot button { flex: 1 1 auto; justify-content: center; white-space: nowrap; font-size: max(10px, calc(17 * var(--u))); font-weight: 600; }
   #flightCard .fc-foot button + button { border-left: 1px solid color-mix(in srgb, var(--follow) 30%, transparent); }
+  /* The bands' colors, while one is on the dial: to the right of the key's
+     chip, below the middle and inside the rim. The open key says the same. */
+  #roughKey {
+    position: absolute;
+    left: calc(max(18%, 5% + 124px) + 102px);
+    bottom: calc(18% + 5px);
+    z-index: 5;
+    padding: 4px 9px 5px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+    background: var(--panel-bg-strong);
+    color: var(--text);
+    font: 500 clamp(9px, 1.15vmin, 12px)/1.2 'Inter', sans-serif;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  #roughKey[hidden] { display: none; }
+  #roughKey b { display: block; margin-bottom: 2px; font: 600 0.8em/1.2 'JetBrains Mono', monospace; letter-spacing: 0.1em; }
+  #roughKey span { display: inline-flex; align-items: center; gap: 0.4em; }
+  #roughKey span + span { margin-left: 0.8em; }
+  #roughKey .rough { width: 1.6em; }
+  #roughKey .r0 { background: var(--rough-light); } #roughKey .r1 { background: var(--rough-moderate); } #roughKey .r2 { background: var(--rough-severe); }
   /* A passing word goes under the card, not over it (its foot: renderFlightCard). */
   .stage:has(> #flightCard:not([hidden])) > #toast { top: var(--flight-foot, 38%); }
-  .stage:has(> #settingsPanel.show, > #detailPanel.show, > #onboard.show, > #obWifi.show, > #kbd.show) > #flightCard { display: none; }
+  .stage:has(> #settingsPanel.show, > #detailPanel.show, > #onboard.show, > #obWifi.show, > #kbd.show) > :is(#flightCard, #roughKey) { display: none; }
   /* Follow this aircraft: the view stays centered on it, zoomed, until home. */
   #detailPanel .dp-follow {
     position: absolute;
@@ -1714,6 +1766,7 @@
        dial's edge and would otherwise cover its letters (drawCompass) -->
   <canvas id="compassLayer" class="radar-layer" width="1080" height="1080"></canvas>
   <div id="flightCard" role="group" aria-label="Flights from a phone" hidden></div>
+  <div id="roughKey" role="img" aria-label="Turbulence ahead is a wide band on the path: yellow is light, orange is moderate, red is severe." hidden><b>TURBULENCE AHEAD</b><span><i class="rough r0"></i>Light</span><span><i class="rough r1"></i>Moderate</span><span><i class="rough r2"></i>Severe</span></div>
   <div id="toast"></div>
   <div id="detailBackdrop"></div>
   <div id="detailPanel"></div>
@@ -1896,6 +1949,7 @@ function renderMapCredits() {
   // The network's aircraft are CC BY-SA data: credited wherever they are drawn.
   if (networkDrawn() && ghostTracks.size) items.push([networkCredit, networkCreditUrl()]);
   if (flights.length && flightsCredit && !items.some(x => x[0] === flightsCredit)) items.push([flightsCredit, networkCreditUrl(flightsCredit)]);
+  if (flights.some(f => f.cover || f.ahead.length)) items.push(['Turbulence: NOAA']);
   const key = items.map(x => x[0]).join('|');
   if (el._key === key) return;
   el._key = key;
@@ -2479,6 +2533,10 @@ function refreshCanvasColors() {
   COLORS.airportHighlight = read('--airport-highlight');
   COLORS.ghost = read('--ghost');
   COLORS.follow = read('--follow');
+  COLORS.roughLight = read('--rough-light');
+  COLORS.roughModerate = read('--rough-moderate');
+  COLORS.roughSevere = read('--rough-severe');
+  COLORS.roughEdge = read('--rough-edge');
   COLORS.text = read('--text');
   COLORS.bg = read('--bg');
 }
@@ -3209,7 +3267,9 @@ function confirmApproachOnDrop(pl) {
 function formatLoc() {
   if (!home) return 'LOCATING…';
   // The radar's own position at home; the middle of the view once it has
-  // been moved, so the HUD says where it is looking.
+  // been moved, so the HUD says where it is looking. On a small dial a
+  // follow leaves it out: with the name it took two lines, over the count.
+  if (stage.clientWidth < 600 && followHex && followCentred) return viewRangeText();
   const at = viewIsHome() ? home : viewCentreLatLon();
   const ns = at.lat >= 0 ? 'N' : 'S';
   const ew = at.lon >= 0 ? 'E' : 'W';
@@ -3851,6 +3911,7 @@ async function refreshViewFeed() {
     viewFeedLast = soon;              // keep what we have
   } finally {
     viewFeedAsking = false;
+    if (home) locEl.textContent = formatLoc();   // how far it reaches, or why it did not answer
   }
 }
 setInterval(refreshViewFeed, VIEW_FEED_MS);
@@ -3878,6 +3939,7 @@ const flightByHex = new Map();
 let flightsAt = -1e9;                    // performance.now() of the last good answer
 let flightsAsking = false;
 let flightsCredit = null;
+let forecastAt = null;                   // when the turbulence forecast was read, unix s
 let flightPage = 0;                      // "2 more": the first of the others shown
 let followCentred = true;                // the view is on the followed one; a drag leaves it, and the follow goes on
 
@@ -3889,6 +3951,19 @@ const mercPoint = (lat, lon) => { const la = Math.max(-VIEW_MAX_LAT, Math.min(VI
 function unwrapLine(points) {
   for (let i = 1; i < points.length; i++) points[i].x = points[i - 1].x + wrapWorld(points[i].x - points[i - 1].x);
   return points;
+}
+// The stretches of turbulence or storms on its way, as the app has them
+// (TurbulenceAhead.Stretch): the radar works them out. An older one sends none.
+const ROUGH_LEVELS = ['light', 'moderate', 'severe'];
+function readAhead(list, perf) {
+  return (Array.isArray(list) ? list.slice(0, 200) : []).flatMap(s => {
+    const level = s ? ROUGH_LEVELS.indexOf(s.level) : -1;
+    if (level < 0 || !['turbulence', 'storms'].includes(s.kind) || !Array.isArray(s.points)
+        || flightNum(s.from, 1, 1e11) === null || flightNum(s.to, s.from, 1e11) === null) return [];
+    const points = s.points.slice(0, 2000).filter(q => Array.isArray(q) && flightNum(q[0], -90, 90) !== null && flightNum(q[1], -180, 180) !== null);
+    if (points.length < 2) return [];
+    return [{ kind: s.kind, level, reported: s.reported === true, from: perf(s.from), to: perf(s.to), points: unwrapLine(points.map(q => mercPoint(q[0], q[1]))) }];
+  });
 }
 function greatCircle(a, b, steps = 64) {
   const { bearing, range } = haversineBearingRange(a.lat, a.lon, b[0], b[1]);
@@ -3918,7 +3993,8 @@ function readFlight(a, now, gotAt) {
     trail: unwrapLine((Array.isArray(a.trail) ? a.trail.slice(-200) : [])
       .filter(q => Array.isArray(q) && flightNum(q[0], -90, 90) !== null && flightNum(q[1], -180, 180) !== null && flightNum(q[3], 1, 1e11) !== null)
       .map(q => ({ ...mercPoint(q[0], q[1]), t: perf(q[3]) }))),
-    path: a.path === true && dest ? greatCircle({ lat, lon }, dest) : null,
+    path: a.path === true && dest ? greatCircle({ lat, lon }, dest) : null, dest,
+    ahead: readAhead(a.ahead, perf), cover: ['whole', 'part', 'none', 'unread'].includes(a.cover) ? a.cover : null,
   };
   // When it was last heard. A place worked out for now is dated now, though
   // nobody has heard it for a while: then it is where the trail ends (the
@@ -3940,6 +4016,7 @@ async function refreshWatchFlights() {
     if (!d || d.v !== 1 || !Array.isArray(d.flights) || !Number.isFinite(d.now)) throw new Error('not an answer');
     flightsAt = performance.now();
     flightsCredit = flightText(d.credit, 200);
+    forecastAt = flightNum(d.forecastAt, 1, 1e11);
     const seen = new Set();
     setFlights(d.flights.map(a => readFlight(a, d.now, flightsAt)).filter(f => f && !seen.has(f.hex) && seen.add(f.hex)));
   } catch (e) {
@@ -3967,6 +4044,7 @@ function setFlights(list) {
     if (list.length < 2) { together = null; armViewReturn(); if (home) locEl.textContent = formatLoc(); } else showTogether(true);
   }
   renderMapCredits();
+  if (home) locEl.textContent = formatLoc();   // one may have come into the view, or left it
   canvasDirty = true;
 }
 
@@ -3999,6 +4077,46 @@ function flightLine(f) {
   const eta = flightEta(f);
   if (eta === null) return f.state === 'approach' ? 'On approach' : f.estimated ? 'Position estimated' : 'In the air';
   return f.state === 'approach' ? `On approach, about ${flightDuration(eta)} (estimated)` : `Lands in about ${flightDuration(eta)} (estimated)`;
+}
+// Turbulence, as the app says it (TurbulenceWords): always a forecast or a
+// report, never "smooth", and no finer than it is known.
+function roughMinutes(s) {
+  const m = Math.max(5, Math.round(s / 300) * 5), h = Math.floor(m / 60), r = m % 60;
+  return h === 0 ? `${r} min` : r === 0 ? `${h} h` : `${h} h ${r} min`;
+}
+function roughLine(s, now = performance.now()) {
+  const what = s.kind === 'storms' ? 'Thunderstorms' : ['Light', 'Moderate', 'Severe'][s.level] + ' turbulence';
+  const known = s.reported ? 'reported' : 'forecast', from = (s.from - now) / 1000;
+  return from < 150 ? `${what} ${known} here, for about ${roughMinutes((s.to - now) / 1000)}.` : `${what} ${known} in about ${roughMinutes(from)}.`;
+}
+// The next moderate or severe stretch, for the flight's row.
+function nextRough(f, now = performance.now()) {
+  const s = f.ahead.find(a => a.to > now && a.level > 0);
+  return s ? roughLine(s, now) : '';
+}
+// The details' lines: what is ahead, then what is not known.
+function roughLines(f, now = performance.now()) {
+  const all = f.ahead.filter(s => s.to > now), ahead = all.filter(s => s.level > 0);
+  const out = ahead.slice(0, 5).map(s => roughLine(s, now));
+  if (ahead.length > 5) {
+    const worst = ahead.slice(5).find(s => s.level === 2);   // the worst is never only counted
+    if (worst) out.push(roughLine(worst, now));
+    out.push('More on the way: see the map.');
+  }
+  if (ahead.length !== all.length) out.push('Light turbulence reported in places.');
+  if (f.cover === 'whole') { if (!ahead.length) out.push('No moderate or severe turbulence forecast on the way, at its likely height.'); }
+  else if (f.cover === 'part') out.push(ahead.length ? 'Part of the way has no forecast here.' : 'None forecast over the mainland US. The rest of the way has no forecast here.');
+  else if (f.cover === 'none') out.push('The turbulence forecast covers only the mainland US.');
+  else if (f.cover === 'unread') out.push('Some of the forecast could not be read.');
+  return [...new Set(out)];
+}
+// Their part of the details panel; nothing when nothing was worked out.
+function roughHtml(f) {
+  const lines = f ? roughLines(f) : [];
+  if (!lines.length) return '';
+  const at = forecastAt === null ? '' : ', ' + new Date(forecastAt * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `<div class="dp-rough"><div class="dp-label">Turbulence ahead</div>${lines.map(l => `<div>${esc(l)}</div>`).join('')}`
+    + `<div class="dp-ghost-note">NOAA forecasts and pilots' reports${esc(at)}. An estimate, not for flying.</div></div>`;
 }
 function togetherWords(n) {
   const all = n === 2 ? 'both' : `all ${n}`;
@@ -4033,9 +4151,9 @@ function renderFlightCard() {
   if (flights.length) {
     const rows = flightRows(), rest = flights.length - rows.length;
     html = '<div class="fc-cap">FROM A PHONE</div>' + rows.map(f => {
-      const on = f.hex === followHex, name = esc(f.name), line = esc(flightLine(f));
-      return `<div class="fc-row${on ? ' on' : ''}"><button type="button" class="fc-go${f.estimated ? ' est' : ''}" data-act="go ${f.hex}" aria-label="${on ? 'Following ' : ''}${name}, ${line}">`
-        + `${on ? FOLLOW_ICON : FLIGHT_ICON}<span class="fc-words"><b>${name}</b><span>${line}</span></span></button>`
+      const on = f.hex === followHex, name = esc(f.name), line = esc(flightLine(f)), rough = esc(nextRough(f));
+      return `<div class="fc-row${on ? ' on' : ''}${rough ? ' rougher' : ''}"><button type="button" class="fc-go${f.estimated ? ' est' : ''}" data-act="go ${f.hex}" aria-label="${on ? 'Following ' : ''}${name}, ${line}${rough ? '. ' + rough : ''}">`
+        + `${on ? FOLLOW_ICON : FLIGHT_ICON}<span class="fc-words"><b>${name}</b><span>${line}</span>${rough ? `<span class="fc-rough">${rough}</span>` : ''}</span></button>`
         + (on ? `<button type="button" class="fc-x" data-act="stop" aria-label="Stop following ${name}">✕</button>` : '') + '</div>';
     }).join('');
     if (flights.length > 1) {
@@ -4043,10 +4161,16 @@ function renderFlightCard() {
         + `<button type="button" data-act="all" aria-pressed="${showingTogether()}">${togetherWords(flights.length)}</button></div>`;
     }
   }
-  if (html === flightCardDrawn) return;
-  flightCardDrawn = html;
+  // Written again on a stage of another size, and once it is out from under a panel: it is measured below.
+  const key = html && `${stage.clientWidth}|${flightCardEl.offsetHeight > 0}|${html}`;
+  if (key === flightCardDrawn) return;
+  flightCardDrawn = key;
   flightCardEl.innerHTML = html;
   flightCardEl.hidden = !html;
+  // A long line is made smaller to fit, as the app's is (minimumScaleFactor), never cut or a second line.
+  for (const el of flightCardEl.querySelectorAll('.fc-rough')) {
+    if (el.scrollWidth > el.clientWidth) el.style.fontSize = `${Math.max(0.7, (el.clientWidth - 1) / el.scrollWidth) * parseFloat(getComputedStyle(el).fontSize)}px`;
+  }
   if (flightCardEl.offsetHeight) stage.style.setProperty('--flight-foot', `${flightCardEl.offsetTop + flightCardEl.offsetHeight + 6}px`);
 }
 // A tap on a row follows that flight; on the one the view is on, its details.
@@ -4215,11 +4339,69 @@ function drawReticle(x, y, opacity) {
   ctx.stroke();
   ctx.restore();
 }
+// The way on from where it is now. The path was worked out from the place in
+// the answer, a little behind: what has been flown since is left out, or the
+// dashes ran back past the aircraft and over themselves.
+function pathAhead(f, at) {
+  const nm = (p) => haversineBearingRange(p.lat, p.lon, f.dest[0], f.dest[1]).range;
+  const all = nm(f), last = f.path.length - 1;
+  const done = all > 0 ? Math.max(0, 1 - nm(at) / all) * last : 0;
+  return [mercPoint(at.lat, at.lon), ...f.path.slice(Math.min(last, Math.floor(done) + 1))];
+}
+// Turbulence and storms on the paths: wide bands with an edge, under the
+// dashes, the app's (RadarView.drawWatchPath). The worst goes on top, whoever's
+// it is, and one already flown through is left out.
+const ROUGH_LOOK = [{ color: 'roughLight', width: 8 }, { color: 'roughModerate', width: 13 }, { color: 'roughSevere', width: 19 }];
+const roughKeyEl = document.getElementById('roughKey');
+let roughShown = false;                  // a band is on the dial: its colors are named
+const onDial = (x, y) => Math.hypot(x - CX, y - CY) <= CX;
+// Whether a line of map points comes inside the round dial.
+function lineOnDial(points) {
+  const g = geoFrame(), at = points.map(q => [(wrapWorld(points[0].x - g.x) + q.x - points[0].x) * g.world, (q.y - g.y) * g.world]);   // from the middle
+  return at.some(([x, y], i) => {
+    const [ux, uy] = at[Math.max(0, i - 1)], dx = x - ux, dy = y - uy, len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, -(ux * dx + uy * dy) / len)) : 0;
+    return Math.hypot(ux + dx * t, uy + dy * t) < CX;
+  });
+}
+function drawRoughBands(now) {
+  const bands = [];
+  for (const f of flights) {
+    if (!f.path) continue;
+    for (const s of f.ahead) {
+      if (s.to <= now) continue;
+      const done = Math.floor(Math.max(0, (now - s.from) / (s.to - s.from)) * (s.points.length - 1));
+      const points = s.points.slice(done);
+      if (points.length > 1 && lineOnDial(points)) bands.push({ level: s.level, points });
+    }
+  }
+  bands.sort((a, b) => a.level - b.level);
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = 1;
+  for (const { level, points } of bands) {
+    const look = ROUGH_LOOK[level];
+    ctx.strokeStyle = COLORS.roughEdge;
+    ctx.lineWidth = look.width + 4;
+    strokeGeoLine(points, () => []);
+    ctx.strokeStyle = COLORS[look.color];
+    ctx.lineWidth = look.width;
+    strokeGeoLine(points, () => []);
+  }
+  ctx.restore();
+  return bands.length > 0;
+}
+// The bands' colors by themselves, unless the open key shows them.
+function syncRoughKey(on) {
+  roughShown = on;
+  const hide = !on || (mapKeyOpen && !mapKeyCardSqueezed && mapKeyEl.offsetHeight > 0);
+  if (roughKeyEl.hidden !== hide) roughKeyEl.hidden = hide;
+}
 // Trails, estimated paths, marks and names, under the aircraft heard here:
 // drawPlanes draws those of them that are near, tag and all.
 function drawWatchFlights() {
   flightMarks = [];
-  if (!flights.length || !home) return;
+  if (!flights.length || !home) { syncRoughKey(false); return; }
   const now = performance.now(), k = W / stage.getBoundingClientRect().width;
   const foot = flightCardEl.offsetHeight ? { x: flightCardEl.offsetLeft * k - flightCardEl.offsetWidth * k / 2, y: flightCardEl.offsetTop * k, w: flightCardEl.offsetWidth * k, h: flightCardEl.offsetHeight * k } : null;
   const inDial = (x, y, r) => Math.hypot(x - CX, y - CY) < r;
@@ -4239,12 +4421,17 @@ function drawWatchFlights() {
       ctx.globalAlpha = 0.75;
       strokeGeoLine(line, i => (gap(i) ? [3, 9] : []));
     }
+  }
+  syncRoughKey(drawRoughBands(now));
+  for (const m of flightMarks) {
+    const { f } = m;
     if (f.path) {
+      const path = pathAhead(f, followTarget(f.hex));
       ctx.lineWidth = 2.5;
       ctx.globalAlpha = 0.6;
-      strokeGeoLine([here, ...f.path.slice(1)], () => [9, 8]);
+      strokeGeoLine(path, () => [9, 8]);
       // the word on the piece of it that shows, clear of the mark and the card
-      const seen = f.path.map(q => { const g = geoFrame(); return { x: CX + wrapWorld(q.x - g.x) * g.world, y: CY + (q.y - g.y) * g.world }; })
+      const seen = path.map(q => { const g = geoFrame(); return { x: CX + wrapWorld(q.x - g.x) * g.world, y: CY + (q.y - g.y) * g.world }; })
         .filter(q => inDial(q.x, q.y, 470) && Math.hypot(q.x - m.x, q.y - m.y) > 90 && !(foot && inBox({ x: foot.x - 60, y: foot.y - 20, w: foot.w + 120, h: foot.h + 40 }, q.x, q.y)));
       if (seen.length) m.word = seen[Math.floor(seen.length / 2)];
     }
@@ -4289,6 +4476,7 @@ function drawWatchFlights() {
   const taken = [foot, { x: 0, y: 440, w: 0.05 * W + 118 * k, h: 200 }, { x: 0.95 * W - 62 * k, y: 500, w: 200, h: 80 },
                  { x: 0.18 * W, y: 0.82 * H - 50 * k, w: 130 * k, h: 50 * k },
                  ...[[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => ({ x: CX + dx * (R - 6) - 18, y: CY + dy * (R - 6) - 18, w: 36, h: 36 })),   // the compass
+                 roughKeyEl.offsetHeight ? { x: roughKeyEl.offsetLeft * k - 6, y: roughKeyEl.offsetTop * k - 6, w: roughKeyEl.offsetWidth * k + 12, h: roughKeyEl.offsetHeight * k + 12 } : null,
                  ...flightMarks.map(m => ({ x: m.x - 20, y: m.y - 20, w: 40, h: 40 }))].filter(Boolean);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -4365,7 +4553,7 @@ function showWatchPanel(f) {
     <div class="dp-follow${on ? ' on' : ''}">${on ? 'FOLLOWING' : 'FOLLOW'}</div>
     <div class="dp-ghost-tag dp-phone" style="color:var(--follow);border-color:var(--follow)">FROM A PHONE</div>
     <div class="dp-cs" style="color:var(--follow)">${esc(f.name)}</div>
-    ${f.callsign && f.callsign !== f.name ? `<div class="dp-type">${esc(f.callsign)}</div>` : ''}
+    ${f.callsign && f.callsign.replace(/\s/g, '') !== f.name.replace(/\s/g, '') ? `<div class="dp-type">${esc(f.callsign)}</div>` : ''}
     ${route ? `<div class="dp-route">${esc(route)}</div>` : ''}
     <div class="dp-type">${esc(flightLine(f))}</div>
     <div class="dp-grid">
@@ -4376,6 +4564,7 @@ function showWatchPanel(f) {
       ${field('Position from', how)}
       ${field('Last heard', f.fixPerf === null ? '—' : flightDuration((performance.now() - f.fixPerf) / 1000) + ' ago')}
     </div>
+    ${roughHtml(f)}
     ${flightsCredit ? `<div class="dp-ghost-note">${creditHtml(flightsCredit, networkCreditUrl(flightsCredit))}</div>` : ''}
   `;
   detailPanelEl.classList.add('show');
@@ -4399,8 +4588,11 @@ function viewRangeText() {
   if (followed) return t + ' · FOLLOWING ' + followed.name + (viewFeedPaused ? ' · TOUCH FOR OTHERS' : '') + fingers;
   const parts = [t];
   if (viewFeedPaused) parts.push('TOUCH FOR OTHERS');
-  else if (viewFeedOn) parts.push(viewFeedNote || 'NETWORK VIEW');
-  else if (!viewIsHome() && Math.hypot(view.ox, view.oy) > R * view.scale) parts.push('NO LOCAL DATA HERE');
+  else if (viewFeedOn) parts.push(viewFeedNote || (viewFeedCovered && viewFeedCovered < nm ? `NETWORK TO ${viewFeedCovered}NM` : 'NETWORK VIEW'));
+  else if (!viewIsHome() && Math.hypot(view.ox, view.oy) > R * view.scale && !flights.some(f => {   // not over a flight that is drawn there
+    const at = followTarget(f.hex), { x, y } = geoXY(at.lat, at.lon);
+    return onDial(x, y);
+  })) parts.push('NO LOCAL DATA HERE');
   if (viewLocked) parts.push('LOCKED');
   else if (!viewIsHome() && !followHex && !showingTogether()) parts.push('BACK IN 45 S');
   return parts.join(' · ') + fingers;
@@ -6505,6 +6697,7 @@ function drawGhosts() {
     ctx.beginPath();
     for (const g of ghosts) {
       const { x, y } = ghostXY(g);
+      g.onDial = onDial(x, y);
       if (x < -4 || y < -4 || x > W + 4 || y > H + 4) continue;
       ctx.rect(x - 2, y - 2, 4, 4);
     }
@@ -6525,6 +6718,7 @@ function drawGhosts() {
   const ghostColor = COLORS.ghost;
   for (const g of ghosts) {
     const { x, y } = ghostXY(g);
+    g.onDial = onDial(x, y);
     if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;   // off the dial
     const bs = blipScale(g.alt === 'ground' ? 'ground' : g.alt);
     const r = view.scale < 0.3 ? 4 : Math.round(14 * bs * 2) / 2;   // a dot when the dial shows a continent
@@ -8037,6 +8231,13 @@ function setMapKeyCardFit(w) {
     : (MAP_KEY_CARD_CSS_MAX ? `min(${MAP_KEY_CARD_CSS_MAX}, ${w}px)` : `${w}px`);
 }
 
+let mapKeyCardCap = null;               // the open card's tallest, px, under a phone's flights
+function setMapKeyCardCap(h) {
+  if (h === mapKeyCardCap) return;
+  mapKeyCardCap = h;
+  mapKeyCardBoxEl.style.maxHeight = h === null ? '' : `${h}px`;
+}
+
 function drawPlanes(dt) {
   const stageRect = stage.getBoundingClientRect();
   const scale = stageRect.width / W;
@@ -8270,12 +8471,21 @@ function drawPlanes(dt) {
     return { x: r.left - stageRect.left, y: r.top - stageRect.top, w: r.width, h: r.height };
   };
   const followedP = followHex ? inRange.find(p => p.hex === followHex && Math.hypot(p.anchorX - CX * scale, p.anchorY - CY * scale) < CX * scale) : null;   // on the dial: a drag can put it off
+  // A phone's flight that is followed but not heard here is a mark, not one of these.
+  const followedM = followHex && followCentred && !followedP ? flightMarks.find(m => m.f.hex === followHex && onDial(m.x, m.y)) : null;
+  // The flights' card goes over the key's: past its foot the key scrolls, as the app's does.
+  setMapKeyCardCap(flightCardEl.offsetHeight && !mapKeyCardBoxEl.hidden
+    ? Math.max(80, Math.floor(keyBox(mapKeyCardBoxEl).y + mapKeyCardBoxEl.offsetHeight + mapKeyCardRaised - keyBox(flightCardEl).y - flightCardEl.offsetHeight - LABEL_MARGIN)) : null);
   let raise = 0, fit = null;
-  if (followedP && !mapKeyCardBoxEl.hidden) {
+  if ((followedP || followedM) && !mapKeyCardBoxEl.hidden) {
     const reach = (42 + 6) * scale;                   // the reticle's ticks, and their glow
-    const avoid = [
+    const tag = followedM && followedM.box;
+    const avoid = followedP ? [
       { ...followSpot(followedP), w: followedP.labelW, h: followedP.labelH },
       { x: followedP.anchorX - reach, y: followedP.anchorY - reach, w: 2 * reach, h: 2 * reach },
+    ] : [
+      { x: followedM.x * scale - reach, y: followedM.y * scale - reach, w: 2 * reach, h: 2 * reach },
+      ...(tag ? [{ x: tag.x * scale, y: tag.y * scale, w: tag.w * scale, h: tag.h * scale }] : []),
     ];
     // First narrower, beside them; only if too narrow to read, up or folded.
     fit = mapKeyCardFitWidth(keyBox(mapKeyCardBoxEl).x, avoid, LABEL_MARGIN, MAP_KEY_CARD_MIN_W);
@@ -8301,6 +8511,7 @@ function drawPlanes(dt) {
     const c = keyBox(flightCardEl);
     keyBoxes.push({ ...c, y: 0, h: c.y + c.h });
   }
+  if (roughKeyEl.offsetHeight) keyBoxes.push(keyBox(roughKeyEl));
   const beyondRing = viewLooksBeyondRing();
   const cxScaled = CX * scale, cyScaled = CY * scale, boundRadiusScaled = LABEL_BOUND_RADIUS * scale;
   const dial = { cx: cxScaled, cy: cyScaled, r: boundRadiusScaled };
@@ -8390,19 +8601,39 @@ function drawPlanes(dt) {
     }
   }
 
-  // When the comparison is on, the interesting number is not just how many
-  // this antenna heard but how many it did NOT -- that is the whole point of
-  // the overlay, and it should be readable without hunting for faint rings.
-  let fromView = 0;
-  if (viewFeedOn) for (const g of ghosts) if (g.fromView) fromView++;
-  const missed = networkDrawn() ? ghosts.length - fromView : 0;
   emptySkyTick(inRange.length + flights.length);   // a flight on the card is something to show
-  // How many of them came in on 978 MHz (UAT), when any did (2026-10-10).
-  const on978 = inRange.filter(pl => pl.band && pl.band.startsWith('978')).length;
-  setText(countEl, countEl, inRange.length + ' AIRCRAFT'
-    + (on978 ? ` · ${on978} ON 978` : '')
-    + (missed ? ` · ${missed} NOT HEARD` : '')
-    + (fromView ? ` · ${fromView} FROM THE NETWORK` + (viewFeedCovered && viewFeedCovered < RANGE_NM / view.scale ? ` WITHIN ${viewFeedCovered}NM` : '') : ''));
+  setText(countEl, countEl, countText(countAircraft(inRange, scale, beyondRing), beyondRing));
+}
+
+// The count is of what the dial shows, each aircraft once, whoever tells of
+// it (the antenna, the network or a phone's flights):
+// - "N AIRCRAFT" are heard by this radar's antenna, "N NOT HEARD" are drawn
+//   but not heard: the network's, and a phone's flights, estimated or not.
+// - Round the radar that is all inside its ring, even what a zoom put off the
+//   dial, since the tags still name it (the app's rule too), and a phone's
+//   flight drawn just outside the ring.
+// - Beyond the ring (following one far off, Show all, a view moved or zoomed
+//   out) it is only what is on the dial there, as one number: far from the
+//   antenna "not heard" says nothing (the app's rule). The card's rows can be
+//   more: they are the flights, wherever they are.
+function countAircraft(inRange, scale, beyondRing) {
+  const heard = new Set(), missed = new Set();
+  let on978 = 0;
+  for (const p of inRange) {
+    if (beyondRing && !onDial(p.anchorX / scale, p.anchorY / scale)) continue;
+    heard.add(p.hex);
+    if (p.band && p.band.startsWith('978')) on978++;   // came in on 978 MHz (UAT), 2026-10-10
+  }
+  const inRing = (m) => { const at = followTarget(m.f.hex); return !!at && haversineBearingRange(home.lat, home.lon, at.lat, at.lon).range <= RANGE_NM; };
+  const others = flightMarks.filter(m => onDial(m.x, m.y) || !beyondRing && inRing(m))
+    .map(m => ({ hex: m.f.hex, heard: planes.has(m.f.hex) || m.f.how === 'antenna' && !m.f.estimated }));
+  // One of the network's can be one this antenna hears beyond its ring.
+  if (networkDrawn()) for (const g of ghosts) if (g.onDial || !beyondRing && g.range <= RANGE_NM) others.push({ hex: g.hex, heard: planes.has(g.hex) });
+  for (const o of others) if (!heard.has(o.hex)) (o.heard ? heard : missed).add(o.hex);
+  return { heard: heard.size, missed: missed.size, on978 };
+}
+function countText({ heard, missed, on978 }, beyondRing) {
+  return `${beyondRing ? heard + missed : heard} AIRCRAFT` + (on978 ? ` · ${on978} ON 978` : '') + (missed && !beyondRing ? ` · ${missed} NOT HEARD` : '');
 }
 
 let lastNetPillState = null;
@@ -8585,6 +8816,7 @@ function showDetailPanel(p, isAlert = false, alertLabel = 'WITHIN 2 MILES', aler
       <div class="dp-field"><div class="dp-label">Sightings</div><div class="dp-value">${esc(String(counts.total ?? 0))}</div></div>
       ${PUBLIC_PAGE ? '' : `<div class="dp-field"><div class="dp-label">Within 2 mi</div><div class="dp-value">${esc(String(counts.nearby ?? 0))}</div></div>`}
     </div>
+    ${isAlert ? '' : roughHtml(flightByHex.get(p.hex))}
     <div class="dp-icao">ICAO ${esc(p.hex.toUpperCase())}</div>
     ${p.rareReason && p.rareReason.kind === 'notable' ? '<div class="dp-photo-credit" style="position:static;padding-top:6px">Notable list: plane-alert-db (ODbL)</div>' : ''}
   `;
@@ -11915,6 +12147,9 @@ function mapKeyRows() {
   if (mapKeyBadges) rows.push({ swatch: 'badge', color: MAP_KEY_BADGE_SAMPLE, text: "Badge: the airline's colors" });
   if (followHex) rows.push({ swatch: 'ring', color: COLORS.follow, text: 'Pulsing ring: the aircraft you are following' });
   if (flights.length) rows.push({ swatch: 'dashed', color: COLORS.follow, text: 'Ring and trail: a flight from a phone; dashed, an estimate' });
+  if (roughShown) rows.push({ swatch: 'rough r0', color: COLORS.roughLight, text: 'Wide band: light turbulence ahead, reported by pilots' },
+    { swatch: 'rough r1', color: COLORS.roughModerate, text: 'Moderate turbulence ahead, forecast or reported' },
+    { swatch: 'rough r2', color: COLORS.roughSevere, text: 'Severe turbulence or thunderstorms ahead' });
   return rows;
 }
 

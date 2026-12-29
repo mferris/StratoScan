@@ -1067,6 +1067,7 @@ private struct WatchesSheet: View {
                     }
                 }
                 WatchAwaySection()
+                if alerts.picking(for: list.watches) { Section { WatchRadarPick() } }
                 if !tracker.news.isEmpty {
                     // The airline's news (AeroDataBox): here and on the
                     // flight's page only, never over the map.

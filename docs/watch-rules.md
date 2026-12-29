@@ -997,9 +997,9 @@ first.
 ## 15. The list the radar gets
 
 Where the relay allows the phone, it seals some of its watches for one radar:
-the one the person chose, or until they choose, the one the map read when the
-first flight went. That
-radar runs the rules above on what it knows.
+the phone's main one. That is its first radar, until the person chooses
+another. When it is unpaired with others still paired, nothing is sent until
+the person picks one. That radar runs the rules above on what it knows.
 `ios/StratoScan/Models/WatchAlertList.swift` picks them. A watch goes to be
 told about when alerts for a closed app are on (off until the person turns
 them on), it is not switched off (`alertsClosed`), and it is
@@ -1041,6 +1041,15 @@ aircraft is found or changes, and when it takes off.
 
 An alert that opened is applied (section 6) before the phone's own rules run
 again, and its moment is not raised a second time.
+
+## 16. Turbulence ahead of a flight
+
+What of the relay's forecast (`/v1/net/turbulence`) lies on a flight's way is
+worked out by `ios/StratoScan/Models/Turbulence.swift` in the app and by
+`turbulence_ahead` in `deploy/watchrules.py` on the radar, for the flights on
+its screen. The app's file is the statement of it, and its numbers are not in
+the fixture: `tests/test_radar_turbulence.py` compiles that file and holds both
+to the same answers. Change one and the other changes with it.
 
 ## The fixtures
 

@@ -1349,3 +1349,172 @@ def trail_decode(text):
     return [list(r) for r in rows
             if isinstance(r, list) and len(r) == 4 and _pos(r[:2]) and _num(r[3]) is not None
             and (r[2] is None or _num(r[2]) is not None)]
+
+
+# ---- section 16: turbulence ahead of a flight ---------------------------------------------------
+#
+# ios/StratoScan/Models/Turbulence.swift once more, its matching without its
+# words: the radar's screen shows what the app shows. tests/test_radar_turbulence.py
+# compiles the app's file and holds the two to the same answers, so these
+# numbers are not in the rules' own fixture.
+
+_TURB_STEP_NM = 10.0
+_TURB_CRUISE_FT, _TURB_CLIMB_FPM, _TURB_CLIMBING_FPM, _TURB_CLIMB_MIN_GS_KT = 34000.0, 1800.0, 500.0, 200.0
+_TURB_SETTLED_FT = 18000.0
+_TURB_DESCENT_FT_PER_NM = 1000.0 / 3
+_TURB_MARGIN_FT = 1000.0
+_TURB_REPORT_NM, _TURB_REPORT_FT, _TURB_REPORT_LASTS_S = 40.0, 3000.0, 5400
+_TURB_LEVELS = ("light", "moderate", "severe")
+# More than the relay ever sends (its MAX_AREAS, MAX_POINTS and MAX_REPORTS).
+_TURB_MOST_AREAS, _TURB_MOST_POINTS, _TURB_MOST_REPORTS = 300, 400, 300
+# The 48 states and the water beside them, as the app has it.
+_TURB_COVERED = [
+    [49, -125], [49, -95], [48.3, -88], [47, -84], [45.5, -82.3], [42, -82.5], [43.6, -79], [45, -74.8], [45.2, -71.5],
+    [47.6, -69.5], [47.5, -67.6], [44.5, -66.5], [41, -69], [35, -74], [30, -78.5], [25, -78.5], [24.3, -82], [28.5, -85],
+    [28.5, -96], [25.7, -96.8], [25.7, -98], [27.3, -100], [29.3, -101.5], [28.8, -103.2], [29.5, -104.8],
+    [31.3, -106.5], [31.2, -111], [32.4, -117.5], [34.3, -121], [40, -125]]
+
+
+def _short_way(lon):
+    d = math.fmod(lon, 360.0)
+    return d - 360 if d > 180 else d + 360 if d < -180 else d
+
+
+def _turb_ring(pts):
+    """An area's corners as `_turb_inside` takes them: each the short way
+    from the last, so that one across the 180th meridian stays in one piece."""
+    x, ring = 0.0, [(0.0, pts[0][0])]
+    for k in range(1, len(pts) + 1):
+        a, b = pts[k - 1], pts[k % len(pts)]
+        x += _short_way(b[1] - a[1])
+        ring.append((x, b[0]))
+    return {"lon": pts[0][1], "ring": ring, "south": min(p[1] for p in ring), "north": max(p[1] for p in ring),
+            "west": min(p[0] for p in ring), "east": max(p[0] for p in ring)}
+
+
+def _turb_inside(p, r):
+    lat, x0 = p[0], _short_way(r["lon"] - p[1])
+    if not r["south"] <= lat <= r["north"] or x0 + r["east"] < 0:
+        return False                    # beside it: no edge to count
+    odd = False
+    xa, ya = r["ring"][0][0] + x0, r["ring"][0][1] - lat
+    for x, y in r["ring"][1:]:
+        xb, yb = x + x0, y - lat
+        if (ya > 0) != (yb > 0) and 0 < xa + (xb - xa) * ya / (ya - yb):
+            odd = not odd
+        xa, ya = xb, yb
+    return odd
+
+
+_TURB_COVERED_RING = _turb_ring(_TURB_COVERED)
+
+
+def turbulence_read(doc):
+    """The relay's answer (relay/src/turbulence.js) made ready, or None when
+    it is not a forecast. An area that is not a place on the earth is left
+    out, and said to be missing."""
+    def num(v):
+        if type(v) not in (int, float) or not math.isfinite(v):
+            raise ValueError("not a number")
+        return v
+
+    def reports(rows):
+        out = []
+        for r in rows[:_TURB_MOST_REPORTS]:
+            at, lat, lon, alt = (num(r[k]) for k in ("at", "lat", "lon", "alt"))
+            if abs(lat) <= 90 and abs(lon) <= 180 and r["sev"] in _TURB_LEVELS:
+                out.append({"at": int(at), "lat": lat, "lon": lon, "alt": alt, "sev": r["sev"]})
+        return out
+
+    try:
+        areas, missing = [], [str(m) for m in doc["missing"]]
+        for a in doc["areas"][:_TURB_MOST_AREAS]:
+            pts = [[num(x) for x in p] for p in a["pts"][:_TURB_MOST_POINTS + 1]]
+            if 3 <= len(pts) <= _TURB_MOST_POINTS and all(len(p) == 2 and abs(p[0]) <= 90 and abs(p[1]) <= 180 for p in pts) \
+                    and a["kind"] in ("turbulence", "storms") and a["sev"] in ("moderate", "severe"):
+                areas.append({"kind": a["kind"], "sev": a["sev"], "base": num(a["base"]), "top": num(a["top"]),
+                              "from": int(num(a["from"])), "to": int(num(a["to"])), "ring": _turb_ring(pts)})
+        if len(areas) != len(doc["areas"]):
+            missing.append("some")
+        return {"at": int(num(doc["at"])), "until": int(num(doc["until"])), "areas": areas, "missing": missing,
+                "reports": reports(doc["reports"]) + reports(doc.get("light") or [])}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def turbulence_whole(forecast):
+    """Every part but the pilots' reports, which are extra, was read."""
+    return all(m == "reports" for m in forecast["missing"])
+
+
+def _turb_heights(alt, vrate, gs, airliner, age, far, after, left):
+    """(lowest, highest) it may be `after` seconds from now, `left` nm from
+    its destination. `age` is how long ago `alt` was heard, `far` how far it
+    was from its destination then."""
+    down = max(0.0, left * _TURB_DESCENT_FT_PER_NM)
+    rate = vrate or 0.0
+    held = min(alt, down)
+    if not (airliner or gs >= _TURB_CLIMB_MIN_GS_KT) or alt >= _TURB_CRUISE_FT or rate <= -_TURB_CLIMBING_FPM:
+        return held, held
+    up = min(_TURB_CRUISE_FT, alt + _TURB_CLIMB_FPM * (after + age) / 60, down)
+    if rate >= _TURB_CLIMBING_FPM:
+        return up, up
+    # level, or no rate heard: on its way up unless it is high enough to be
+    # cruising, or low because it is arriving
+    if alt < _TURB_SETTLED_FT and far * _TURB_DESCENT_FT_PER_NM > alt + 10000:
+        return min(held, up), max(held, up)
+    return held, held
+
+
+def turbulence_ahead(forecast, here, dest, alt, vrate, gs, airliner, heard_at, eta_s, now):
+    """What of a forecast (turbulence_read) lies on one flight's way, the
+    short one to its destination: {"stretches", "cover"}, or None when it is
+    there. A stretch is {"kind", "level", "reported", "from", "to", "points"}."""
+    if eta_s <= 0:
+        return None
+    whole = distance_nm(here, dest)
+    if not whole > _TURB_STEP_NM:
+        return None
+    # only what can be on the way at all
+    areas = [a for a in forecast["areas"] if a["to"] > now and a["from"] < now + eta_s]
+    reports = [r for r in forecast["reports"] if now - r["at"] <= _TURB_REPORT_LASTS_S]
+    can_read = turbulence_whole(forecast)
+    age = max(0, now - heard_at)
+    out, steps, known, d = [], 0, 0, 0.0
+    while d < whole:
+        p = toward(here, dest, d)
+        t = eta_s * d / whole
+        at = now + int(t)
+        low, high = _turb_heights(alt, vrate, gs, airliner, age, whole, t, whole - d)
+        steps += 1
+        if can_read and at <= forecast["until"] and _turb_inside(p, _TURB_COVERED_RING):
+            known += 1
+
+        hit = [a for a in areas if a["from"] <= at < a["to"] and a["base"] - _TURB_MARGIN_FT <= high
+               and low <= a["top"] + _TURB_MARGIN_FT and _turb_inside(p, a["ring"])]
+        worst = next((a for a in hit if a["kind"] == "turbulence" and a["sev"] == "severe"), None) \
+            or next((a for a in hit if a["kind"] == "storms"), None) or (hit[0] if hit else None)
+        found = (worst["kind"], worst["sev"], False) if worst else None
+        if found is None or found[1] != "severe":
+            told = {r["sev"] for r in reports if at - r["at"] <= _TURB_REPORT_LASTS_S
+                    and low - _TURB_REPORT_FT <= r["alt"] <= high + _TURB_REPORT_FT
+                    and abs(r["lat"] - p[0]) < 1            # a degree is 60 nm: farther is not near
+                    and distance_nm([r["lat"], r["lon"]], p) <= _TURB_REPORT_NM}
+            if "severe" in told:
+                found = ("turbulence", "severe", True)
+            elif found is None and told:
+                found = ("turbulence", "moderate" if "moderate" in told else "light", True)
+        ahead = min(d + _TURB_STEP_NM, whole)
+        if found:
+            end = now + int(eta_s * ahead / whole)
+            end_point = toward(here, dest, ahead)
+            last = out[-1] if out else None
+            if last and last["to"] >= at - 1 and (last["kind"], last["level"], last["reported"]) == found:
+                last["to"] = end
+                last["points"].append(end_point)
+            else:
+                out.append({"kind": found[0], "level": found[1], "reported": found[2], "from": at, "to": end,
+                            "points": [p, end_point]})
+        d = ahead
+    cover = "unread" if not can_read else "whole" if known == steps else "none" if known == 0 else "part"
+    return {"stretches": out, "cover": cover}
