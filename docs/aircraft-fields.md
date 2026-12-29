@@ -161,3 +161,10 @@ on. The time is when a visit began, or now for one being heard. The app asks
 for the whole block, so the question doesn't name an aircraft. Hidden aircraft
 and those in a category about private people are left out, and with `flags`
 `none` everybody is. The public address refuses it.
+
+`GET /api/watch-trails?prefix=a0` answers `{"now": ..., "everyS": 45, "trails":
+{"a00001": [{"flight": "XXX123", "points": [[seconds ago, lat, lon, alt], ...]},
+...]}}`: where the antenna heard each of those aircraft in the last six hours
+(less when the sky is very busy), for the trail of a flight the app follows. A new callsign begins a new entry;
+the ground is 0 ft. It is asked by the block, leaves out the same aircraft and
+is refused to the public address, as above.

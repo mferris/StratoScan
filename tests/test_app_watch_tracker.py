@@ -1261,6 +1261,97 @@ func leaving() async {
     }
 }
 
+// ---- the hours the app was closed, from the radar's own trail (#171) -----------------------------------
+@MainActor
+func filling() async {
+    Clock.t = NOON
+    let w = World("filling", capped: true)
+    let id = w.flight()
+    w.model.viewNetwork["a00001"] = plane("a00001", "XXX123", at: O)
+    await w.tick()
+    Clock.t += 600
+    w.model.viewNetwork["a00001"] = plane("a00001", "XXX123", at: along(5), alt: .feet(1500), gs: 180,
+                                          track: WatchMatch.bearingDeg(along(5), D), vrate: 2000)
+    await w.tick()
+    w.tracker.leftFront()
+    let kept = WatchTrail.decode((try? Data(contentsOf: w.trailFile(id))) ?? Data())
+
+    // closed for 25 minutes, and opened again
+    Clock.t += 1500
+    let v = World("filling", again: w, attach: false, capped: true)
+    var asks: [Set<String>] = []
+    v.tracker.askTrails = { asks.append($0) }
+    v.model.hasRadar = true
+    v.attach()
+    await v.tick()
+    Clock.t += 10
+    await v.tick()
+    check(asks == [["a00001"]], "opened again, the radar is asked for the flight's trail, once a minute")
+    Clock.t += 60
+    await v.tick()
+    check(asks.count == 2, "and again until it answers")
+    func at(_ s: Int, _ nm: Double, ground: Bool = false) -> Watch.Heard {
+        Watch.Heard(lat: along(nm)[0], lon: along(nm)[1], altFt: ground ? nil : 20_000, ground: ground, at: NOON + s, antenna: true)
+    }
+    // the leg before under the same number, then this one
+    let before = [at(-9000, 60), at(-7000, 0, ground: true), at(-6900, 0.1, ground: true)]
+    let this = [at(620, 6), at(700, 11)] + (0..<20).map { at(800 + 50 * $0, 20 + 5 * Double($0)) }
+    v.tracker.radarTrails(["a00001": ["XXX123": before + this, "XXX9": [at(1900, 90)]]], for: ["a00001"])
+    let full = v.tracker.mark(of: id)?.trail ?? []
+    check(full.count == kept.count + 21 && full.map(\.at) == full.map(\.at).sorted() && full.first?.at == kept.first?.at
+          && !full.contains { $0.at == NOON + 620 } && zip(full, full.dropFirst()).allSatisfy { $1.at - $0.at >= 45 },
+          "the missed part goes in, in order and 45 s apart; not the leg before, nor another callsign's (\(full.count))")
+    v.tracker.leftFront()
+    let size = (try? Data(contentsOf: v.trailFile(id)))?.count ?? 0
+    check(WatchTrail.decode((try? Data(contentsOf: v.trailFile(id))) ?? Data()).count == full.count && size < 2_000,
+          "and is saved with the flight, in a small file (\(size) bytes)")
+    Clock.t += 120
+    await v.tick()
+    check(asks.count == 2, "answered, it is not asked again")
+    v.tracker.cameToFront()
+    await v.tick()
+    check(asks.count == 3, "until the app comes back to the front")
+    v.tracker.reject(id)
+    v.tracker.radarTrails(["a00001": ["XXX123": this]], for: ["a00001"])
+    check(v.tracker.mark(of: id) == nil && !FileManager.default.fileExists(atPath: v.trailFile(id).path),
+          "an answer that comes after 'Not this aircraft' brings nothing back")
+
+    // the rules by themselves
+    let landing = [at(3000, 80), at(3100, 90, ground: true), at(3200, 90.2, ground: true), at(6000, 20)]
+    check(WatchTrail.filling([], heard: landing, from: NOON + 100, to: NOON + 9000, groundS: WatchTracker.trailGroundS, legS: WatchTracker.trailLegS).map(\.at) == [NOON + 3000, NOON + 3100],
+          "it ends where it comes down: the next leg is not this flight")
+    check(WatchTrail.filling([], heard: this, from: NOON, to: NOON + 750, groundS: WatchTracker.trailGroundS, legS: WatchTracker.trailLegS).count == 2, "nothing after its landing")
+    let gate = [at(0, 0, ground: true), at(5000, 0.1, ground: true), at(5400, 3), at(5450, 6)]
+    check(WatchTrail.filling([], heard: gate, from: NOON + 5410, to: NOON + 9000, groundS: WatchTracker.trailGroundS, legS: WatchTracker.trailLegS).map(\.at) == [5000, 5400, 5450].map { NOON + $0 },
+          "of its time at the gate, the last half hour")
+    func fill(_ h: [Watch.Heard], _ from: Int) -> [Int] {
+        WatchTrail.filling([], heard: h, from: NOON + from, to: NOON + 20_000, groundS: WatchTracker.trailGroundS,
+                           legS: WatchTracker.trailLegS).map { $0.at - NOON }
+    }
+    // landings the antenna never heard
+    check(fill([at(1000, 80), at(1100, 90), at(10_000, 9), at(10_050, 12)], 10_000) == [10_000, 10_050],
+          "a leg before it whose landing was not heard is left out")
+    check(fill([at(1000, 80), at(1100, 90), at(10_000, 9), at(10_050, 12)], 900) == [1000, 1100], "and so is the leg after it")
+    check(fill([at(1000, 80), at(1050, 90), at(9000, 0, ground: true), at(9050, 0.1, ground: true), at(9300, 3)], 8900)
+          == [9000, 9050, 9300], "and its own taxi and takeoff are kept after such a leg")
+
+    // an aircraft learned from the radar's alert, with the app already at the front
+    let u = World("filling-told", attach: false, capped: true)
+    var told: [Set<String>] = []
+    u.tracker.askTrails = { told.append($0) }
+    u.model.hasRadar = true
+    u.attach()
+    var x = Watch.Matched(origin: "QQA", destination: "RDU")
+    x.hex = "a00001"
+    x.state = .airborne
+    x.firstMatchedAt = Clock.t
+    _ = u.list.add(target: .init(kind: .flight, number: "XX123", date: "2026-01-10", callsign: "XXX123"), role: .meeting,
+                   place: .init(kind: .me), moments: [.landed], dbFlags: nil, rarePrivate: nil, category: nil,
+                   matched: x, groups: .shared, now: Clock.t)
+    await u.tick()
+    check(told == [["a00001"]], "a flight whose aircraft came another way than by the rules is asked for too")
+}
+
 // ---- following, and taking the follow up after a relaunch -----------------------------------------
 @MainActor
 func following() async {
@@ -2554,6 +2645,7 @@ await fromDetails()
 await lastHeard()
 await heardByRadar()
 await leaving()
+await filling()
 await following()
 await asking()
 await longUnheard()

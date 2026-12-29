@@ -1358,7 +1358,44 @@ enum WatchTrail {
         if let last = points.last, heard.at - last.at < trailMinS { return points }
         var out = points
         out.append(Point(lat: heard.lat, lon: heard.lon, altFt: heard.ground ? nil : heard.altFt, at: heard.at))
-        if out.count > trailMaxPoints {
+        return thinned(out)
+    }
+
+    /// The trail with what the radar heard of the flight while the app was
+    /// closed. `heard`: positions under the flight's callsign, oldest first.
+    /// `from`: the earliest this flight is known at; `to`: its landing, or
+    /// now. One callsign can fly several legs in a day: one ends when it comes
+    /// down, or is unheard for `legS`. The first that flies and ends at or
+    /// after `from` is this flight, and none after it. A
+    /// position goes in where no kept one is within TRAIL_MIN_S, on the
+    /// ground only from `groundS` before the takeoff or before `from`.
+    static func filling(_ points: [Point], heard: [Watch.Heard], from: Int, to: Int, groundS: Int, legS: Int) -> [Point] {
+        var legs: [[Watch.Heard]] = [[]]
+        for h in heard {
+            if let last = legs[legs.count - 1].last, h.at - last.at > legS { legs.append([]) }
+            legs[legs.count - 1].append(h)
+            if h.ground, legs[legs.count - 1].contains(where: { !$0.ground }) { legs.append([]) }
+        }
+        var out = points
+        for leg in legs {
+            guard let last = leg.last, last.at >= from else { continue }
+            // it stood at the gate, or taxied in from the leg before
+            let off = leg.first { !$0.ground }?.at ?? from
+            for h in leg where h.at <= to && !(h.ground && h.at < min(off, from) - groundS) {
+                let i = out.firstIndex { $0.at > h.at } ?? out.count
+                if i > 0, h.at - out[i - 1].at < trailMinS { continue }
+                if i < out.count, out[i].at - h.at < trailMinS { continue }
+                out.insert(Point(lat: h.lat, lon: h.lon, altFt: h.ground ? nil : h.altFt, at: h.at), at: i)
+            }
+            if leg.contains(where: { !$0.ground }) { break }
+        }
+        return thinned(out)
+    }
+
+    /// Past TRAIL_MAX_POINTS the older half keeps every other point.
+    private static func thinned(_ points: [Point]) -> [Point] {
+        var out = points
+        while out.count > trailMaxPoints {
             let half = out.count / 2
             out = stride(from: 0, to: half, by: 2).map { out[$0] } + out[half...]
         }

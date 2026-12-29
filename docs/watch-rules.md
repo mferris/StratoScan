@@ -927,6 +927,16 @@ than `TRAIL_GAP_S` between two kept points is drawn dashed. The file is
 `{"v":1,"points":[[lat,lon,altFt,at],...]}`, positions to four decimals, the
 altitude in whole feet, a missing altitude as `null`.
 
+The app is closed for much of a flight. When it is opened again, or finds the
+flight, it takes what the radar's antenna heard meanwhile (`/api/watch-trails`,
+at home only, up to six hours back) under the flight's callsign. A leg ends at
+the first position on the ground after one in the air, or when nothing is heard
+for 30 minutes. The first leg in the air that ends at or after the flight was
+first known is the flight's, up to its landing (`TRAIL_GAP_S` over) or now, and
+none after it is. Time on the ground counts
+from 30 minutes before the takeoff, or before the flight was first known if
+that is earlier. A position goes in where no kept one is within `TRAIL_MIN_S`.
+
 The projected path (section 5) is drawn through points every 20 nm along the
 great circle, both ends included.
 

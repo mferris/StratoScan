@@ -68,5 +68,7 @@ while an ordinary one is due to go.
 ## The public address
 
 `/api/watch-` is refused to the public by the gateway, by lighttpd and by the
-core feed, though nothing answers there yet. The lighttpd part reaches a radar
+core feed. What answers there, at home, is about every aircraft the antenna
+heard in a block of 65,536 addresses, and never says what is watched
+(`docs/aircraft-fields.md`). The lighttpd part reaches a radar
 with its installer; the other two with an update.

@@ -2,7 +2,8 @@ import Foundation
 import UserNotifications
 
 /// When the radar last heard the aircraft in "My flights and aircraft", for
-/// the times the app was not open to hear it itself. Two places say:
+/// the times the app was not open to hear it itself, and where it heard the
+/// flights in the list. Two places say:
 ///
 /// - the radar's alerts still in Notification Center, or tapped. Read on this
 ///   phone, so it works anywhere;
@@ -32,6 +33,10 @@ final class LastHeard {
     }
 
     private struct Answer: Decodable { let heard: [String: Int] }
+    private struct Trails: Decodable {
+        struct Run: Decodable { let flight: String?; let points: [[Double?]] }
+        let trails: [String: [Run]]
+    }
 
     /// The radar is asked again no sooner than this.
     private static let everyS: TimeInterval = 60
@@ -46,6 +51,7 @@ final class LastHeard {
         let early = waiting
         waiting = []
         told(early)
+        tracker.askTrails = { [weak self] hexes in Task { await self?.trails(hexes) } }
         Task { await look() }
     }
 
@@ -54,6 +60,40 @@ final class LastHeard {
         for cleared in [true, false] {
             tracker.heard(Dictionary(alerts.filter { $0.cleared == cleared }.map { ($0.hex, $0.at) }, uniquingKeysWith: max),
                           cleared: cleared)
+        }
+    }
+
+    /// The radar's own trails of the flights in the list, for the hours the
+    /// app was closed (#171). Asked as above: at home, by the block.
+    private func trails(_ hexes: Set<String>) async {
+        guard let tracker, !DemoFeed.isOn, APIConfig.hasRadar else { return }
+        await Endpoint.shared.resolve()
+        guard Endpoint.shared.whereNow == .home else { return }
+        let base = APIConfig.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        for prefix in Set(hexes.map { String($0.prefix(2)) }).sorted() {
+            guard let url = URL(string: base + "/api/watch-trails?prefix=" + prefix) else { return }
+            let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
+            guard let (data, resp) = try? await URLSession.radar.data(for: req) else { return }
+            let status = (resp as? HTTPURLResponse)?.statusCode
+            let asked = hexes.filter { $0.hasPrefix(prefix) }
+            // an older radar has no such page: there is nothing to wait for
+            if status == 404 { tracker.radarTrails([:], for: asked); continue }
+            guard status == 200, let answer = try? JSONDecoder().decode(Trails.self, from: data) else { return }
+            let now = Date().timeIntervalSince1970
+            var heard: [String: [String: [Watch.Heard]]] = [:]
+            for hex in asked {
+                for run in answer.trails[hex] ?? [] {
+                    guard let flight = run.flight else { continue }
+                    heard[hex, default: [:]][WatchMatch.normalCallsign(flight), default: []] += run.points.compactMap { p in
+                        guard p.count == 4, let ago = p[0], let lat = p[1], let lon = p[2],
+                              abs(ago) < 1e6, abs(lat) <= 90, abs(lon) <= 180 else { return nil }
+                        let ground = p[3].map { $0 <= 0 } ?? false
+                        return Watch.Heard(lat: lat, lon: lon, altFt: ground ? nil : p[3], ground: ground,
+                                           at: Int((now - ago).rounded()), antenna: true)
+                    }
+                }
+            }
+            tracker.radarTrails(heard, for: asked)
         }
     }
 
