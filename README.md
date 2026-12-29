@@ -14,7 +14,7 @@ app brings it to your pocket.
 
 ![The StratoScan radar display](docs/screenshots/kiosk.png)
 
-<sub>Centered on RDU airport. Map: OpenFreeMap © OpenMapTiles, data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).</sub>
+<sub>Map: OpenFreeMap © OpenMapTiles, data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).</sub>
 
 To build one, start with [Getting started](#getting-started) and the
 [parts list](docs/SHOPPING.md). To run the whole thing yourself, phone alerts
