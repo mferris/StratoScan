@@ -134,14 +134,10 @@ check("an old failure is retried", m.needs_build() == (35.88, -78.79))
 os.unlink(m.FAILED_STAMP)
 m.online = lambda: False
 m.build = lambda lat, lon: (_ for _ in ()).throw(IOError("no Protomaps build reachable"))
-m.build_runways = lambda centre: (_ for _ in ()).throw(IOError("overpass unreachable"))
-m.runways_due = lambda *a, **k: True
 rc = m.main(["offline-map.py", "build", "35.8776", "-78.7875"])
 check("an offline build reports failure", rc == 1)
 check("an offline map failure waits OFFLINE_RETRY_S",
       open(m.FAILED_STAMP).read().strip() == str(m.OFFLINE_RETRY_S))
-check("an offline runway failure waits OFFLINE_RETRY_S",
-      open(m.RUNWAYS_FAILED_STAMP).read().strip() == str(m.OFFLINE_RETRY_S))
 check("so the map is held back at first", m.needs_build() is None)
 soon = time.time() - m.OFFLINE_RETRY_S - 1
 os.utime(m.FAILED_STAMP, (soon, soon))
@@ -150,8 +146,6 @@ m.online = lambda: True
 m.main(["offline-map.py", "build", "35.8776", "-78.7875"])
 check("an online failure still waits RETRY_AFTER_FAILURE_S",
       open(m.FAILED_STAMP).read().strip() == str(m.RETRY_AFTER_FAILURE_S))
-check("an online runway failure still waits RUNWAYS_RETRY_S",
-      open(m.RUNWAYS_FAILED_STAMP).read().strip() == str(m.RUNWAYS_RETRY_S))
 future = time.time() + 3 * 86400
 os.utime(m.FAILED_STAMP, (future, future))
 check("a stamp dated in the future does not hold the map back", m.needs_build() == (35.88, -78.79))

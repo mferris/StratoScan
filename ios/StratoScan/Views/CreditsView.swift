@@ -28,10 +28,8 @@ struct CreditsView: View {
                        "Available under the Open Database License.", "https://www.openstreetmap.org/copyright")
                 credit("Map style and tiles: OpenFreeMap © OpenMapTiles",
                        nil, "https://openfreemap.org/")
-                credit("Airports: OurAirports",
-                       "The list \u{201C}Go to a place\u{201D} searches, on this phone. Public domain.", "https://ourairports.com/data/")
-                credit("Runways: OpenStreetMap data via the Overpass API",
-                       "© OpenStreetMap contributors, ODbL.", "https://overpass-api.de/")
+                credit("Airports and runways: OurAirports",
+                       "The list \u{201C}Go to a place\u{201D} searches and the runways on the map, on this phone. Public domain.", "https://ourairports.com/data/")
                 credit("Weather radar: NOAA National Weather Service",
                        "Quality-controlled NEXRAD radar, rain and snow only, in the US. Public domain.",
                        "https://www.weather.gov/")

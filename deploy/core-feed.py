@@ -25,9 +25,8 @@ alerts use -- and the lookups are made once and cached.
                                   to publish, so there it is ignored
     GET /api/trails               where each aircraft has been (#84); for the
                                   public address, as the antenna heard it
-    GET /api/runways              the runway outlines round the radar, as
-                                  offline-map.py keeps them (#87): from disk,
-                                  never fetched while a screen waits
+    GET /api/runways              the runways round the radar, from its own
+                                  table (runways.tsv); never fetched
     GET /api/flags?hex=a00001,... whether each address is hidden (#151), for
                                   aircraft no longer in the list: a screen's
                                   rewind rows. At most FLAGS_MAX_HEXES
@@ -94,7 +93,8 @@ except Exception:                   # an image without it, or a test
 LISTEN = ("127.0.0.1", int(os.environ.get("STRATOSCAN_CORE_PORT", "8088")))
 AIRCRAFT_JSON = os.environ.get("STRATOSCAN_AIRCRAFT_JSON", "/run/readsb/aircraft.json")
 RECEIVER_JSON = os.environ.get("STRATOSCAN_RECEIVER_JSON", "/run/readsb/receiver.json")
-RUNWAYS_FILE = os.environ.get("STRATOSCAN_RUNWAYS_FILE", "/var/www/html/offline-map/runways.geojson")
+RUNWAY_TABLE = os.environ.get("STRATOSCAN_RUNWAY_TABLE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "runways.tsv"))
+OLD_RUNWAYS_FILE = os.environ.get("STRATOSCAN_RUNWAYS_FILE", "/var/www/html/offline-map/runways.geojson")
 NETWORK_URL = os.environ.get("STRATOSCAN_NETWORK_URL", "http://127.0.0.1:8087/network")
 # Routes come from the relay's POST /v1/routes (#118), signed with the unit
 # key like the owner lookups below. The relay builds them from Virtual Radar
@@ -812,14 +812,15 @@ class Trails:
 
 
 # ---- runway outlines (#87) ---------------------------------------------------
-# offline-map.py fetches them from Overpass about once a month, for a box
-# round the receiver rounded to 0.05 degrees, and keeps them on disk; the
-# kiosk, the public page and the app read them here instead of each asking
-# Overpass. Read from the file, never fetched while a screen waits: missing,
-# or for another place (the radar has moved and the new ones aren't in yet),
-# it is 404, and a screen keeps the copy it has.
+# Every runway OurAirports places, both ends (runways.tsv, public domain,
+# written by scripts/runways.py). The kiosk, the public page and the app get
+# the ones round the receiver rounded to 0.05 degrees. Until 2026-12-29 they
+# came from OpenStreetMap's Overpass service, once a month. An update brings
+# this program one release before the table (ota.py's list of files), and
+# until then the outlines the radar last fetched are served as they were.
 RUNWAYS_MAX_AGE_S = 3600     # how long a screen may keep an answer without asking
 RUNWAYS_MAX_BYTES = 32 << 20
+RUNWAY_RADIUS_NM = 22.5      # the 20 nm ring, and 2.5 nm for the rounding
 
 
 def ring_centre(home):
@@ -828,48 +829,82 @@ def ring_centre(home):
 
 
 def runway_centre(lat, lon):
-    """offline-map.py's: the receiver rounded to 0.05 degrees."""
+    """The receiver rounded to 0.05 degrees: all an answer tells of it."""
     return round(round(float(lat) * 20) / 20, 2), round(round(float(lon) * 20) / 20, 2)
 
 
-class Runways:
-    """The outlines file, kept in memory while it is unchanged on disk."""
+def runways_round(lines, centre):
+    """The table's runways with an end in the box RUNWAY_RADIUS_NM each way
+    round centre, as GeoJSON lines. A line that doesn't read is passed over."""
+    dlat = RUNWAY_RADIUS_NM / 60
+    dlon = dlat / max(math.cos(math.radians(centre[0])), 0.01)
+    features = []
+    for line in lines:
+        if line.startswith("#"):
+            continue
+        try:
+            airport, ends, *at = line.rstrip("\n").split("\t")
+            lat1, lon1, lat2, lon2 = map(float, at)
+        except ValueError:
+            continue
+        # over the 180 degree line the other end is a whole turn away
+        turn = lambda lon: centre[1] + (lon - centre[1] + 180) % 360 - 180  # noqa: E731
+        lon1, lon2 = turn(lon1), turn(lon2)
+        if any(abs(la - centre[0]) <= dlat and abs(lo - centre[1]) <= dlon for la, lo in ((lat1, lon1), (lat2, lon2))):
+            features.append({"type": "Feature", "properties": {"aeroway": "runway", "ref": ends, "airport": airport},
+                             "geometry": {"type": "LineString",
+                                          "coordinates": [[round(lon1, 4), lat1], [round(lon2, 4), lat2]]}})
+    return features
 
-    def __init__(self, path=None):
-        self.path = path or RUNWAYS_FILE
+
+class Runways:
+    """The runways round the radar, worked out once for a place and table."""
+
+    def __init__(self, table=None, old=None):
+        self.table = table or RUNWAY_TABLE
+        self.old = old or OLD_RUNWAYS_FILE
         self.lock = threading.Lock()
         self.key = self.got = None
 
-    def get(self):
-        """(bytes, etag, centre) as the file has them, or None."""
+    @staticmethod
+    def _stamp(path):
         try:
-            st = os.stat(self.path)
+            st = os.stat(path)
         except OSError:
             return None
-        key = (st.st_mtime_ns, st.st_size, st.st_ino)
+        return st.st_mtime_ns, st.st_size, st.st_ino
+
+    def for_place(self, home):
+        """(bytes, etag) for this receiver position, or None: no position
+        yet, or neither a table nor outlines fetched for this place."""
+        if not home:
+            return None
+        centre = runway_centre(*home)
+        table = self._stamp(self.table)
+        key = (centre, table, None if table else self._stamp(self.old))
         with self.lock:
             if key != self.key:
                 try:
-                    with open(self.path, "rb") as f:
-                        raw = f.read(RUNWAYS_MAX_BYTES + 1)
-                    if len(raw) > RUNWAYS_MAX_BYTES:
-                        raise ValueError("too big")
-                    lat, lon = json.loads(raw)["centre"]
-                    self.got = (raw, '"%s"' % hashlib.sha256(raw).hexdigest()[:32], (float(lat), float(lon)))
+                    raw = self._from_table(centre) if table else self._from_old(centre)
                 except (OSError, ValueError, KeyError, TypeError):
-                    self.got = None
+                    raw = None
+                self.got = raw and (raw, '"%s"' % hashlib.sha256(raw).hexdigest()[:32])
                 self.key = key
             return self.got
 
-    def for_place(self, home):
-        """The outlines if they are for this receiver position, else None."""
-        got = self.get()
-        if not got or not home:
-            return None
-        want = runway_centre(*home)
-        if abs(got[2][0] - want[0]) > 1e-6 or abs(got[2][1] - want[1]) > 1e-6:
-            return None
-        return got
+    def _from_table(self, centre):
+        with open(self.table, encoding="utf-8") as f:
+            features = runways_round(f, centre)
+        return json.dumps({"type": "FeatureCollection", "features": features, "centre": list(centre),
+                           "radiusNm": RUNWAY_RADIUS_NM, "source": "OurAirports", "licence": "public domain"},
+                          separators=(",", ":"), ensure_ascii=False).encode()
+
+    def _from_old(self, centre):
+        with open(self.old, "rb") as f:
+            raw = f.read(RUNWAYS_MAX_BYTES + 1)
+        lat, lon = json.loads(raw)["centre"] if len(raw) <= RUNWAYS_MAX_BYTES else (None, None)
+        same = abs(float(lat) - centre[0]) < 1e-6 and abs(float(lon) - centre[1]) < 1e-6
+        return raw if same else None
 
 
 class Feed:
@@ -1169,7 +1204,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         got = FEED.runways.for_place(FEED._receiver())
         if not got:
             return self._send(404, {"error": "not built"})
-        raw, etag, _ = got
+        raw, etag = got
         cache = f"max-age={RUNWAYS_MAX_AGE_S}"
         asked = [t.strip() for t in (self.headers.get("If-None-Match") or "").split(",")]
         if etag in asked or "*" in asked:

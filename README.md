@@ -63,12 +63,11 @@ too.
   Jet CRJ-900") and a real photo when one exists, falling back to a
   photo of the type (marked as the type, with its licence and credit), and
   then to a drawing of its kind
-- **Background map** — real terrain, roads, and runway outlines (cached once
-  fetched, so a restart doesn't wait on a fresh query), darkened and centered
-  on the receiver, with NOAA's quality-controlled weather radar under the
-  aircraft in the US: rain and snow only, no clutter (looked at every 5
-  minutes; the Iowa Environmental Mesonet's radar stands in while NOAA is
-  down)
+- **Background map** — real terrain and roads, and runway outlines from the
+  radar's own table, darkened and centered on the receiver, with NOAA's
+  quality-controlled weather radar under the aircraft in the US: rain and snow
+  only, no clutter (looked at every 5 minutes; the Iowa Environmental
+  Mesonet's radar stands in while NOAA is down)
 - **Approach visualization** — a real density heatmap of your home airport,
   built from actually observed landings over time rather than a canned
   flight-path overlay — busier stretches of the corridor read as more
@@ -517,14 +516,13 @@ two, FlyItalyADSB and AeroDataBox, both optional:
 - **[readsb](https://github.com/wiedehopf/readsb)** — ADS-B decoding
 - **[dump978](https://github.com/flightaware/dump978)** — 978 MHz (UAT) decoding, for the FlyCatcher's second radio; its aircraft are merged into readsb's
 - **[MapLibre GL JS](https://maplibre.org/)** (BSD-3-Clause, vendored under [`vendor/`](vendor/) — self-hosted, no CDN dependency) + **[OpenFreeMap](https://openfreemap.org/)** — background map tiles/style
-- **[OpenStreetMap](https://www.openstreetmap.org/) via Overpass** — real runway/taxiway geometry
 - **[Virtual Radar Server standing data](https://github.com/vradarserver/standing-data)** (CC0) — route (city-pair) lookups. Route data: Virtual Radar Server standing data (CC0), contributed by VRS users. Fetched by the StratoScan relay only, never by radars or phones
 - **[NOAA National Weather Service](https://www.weather.gov/)** (public domain) — the live weather radar overlay in the US: quality-controlled NEXRAD base reflectivity (MRMS) from NWS's map service, so only rain and snow show. While NOAA's tiles fail, the overlay comes from the **[Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/)** (Iowa State University; public domain) instead: NOAA's raw NEXRAD n0q composite as map tiles
 - **[planespotters.net](https://www.planespotters.net/)** — aircraft photos
 - **[Wikimedia Commons](https://commons.wikimedia.org/)** — type photos when no tail-specific one exists, chosen beforehand (`shared/type-photos.json`) and credited with author and licence
 - **[adsbdb.com](https://www.adsbdb.com/)** — registered-owner lookups for confirmed-private aircraft. adsbdb credits [PlaneBase](http://planebase.biz/) for its aircraft data and states no license for it
 - **[Protomaps](https://protomaps.com)** OpenStreetMap builds (© OpenStreetMap contributors, ODbL) — the per-unit offline fallback map built by [`deploy/offline-map.py`](deploy/offline-map.py)
-- **[OurAirports](https://ourairports.com/data/)** (public domain) — the bundled airport table in [`deploy/airports.json`](deploy/airports.json), and the app's copy of it, cut by [`scripts/app-airports.py`](scripts/app-airports.py), which the app searches on the phone
+- **[OurAirports](https://ourairports.com/data/)** (public domain) — the bundled airport table in [`deploy/airports.json`](deploy/airports.json), and the app's copy of it, cut by [`scripts/app-airports.py`](scripts/app-airports.py), which the app searches on the phone; and the runway table in [`deploy/runways.tsv`](deploy/runways.tsv) and the app, written by [`scripts/runways.py`](scripts/runways.py)
 - **[plane-alert-db](https://github.com/sdr-enthusiasts/plane-alert-db)** (ODbL) — the notable-aircraft list
 - **[tar1090-db](https://github.com/wiedehopf/tar1090-db)** — aircraft type and registration from the ICAO address, read from the unit's own tar1090 install. Aircraft types and registrations: Mictronics aircraft database via tar1090-db, ODC-By 1.0. Privacy flags (FAA LADD and PIA): ADS-B Exchange, via tar1090-db; no licence stated. The flags say an operator asked not to be tracked; StratoScan reads them from the same install and uses them only to leave that aircraft alone (no notable mark, no alert, no watch, no follow) whenever the unit knows the flag. An install's flags are as old as the install, so each unit also fetches the list of flagged addresses weekly from tar1090-db and keeps only those addresses, in a file nothing serves
 - **[Open-Meteo](https://open-meteo.com/)** — current weather on the empty-sky screen (free for non-commercial use)

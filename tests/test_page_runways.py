@@ -4,8 +4,9 @@
 The page asked OpenStreetMap's Overpass API for the runways itself: from the
 kiosk at every start, and from every visitor's browser on the public page,
 with the antenna's exact position in the query, and with no time limit. The
-radar now keeps a copy (deploy/offline-map.py, about once a month, by its
-position rounded to 0.05 degrees) and core-feed.py serves it at /api/runways.
+radar now has a table of its own (deploy/runways.tsv, from OurAirports) and
+core-feed.py serves the ones round it, by its position rounded to 0.05
+degrees, at /api/runways.
 The page asks only that, with a limit, keeps its localStorage copy, and asks
 again every few minutes while the radar has none.
 
@@ -37,6 +38,7 @@ code = "\n".join(l for l in html.splitlines() if not l.strip().startswith("//"))
 check("overpass-api.de" not in html and "OVERPASS_" not in code and "overpassToGeoJSON" not in code,
       "the page never asks Overpass, so no viewer sends it the antenna's position")
 check("const RUNWAYS_URL = '/api/runways';" in code, "it asks the radar's own copy, on the page's own address")
+check("taxiway" not in code, "no taxiways: the table has none")
 check("map.on('load', loadCachedRunways);" in code and "map.on('load', loadRunways);" in code,
       "the kept copy is drawn as the map loads, and the radar asked behind it")
 
@@ -86,8 +88,7 @@ const rdu = {
   type: 'FeatureCollection',
   features: [{ type: 'Feature', properties: { aeroway: 'runway', ref: '5L/23R' },
                geometry: { type: 'LineString', coordinates: [[-78.79, 35.86], [-78.77, 35.89]] } }],
-  centre: [35.9, -78.8], radiusNm: 22.5, built: '2026-10-26T12:00:00Z',
-  source: 'OpenStreetMap via Overpass', licence: 'ODbL 1.0, © OpenStreetMap contributors',
+  centre: [35.9, -78.8], radiusNm: 22.5, source: 'OurAirports', licence: 'public domain',
 };
 """ + src + r"""
 const reset = () => { store.clear(); applied = []; asked = []; timers = []; map = { id: 1 }; };
@@ -117,7 +118,7 @@ const reset = () => { store.clear(); applied = []; asked = []; timers = []; map 
 
   reset(); answer = { status: 200, body: { ...rdu, features: [] } };
   await loadRunways();
-  out.emptyNotKept = applied.length === 0 && !store.size && timers.length === 1;
+  out.emptyIsAnAnswer = applied.length === 1 && applied[0].features.length === 0 && timers.length === 0;
 
   reset(); answer = { status: 200, body: { ...rdu, centre: [51.5, -0.1] } };
   await loadRunways();
@@ -146,14 +147,14 @@ const reset = () => { store.clear(); applied = []; asked = []; timers = []; map 
         o = {}
         print(r.stdout[-800:], r.stderr[-1500:])
     check(o.get("request") is True, "the page asks /api/runways with a time limit, a plain GET")
-    check(o.get("notBuilt") is True, "not built yet (404): nothing drawn or kept, and asked again later")
+    check(o.get("notBuilt") is True, "no table yet (404): nothing drawn or kept, and asked again later")
     check(isinstance(o.get("retryMs"), int) and 60 * 1000 <= o["retryMs"] <= 15 * 60 * 1000,
           f"a few minutes later ({o.get('retryMs')} ms), not in a tight loop")
     check(o.get("retried") is True, "and drawn once the radar has it")
     check(o.get("timeoutRetries") is True and o.get("oneRetryOnly") is True,
           "a radar that does not answer in time: asked again later, one retry waiting at a time")
     check(o.get("drawn") is True and o.get("kept") is True, "the radar's copy is drawn and kept for the next start")
-    check(o.get("emptyNotKept") is True, "an empty copy is neither drawn nor kept")
+    check(o.get("emptyIsAnAnswer") is True, "a place with no runways is an answer: taken, and not asked again")
     check(o.get("elsewhereNotDrawn") is True, "a copy built for somewhere else is not drawn")
     check(o.get("newMapAsksAgain") is True, "an answer for a map since replaced is kept, not drawn on the new one")
     check(o.get("cachedDrawn") is True and o.get("cachedElsewhereNot") is True,

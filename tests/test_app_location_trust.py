@@ -179,16 +179,8 @@ check(not re.search(r"[Tt]urn (that|it|this) on|can't send|should|so it can't", 
 # The app only reads from it; the one flow that writes to a radar is setup,
 # on the session pinned to the radar's certificate when the code names one.
 posters = sorted(f for f, s in SWIFT.items() if re.search(r'httpMethod = (method|"POST"|"PUT")', s))
-check(posters == ["ios/StratoScan/Networking/RunwayClient.swift",
-                  "ios/StratoScan/Pairing/RelayClient.swift", "ios/StratoScan/Setup/RadarSetup.swift"],
-      "only setup, the relay client and one look-up send a body anywhere: %s" % posters)
-for f in ("ios/StratoScan/Networking/RunwayClient.swift",):
-    s = SWIFT[f]
-    at = s.index('httpMethod = "POST"')
-    req = s[s.rfind("URLRequest(", 0, at):at]
-    name = re.match(r"URLRequest\(url: (\w+URL)\)", req)
-    check(name is not None and re.search(name.group(1) + r' = URL\(string: "https://', s) is not None and "CLLocation" not in s,
-          "%s sends its body to a fixed service, not the radar's address, and never reads the phone's position" % f.rsplit("/", 1)[1])
+check(posters == ["ios/StratoScan/Pairing/RelayClient.swift", "ios/StratoScan/Setup/RadarSetup.swift"],
+      "only setup and the relay client send a body anywhere: %s" % posters)
 # Routes go to the StratoScan relay (#118), callsigns only: the phone's or an
 # aircraft's position never leaves the phone for them.
 rl = SWIFT["ios/StratoScan/Networking/RouteLookupClient.swift"]

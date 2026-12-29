@@ -76,12 +76,4 @@ enum Geo {
         if lon > 180 { lon -= 360 } else if lon < -180 { lon += 360 }
         return Coordinate(lat: lat, lon: lon)
     }
-
-    /// Bounding box `rangeNm` around (lat, lon), for the runway Overpass query.
-    static func rangeBBox(lat: Double, lon: Double, rangeNm: Double) -> (south: Double, west: Double, north: Double, east: Double) {
-        let rangeM = rangeNm * 1852
-        let latDelta = rangeM / 111320
-        let lonDelta = rangeM / (111320 * cos(lat * .pi / 180))
-        return (lat - latDelta, lon - lonDelta, lat + latDelta, lon + lonDelta)
-    }
 }

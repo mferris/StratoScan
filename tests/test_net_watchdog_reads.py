@@ -384,7 +384,7 @@ for label, target in (("/dev/zero", ZERO), ("another file", None)):
         raised = True
     check(raised, "a link to %s at its name is not followed" % label)
     started = time.time()
-    check(om.needs_build() is None and om.needs_runways() is None and time.time() - started < 5,
+    check(om.needs_build() is None and time.time() - started < 5,
           "   and the map check reads that as no location yet, at once")
     recv.unlink()
 recv.write_text('{"lat": 35.8776, "lon": -78.7875, "pad": "' + "x" * 70000 + '"}')
