@@ -26,6 +26,9 @@ relay/.wrangler/
 relay/.dev.vars
 data/
 
+# The operator's relay address and release key; start from deploy/operator.example.conf
+deploy/operator.conf
+
 # The relay's real deployment config is the maintainer's; start from relay/wrangler.example.toml
 relay/wrangler.toml
 

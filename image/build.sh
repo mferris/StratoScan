@@ -39,6 +39,15 @@ case "$RTC_RECHARGEABLE" in 0|1) ;; *) echo "RTC_RECHARGEABLE must be 0 or 1, no
 # anyone builds with GIVE=1 gets nothing from it.
 GIVE=${GIVE:-0}
 case "$GIVE" in 0|1) ;; *) echo "GIVE must be 0 or 1, not $GIVE"; exit 1 ;; esac
+# The relay and the release key (deploy/operator.example.conf): from
+# deploy/operator.conf, or the file STRATOSCAN_OPERATOR_CONF names. An image
+# can be built without them, to try; its radars then have no relay and take no
+# updates until the installer is run on them with the settings.
+SETTINGS=$REPO/deploy/operator-settings.py
+RELAY_GIVEN=$(python3 "$SETTINGS" relay)
+SIGNERS_GIVEN=$(python3 "$SETTINGS" fingerprints)
+[ -n "$RELAY_GIVEN" ] || echo "WARNING: no relay is set (deploy/operator.conf): this image's radars will have no phone alerts, routes or network aircraft"
+[ -n "$SIGNERS_GIVEN" ] || echo "WARNING: no release key is set (deploy/operator.conf): this image's radars will never take an update"
 trap unmount_image EXIT
 
 fetch_base
@@ -52,6 +61,11 @@ rm -rf "$MNT/opt/stratoscan-src"
 mkdir -p "$MNT/opt/stratoscan-src"
 git -C "$REPO" archive HEAD | tar -x -C "$MNT/opt/stratoscan-src"
 COMMIT=$(git -C "$REPO" rev-parse --short HEAD)
+# Checked and written again by the program that read it, for the installer in
+# the chroot. The copy does not stay in the image (checked below).
+SIGNERS_LINES=$(python3 "$SETTINGS" signers | sed -n 's/^stratoscan-release //p')
+STRATOSCAN_RELAY_URL="$RELAY_GIVEN" STRATOSCAN_SIGNERS="$SIGNERS_LINES" \
+  python3 "$SETTINGS" write "$MNT/opt/stratoscan-src/deploy/operator.conf"
 # Which release this image starts from (security review 2026-11-03, SR-28):
 # the commit's count is a release's serial (scripts/release.sh), and the
 # installer records it as the floor under the updates the unit will take.
@@ -69,11 +83,6 @@ fi
 READSB_TAG=$(sed -n 's/^READSB_TAG=\([^ ]*\).*/\1/p' "$REPO/deploy/install-setup-server.sh")
 READSB_COMMIT=$(sed -n 's/^READSB_COMMIT=\([^ ]*\).*/\1/p' "$REPO/deploy/install-setup-server.sh")
 TAR1090_DB_COMMIT=$(sed -n 's/^TAR1090_DB_COMMIT=\([^ ]*\).*/\1/p' "$REPO/deploy/install-setup-server.sh")
-# The release signing key an image may carry, by fingerprint (SR-32). Written
-# out here as well as in the installer, on purpose: an image with another
-# key in its trust root takes two edits, not one, and this build has no
-# ROTATE_SIGNERS to wave it through.
-SIGNERS_FINGERPRINT=SHA256:vB/YWmvqG4/GBjpqYUqIf7/VRora4r7TBoMc33oVHb8
 # The 978 MHz decoder's version, as the installer pins it (GPL: its source
 # goes with the image, below).
 DUMP978_TAG=$(sed -n 's/^DUMP978_TAG=\([^ ]*\).*/\1/p' "$REPO/deploy/install-setup-server.sh")
@@ -85,7 +94,7 @@ RESOLV_BACKUP="$WORK/resolv.conf.orig"
 cp -a "$MNT/etc/resolv.conf" "$RESOLV_BACKUP" 2>/dev/null || true
 cp --remove-destination /etc/resolv.conf "$MNT/etc/resolv.conf"
 
-chroot "$MNT" /usr/bin/env CONTROLS="$CONTROLS" RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" GIVE="$GIVE" /bin/sh /opt/stratoscan-src/image/customize.sh
+chroot "$MNT" /usr/bin/env -u STRATOSCAN_OPERATOR_CONF CONTROLS="$CONTROLS" RING="$RING" RTC_RECHARGEABLE="$RTC_RECHARGEABLE" GIVE="$GIVE" /bin/sh /opt/stratoscan-src/image/customize.sh
 
 echo "== checks: the image must be a working unit with no per-unit secrets"
 fail=0
@@ -94,7 +103,7 @@ fail=0
 must()    { [ -e "$MNT$1" ] || [ -L "$MNT$1" ] || { echo "  MISSING $1"; fail=1; }; }
 mustnot() { [ ! -e "$MNT$1" ] || { echo "  MUST NOT SHIP $1"; fail=1; }; }
 for f in /usr/bin/readsb /usr/local/share/tar1090/git/.stratoscan-commit /var/www/html/index.html \
-         /opt/stratoscan/ota.py /opt/stratoscan/allowed_signers /opt/stratoscan/tts/venv/bin/python \
+         /opt/stratoscan/ota.py /opt/stratoscan/heartbeat.py /opt/stratoscan/tts/venv/bin/python \
          /usr/local/bin/dump978-fa /usr/bin/rtl_sdr /opt/stratoscan/radio-select.py \
          /etc/systemd/system/readsb.service.d/stratoscan-radio.conf \
          /etc/systemd/system/multi-user.target.wants/stratoscan-uat.service \
@@ -202,27 +211,18 @@ for f in filter https; do
   unshare -n chroot "$MNT" /usr/sbin/nft -c -f "/etc/stratoscan/$f.nft" \
     || { echo "  nft does not accept /etc/stratoscan/$f.nft"; fail=1; }
 done
-# The trust root (SR-32): every key in the image's allowed_signers is the
-# pinned one, by the fingerprint `ssh-keygen -lf` prints.
-python3 - "$MNT/opt/stratoscan/allowed_signers" > "$WORK/signers.fingerprints" <<'PY' || echo unreadable > "$WORK/signers.fingerprints"
-import base64, hashlib, sys
-fps = set()
-for line in open(sys.argv[1]):
-    parts = line.split()
-    if not parts or parts[0].startswith("#"):
-        continue
-    at = next((i for i, t in enumerate(parts) if t.startswith(("ssh-", "ecdsa-", "sk-"))), None)
-    try:
-        blob = base64.b64decode(parts[at + 1], validate=True)
-    except (TypeError, IndexError, ValueError):
-        fps.add("not-a-key")
-        continue
-    fps.add("SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("="))
-print(" ".join(sorted(fps)))
-PY
-SIGNERS_IN_IMAGE=$(cat "$WORK/signers.fingerprints")
-[ "$SIGNERS_IN_IMAGE" = "$SIGNERS_FINGERPRINT" ] \
-  || { echo "  the image's trust root is not the pinned signing key alone"; fail=1; }
+# The relay and the trust root (SR-32) are the ones this build was given, no
+# more and no fewer, read back from the image. The installer in the chroot had
+# no ROTATE_SIGNERS, and the image keeps no copy of the settings file.
+if [ -n "$SIGNERS_GIVEN" ]; then
+  [ "$(python3 "$SETTINGS" fingerprints "$MNT/opt/stratoscan/allowed_signers")" = "$SIGNERS_GIVEN" ] \
+    || { echo "  the image's trust root is not the release key it was given"; fail=1; }
+else
+  mustnot /opt/stratoscan/allowed_signers
+fi
+[ "$(grep '^RELAY_DEFAULT = ' "$MNT/opt/stratoscan/heartbeat.py")" = "RELAY_DEFAULT = \"$RELAY_GIVEN\"" ] \
+  || { echo "  the image's relay is not the one it was given"; fail=1; }
+mustnot /opt/stratoscan-src/deploy/operator.conf
 # The upstream pins (SR-35): what was built is the commit the installer names.
 [ -n "$READSB_COMMIT" ] && [ "$(git -C "$MNT/usr/local/share/adsb-wiki/readsb-install/git" rev-parse HEAD 2>/dev/null)" = "$READSB_COMMIT" ] \
   || { echo "  readsb is not the pinned commit"; fail=1; }
@@ -260,7 +260,8 @@ TAR_GIT=$MNT/usr/local/share/tar1090/git
   echo "readsb: $(git -C "$READSB_GIT" describe --tags --always 2>/dev/null || echo '?') ($(git -C "$READSB_GIT" rev-parse HEAD 2>/dev/null || echo '?'); pinned $READSB_TAG $READSB_COMMIT)"
   echo "tar1090: $(cat "$TAR_GIT/.stratoscan-commit")"
   echo "tar1090-db: $(cat "$TAR_GIT/.stratoscan-db-commit")"
-  echo "release signing key: $SIGNERS_FINGERPRINT"
+  echo "release signing key: ${SIGNERS_GIVEN:-none, so its radars take no updates}"
+  [ -n "$RELAY_GIVEN" ] && echo "relay: set" || echo "relay: none"
   [ "$CONTROLS" = "1" ] && echo "control arc: on (Retro or Kitten with Dials)" || echo "control arc: off (no arc)"
   echo "rollout ring: $RING"
   [ "$RTC_RECHARGEABLE" = "1" ] && echo "RTC cell charging: on (ML-2020 only)" || echo "RTC cell charging: off"

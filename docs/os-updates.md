@@ -48,7 +48,8 @@ everything else. Ring 0 is where a new version is tried first.
    package installed there. `_newer_than_installed` shows what would change.
 2. Put the `packages` you want into `deploy/os-packages.json` and set
    `tested_on`. Leave out a package to keep it where it is.
-3. Commit, and cut a release at ring 0 (`sh scripts/release.sh VERSION`).
+3. Commit, and cut a release at ring 0 (`sh scripts/release.sh VERSION`; it
+   needs `deploy/operator.conf`, see the README's "Updating radars").
 4. On the ring 0 radar, apply the release, then run the update now rather
    than waiting for 17:00:
 

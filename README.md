@@ -455,22 +455,34 @@ goes in with `wrangler secret put APNS_KEY`, never into the repo.
 
 ## Running your own version
 
-A fork is welcome. This repository is the source code only, so bring your
-own services:
+A fork is welcome. This repository is the source code only: it names no relay
+and no release key, so a build from it uses nobody else's services and takes
+nobody else's updates. Bring your own.
+
+For the radars, copy `deploy/operator.example.conf` to `deploy/operator.conf`,
+which git ignores, and put your relay's address and your public signing key in
+it. `scripts/release.sh`, the installer and `image/build.sh` read it there.
+When the installer runs without that file, a radar that already has a relay
+and a key keeps them, and a new radar has none: it shows what its antenna
+hears and takes no updates.
 
 - **Relay.** Run your own ([relay/README.md](relay/README.md)) and point both
   halves at it. The app takes its address from `STRATOSCAN_RELAY_HOST` in
   `ios/Config/Team.xcconfig`, the host name only, such as `relay.example.com`.
-  Radars take theirs from `STRATOSCAN_RELAY_URL`, such as
-  `https://relay.example.com`, set for the services that use
-  `deploy/heartbeat.py`. Without a relay there are no phone alerts, routes or
-  network aircraft.
+  Radars take theirs from `STRATOSCAN_RELAY_URL` in `deploy/operator.conf`,
+  such as `https://relay.example.com`: the installer and each release write it
+  into the radar's `heartbeat.py`. Without a relay there are no phone alerts,
+  routes or network aircraft.
 - **FlyItalyADSB key.** Get your own from [flyitalyadsb.com](https://flyitalyadsb.com):
   a key is for one product. Without one, only what the antenna hears shows.
-- **Signing key.** Make your own, put its public half in
-  `deploy/allowed_signers` in place of the one there, and set
-  `STRATOSCAN_OTA_REPO` to your repository, or
-  your radars will take this project's updates instead of yours.
+- **Signing key.** Make your own (`ssh-keygen -t ed25519 -f
+  ~/.ssh/stratoscan-signing`, with a passphrase) and put the line of its
+  `.pub` file in `deploy/operator.conf` as `STRATOSCAN_SIGNER`. Set `REPO` in
+  `deploy/ota.py` to your repository, where your radars look for releases.
+- **Factory image.** The workflow takes the same two values from the
+  repository secrets `STRATOSCAN_RELAY_URL` and `STRATOSCAN_SIGNERS` (one
+  public key a line). Without them the image builds with a warning, has no
+  relay and takes no updates, and can't be published.
 - **Apple.** Your own team, bundle ID, App Group and push key.
 - **Name and icon.** Your own ([assets/brand/LICENSE](assets/brand/LICENSE)).
 - **Terms.** Each data source has its own:
@@ -753,8 +765,10 @@ A radar in someone else's house cannot be fixed by SSH, so it can update
 itself — carefully.
 
 **Signed, or refused.** A release is accepted only if its manifest carries an
-Ed25519 signature (`ssh-keygen -Y`) from the key in
-`deploy/allowed_signers`, which is installed with it. The private
+Ed25519 signature (`ssh-keygen -Y`) from the key in the radar's own
+`/opt/stratoscan/allowed_signers`, which the installer put there from the
+operator's settings (`deploy/operator.conf`). A radar with no key there takes
+no updates, and its settings screen says so. The private
 half lives on the machine that signs releases and never touches a device, GitHub, or
 CI. GitHub is delivery, not trust: a compromised account or token could
 publish a release, it could not sign one. `ssh-keygen` rather than minisign or
@@ -776,7 +790,10 @@ rolled back, and the previous `index.html` came back byte-identical.
 **It cannot install anywhere it likes.** Only an allowlisted set of
 destinations is writable, which excludes `allowed_signers` itself — an update
 must not be able to replace the key that vouches for it, or one bad release
-owns the device forever.
+owns the device forever. To change the key, run the installer on each radar
+with both keys in `deploy/operator.conf` and the new one's fingerprint as
+`ROTATE_SIGNERS=SHA256:...`; without that, a radar that trusts one key refuses
+another. Sign with the new key only once every radar has it.
 
 Checking is a timer (twice a day, randomized). **Installing is a deliberate
 act** from the settings screen or the setup page: a unit that silently
@@ -800,7 +817,11 @@ kiosk user silently lost the ability to write it, and a perfectly good release
 was reverted because nothing could record that the screen was painting. It now
 lives in the kiosk user's own runtime directory.
 
-To cut a release: `sh scripts/release.sh <version>`. It builds the bundle
+To cut a release: `sh scripts/release.sh <version>`. It needs your relay and
+your public key in `deploy/operator.conf`, and refuses to build without them:
+the relay is written into the bundle's `heartbeat.py`, so a release without
+one would cut every radar that installs it off its relay. It also refuses a
+relay other than the latest release's, unless given `--new-relay`. It builds the bundle
 from the commit's tree (never the working tree: a hotfix once shipped with
 three unrelated changes that happened to be sitting in it), writes a manifest
 of per-file hashes, signs it, **verifies its own output with the public key

@@ -4,6 +4,15 @@ name: Build factory image
 # By default the result is only an artifact for testing. "publish" also puts
 # it on a GitHub release tagged image-<version>, marked prerelease and never
 # "latest" -- units' signed updates read "latest", and must never see this.
+#
+# The relay and the release key the radars get are repository secrets
+# (Settings > Secrets and variables > Actions > Secrets). Neither value is
+# secret, but a public repository's logs are public, and only secrets are
+# masked in them:
+#   STRATOSCAN_RELAY_URL   https://relay.example.com
+#   STRATOSCAN_SIGNERS     the public key, the line of its .pub file; one a line
+# See deploy/operator.example.conf. Without them the image still builds, to try,
+# but its radars have no relay and take no updates, and it can't be published.
 on:
   workflow_dispatch:
     inputs:
@@ -45,6 +54,24 @@ jobs:
           # The whole history: the commit count is the release serial the
           # image records as its floor (SR-28). A shallow checkout records none.
           fetch-depth: 0
+      - name: The operator's settings
+        # The secrets reach the program as environment variables, never pasted
+        # into the script; it checks them and writes deploy/operator.conf.
+        env:
+          STRATOSCAN_RELAY_URL: ${{ secrets.STRATOSCAN_RELAY_URL }}
+          STRATOSCAN_SIGNERS: ${{ secrets.STRATOSCAN_SIGNERS }}
+          INPUT_PUBLISH: ${{ github.event.inputs.publish }}
+        run: |
+          python3 deploy/operator-settings.py write deploy/operator.conf
+          RELAY=$(python3 deploy/operator-settings.py relay)
+          KEYS=$(python3 deploy/operator-settings.py fingerprints)
+          if [ -z "$RELAY" ] || [ -z "$KEYS" ]; then
+            if [ "$INPUT_PUBLISH" = "true" ]; then
+              echo "::error::An image without a relay and a release key is never published: set the repository secrets STRATOSCAN_RELAY_URL and STRATOSCAN_SIGNERS"; exit 1
+            fi
+            [ -n "$RELAY" ] || echo "::warning::STRATOSCAN_RELAY_URL is not set: this image's radars will have no relay"
+            [ -n "$KEYS" ] || echo "::warning::STRATOSCAN_SIGNERS is not set: this image's radars will never take an update"
+          fi
       - name: Tools and disk space
         run: |
           sudo apt-get update -q

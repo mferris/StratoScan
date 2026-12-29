@@ -1273,6 +1273,9 @@ function otaRender(st) {
       now.textContent = `Version ${st.version || ''} failed to start and was `
                       + `undone. ${running}.`;
       break;
+    case 'no_key':
+      now.textContent = `${running}. Updates are off: this radar has no release key.`;
+      break;
     case 'error':
       now.textContent = `${running}. Last check failed: ${st.message || 'unknown'}`;
       break;

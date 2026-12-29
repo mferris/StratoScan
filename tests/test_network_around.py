@@ -407,6 +407,7 @@ srv.shutdown()
 # ---- the signature --------------------------------------------------------------------
 hb = load("hb", "heartbeat.py")
 signed, sent = [], []
+hb.RELAY_URL = "https://relay.example.com"     # the source names none
 hb.load_key = lambda create=True: "key"
 hb.sign_headers = lambda key, method, path, body, ts=None: signed.append((method, path)) or {"X-FR-Sig": "s"}
 

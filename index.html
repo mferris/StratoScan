@@ -9724,6 +9724,7 @@ function otaRow() {
     case 'rolled_back':
       sub = `${running} — an update failed and was undone`;
       break;
+    case 'no_key':   sub = `${running} — updates are off: no release key`; break;
     case 'error':    sub = `${running} — could not check: ${esc(st.message || 'unknown')}`; break;
     case 'checked':
       sub = st.update_available
@@ -10531,7 +10532,7 @@ async function handleDeviceTap(row) {
       await deviceApi('/onboard/ota', { timeoutMs: DEVICE_API_SLOW_MS, method: 'POST',
         body: JSON.stringify({ action: 'check' }) });
       await loadOtaStatus();
-      deviceMsg = (otaState && otaState.update_available)
+      deviceMsg = (otaState && (otaState.update_available || otaState.state === 'no_key'))
         ? '' : 'No newer version found.';
     } catch (e) { deviceMsg = e.message; }
     deviceBusy = false; return renderSettingsPanel();

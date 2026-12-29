@@ -344,3 +344,20 @@ test('discLooksRight: the real thing passes, near misses do not', () => {
   assert.ok(!discLooksRight(enc({ ac: [{ lat: 95, lon: 0 }] }), c), 'a position off the planet');
   assert.ok(!discLooksRight(enc({ ac: Array.from({ length: DISC_MAX_AIRCRAFT + 1 }, () => ({})) }), c), 'too many aircraft');
 });
+
+test('what is cached is named on the relay\'s own origin, never on another site\'s', async () => {
+  const e = envOf(() => { throw new Error('nothing is asked upstream'); });
+  const u = await newUnit();
+  await reporting(e, u);
+  const c = latticeCentre(35.8, -78.8), path = `/v1/net/disc/${c.lat}/${c.lon}`;
+  const seen = [];
+  const { match, put: store } = e.NET_CACHE;
+  e.NET_CACHE.match = k => { seen.push(String(k)); return match.call(e.NET_CACHE, k); };
+  e.NET_CACHE.put = (k, r) => { seen.push(String(k)); return store.call(e.NET_CACHE, k, r); };
+  assert.equal((await ask(e, u, path)).status, 404);
+  assert.equal((await put(e, u, path, JSON.stringify(DISC))).status, 204);
+  assert.ok(seen.length > 3);
+  const origin = `https://${new URL(BASE).host}/_cache/`;
+  for (const k of seen) assert.ok(k.startsWith(origin), k);
+  assert.ok(!('CACHE_BASE' in e), 'and the Worker\'s own env is left as it was');
+});

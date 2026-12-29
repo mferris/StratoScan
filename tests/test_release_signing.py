@@ -13,15 +13,20 @@ Nothing here touches the maintainer's key, agent or GitHub.
 
 2. `rollout` builds the next signed policy from files it downloads, and a
    release's files can be replaced after it is published. So it verifies the
-   manifest and the existing policy against deploy/allowed_signers first and
+   manifest and the existing policy against the operator's release keys first and
    refuses before it loads the key.
 
 The test key has a passphrase, given by an SSH_ASKPASS stand-in that counts
 how often it is asked: that count is the number of prompts the maintainer
 would have seen.
 
+3. The relay and the keys are the operator's (deploy/operator.conf), and the
+   source has neither. A release is refused without both; with them, the
+   bundle is the commit's tree with the relay's one line filled in.
+
 Run: python3 tests/test_release_signing.py
 """
+import hashlib
 import json
 import os
 import shutil
@@ -29,12 +34,14 @@ import signal
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "release.sh")
 PASSPHRASE = "test passphrase, used nowhere else"
+RELAY = "https://relay.example.com"
 
 checks = 0
 failures = []
@@ -120,18 +127,30 @@ esac
                 break
             time.sleep(0.05)
 
-        # The tree release.sh runs in: the script, the trust root, a payload.
+        # The tree release.sh runs in: the script, the operator's settings, a payload.
         self.repo = os.path.join(t, "repo")
         os.makedirs(os.path.join(self.repo, "scripts"))
         os.makedirs(os.path.join(self.repo, "deploy"))
         shutil.copy(SCRIPT, os.path.join(self.repo, "scripts", "release.sh"))
-        self.signers = os.path.join(self.repo, "deploy", "allowed_signers")
+        for f in ("operator-settings.py", "heartbeat.py", "not-a-release"):
+            shutil.copy(os.path.join(HERE, "..", "deploy", f), os.path.join(self.repo, "deploy", f), follow_symlinks=False)
+        self.conf = os.path.join(self.repo, "deploy", "operator.conf")
+        self.signers = os.path.join(t, "allowed_signers")     # as a radar has it
         self.trust(self.pub)
 
     def trust(self, pub):
         with open(self.signers, "w") as f:
             f.write("stratoscan-release " + pub)
             f.write("flightradar-release " + pub)
+        self.settings(f"STRATOSCAN_RELAY_URL={RELAY}\nSTRATOSCAN_SIGNER={pub}")
+
+    def settings(self, text):
+        """The operator's file, or none."""
+        if text is None:
+            os.unlink(self.conf)
+            return
+        with open(self.conf, "w") as f:
+            f.write(text)
 
     def env(self, agent=True):
         e = {k: v for k, v in os.environ.items()
@@ -319,7 +338,7 @@ def cases(w):
     # Refused before the key is loaded at all (2026-11-15): the key file's
     # fingerprint is checked against the devices' own list first. It used to
     # be loaded, sign, and fail the self-check afterwards.
-    check(r.returncode != 0 and "is not one deploy/allowed_signers names" in r.stderr,
+    check(r.returncode != 0 and "is not one the operator's settings name" in r.stderr,
           "a key the devices do not trust is refused, and nothing is signed with it")
     check(len(w.adds()) == 0 and w.agent_keys() == [],
           "before it is ever loaded into the agent")
@@ -422,6 +441,16 @@ def cases(w):
     check(r.returncode == 0 and "no rollout policy" in r.stdout, "a release with no policy at all is still shown as such")
     check(w.agent_keys() == [], "the agent is empty at the end of all of it")
 
+    # --- no settings: nothing is trusted, so nothing is shown or signed ------
+    for text, what in ((None, "no settings file"), (f"STRATOSCAN_RELAY_URL={RELAY}\n", "settings with no key"),
+                       ("STRATOSCAN_SIGNER=nonsense\n", "a damaged settings file")):
+        w.settings(text)
+        r = w.release_sh("rollout", v)
+        check(r.returncode != 0 and "REFUSED" in r.stderr and w.prompts() == 0, f"rollout with {what} is refused")
+        if text is None:
+            w.trust(w.pub)
+    w.trust(w.pub)
+
     # --- a whole release: three signatures, one prompt -----------------------
     git = lambda *a: subprocess.run(["git", "-C", w.repo, *a], env=dict(w.env(), GIT_CONFIG_GLOBAL=os.devnull,
                                     GIT_CONFIG_SYSTEM=os.devnull), check=True, capture_output=True, text=True)
@@ -435,6 +464,8 @@ def cases(w):
     # So does the check of the pinned system packages: here it says one is gone.
     pins = os.path.join(w.repo, "scripts", "check-os-pins.py")
     script(pins, "import sys\nprint('  GONE: a pin')\nsys.exit(1)\n")
+    with open(os.path.join(w.repo, ".gitignore"), "w") as f:
+        f.write("deploy/operator.conf\ndist/\n")
     git("init", "-q", "-b", "main")
     git("add", "-A")
     git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "one")
@@ -465,6 +496,35 @@ def cases(w):
     check(r.returncode != 0 and "usage:" in r.stderr, "it is for a new release only")
     for s in (pins, vendor):
         script(s, "import sys\nsys.exit(0)\n")
+    # Without the operator's relay or key there is no release, dry run or not.
+    pub = w.pub.strip()
+    for text, says, what in (
+            (None, "no release key is set", "no settings file"),
+            ("", "no release key is set", "an empty one"),
+            (f"STRATOSCAN_RELAY_URL={RELAY}\n", "no release key is set", "no key"),
+            (f"STRATOSCAN_SIGNER={pub}\n", "no relay is set", "no relay"),
+            (f"STRATOSCAN_RELAY_URL=\nSTRATOSCAN_SIGNER={pub}\n", "no relay is set", "a blank relay"),
+            (f"STRATOSCAN_RELAY_URL={RELAY}/x\nSTRATOSCAN_SIGNER={pub}\n", "could not be read", "a relay with a path")):
+        w.settings(text)
+        for dry in (("--dry-run",), ()):
+            r = w.release_sh("2026.01.03.1", *dry)
+            check(r.returncode != 0 and "REFUSED" in r.stderr and says in r.stderr and w.prompts() == 0
+                  and not os.path.exists(os.path.join(w.repo, "dist", "2026.01.03.1")),
+                  f"a release with {what} is refused ({'dry' if dry else 'real'}), nothing built or signed: {r.stderr[-200:]}")
+        if text is None:
+            w.trust(w.pub)
+    w.trust(w.pub)
+    # Nor from a commit whose heartbeat.py has no line for the relay.
+    hb = os.path.join(w.repo, "deploy", "heartbeat.py")
+    source = open(hb).read()
+    with open(hb, "w") as f:
+        f.write(source.replace("RELAY_DEFAULT = ", "RELAY_WAS = "))
+    git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-am", "no line")
+    r = w.release_sh("2026.01.03.1", "--dry-run")
+    check(r.returncode != 0 and "exactly one RELAY_DEFAULT line" in r.stderr and w.prompts() == 0
+          and not os.path.exists(os.path.join(w.repo, "dist", "2026.01.03.1")),
+          "a commit whose heartbeat.py has no place for the relay is refused")
+    git("reset", "-q", "--hard", "HEAD~1")
     r = w.release_sh("2026.01.03.1", "--dry-run")
     out = os.path.join(w.repo, "dist", "2026.01.03.1")
     check(r.returncode == 0 and "self-check: both" in r.stdout, "a release builds and passes its self-check: " + r.stderr[-300:])
@@ -480,6 +540,43 @@ def cases(w):
     check(w.prompts() == 1 and len(w.adds()) == 1,
           f"three signatures, one passphrase prompt (asked {w.prompts()} times)")
     check(w.agent_keys() == [], "and the key is gone from the agent when the release is cut")
+    # What is in the bundle: the commit's files, with one line of one changed.
+    manifest = json.load(open(m)) if os.path.exists(m) else {"files": {}, "bundle": {"name": "none"}}
+    bundle = os.path.join(out, manifest["bundle"]["name"])
+    with tarfile.open(bundle) as t:
+        inside = {x.name: t.extractfile(x).read() for x in t.getmembers() if x.isfile()}
+    check({n: hashlib.sha256(b).hexdigest() for n, b in inside.items()} == {n: e["sha256"] for n, e in manifest["files"].items()},
+          "the manifest's hashes are those of the files in the bundle, the filled-in one too")
+    old, new = source.split("\n"), inside["deploy/heartbeat.py"].decode().split("\n")
+    check(len(old) == len(new) and [(a, b) for a, b in zip(old, new) if a != b]
+          == [('RELAY_DEFAULT = ""', f'RELAY_DEFAULT = "{RELAY}"')], "heartbeat.py has the relay in it, and no other change")
+    check(all(open(os.path.join(w.repo, n), "rb").read() == b for n, b in inside.items() if n != "deploy/heartbeat.py"),
+          "every other file is the commit's")
+    check(not any(n.endswith(("allowed_signers", "operator.conf")) for n in inside), "no trust root and no settings file in it")
+    check(open(hb).read() == source, "and the checkout's own heartbeat.py is untouched")
+    check("deploy/not-a-release" not in inside and not any(x.issym() or x.islnk() for x in tarfile.open(bundle).getmembers()),
+          "the link that makes an unprepared bundle uninstallable is out of this one")
+
+    # --- a relay other than the latest release's is asked about ---------------
+    was = "2026.01.03.1"
+    shutil.copy(bundle, w.assets)
+    with open(os.path.join(w.assets, "manifest.json"), "w") as f:
+        json.dump({"serial": 0}, f)
+    with open(os.path.join(w.tmp, "latest"), "w") as f:
+        f.write(was + "\n")
+    r = w.release_sh("2026.01.03.2", "--dry-run")
+    check(r.returncode == 0 and "every radar would move" not in r.stderr and "not compared" not in r.stderr, "the same relay goes by without a word")
+    w.settings(f"STRATOSCAN_RELAY_URL=https://other.example.net\nSTRATOSCAN_SIGNER={pub}\n")
+    r = w.release_sh("2026.01.03.2", "--skip-os-pins")
+    check(r.returncode != 0 and "REFUSED: the relay is https://other.example.net" in r.stderr and RELAY in r.stderr and w.prompts() == 0,
+          "another relay is refused before anything is signed: " + r.stderr[-300:])
+    r = w.release_sh("2026.01.03.2", "--dry-run", "--new-relay")
+    check(r.returncode == 0 and "every radar would move" not in r.stderr, "--new-relay says it is meant")
+    os.unlink(os.path.join(w.assets, os.path.basename(bundle)))
+    r = w.release_sh("2026.01.03.2", "--dry-run")
+    check(r.returncode == 0 and "not compared" in r.stderr, "a release that can't be read is said, and stops nothing")
+    r = w.release_sh("rollout", was, "--new-relay")
+    check(r.returncode != 0 and "usage:" in r.stderr, "--new-relay is for a new release only")
 
 
 if __name__ == "__main__":

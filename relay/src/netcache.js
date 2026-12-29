@@ -102,9 +102,12 @@ export const tune = { upstreamGapMs: 250, ownerMs: 6000 };   // tests shorten th
 
 const ADSBDB = 'https://api.adsbdb.com/v0/aircraft/';
 export const USER_AGENT = 'StratoScan-relay/1 (+https://github.com/mferris/StratoScan; one cache for every StratoScan radar)';
-// Cache keys are URLs on our own origin that nothing serves; they only
-// name entries in the data center's cache.
-const CACHE_ORIGIN = 'https://relay.stratoscan.io/_cache/';
+// Cache keys are URLs that nothing serves; they only name entries in the data
+// center's cache. They sit on the origin the request came to, so each relay
+// uses its own (index.js puts it in env for every request): the name of a site
+// that isn't the Worker's own is not one to give Cloudflare's cache.
+export const withCacheBase = (env, request) => ({ ...env, CACHE_BASE: `https://${new URL(request.url).host}/_cache/` });
+const keyOf = (env, name) => env.CACHE_BASE + name;
 
 // ---- the lattice ------------------------------------------------------------
 // Rows of disc centers every 180/LATTICE_ROWS degrees of latitude (about
@@ -197,7 +200,7 @@ export const cacheOf = env => env.NET_CACHE || caches.default;
 export const fetchOf = env => env.NET_FETCH || ((...a) => fetch(...a));
 
 export async function cacheGet(env, name) {
-  const hit = await cacheOf(env).match(CACHE_ORIGIN + name);
+  const hit = await cacheOf(env).match(keyOf(env, name));
   if (!hit) return null;
   const at = Number(hit.headers.get('X-Fetched-At') || 0);
   return { body: await hit.arrayBuffer(), ageS: at ? Math.max(0, Math.round((Date.now() - at) / 1000)) : 0 };
@@ -211,12 +214,12 @@ export function cachePut(env, ctx, name, body, ttlS, contentType = 'application/
       'X-Fetched-At': String(Date.now()),
     },
   });
-  const p = cacheOf(env).put(CACHE_ORIGIN + name, res);
+  const p = cacheOf(env).put(keyOf(env, name), res);
   if (ctx && ctx.waitUntil) ctx.waitUntil(p);
   return p;
 }
 
-const cacheDrop = (env, name) => cacheOf(env).delete(CACHE_ORIGIN + name);
+const cacheDrop = (env, name) => cacheOf(env).delete(keyOf(env, name));
 
 export function nmBetween(lat1, lon1, lat2, lon2) {
   const r = Math.PI / 180, p1 = lat1 * r, p2 = lat2 * r;
@@ -417,7 +420,7 @@ export function netRoutes({ json, readBody, nowS }) {
       // radar, or any paired phone, could hand up any cell, and the same
       // signed upload could be sent again). Phones never fetch discs.
       if (w.kind !== 'unit') return json(403, { error: 'only a radar hands up a disc' });
-      if (!(await cacheOf(env).match(CACHE_ORIGIN + grant))) {
+      if (!(await cacheOf(env).match(keyOf(env, grant)))) {
         return json(409, { error: 'this radar was not asked to fetch that disc' });
       }
       const clean = checkedDisc(body, c);
@@ -432,7 +435,7 @@ export function netRoutes({ json, readBody, nowS }) {
     // A phone never fetches for the others (it may not hand up), so it is
     // not asked to and takes no lease that would keep a radar waiting.
     if (w.kind === 'phone') return json(404, { error: 'not cached' });
-    if (await cacheOf(env).match(CACHE_ORIGIN + lease)) {
+    if (await cacheOf(env).match(keyOf(env, lease))) {
       return new Response(JSON.stringify({ error: 'not cached', fetching: true, retry_after: LEASE_RETRY_S }),
         { status: 404, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': String(LEASE_RETRY_S) } });
     }

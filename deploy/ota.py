@@ -5,8 +5,9 @@ The reason this is safe enough to put on a device in somebody else's house is
 not the download. It is three things that happen around it:
 
   1. NOTHING IS TRUSTED WITHOUT A SIGNATURE. The manifest must carry an ssh
-     signature from the key in /opt/stratoscan/allowed_signers, which was put
-     there before the unit shipped. GitHub is delivery, not trust: a
+     signature from the key in /opt/stratoscan/allowed_signers, which the
+     installer put there from the operator's settings (deploy/operator.conf)
+     before the unit shipped. A unit with no key there takes no updates. GitHub is delivery, not trust: a
      compromised account could publish a release but could not sign one.
 
   2. THE SERIAL MUST INCREASE. An old release stays correctly signed forever,
@@ -285,6 +286,22 @@ VENDOR_EXT_ALLOWED = {".js", ".mjs", ".css"}
 
 class Fail(Exception):
     pass
+
+
+NO_KEY = "this radar has no release key, so it takes no updates"
+
+
+def trusts_a_key():
+    """Whether allowed_signers names any key. A radar installed without the
+    operator's settings has none, and there is then nothing to ask GitHub:
+    every release would be refused, and the screens would show a failed check
+    for good. A file that is there but damaged still goes to ssh-keygen, whose
+    refusal says what is wrong with it."""
+    try:
+        with open(ALLOWED_SIGNERS, "rb") as f:
+            return any(l.strip() and not l.strip().startswith(b"#") for l in f)
+    except FileNotFoundError:
+        return False
 
 
 def log(msg):
@@ -709,6 +726,11 @@ SERVICE_FOR = {
     # Shared: both services import it at start, so both restart.
     "labels.py":          [("system", "stratoscan-core.service"),
                            ("system", "stratoscan-events.service")],
+    # The relay's address is in it, and these import it at start (setupd and
+    # net-watchdog load it afresh each time).
+    "heartbeat.py":       [("system", "stratoscan-core.service"),
+                           ("system", "stratoscan-events.service"),
+                           ("system", "stratoscan-network.service")],
     # Loaded by the events service when watch alerts are on (#157).
     "watchrules.py":      ("system", "stratoscan-events.service"),
     "watchbox.py":        ("system", "stratoscan-events.service"),
@@ -924,6 +946,10 @@ def main():
         lock = take_lock()
         if lock is None:
             log("another update is already running; this one did nothing")
+            return 0 if cmd == "check" else 1
+        if cmd in ("check", "stage", "apply") and not trusts_a_key():
+            log(("" if cmd == "check" else "REFUSED: ") + NO_KEY)
+            write_status(state="no_key", message=NO_KEY)
             return 0 if cmd == "check" else 1
         if cmd == "check":
             check(); return 0

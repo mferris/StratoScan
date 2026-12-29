@@ -400,6 +400,9 @@ def main():
     ok(ota.services_to_restart([ota.dest_for("deploy/watchrules.py"), ota.dest_for("deploy/watchbox.py")])
        == [("system", "stratoscan-events.service")],
        "the watch rules and their seals restart the events service, once")
+    ok({u for _, u in ota.services_to_restart([ota.dest_for("deploy/heartbeat.py")])}
+       == {"stratoscan-core.service", "stratoscan-events.service", "stratoscan-network.service"},
+       "a changed relay address restarts every service that reads it at start")
     ok(ota.services_to_restart(["/etc/evil/funnel-gateway.py"]) == [],
        "only files in OPT_ROOT map to services")
     for name in ("sighting-store.py", "approach-store.py", "network-compare.py",
