@@ -2,9 +2,9 @@
 """What the installer puts on a new unit is what was chosen, not what
 happened to be there that day (security review 2026-11-03).
 
-- SR-32: deploy/allowed_signers, the key every unit takes updates from, is
-  installed only if every key in it is the pinned one (or one named by hand
-  as ROTATE_SIGNERS for a rotation).
+- SR-32: the key a unit takes updates from is the operator's or the one it
+  already has, settled before anything is installed; see
+  tests/test_operator_settings.py for the rules.
 - SR-35: readsb is built only while its tag is still the pinned commit, and
   tar1090's aircraft database is a pinned commit, not that day's master.
 - SR-28: a fresh install or image records the release it was built from, so
@@ -17,8 +17,6 @@ temporary folders. Nothing is installed.
 
 Run: python3 tests/test_install_pins.py
 """
-import base64
-import hashlib
 import json
 import os
 import pathlib
@@ -30,7 +28,6 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INST = (ROOT / "deploy" / "install-setup-server.sh").read_text()
 BUILD = (ROOT / "image" / "build.sh").read_text()
-SIGNERS = (ROOT / "deploy" / "allowed_signers").read_text()
 fails = 0
 
 
@@ -55,57 +52,16 @@ def heredoc(after):
 tmp = pathlib.Path(tempfile.mkdtemp())
 
 # ---- SR-32: the trust root ----------------------------------------------------
-FP = pin("SIGNERS_FINGERPRINT")
-
-
-def fingerprint(blob64):
-    return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(blob64)).digest()).decode().rstrip("=")
-
-
-keys = [l.split() for l in SIGNERS.splitlines() if l.strip() and not l.startswith("#")]
-check(len(keys) >= 1 and {fingerprint(k[2]) for k in keys} == {FP},
-      "the installer's pin is the fingerprint of the key deploy/allowed_signers names")
-check(pin("SIGNERS_FINGERPRINT", BUILD) == FP, "the image build pins the same key, written out a second time")
-check(INST.index('python3 - "$SIGNERS_FINGERPRINT"') < INST.index('echo "== packages =="')
-      < INST.index("install -m 0644 deploy/allowed_signers /opt/stratoscan/allowed_signers"),
-      "it is checked before anything is installed, long before the file is copied")
-signers_check = heredoc('python3 - "$SIGNERS_FINGERPRINT"')
-
-
-def signers(text, rotate=""):
-    d = pathlib.Path(tempfile.mkdtemp(dir=tmp))
-    (d / "deploy").mkdir()
-    (d / "deploy" / "allowed_signers").write_text(text)
-    return subprocess.run([sys.executable, "-", FP, rotate], input=signers_check, cwd=d, capture_output=True, text=True)
-
-
-def other_key(seed):
-    blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + hashlib.sha256(seed).digest()
-    return base64.b64encode(blob).decode()
-
-
-OTHER = other_key(b"another key")
-r = signers(SIGNERS)
-check(r.returncode == 0, "the shipped file passes" + ("" if r.returncode == 0 else ": " + r.stderr.strip()))
-r = signers(SIGNERS + f"stratoscan-release ssh-ed25519 {OTHER} someone else\n")
-check(r.returncode != 0 and "refusing to install it as the trust root" in r.stderr and fingerprint(OTHER) in r.stderr,
-      "a file with one more key is refused, and the key is named by its fingerprint")
-r = signers(f"stratoscan-release ssh-ed25519 {OTHER} someone else\n")
-check(r.returncode != 0, "so is a file with only another key")
-r = signers(SIGNERS + f'stratoscan-release namespaces="stratoscan" ssh-ed25519 {OTHER} with options\n')
-check(r.returncode != 0, "options before the key do not hide it")
-r = signers(SIGNERS + f"stratoscan-release ssh-ed25519 {OTHER} new key\n", rotate=fingerprint(OTHER))
-check(r.returncode == 0, "a rotation passes when the new key's fingerprint is given by hand as ROTATE_SIGNERS")
-r = signers(SIGNERS + f"stratoscan-release ssh-ed25519 {OTHER} new key\n", rotate=fingerprint(other_key(b"a third")))
-check(r.returncode != 0, "but only for that key")
-r = signers("# nothing but comments\n\n")
-check(r.returncode != 0 and "no key" in r.stderr, "a file with no key at all is refused: the unit could never update")
-r = signers(SIGNERS + "stratoscan-release not-a-key\n")
-check(r.returncode != 0, "and so is a line that is not a key")
-check('"${ROTATE_SIGNERS:-}"' in INST and "ROTATE_SIGNERS" not in BUILD.replace("no\n# ROTATE_SIGNERS to wave it through", ""),
-      "the image build has no way to wave another key through")
-check('"$SIGNERS_IN_IMAGE" = "$SIGNERS_FINGERPRINT"' in BUILD and "$MNT/opt/stratoscan/allowed_signers" in BUILD,
-      "and it checks the file that ended up in the image")
+settle = INST.index('python3 deploy/operator-settings.py unit /opt/stratoscan "$SETTLED"')
+check(INST.index("sh deploy/migrate-names.sh") < settle < INST.index('echo "== packages =="')
+      < INST.index('install -m 0644 "$SETTLED/allowed_signers"'),
+      "the trust root is settled before anything is installed, and from the unit's own folder")
+check("allowed_signers" not in "".join(l for l in INST.splitlines() if "install " in l and "$SETTLED" not in l),
+      "and nothing else installs one")
+check("ROTATE_SIGNERS" not in re.sub(r"(?m)^\s*#.*$", "", BUILD) and '"$SIGNERS_GIVEN" ]' in BUILD
+      and 'fingerprints "$MNT/opt/stratoscan/allowed_signers"' in BUILD,
+      "the image build can't wave another key through, and checks the file that ended up in the image")
+check(not re.search(r"SHA256:[A-Za-z0-9+/]{43}", INST + BUILD), "neither names a key of its own")
 
 # ---- SR-35: readsb and the aircraft database -----------------------------------
 for name in ("READSB_COMMIT", "DUMP978_COMMIT", "TAR1090_COMMIT", "TAR1090_DB_COMMIT", "READSB_INSTALLER_COMMIT"):

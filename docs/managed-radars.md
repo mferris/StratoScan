@@ -138,7 +138,11 @@ the policy never meets a radar.
 
 1. Run the **Build factory image** workflow with **give** on, and ring 1
    (a few trusted radars). It is kept as a 14-day artifact named
-   `...-give`, and is never published.
+   `...-give`, and is never published. The repository secrets
+   `STRATOSCAN_RELAY_URL` and `STRATOSCAN_SIGNERS` must be set first (your
+   relay and your public release key; README, "Running your own version"):
+   without them the image builds with a warning, and its radars can't ask for
+   an address or take an update.
 2. Flash it and power it on. The first power-on finishes the install, about
    ten minutes, and the screen says "Finishing setting up. Keep it plugged
    in." with a turning ring (#137). Leave it plugged in until that goes and
@@ -386,7 +390,9 @@ pair per fleet first, so a key found on one unit opens nothing else:
 ssh-keygen -t ed25519 -f ~/.ssh/stratoscan-fleet-<fleet> -C "stratoscan fleet: <fleet>"
 ```
 
-Then, on the unit, from the checkout:
+Then, on the unit, from the checkout. A new unit needs your
+`deploy/operator.conf` in it (your relay and release key; start from
+`deploy/operator.example.conf`); one that already has them keeps them.
 
 ```
 sudo MANAGED=1 MAINTAINER_USER=<the unit's login user> \

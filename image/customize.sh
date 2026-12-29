@@ -39,6 +39,10 @@ cd /opt/stratoscan-src
 # radar, which asks the relay for a public address; #48).
 STRATOSCAN_CHROOT=1 KIOSK_USER="$KIOSK_USER" CONTROLS="${CONTROLS:-1}" RING="${RING:-3}" \
   RTC_RECHARGEABLE="${RTC_RECHARGEABLE:-0}" GIVE="${GIVE:-0}" sh deploy/install-setup-server.sh
+# The operator's settings are on the unit now, where a later run of the
+# installer (first boot's too) finds and keeps them. A copy left here would
+# put this build's back over any that an update brings.
+rm -f deploy/operator.conf
 
 echo "== first boot finishes the job live"
 install -m 0644 image/stratoscan-firstboot.service /etc/systemd/system/

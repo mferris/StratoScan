@@ -33,52 +33,16 @@ import time
 import urllib.error
 import urllib.request
 
-# The maintainer's relay (relay/, deployed on Cloudflare). Reporting still
-# does nothing unless the owner turns it on in the setup page.
-#
-# It is the default for radars that take the maintainer's signed updates. A
-# radar that trusts other release keys only, a fork's, has no relay until its
-# maker names one in STRATOSCAN_RELAY_URL for the services that import this
-# file (core, network, events, setupd, netwatchdog); see relay/README.md.
-# (2026-12-28)
-MAINTAINER_RELAY_URL = "https://relay.stratoscan.io"
-# The maintainer's release keys, as `ssh-keygen -lf` prints them. A new key is
-# added here in the same commit that adds it to deploy/allowed_signers, and an
-# old one stays until no radar has it.
-MAINTAINER_KEYS = frozenset({"SHA256:vB/YWmvqG4/GBjpqYUqIf7/VRora4r7TBoMc33oVHb8"})
-# The keys this radar takes updates from: the installer puts the file beside
-# this one, readable by every service, and no update replaces it.
-SIGNERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowed_signers")
-
-
-def signer_fingerprints(path):
-    """The fingerprint of every key in an allowed_signers file. Raises when
-    the file can't be read or has a line that is not a key."""
-    found = set()
-    with open(path, "rb") as f:
-        for line in f.read().decode().splitlines():
-            parts = line.split()
-            if not parts or parts[0].startswith("#"):
-                continue
-            at = next(i for i, t in enumerate(parts) if t.startswith(("ssh-", "ecdsa-", "sk-")))
-            blob = base64.b64decode(parts[at + 1], validate=True)
-            found.add("SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("="))
-    return found
-
-
-def default_relay_url(path=None):
-    """The relay to use when none is named: the maintainer's, or "" on a radar
-    that clearly trusts only other release keys. Any doubt (the file missing,
-    unreadable, empty or damaged) is the maintainer's, so that a radar already
-    in use never loses its relay over this file."""
-    try:
-        keys = signer_fingerprints(path or SIGNERS_FILE)
-    except Exception:
-        return MAINTAINER_RELAY_URL
-    return MAINTAINER_RELAY_URL if not keys or keys & MAINTAINER_KEYS else ""
-
-
-RELAY_URL = os.environ["STRATOSCAN_RELAY_URL"] if "STRATOSCAN_RELAY_URL" in os.environ else default_relay_url()
+# The relay (relay/) this radar uses. The source names none, so a build from it
+# never talks to somebody else's. The operator's address comes from
+# deploy/operator.conf: scripts/release.sh and the installer write it into
+# this one line of the copy a radar gets (deploy/operator-settings.py), and
+# into nothing else, so the line must keep this exact form. The environment's
+# STRATOSCAN_RELAY_URL, when it is set, is used instead; set to nothing, it
+# means no relay. Reporting still does nothing unless the owner turns it on
+# in the setup page.
+RELAY_DEFAULT = ""
+RELAY_URL = os.environ.get("STRATOSCAN_RELAY_URL", RELAY_DEFAULT)
 STATE_DIR = os.environ.get("STRATOSCAN_RELAY_STATE", "/var/lib/stratoscan-relay")
 KEY_PATH = os.path.join(STATE_DIR, "unit.key")
 # The group the events service runs with (security review 2026-10-04,

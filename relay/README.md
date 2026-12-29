@@ -9,10 +9,12 @@ it) a fleet page. The design is in
 
 **A fork runs its own relay.** If you build your own version of the radar or
 the app, deploy your own relay ("Run your own relay", below) and point your
-build at it:
-`STRATOSCAN_RELAY_URL` for the radar's core, network, events, setupd and
-netwatchdog services, and `STRATOSCAN_RELAY_HOST` in
-`ios/Config/Team.xcconfig` for the app. Get your own
+build at it: `STRATOSCAN_RELAY_URL` in `deploy/operator.conf` for the radars
+(copy `deploy/operator.example.conf`), and `STRATOSCAN_RELAY_HOST` in
+`ios/Config/Team.xcconfig` for the app. The source names no relay, so a radar
+or an app built without them has none. To give one radar another relay, set
+`STRATOSCAN_RELAY_URL` in the environment of its core, network, events, setupd
+and netwatchdog services; that is used instead. Get your own
 [FlyItalyADSB](https://flyitalyadsb.com) key for it too: their
 [terms](https://flyitalyadsb.com/terms/) give one key to one product, so
 this project's relay and key are for this project's own radars and app.
@@ -513,9 +515,11 @@ how far a rule helps). The rule covers your own domain only. With
 `workers_dev = true` the Worker also answers on its workers.dev address,
 which no such rule covers: set it to `false` if nothing uses that address.
 
-Then point your radars at that address (`STRATOSCAN_RELAY_URL`, above) and
-cut a release; units that have opted in start reporting within a few minutes. The
-fleet page is at `/fleet`.
+Then put that address in `deploy/operator.conf` (`STRATOSCAN_RELAY_URL`, above)
+and cut a release, or run the installer on the radar; units that have opted in start reporting within a few minutes. The
+fleet page is at `/fleet`. To move radars that already have a relay, cut the
+release with `--new-relay`, and keep the old address answering until every
+radar has the release and has restarted.
 
 The free Cloudflare plan covers a few dozen radars and their phones ("Scale
 test", below).

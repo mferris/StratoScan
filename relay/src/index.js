@@ -54,7 +54,7 @@ import {
 } from './limits.js';
 import * as apns from './apns.js';
 import { fleetRoutes } from './fleets.js';
-import { netRoutes } from './netcache.js';
+import { netRoutes, withCacheBase } from './netcache.js';
 // Routes from VRS standing data (#118): callsigns in, routes out; only the
 // relay fetches the files.
 import { vrsRoutes } from './routes.js';
@@ -1032,7 +1032,7 @@ export function withSecurityHeaders(response) {
 
 export default {
   async fetch(request, env, ctx) {
-    return withSecurityHeaders(await route(request, env, ctx));
+    return withSecurityHeaders(await route(request, withCacheBase(env, request), ctx));
   },
   // The daily cleanup (SR-05, SR-22): [triggers] crons in wrangler.toml.
   async scheduled(controller, env, ctx) {

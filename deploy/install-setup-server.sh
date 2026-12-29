@@ -9,6 +9,10 @@
 # Inside the factory-image build (nothing is started; first boot re-runs it):
 #   STRATOSCAN_CHROOT=1 KIOSK_USER=stratoscan sh deploy/install-setup-server.sh
 #
+# The relay and the release key come from deploy/operator.conf (start from
+# deploy/operator.example.conf). Without that file a unit keeps the ones it
+# has, and a new unit has none.
+#
 # This used to install only the setup server and grew piece by piece, so a
 # fresh unit built from it was missing the data stores, the public gateway's
 # unit, six lighttpd configs, the page itself, readsb and tar1090. It now
@@ -78,43 +82,19 @@ TAR1090_COMMIT=383a9cb085860277c6c1972a4aca5be7e56bcc66             # wiedehopf/
 TAR1090_DB_COMMIT=6e14dcfd6b300475c239b1fe668ec71a79c949a3          # wiedehopf/tar1090-db, the aircraft database tar1090 serves: its master on 2026-11-15, not whatever master is on the day (SR-35)
 PIPER_VERSION=1.8.0                                                 # piper-tts (GPL-3.0-or-later)
 VOICE=en_US-ljspeech-medium                                         # public-domain dataset
-# The release signing key this installer will put on a unit, by fingerprint
-# (as `ssh-keygen -lf` prints it). See "the trust root" below.
-SIGNERS_FINGERPRINT=SHA256:vB/YWmvqG4/GBjpqYUqIf7/VRora4r7TBoMc33oVHb8
 export DEBIAN_FRONTEND=noninteractive
 
-# The trust root, checked before anything is installed (security review
-# 2026-11-03, SR-32). deploy/allowed_signers names the key whose releases
-# every unit installs as root, and an update can never take a key back out of
-# it. So a copy naming any other key is not installed just because it is the
-# file in this tree: every key in it must be the one pinned above. Changing
-# the signing key is then two deliberate acts, not one edit: the new key's
-# fingerprint given by hand as ROTATE_SIGNERS=SHA256:... for a file that
-# carries both keys while units move over, and the pin above changed.
-python3 - "$SIGNERS_FINGERPRINT" "${ROTATE_SIGNERS:-}" <<'PY'
-import base64, hashlib, sys
-allowed = {fp for fp in sys.argv[1:3] if fp}
-found, other = 0, []
-for line in open("deploy/allowed_signers"):
-    parts = line.split()
-    if not parts or parts[0].startswith("#"):
-        continue
-    try:
-        at = next(i for i, t in enumerate(parts) if t.startswith(("ssh-", "ecdsa-", "sk-")))
-        blob = base64.b64decode(parts[at + 1], validate=True)
-    except (StopIteration, IndexError, ValueError):
-        sys.exit("deploy/allowed_signers has a line that is not a key; refusing to install it as the trust root")
-    fp = "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
-    found += 1
-    if fp not in allowed:
-        other.append(fp)
-if other:
-    sys.exit("deploy/allowed_signers names a key this installer does not pin (" + ", ".join(sorted(set(other)))
-             + "); refusing to install it as the trust root. To change the signing key on purpose, give the new"
-             " key's fingerprint as ROTATE_SIGNERS=")
-if not found:
-    sys.exit("deploy/allowed_signers names no key; a unit with it could never take an update")
-PY
+# The relay and the trust root, settled before anything is installed or
+# overwritten: the operator's (deploy/operator.conf), else the ones this unit
+# has, else none. The key in allowed_signers is the one whose releases a unit
+# installs as root, and an update can never take it back out (security review
+# 2026-11-03, SR-32). So a unit that trusts one takes another only when the new
+# key's fingerprint is also given by hand, as ROTATE_SIGNERS=SHA256:... This
+# only reads the unit; what it settles is put in place under "programs" below.
+echo "== relay and release key =="
+SETTLED=$(mktemp -d)
+trap 'rm -rf "$SETTLED"' EXIT
+ROTATE_SIGNERS="${ROTATE_SIGNERS:-}" python3 deploy/operator-settings.py unit /opt/stratoscan "$SETTLED"
 
 echo "== packages =="
 apt-get install -y -q lighttpd lighttpd-mod-openssl git curl ca-certificates python3-venv python3-cryptography \
@@ -334,7 +314,7 @@ fi
 
 echo "== programs =="
 install -d -m 0755 /opt/stratoscan
-for f in setupd.py setup-server.py funnel-gateway.py offline-map.py heartbeat.py notable-db.py aircraft-flags.py \
+for f in setupd.py setup-server.py funnel-gateway.py offline-map.py notable-db.py aircraft-flags.py \
          events.py pairing.py feeding.py ota.py ota-auto.sh net-watchdog.py tls-cert.sh sighting-store.py approach-store.py \
          network-compare.py photo-proxy.py tts-service.py shm-guard.sh screen-resume.sh wake-listener.py \
          core-feed.py labels.py watchrules.py watchbox.py radio-select.py boot-cover.py controls.py clock-floor.py \
@@ -342,10 +322,23 @@ for f in setupd.py setup-server.py funnel-gateway.py offline-map.py heartbeat.py
   install -m 0755 "deploy/$f" "/opt/stratoscan/$f"
 done
 install -m 0644 deploy/setup-ui.html deploy/airports.json deploy/airlines.json deploy/os-packages.json /opt/stratoscan/
-# The trust root. Must already be on the device before it ships: fetching the
-# key over the same channel as the update would make the signature pointless.
-# NOT installable by an update, deliberately -- see deploy/allowed_signers.
-install -m 0644 deploy/allowed_signers /opt/stratoscan/allowed_signers
+# heartbeat.py goes in with its relay already written in it, and by a rename,
+# so that a run cut off here never leaves the unit with the source's blank one.
+install -m 0755 "$SETTLED/heartbeat.py" /opt/stratoscan/heartbeat.py.new
+sync /opt/stratoscan/heartbeat.py.new
+mv -f /opt/stratoscan/heartbeat.py.new /opt/stratoscan/heartbeat.py
+# The trust root, only when the operator's settings name a key: otherwise the
+# unit's own file is not touched. It must be on the device before it ships, as
+# fetching the key over the same channel as the update would make the
+# signature pointless. An update can't install it (ota.py): it must not be able
+# to replace the key that vouches for it, or one bad release owns the device.
+if [ -f "$SETTLED/allowed_signers" ]; then
+  install -m 0644 "$SETTLED/allowed_signers" /opt/stratoscan/allowed_signers.new
+  sync /opt/stratoscan/allowed_signers.new
+  mv -f /opt/stratoscan/allowed_signers.new /opt/stratoscan/allowed_signers
+  # The screens show the last check's result: "no release key" is over now.
+  ! grep -q '"state": "no_key"' /var/lib/stratoscan-ota/status.json 2>/dev/null || rm -f /var/lib/stratoscan-ota/status.json
+fi
 # Which release this unit starts from (security review 2026-11-03, SR-28).
 # The updater takes only a release with a higher serial than the one it
 # recorded (/var/lib/stratoscan-ota/installed.json), and a new card, a flashed
@@ -1053,6 +1046,7 @@ writes https://example.com 403
 [ "$fail" = "0" ] && echo "  only its own names answered, only its own page writes, and nothing private marked public"
 [ "$fail" = "0" ] || { echo "REFUSING TO FINISH: the radar's names or writes are not being checked"; exit 1; }
 
+cat "$SETTLED/notes"   # no relay, no release key: said again where it is seen
 echo
 echo "Setup page:  http://$(hostname -I | awk '{print $1}')/setup"
 # The claim code only to a person at a terminal, never into a log: first boot

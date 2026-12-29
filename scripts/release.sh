@@ -29,6 +29,16 @@
 # 2026-10-08 hotfix went out with three unrelated changes because the script
 # took the working tree).
 #
+# THE OPERATOR'S VALUES COME FROM deploy/operator.conf (git ignores it; start
+# from deploy/operator.example.conf). The source names no relay and no release
+# key. The relay is written into one line of the bundle's deploy/heartbeat.py,
+# and the script proves that nothing else in it changed; a release without it
+# would cut every radar that installs it off its relay, so it refuses to build
+# one. The keys are the ones the radars trust: it signs with no other, and
+# checks what it made against them. No key goes in the bundle, as an update
+# can't change the key a radar trusts. A relay other than the latest release's
+# is refused unless told --new-relay: every radar would move to it.
+#
 # A RELEASE REACHES UNITS IN RINGS (performance audit, 2026-10-09). Ring 0 is
 # your own test radar, 1 a few trusted radars, 2 early adopters, 3 everyone; a
 # unit's ring is in /etc/stratoscan/ring (RING= to the installer; none means
@@ -48,7 +58,7 @@
 # that was in the agent before the run is used and left alone. Start an agent
 # first if there is none; the script does not start one.
 #
-# Usage: sh scripts/release.sh <version> [--ring N] [--commit REF] [--dry-run] [--skip-os-pins]
+# Usage: sh scripts/release.sh <version> [--ring N] [--commit REF] [--dry-run] [--skip-os-pins] [--new-relay]
 #        sh scripts/release.sh rollout <version>                      show the policy
 #        sh scripts/release.sh rollout <version> --ring N [--force]   widen, or narrow
 #        sh scripts/release.sh rollout <version> --pause | --resume [--ring N]
@@ -59,11 +69,12 @@ DEFAULT_KEY="$HOME/.ssh/stratoscan-signing"
 [ -f "$DEFAULT_KEY" ] || DEFAULT_KEY="$HOME/.ssh/flightradar-signing"
 KEY="${STRATOSCAN_SIGNING_KEY:-${FLIGHTRADAR_SIGNING_KEY:-$DEFAULT_KEY}}"   # the old variable still works
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SIGNERS="$REPO_ROOT/deploy/allowed_signers"
+SETTINGS="$REPO_ROOT/deploy/operator-settings.py"
+SIGNERS=""     # the keys the devices trust, as an allowed_signers file; made below, removed on the way out
 
 usage() {
     cat >&2 <<'USAGE'
-usage: sh scripts/release.sh <version> [--ring N] [--commit REF] [--dry-run] [--skip-os-pins]
+usage: sh scripts/release.sh <version> [--ring N] [--commit REF] [--dry-run] [--skip-os-pins] [--new-relay]
        sh scripts/release.sh rollout <version> [--ring N] [--pause|--resume] [--force] [--dry-run]
 USAGE
     exit 1
@@ -74,7 +85,7 @@ MODE=release
 VERSION="${1:-}"
 [ -n "$VERSION" ] || usage
 shift
-RING="" COMMIT=HEAD DRY="" FORCE="" PAUSE="" SKIP_PINS=""
+RING="" COMMIT=HEAD DRY="" FORCE="" PAUSE="" SKIP_PINS="" NEW_RELAY=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --ring)    RING="${2:-}"; [ -n "$RING" ] || usage; shift 2 ;;
@@ -82,6 +93,7 @@ while [ $# -gt 0 ]; do
         --dry-run) DRY=1; shift ;;
         --force)   FORCE=1; shift ;;
         --skip-os-pins) SKIP_PINS=1; shift ;;
+        --new-relay) NEW_RELAY=1; shift ;;
         --pause)   PAUSE=pause; shift ;;
         --resume)  PAUSE=resume; shift ;;
         *) usage ;;
@@ -138,10 +150,23 @@ unload_key() {
         echo "  signing key removed from ssh-agent"
     fi
 }
-trap unload_key EXIT
+clean_up() {
+    unload_key
+    [ -z "$SIGNERS" ] || rm -f "$SIGNERS"
+}
+trap clean_up EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# ---- the operator's settings: whose keys, whose relay ----------------------
+SIGNERS=$(mktemp)
+python3 "$SETTINGS" signers > "$SIGNERS" || { echo "REFUSED: the operator's settings could not be read (above)" >&2; exit 1; }
+[ -s "$SIGNERS" ] || { echo "REFUSED: no release key is set. Put STRATOSCAN_SIGNER in deploy/operator.conf (start from deploy/operator.example.conf)" >&2; exit 1; }
+if [ "$MODE" = release ]; then
+    RELAY=$(python3 "$SETTINGS" relay)
+    [ -n "$RELAY" ] || { echo "REFUSED: no relay is set, and a release without one would cut every radar that installs it off its relay. Put STRATOSCAN_RELAY_URL in deploy/operator.conf (start from deploy/operator.example.conf)" >&2; exit 1; }
+fi
 
 # Makes sure the agent holds the key, asking for the passphrase at most once
 # in a run. Called just before the first signature, so a run that a guard
@@ -155,7 +180,7 @@ load_key() {
     # is what ssh-keygen reads the fingerprint from when there is one.
     awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^(ssh-|ecdsa-|sk-)/) { print $i, $(i + 1); break } }' "$SIGNERS" 2>/dev/null \
         | ssh-keygen -l -f - 2>/dev/null | awk '{ print $2 }' | grep -qxF "$KEY_FP" \
-        || { echo "the key at $KEY is not one deploy/allowed_signers names (or the .pub file beside it is another key's) -- nothing signed" >&2; exit 1; }
+        || { echo "the key at $KEY is not one the operator's settings name (or the .pub file beside it is another key's) -- nothing signed" >&2; exit 1; }
     rc=0; ssh-add -l >/dev/null 2>&1 || rc=$?
     if [ "$rc" -ge 2 ]; then
         echo "no ssh-agent to hold the signing key (SSH_AUTH_SOCK is unset, or nothing answers there)." >&2
@@ -176,7 +201,7 @@ load_key() {
     KEY_READY=1
 }
 
-# Checks $1 against the public key the devices carry, as a device would.
+# Checks $1 against the public keys the devices carry, as a device would.
 verified() {   # <file> <signature> <namespace> <signer name>
     [ -f "$1" ] && [ -f "$2" ] && ssh-keygen -Y verify -f "$SIGNERS" -I "$4" -n "$3" -s "$2" < "$1" >/dev/null 2>&1
 }
@@ -201,6 +226,15 @@ latest_release_serial() {
     fi
     rm -rf "$t"
     echo "$serial $tag"
+}
+
+# The relay in the release tagged $1, or nothing when it can't be read.
+release_relay() {
+    t=$(mktemp -d)
+    if gh release download "$1" --pattern "stratoscan-$1.tar.gz" --dir "$t" >/dev/null 2>&1; then
+        python3 "$SETTINGS" bundle-relay "$t/stratoscan-$1.tar.gz" 2>/dev/null || true
+    fi
+    rm -rf "$t"
 }
 
 # Writes $1/rollout.json for the release whose manifest.json (and, when it
@@ -289,7 +323,7 @@ sign_policy() {
 
 # ---- rollout: change how far an existing release goes ---------------------
 if [ "$MODE" = rollout ]; then
-    [ "$COMMIT" = HEAD ] && [ -z "$SKIP_PINS" ] || usage
+    [ "$COMMIT" = HEAD ] && [ -z "$SKIP_PINS$NEW_RELAY" ] || usage
     ACTION=show
     [ -n "$RING" ] && ACTION=set
     [ "$PAUSE" = pause ] && ACTION=pause
@@ -303,7 +337,7 @@ if [ "$MODE" = rollout ]; then
     # the next policy is built from these two: the serial and version from the
     # manifest, the ring and the release time (which the soak check reads)
     # from the policy. So neither is believed until its signature checks out
-    # against deploy/allowed_signers (security review 2026-11-03). A release
+    # against the operator's release keys (security review 2026-11-03). A release
     # from before 2026-09-30 carries only the older manifest signature.
     verified "$T/manifest.json" "$T/manifest.stratoscan.sig" stratoscan stratoscan-release \
         || verified "$T/manifest.json" "$T/manifest.json.sig" flightradar flightradar-release \
@@ -370,6 +404,16 @@ LATEST_SERIAL=$1; LATEST_TAG=$2
 if [ "$SERIAL" -le "$LATEST_SERIAL" ]; then
     guard "serial $SERIAL is not above the latest release's ($LATEST_TAG, serial $LATEST_SERIAL): every unit would refuse it as not newer. A release needs a commit the last one did not have"
 fi
+# The relay is on this machine only, in a file git ignores, so nobody reviews a
+# change to it. A slip there would move every radar to another relay.
+if [ "$LATEST_TAG" != "-" ] && [ -z "$NEW_RELAY" ]; then
+    WAS=$(release_relay "$LATEST_TAG")
+    if [ -z "$WAS" ]; then
+        echo "  NOTE: the relay in the latest release ($LATEST_TAG) could not be read, so $RELAY was not compared with it" >&2
+    elif [ "$WAS" != "$RELAY" ]; then
+        guard "the relay is $RELAY, but the latest release ($LATEST_TAG) has $WAS: every radar would move. Correct deploy/operator.conf, or pass --new-relay if that is meant"
+    fi
+fi
 
 OUT="$REPO_ROOT/dist/$VERSION"
 rm -rf "$OUT"; mkdir -p "$OUT/tree"
@@ -382,12 +426,26 @@ BUNDLE="stratoscan-$VERSION.tar.gz"
 # (a test release once listed "._index.html" in a signed manifest).
 git archive --format=tar "$SHA" index.html deploy sounds vendor > "$OUT/tree.tar"
 tar -xf "$OUT/tree.tar" -C "$OUT/tree"
+# The relay, into its one line. The commit's own copy is kept to prove it by.
+cp "$OUT/tree/deploy/heartbeat.py" "$OUT/heartbeat.orig"
+# deploy/not-a-release is a link, and every radar refuses a bundle with a link
+# in it. So the source packed as it is, by a checkout whose copy of this script
+# is from before it wrote the relay in, installs nowhere, instead of taking
+# every radar's relay away. Only here, with the relay about to go in, is it
+# taken out; check-bundle proves both.
+rm -f "$OUT/tree/deploy/not-a-release"
+python3 "$SETTINGS" stamp "$OUT/tree/deploy/heartbeat.py" \
+    || { rm -rf "$OUT"; echo "REFUSED: the relay could not be written into this commit's heartbeat.py (above)" >&2; exit 1; }
 (cd "$OUT/tree" && COPYFILE_DISABLE=1 tar -czf "$OUT/$BUNDLE" \
     --exclude='.DS_Store' \
     --exclude='._*' \
     --exclude='CREDITS.md' \
     index.html deploy sounds vendor)
-rm -rf "$OUT/tree" "$OUT/tree.tar"
+# Read back from the bundle itself, before the manifest takes its hashes.
+python3 "$SETTINGS" check-bundle "$OUT/$BUNDLE" "$OUT/heartbeat.orig" \
+    || { rm -rf "$OUT"; echo "REFUSED: the bundle is not this commit with the relay filled in (above)" >&2; exit 1; }
+rm -rf "$OUT/tree" "$OUT/tree.tar" "$OUT/heartbeat.orig"
+echo "  relay $RELAY written into the bundle's heartbeat.py"
 
 python3 - "$OUT" "$BUNDLE" "$VERSION" "$SERIAL" "$SHA" <<'PY'
 import hashlib, json, os, subprocess, sys, tarfile, time
