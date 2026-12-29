@@ -56,8 +56,9 @@ struct MapBackgroundView: UIViewRepresentable {
 
     func updateUIView(_ uiView: MLNMapView, context: Context) {
         context.coordinator.setPalette(palette)
-        context.coordinator.setWeather(storms: showStorms, at: center)
         uiView.setCenter(CLLocationCoordinate2D(latitude: center.lat, longitude: center.lon), zoomLevel: zoom, animated: false)
+        // After the move: the weather depends on what is now in view.
+        context.coordinator.setWeather(storms: showStorms, at: center)
         context.coordinator.pendingRunwayGeoJSON = runwayGeoJSON
         context.coordinator.addRunwaysIfReady()
     }
@@ -114,8 +115,9 @@ struct MapBackgroundView: UIViewRepresentable {
         }
 
         /// Called on every update; does work only when something is due: a new
-        /// five-minute bucket (often enough for NOAA's 10 minutes), or the view
-        /// moving into or out of the US.
+        /// five-minute bucket (often enough for NOAA's 10 minutes), or the last
+        /// of the US leaving the view, or the first of it coming back (#279:
+        /// what is in view decides, not the view's middle).
         private func applyWeather() {
             guard styleLoaded, let style = map?.style else { return }
             guard storms, let c = centre else {
@@ -124,7 +126,7 @@ struct MapBackgroundView: UIViewRepresentable {
                 stormsCheckedBucket = -1
                 return
             }
-            guard WeatherRadar.covers(lat: c.lat, lon: c.lon) else {
+            guard let covered = coveredInView(centre: c) else {
                 remove("storms", from: style)
                 stormURL = nil
                 stormsCheckedBucket = -1
@@ -135,11 +137,23 @@ struct MapBackgroundView: UIViewRepresentable {
             if bucket != stormsCheckedBucket {
                 stormsCheckedBucket = bucket
                 let askNOAA = bucket >= iemUntilBucket
-                Task { await refreshStorms(bucket: bucket, near: c, askNOAA: askNOAA) }
+                Task { await refreshStorms(bucket: bucket, near: covered, askNOAA: askNOAA) }
             }
         }
 
-        /// Asks NOAA for the tile under the view; if it answers with a picture
+        /// The covered place in view nearest the middle, nil when the weather
+        /// radar covers nothing in view. Before the map has a size there is no
+        /// view yet, and its middle stands for it.
+        private func coveredInView(centre c: Coordinate) -> Coordinate? {
+            guard let map, !map.bounds.isEmpty else {
+                return WeatherRadar.covers(lat: c.lat, lon: c.lon) ? c : nil
+            }
+            let b = map.visibleCoordinateBounds
+            return WeatherRadar.nearestCovered(to: c, south: b.sw.latitude, north: b.ne.latitude,
+                                               west: b.sw.longitude, east: b.ne.longitude)
+        }
+
+        /// Asks NOAA for the tile under `c`, a covered place in view; if it answers with a picture
         /// the map draws NOAA's tiles. If it fails, IEM's draw for the next 30
         /// minutes, and then NOAA is asked again. A fresh `t` each five minutes
         /// (one URL for every phone in that bucket) makes MapLibre load the new
@@ -254,6 +268,29 @@ enum WeatherRadar {
 
     static func covers(lat: Double, lon: Double) -> Bool {
         areas.contains { lat >= $0.0 && lat <= $0.1 && lon >= $0.2 && lon <= $0.3 }
+    }
+
+    /// The covered place nearest `c` inside a view, or nil when the view holds
+    /// none (#279). A view over the 180° line has a west or east past ±180, or
+    /// a west greater than its east, so each area is also looked for a whole
+    /// turn either side.
+    static func nearestCovered(to c: Coordinate, south: Double, north: Double, west: Double, east: Double) -> Coordinate? {
+        let east = east < west ? east + 360 : east
+        var best: (Double, Coordinate)?
+        for a in areas {
+            for turn in [-360.0, 0, 360] {
+                let s = max(a.0, south), n = min(a.1, north)
+                let w = max(a.2 + turn, west), e = min(a.3 + turn, east)
+                guard s < n, w < e else { continue }
+                // The view's middle may be a turn away from its edges.
+                for lon in [c.lon - 360, c.lon, c.lon + 360] {
+                    let p = Coordinate(lat: min(max(c.lat, s), n), lon: min(max(lon, w), e))
+                    let far = hypot(p.lat - c.lat, p.lon - lon)
+                    if best == nil || far < best!.0 { best = (far, Coordinate(lat: p.lat, lon: p.lon - turn)) }
+                }
+            }
+        }
+        return best?.1
     }
 
     /// The five-minute bucket that makes each refresh a fresh URL.

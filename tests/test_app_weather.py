@@ -70,7 +70,7 @@ check("#134" in mapbg and "speckle" in mapbg and "2026-12-10" not in mapbg,
 check("static let stormOpacity = 0.75" in mapbg and "0.65" not in mapbg, "the layer at 0.75 opacity")
 check(".maximumZoomLevel: maxZoom" in mapbg and "useNOAA ? Self.nwsMaxZoom : Self.iemMaxZoom" in mapbg,
       "each source with its own maximum zoom")
-apply = mapbg[mapbg.index("private func applyWeather()"):mapbg.index("private func refreshStorms(")]
+apply = mapbg[mapbg.index("private func applyWeather()"):mapbg.index("private func coveredInView(")]
 refresh = mapbg[mapbg.index("private func refreshStorms("):]
 refresh = refresh[:refresh.index("\n        }\n") + 10]
 check("WeatherRadar.noaaAnswers" in refresh and "useNOAA ?" in refresh and "askNOAA ?" in refresh
@@ -90,8 +90,14 @@ check(0 <= away < hold and "self.stormsCheckedBucket = -1" in refresh[away:hold]
       "a check cut off by the app leaving the screen is asked again, not taken for NOAA failing")
 check('?t=\\(bucket)' in refresh and '&t=\\(bucket)' in refresh, "a fresh t for each 5-minute bucket, both sources")
 check("Int(now.timeIntervalSince1970) / 300" in mapbg, "the bucket is 5 minutes")
-check("WeatherRadar.covers(" in apply and 'remove("storms"' in apply and ".outside" in apply,
-      "outside the US the layer is removed and the source marked outside")
+check("coveredInView(" in apply and 'remove("storms"' in apply and ".outside" in apply,
+      "with none of the US in view the layer is removed and the source marked outside")
+check("WeatherRadar.covers(" not in apply and "near: covered" in apply
+      and "map.visibleCoordinateBounds" in mapbg and "WeatherRadar.nearestCovered(" in mapbg,
+      "what is in view decides, not the view's middle, and NOAA is asked about a covered place (#279)")
+update = mapbg[mapbg.index("func updateUIView("):]
+check(0 <= update.find("uiView.setCenter(") < update.find("setWeather("),
+      "the map is moved before its view is asked for (#279)")
 answers = mapbg[mapbg.index("static func noaaAnswers("):]
 answers = answers[:answers.index("\n    }\n")]
 check("statusCode == 200" in answers and 'hasPrefix("image/")' in answers and "URLSession.bounded" in answers
@@ -140,14 +146,31 @@ else:
     areas = enum[enum.index("    /// (south, north, west, east)"):enum.index("    /// The five-minute bucket")]
     bbox = enum[enum.index("    static func bbox3857("):]
     bbox = bbox[:bbox.index("\n    }\n") + 7]
-    src = "import Foundation\nenum W {\n" + areas + bbox + "}\n" + r'''
+    src = "import Foundation\nstruct Coordinate { var lat: Double, lon: Double }\nenum W {\n" + areas + bbox + "}\n" + r'''
 func show(_ b: Bool) -> String { b ? "1" : "0" }
 print([ (35.8776, -78.7875), (61.2, -149.9), (21.3, -157.9), (18.4, -66.1), (13.48, 144.8), (52.8, 173.2),
         (51.5, -0.1), (53.5, -113.5), (19.4, -99.1), (35.7, 139.7), (-33.9, 151.2) ]
       .map { show(W.covers(lat: $0.0, lon: $0.1)) }.joined())
 print(W.bbox3857(z: 0, x: 0, y: 0))
 print(W.bbox3857(z: 1, x: 1, y: 0))
+// A view (#279): its middle, then south, north, west, east.
+func near(_ lat: Double, _ lon: Double, _ s: Double, _ n: Double, _ w: Double, _ e: Double) -> String {
+    guard let p = W.nearestCovered(to: Coordinate(lat: lat, lon: lon), south: s, north: n, west: w, east: e) else { return "none" }
+    return W.covers(lat: p.lat, lon: p.lon) ? String(format: "%.1f,%.1f", p.lat, p.lon) : "NOT COVERED"
+}
+print([ near(35.8776, -78.7875, 34, 38, -81, -76),      // over RDU
+        near(38, -50, 15, 55, -95, -5),                 // half the US, the middle over the Atlantic
+        near(35, -140, 10, 55, -180, -100),             // the west coast, the middle over the Pacific
+        near(56, -100, 45, 65, -125, -75),              // the middle over Canada
+        near(51.5, -0.1, 45, 58, -15, 15),              // Europe
+        near(40, -40, 30, 50, -60, -20),                // ocean only
+        near(53, 179, 45, 60, 165, 193),                // over the 180 line, east past it
+        near(53, -179, 45, 60, 167, -165),              // the same, west greater than east
+        near(53, -179, 45, 60, -195, -163),             // the same, west past it
+        near(0, 0, -85, 85, -180, 180),                 // the world
+      ].joined(separator: " "))
 '''
+    want_near = [None, "38.0,-65.0", "35.0,-126.0", "50.5,-100.0", "none", "none", None, None, None, None]
     with tempfile.TemporaryDirectory() as d:
         f = pathlib.Path(d) / "w.swift"
         f.write_text(src)
@@ -161,6 +184,12 @@ print(W.bbox3857(z: 1, x: 1, y: 0))
                   "Mexico City, Tokyo, Sydney (got %s)" % out[0])
             check(out[1] == "-20037508.343,-20037508.343,20037508.343,20037508.343", "zoom 0 is the whole world")
             check(out[2] == "0.000,0.000,20037508.343,20037508.343", "zoom 1, x 1, y 0 is the north-east quarter")
+            got = (out[3] if len(out) > 3 else "").split(" ")
+            check(len(got) == len(want_near)
+                  and all(g == w if w else g not in ("none", "NOT COVERED") for g, w in zip(got, want_near)),
+                  "weather whenever any of the US is in view, its nearest covered place asked about, none over "
+                  "Europe or open ocean (got %s)" % " ".join(got))
+            check(got[0] == "35.9,-78.8", "with the middle covered, the middle itself")
 
 print("app weather checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)
