@@ -179,7 +179,7 @@ check("const { x: lx, y: ly } = followSpot(p);" in dp and "{ ...followSpot(follo
       "its top never past the dial's middle")
 check("setMapKeyCardSqueezed(squeezed);" in dp and "const squeezed = raise === null;" in dp,
       "with no such place the card folds back to the chip, and tags no longer keep off it")
-reticle = html[html.index("      // A reticle round the followed aircraft"):]
+reticle = html[html.index("function drawReticle("):]
 reticle = reticle[:reticle.index("ctx.restore();")]
 reach = re.search(r"const reach = \((\d+) \+ \d+\) \* scale;", dp)
 check(bool(reach) and "lineTo(%s * Math.cos(a)" % reach.group(1) in reticle,
@@ -223,7 +223,9 @@ for key in themes:
     check(got == want, "%s: the page's follow color is the app's Palette.follow: %s" % (key, got))
     bands_c = {themes[key][b] for b in ("taxi", "low", "mid", "high", "ground")}
     check(got not in bands_c, "%s: the follow color is no altitude band's" % key)
-check(html.count("var(--follow)") == 2 and "border: 1px solid var(--follow);" in style
+tag_rule = style[style.index("  .tag.followed {"):]
+tag_rule = tag_rule[:tag_rule.index("}")]
+check(tag_rule.count("var(--follow)") == 2 and "border: 1px solid var(--follow);" in tag_rule
       and ".tag.followed .cs { color: var(--text); }" in style,
       "the followed tag is outlined in the follow color, its callsign still in the text color")
 check("ctx.strokeStyle = COLORS.follow;" in html and "ctx.shadowColor = COLORS.follow;" in html
@@ -276,7 +278,7 @@ const localStorage = {
   getItem(k) { if (storageBroken) throw new Error('no storage'); return k in store ? store[k] : null; },
   setItem(k, v) { if (storageBroken) throw new Error('no storage'); store[k] = String(v); },
 };
-let networkPublic = false, followHex = null, ghosts = [], mapKeyBadges = false;
+let networkPublic = false, followHex = null, ghosts = [], mapKeyBadges = false, flights = [];
 const MAP_KEY_BADGE_SAMPLE = '#1f5fbf';
 const alertSettings = { networkCompare: false };
 const PERF = { noNetwork: false };
@@ -284,10 +286,10 @@ const PERF = { noNetwork: false };
 // The key's code runs once per "page load", against whatever storage holds.
 function load() {
   for (const el of Object.values(els)) el.listeners = {};   // a new page: the last one's handlers are gone
-  return new Function('document', 'localStorage', 'COLORS', 'ALT_BANDS', 'ALT_UNKNOWN', 'networkDrawn', 'getFollow', 'getGhosts', 'getBadges', 'MAP_KEY_BADGE_SAMPLE',
-    UI.replace(/\bfollowHex\b/g, 'getFollow()').replace(/\bghosts\b/g, 'getGhosts()').replace(/\bmapKeyBadges\b/g, 'getBadges()') +
+  return new Function('document', 'localStorage', 'COLORS', 'ALT_BANDS', 'ALT_UNKNOWN', 'networkDrawn', 'getFollow', 'getGhosts', 'getBadges', 'MAP_KEY_BADGE_SAMPLE', 'getFlights',
+    UI.replace(/\bfollowHex\b/g, 'getFollow()').replace(/\bghosts\b/g, 'getGhosts()').replace(/\bmapKeyBadges\b/g, 'getBadges()').replace(/\bflights\b/g, 'getFlights()') +
     '\nreturn { mapKeyRows, syncMapKey, setMapKeyOpen, setMapKeyCardSqueezed, isOpen: () => mapKeyOpen };')(
-    document, localStorage, COLORS, ALT_BANDS, ALT_UNKNOWN, networkDrawn, () => followHex, () => ghosts, () => mapKeyBadges, MAP_KEY_BADGE_SAMPLE);
+    document, localStorage, COLORS, ALT_BANDS, ALT_UNKNOWN, networkDrawn, () => followHex, () => ghosts, () => mapKeyBadges, MAP_KEY_BADGE_SAMPLE, () => flights);
 }
 const UI = __UI__;
 function fire(el, type, e) { for (const f of el.listeners[type] || []) f(e); }
@@ -377,6 +379,10 @@ out.badges = k.mapKeyRows().filter(r => r.swatch === 'badge');
 mapKeyBadges = false;
 followHex = 'a12345';
 out.following = k.mapKeyRows().filter(r => r.text.includes('following'));
+flights = [{ hex: 'a00001' }];
+out.fromPhone = k.mapKeyRows().filter(r => r.text.includes('from a phone'));
+flights = [];
+out.noPhone = k.mapKeyRows().filter(r => r.text.includes('from a phone'));
 k.syncMapKey();
 out.followingList = els.mapKeyList.innerHTML;
 followHex = null;
@@ -527,6 +533,7 @@ console.log(JSON.stringify(out));
           "room again: the card is back, open")
     check(out["squeezedClosed"]["squeezed"] is False and out["squeezedClosed"]["hidden"] is True,
           "a folded key is not marked as folded back for room")
+    check(len(out["fromPhone"]) == 1 and "estimate" in out["fromPhone"][0]["text"] and not out["noPhone"], "a phone's flights have a row only while there are some: %s" % out["fromPhone"])
     check("following" in out["followingList"] and "following" not in out["notFollowingList"],
           "the following row comes and goes with following")
     rc = out["recolor"]
