@@ -251,6 +251,20 @@ with tempfile.TemporaryDirectory() as t:
         check([get(port, "/api/watch-heard" + q)[0] for q in ("", "?prefix=a01234", "?prefix=zz")] == [400] * 3,
               "only a whole block is answered: nobody has to name an aircraft")
         check(get(port, "/api/watch-heard?prefix=a0", headers={"X-FR-Public": "1"})[0] == 404, "never for the public address")
+        for _ in range(80):                              # sampled every 5 s
+            code, raw = get(port, "/api/watch-trails?prefix=A1")
+            ans = json.loads(raw)
+            if ans["trails"]:
+                break
+            time.sleep(0.1)
+        run = ans["trails"].get("a1b2c3", [{}])[0]
+        check(code == 200 and ans["everyS"] == 45 and run.get("flight") == "DAL2164" and run["points"][0][1:] == [35.85, -78.75, 1175],
+              "/api/watch-trails says where the antenna heard a block of aircraft, by callsign")
+        got = json.loads(get(port, "/api/watch-trails?prefix=a0")[1])["trails"]
+        check(not {"a000a1", "a000d4", "a0f0a1", "a0beef", "a000c3"} & set(got) and "a00001" in got, "without the hidden and the private")
+        check([get(port, "/api/watch-trails" + q)[0] for q in ("", "?prefix=a1b2c3")] == [400] * 2
+              and get(port, "/api/watch-trails?prefix=a1", headers={"X-FR-Public": "1"})[0] == 404,
+              "by the block only, and never for the public address")
         store.shutdown()
         store.server_close()
         check(get(port, "/api/watch-heard?prefix=a0")[0] == 503, "with the store away it says so, and names nobody")

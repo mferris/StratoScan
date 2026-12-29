@@ -75,6 +75,39 @@ one = cf.Trails()
 one.note("solo00", [5000.0, 35.8, -78.8, 1000])
 check("solo00" not in one.payload(5001.0)["trails"], "a single point is not a trail")
 
+# the long trails (#171): a point every 45 s, for six hours, by callsign
+lt = cf.LongTrails()
+for i in range(100):
+    lt.note("a00001", None if i < 3 else "XXX123", (1000 + 5 * i, 35.0 + i / 100, -78.0, 9000))
+got = lt.block("a0", 1500)["a00001"]
+check(len(got) == 1 and got[0]["flight"] == "XXX123" and [q[0] for q in got[0]["points"]] == list(range(500, 0, -45)),
+      "a point every 45 s, and a callsign heard late is the whole run's")
+lt.note("a00001", None, (1560, 36.5, -78.0, 0))
+lt.note("a00001", "XXX123", (1900, 36.5, -78.0, 0))
+lt.note("a00001", "XXX456", (1901, 36.5, -78.0, 0))
+got = lt.block("a0", 2000)["a00001"]
+check([r["flight"] for r in got] == ["XXX123", "XXX456"] and got[0]["points"][-1][0] == 440,
+      "parked it adds nothing, and its next callsign begins another run")
+q = cf.LongTrails()
+q.note("a00001", "XXX1", (1000, 35.0, -78.0, 900))
+q.note("a00001", None, (9000, 35.1, -78.0, 900))
+q.note("a00001", "XXX2", (9050, 35.2, -78.0, 900))
+check([(r["flight"], len(r["points"])) for r in q.block("a0", 9100)["a00001"]] == [("XXX1", 1), ("XXX2", 2)],
+      "back after a long silence with no callsign yet, it is not taken for the last flight")
+check(lt.block("a1", 2000) == {}, "another block has none of it")
+lt.tidy(1901 + cf.LONG_KEEP_S)
+check(lt.count == 1 and len(lt.d["a00001"]) == 1, "what is older than six hours goes")
+lt.tidy(1902 + cf.LONG_KEEP_S)
+check(lt.count == 0 and not lt.d, "and then the aircraft")
+cf.LONG_MAX_POINTS, most = 10, cf.LONG_MAX_POINTS
+for i in range(12):
+    lt.note("a0000%x" % (i % 3), "XXX1", (5000 + 50 * i, 35.0 + i / 100, -78.0, 900))
+    if i == 8:
+        lt.note("a0000f", "XXX2", (5400, 35.0, -78.0, 900))
+check(lt.count <= 10 and lt.count == sum(len(p) for r in lt.d.values() for _, p in r) and "a0000f" in lt.d,
+      "past the most points in all, the aircraft silent longest goes")
+cf.LONG_MAX_POINTS = most
+
 # readsb's record and the network's both turn into points; no position, no point
 p1 = cf._trail_point({"hex": "a1", "lat": 35.8, "lon": -78.8, "alt_baro": "ground", "seen_pos": 2.0}, 100.0)
 p2 = cf._trail_point({"hex": "a2", "lat": 35.9, "lon": -78.7, "alt": 12000}, 100.0)

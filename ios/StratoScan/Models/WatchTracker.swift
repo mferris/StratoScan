@@ -226,6 +226,14 @@ final class WatchTracker: ObservableObject {
     /// A flight the flight service could not read, or may not look up, is
     /// not asked about again for this long.
     static let scheduleRefusedHoldS = 86_400
+    /// The radar is asked for its trails again no sooner than this.
+    static let trailsAskEveryS = 60
+    /// How long before its takeoff, or before it was first known, a flight's
+    /// time on the ground is taken from the radar.
+    static let trailGroundS = 1_800
+    /// Unheard by the radar for longer than this, it may have landed and left
+    /// again: what comes after is another leg.
+    static let trailLegS = 1_800
     /// Posted by PairingStore on any unpairing, and when the relay lists no
     /// radar for this phone: everything from AeroDataBox goes from every
     /// watch (docs/flight-lookups.md).
@@ -270,6 +278,14 @@ final class WatchTracker: ObservableObject {
     private var trailDirty: Set<UUID> = []
     private var trailWrittenAt = 0
     private var swept: Set<UUID>?
+    /// The aircraft of each flight whose trail the radar has filled since the
+    /// app last came to the front. Any other flight's is still to be asked for,
+    /// however its aircraft was found.
+    private var trailsFilled: [UUID: String] = [:]
+    private var trailsAskedAt = 0
+    /// Asks the radar for its trails of these addresses (LastHeard), which
+    /// come back through `radarTrails`.
+    var askTrails: ((Set<String>) -> Void)?
 
     private var budget: WatchBudget
     private var keptCount: (day: Int, used: Int, last: Int?)?
@@ -383,6 +399,7 @@ final class WatchTracker: ObservableObject {
         onTheMap(model, now: now)
         if dropOldSchedules(now: now) { urgent = true }
         save(now: now, urgent: urgent)
+        askTrailsIfDue(now: now)
         writeTrails(now: now)
         refresh(now: now)
         keepFollowed(order.first { id in live[id].flatMap(hex(of:)).map { $0 == model.followHex } ?? false })
@@ -890,6 +907,7 @@ final class WatchTracker: ObservableObject {
         if status[id] != nil { status[id] = nil }
         trails[id] = nil
         trailDirty.remove(id)
+        trailsFilled[id] = nil
         deleteTrail(id)
         budget.forget(id)
         inSky.remove(id)
@@ -913,6 +931,7 @@ final class WatchTracker: ObservableObject {
         dropBanners(of: id)
         trails[id] = nil
         trailDirty.remove(id)
+        trailsFilled[id] = nil
         deleteTrail(id)
         budget.forget(id)
         inSky.remove(id)
@@ -1463,6 +1482,43 @@ final class WatchTracker: ObservableObject {
         trailDirty.insert(id)
     }
 
+    /// Once a minute until the radar has answered: the phone may not be home yet.
+    private func askTrailsIfDue(now: Int) {
+        guard let askTrails, let model, model.hasRadar, !model.isDemo,
+              !(0..<Self.trailsAskEveryS).contains(now - trailsAskedAt) else { return }
+        let hexes = Set(order.compactMap { id -> String? in
+            guard let w = live[id], w.target.kind == .flight, let hex = hex(of: w), trailsFilled[id] != hex else { return nil }
+            return hex
+        })
+        guard !hexes.isEmpty else { return }
+        trailsAskedAt = now
+        askTrails(hexes)
+    }
+
+    /// What the radar heard, by address and then callsign, of the addresses
+    /// it was asked about: each flight takes what fits it.
+    func radarTrails(_ heard: [String: [String: [Watch.Heard]]], for asked: Set<String>) {
+        let now = clock()
+        sync()
+        var changed = false
+        for id in order {
+            guard let w = live[id], w.target.kind == .flight, let hex = hex(of: w), asked.contains(hex),
+                  trailsFilled[id] != hex else { continue }
+            trailsFilled[id] = hex
+            guard let cs = w.matched?.callsign ?? w.target.callsign, let of = heard[hex]?[WatchMatch.normalCallsign(cs)] else { continue }
+            let have = trail(id)
+            guard let from = [have.first?.at, w.matched?.last?.at, w.matched?.airborneAt, w.matched?.firstMatchedAt]
+                .compactMap({ $0 }).min() else { continue }
+            let to = w.matched?.landedAt.map { min($0 + WatchTrail.trailGapS, now) } ?? now
+            let next = WatchTrail.filling(have, heard: of, from: from, to: to, groundS: Self.trailGroundS, legS: Self.trailLegS)
+            guard next != have else { continue }
+            trails[id] = next
+            trailDirty.insert(id)
+            changed = true
+        }
+        if changed { refresh(now: now) }
+    }
+
     private func writeTrails(now: Int, all: Bool = false) {
         guard !trailDirty.isEmpty, all || now - trailWrittenAt >= Self.trailWriteEveryS else { return }
         trailWrittenAt = now
@@ -1520,6 +1576,7 @@ final class WatchTracker: ObservableObject {
         let now = clock()
         sync()
         clearNotices()
+        trailsFilled = [:]
         retryRoutes(now: now)
         askFlightStatus()
     }

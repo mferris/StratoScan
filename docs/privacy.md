@@ -489,7 +489,11 @@ which they are unless you turn them on. What changes when you do is
   what has happened so far and when, any aircraft you said was not the
   one, and a random code made on the phone that tells its on-screen notices
   apart. A second file for each flight holds its trail: the positions heard
-  while the app was open.
+  while the app was open and, once the phone is home, those your radar heard
+  while it was closed. The app asks the radar for a whole block of 65,536
+  addresses and picks out its own, so the question doesn't say which flight
+  is on your list. For this the radar keeps where its antenna heard every
+  aircraft, for at most six hours, in memory only. Its public address refuses it.
   A third, small file says which of your flights the map was following, so
   the follow can pick up again; it holds no position, address or flight
   number.

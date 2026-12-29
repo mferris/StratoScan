@@ -41,6 +41,12 @@ alerts use -- and the lookups are made once and cached.
                                   about private people are left out, as if
                                   never heard. At home only, like everything
                                   under /api/watch-
+    GET /api/watch-trails?prefix=a2
+                                  where the antenna heard each of them in the
+                                  last six hours, a point every 45 s at most,
+                                  by callsign (#171): for the trail of a
+                                  flight the app follows, closed or not. The
+                                  same block, and the same are left out
 
 Hidden aircraft (#151, #152). An operator can ask the FAA to limit its
 aircraft's tracking data (LADD) or fly under a privacy address (PIA). Every
@@ -811,6 +817,78 @@ class Trails:
         return {"now": round(now, 1), "keepS": TRAIL_KEEP_S, "trails": out}
 
 
+# The trail of a flight somebody watches runs for hours, and the app is closed
+# for most of them (#171). So the antenna's aircraft also have a long trail: a
+# point every 45 s (the app's own spacing, watch-rules.md section 13), for six
+# hours, in memory only. It is for every aircraft, so nothing here knows which
+# are watched, and it is served at home only (/api/watch-trails).
+LONG_EVERY_S = 45
+LONG_KEEP_S = 6 * 3600
+LONG_LEG_S = 1800            # after this long unheard, no callsign may mean another flight
+LONG_MAX_POINTS = 60000      # in all; past it the aircraft silent longest goes
+
+
+class LongTrails:
+    """hex -> its flights, oldest first, each [callsign or None, points]. A new
+    callsign begins a new one: the aircraft's next flight is not this one."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.d = {}           # the aircraft heard last is last
+        self.count = 0
+
+    def note(self, hex_, flight, p):
+        with self.lock:
+            runs = self.d.get(hex_)
+            last = runs[-1] if runs else None
+            if last and flight and last[0] is None:
+                last[0] = flight            # its callsign came after its position
+            if last and (flight == last[0] or flight is None and p[0] - last[1][-1][0] <= LONG_LEG_S):
+                q = last[1][-1]
+                if p[0] - q[0] < LONG_EVERY_S or (p[1], p[2]) == (q[1], q[2]):
+                    return                  # too soon, or parked
+                last[1].append(p)
+            elif last and p[0] <= last[1][-1][0]:
+                return
+            else:
+                self.d.setdefault(hex_, []).append([flight, [p]])
+            self.d[hex_] = self.d.pop(hex_)
+            self.count += 1
+            while self.count > LONG_MAX_POINTS:
+                self._drop(next(iter(self.d)))
+
+    def _drop(self, hex_):
+        self.count -= sum(len(pts) for _, pts in self.d.pop(hex_, []))
+
+    def forget(self, hex_):
+        with self.lock:
+            self._drop(hex_)
+
+    def tidy(self, now):
+        """Forget every point older than LONG_KEEP_S."""
+        with self.lock:
+            for h, runs in list(self.d.items()):
+                kept = [[f, [q for q in pts if now - q[0] <= LONG_KEEP_S]] for f, pts in runs]
+                kept = [r for r in kept if r[1]]
+                self.count += sum(len(r[1]) for r in kept) - sum(len(r[1]) for r in runs)
+                if kept:
+                    self.d[h] = kept
+                else:
+                    del self.d[h]
+
+    def block(self, prefix, now):
+        """{hex: [{"flight", "points": [[seconds ago, lat, lon, alt], ...]}]}
+        for the addresses starting with `prefix`."""
+        with self.lock:
+            out = {}
+            for h, runs in self.d.items():
+                if h.startswith(prefix):
+                    got = [{"flight": f, "points": [[round(now - q[0]), *q[1:]] for q in pts if now - q[0] <= LONG_KEEP_S]}
+                           for f, pts in runs]
+                    out[h] = [r for r in got if r["points"]]
+            return {h: runs for h, runs in out.items() if runs}
+
+
 # ---- runway outlines (#87) ---------------------------------------------------
 # Every runway OurAirports places, both ends (runways.tsv, public domain,
 # written by scripts/runways.py). The kiosk, the public page and the app get
@@ -927,6 +1005,8 @@ class Feed:
         # Kept apart, so the public address can be given the antenna's alone.
         self.trails = Trails()
         self.network_trails = Trails()
+        self.long_trails = LongTrails()
+        self._long_tidied = 0.0
         self.runways = Runways()
         if trails:
             threading.Thread(target=self._trail_loop, daemon=True).start()
@@ -937,7 +1017,9 @@ class Feed:
         while True:
             time.sleep(TRAIL_EVERY_S)
             try:
-                self._note_trails(self._antenna_raw())
+                records = self._antenna_raw()
+                self._note_trails(records)
+                self._note_long(records)
             except Exception as e:      # never the end of the feed
                 print(f"core: trail sample failed: {e}", flush=True)
 
@@ -949,6 +1031,23 @@ class Feed:
                 p = _trail_point(a, now)
                 if p:
                     trails.note(a["hex"].lower().lstrip("~"), p)
+
+    def _note_long(self, records):
+        now = _now()
+        if not 0 <= now - self._long_tidied < 600:
+            self._long_tidied = now
+            self.long_trails.tidy(now)
+        for a in records:
+            h = str(a.get("hex") or "").lower()
+            if not FLAGS_HEX.fullmatch(h):      # a "~" address is not an aircraft's own
+                continue
+            if labels.hidden_flags(h, a.get("dbFlags"), None, self.hidden):
+                self.long_trails.forget(h)
+                continue
+            p = _trail_point(a, now)
+            if p:
+                flight = str(a.get("flight") or "").strip() or None
+                self.long_trails.note(h, flight, (p[0], round(p[1], 4), round(p[2], 4), p[3]))
 
     def _receiver(self):
         r = _read_json(RECEIVER_JSON) or {}
@@ -1073,12 +1172,22 @@ class Feed:
                 heard[h] = now - int(a.get("seen") or 0)
         if self.flag_source() == "none":
             return {"now": now, "heard": {}}
+        return {"now": now, "heard": {h: heard[h] for h in sorted(heard) if not self._left_out(h, own.get(h))}}
 
-        def left_out(h):
-            nb = self.notable.get(h)
-            return (labels.hidden_flags(h, own.get(h), self.types.lookup(h, remember=False), self.hidden)
+    def _left_out(self, h, own_flags):
+        """Hidden, or in a category about private people."""
+        nb = self.notable.get(h)
+        return bool(labels.hidden_flags(h, own_flags, self.types.lookup(h, remember=False), self.hidden)
                     or (isinstance(nb, list) and nb and labels.is_private_category(nb[0])))
-        return {"now": now, "heard": {h: heard[h] for h in sorted(heard) if not left_out(h)}}
+
+    def long_trails_for(self, prefix):
+        """{"now", "everyS", "trails"} for the addresses starting with `prefix`,
+        with the same aircraft left out as heard_for."""
+        now = _now()
+        got = {} if self.flag_source() == "none" else self.long_trails.block(prefix, now)
+        own = {a["hex"].lower(): a.get("dbFlags") for a in self._antenna_raw()}
+        return {"now": round(now, 1), "everyS": LONG_EVERY_S,
+                "trails": {h: got[h] for h in sorted(got) if not self._left_out(h, own.get(h))}}
 
     def label(self, a, source, counts=None, flags_known=None):
         hex_ = a["hex"].lower().lstrip("~")
@@ -1223,7 +1332,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if public and url.path.casefold().startswith("/api/watch-"):
             return self._send(404, {"error": "not found"})
         if url.path == "/api/watch-heard":
-            return self._heard(url.query)
+            return self._block(url.query, FEED.heard_for)
+        if url.path == "/api/watch-trails":
+            return self._block(url.query, FEED.long_trails_for)
         if url.path == "/api/trails":
             return self._send(200, FEED.trails.payload(_now(), None if public else FEED.network_trails))
         if url.path == "/api/runways":
@@ -1239,14 +1350,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             print(f"core: build failed: {e}", flush=True)
             self._send(500, {"error": "unavailable"})
 
-    def _heard(self, query):
+    def _block(self, query, answer):
         prefix = (urllib.parse.parse_qs(query).get("prefix") or [""])[0].lower()
         if not HEARD_PREFIX.fullmatch(prefix):
             return self._send(400, {"error": "a prefix of two hex digits"})
         try:
-            got = FEED.heard_for(prefix)
+            got = answer(prefix)
         except Exception as e:  # never a traceback to a client
-            print(f"core: last heard failed: {e}", flush=True)
+            print(f"core: a block of aircraft failed: {e}", flush=True)
             got = None
         return self._send(200, got) if got else self._send(503, {"error": "unavailable"})
 
