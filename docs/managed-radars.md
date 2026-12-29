@@ -174,7 +174,7 @@ the policy never meets a radar.
    - `/offline-map/meta.json`: its own copy of the map, so the map comes
      up at once and without the internet (#116). It is built within about
      ten minutes of the radar first reaching the internet;
-   - `/offline-map/runways.geojson`: the runway outlines.
+   - `/api/runways`: the runway outlines.
 
    Then **unpair your phone from it** in the app: it has
    its key, and unpairing changes nothing on the relay, but a phone left

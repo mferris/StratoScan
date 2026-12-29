@@ -2097,9 +2097,8 @@ function hasAirlineBadge(p) {
 // ---- State -----------------------------------------------------
 let home = null;                 // { lat, lon } of the receiver
 // Where the radar is, as a third party is told it (2026-10-26): `home` rounded
-// to 0.05 degrees (about 5 km), as the radar asks Overpass and as the app
-// sends it. On the panel and at home `home` is the antenna's exact
-// position, so no outside service is ever asked anything built from `home`
+// to 0.05 degrees (about 5 km), as the app sends it. On the panel and at
+// home `home` is the antenna's exact position, so no outside service is ever asked anything built from `home`
 // itself -- the lightning probe (removed since, #132) sent it to about 11 m
 // every two minutes. Weather loses nothing at 5 km.
 const HOME_AREA_DEG = 0.05;
@@ -2684,10 +2683,9 @@ function airportPhaseOf(p) {
 // persisted server-side (not localStorage -- see APPROACH_STORE_URL below)
 // so it's shared across every viewer and keeps building across kiosk
 // reboots/reloads, not just within one session. There's no good free
-// dataset of official approach paths to draw from instead (unlike runways,
-// which OSM/Overpass has real geometry for -- FAA approach plates are PDF
-// charts, not simple line data); see extendedApproachLines() above for the
-// free-but-approximate stand-in this complements.
+// dataset of official approach paths to draw from instead (FAA approach
+// plates are PDF charts, not simple line data); see extendedApproachLines()
+// above for the free-but-approximate stand-in this complements.
 const AIRPORT_APPROACH_RADIUS_NM = 12;       // track candidate points out to this far from the airport
 function approachCeilingFt() { return AIRPORT.elevFt + 6000; } // ignore traffic well above a normal approach profile
 // "Actually landed" confirmation window -- deliberately looser than a
@@ -3319,15 +3317,15 @@ function createMap(style, offline) {
   });
   map.on('styledata', renderMapCredits);
   map.on('sourcedata', e => { if (e.sourceDataType === 'metadata') renderMapCredits(); });
-  // The vector tileset's own aeroway (runway/taxiway) layers simply carry no
+  // The vector tileset's own aeroway (runway) layers simply carry no
   // geometry at this low a zoom (confirmed via queryRenderedFeatures — the
   // tiles are generated without that detail below ~z11, independent of the
   // style's minzoom setting), so raising the zoom gate there does nothing.
-  // Runway outlines instead come from the radar's copy of OpenStreetMap's
-  // (asked again every few minutes until it has one), added as our own
-  // GeoJSON layer — see loadRunways(). loadCachedRunways() renders a
-  // previous successful result immediately, if one exists, while
-  // loadRunways() still runs regardless to refresh it in the background.
+  // Runway outlines instead come from the radar's own table (asked again
+  // every few minutes until it answers), added as our own GeoJSON layer —
+  // see loadRunways(). loadCachedRunways() renders a previous successful
+  // result immediately, if one exists, while loadRunways() still runs
+  // regardless to refresh it in the background.
   map.once('idle', hideSplash);
   map.on('load', loadCachedRunways);
   map.on('load', loadRunways);
@@ -3462,7 +3460,7 @@ setInterval(async () => {
 
 // Registered before loadRunways() resolves (that one waits on a round trip
 // to the radar; this doesn't, so it always finishes first),
-// meaning the real runway/taxiway layers loadRunways() adds later paint on
+// meaning the runway layers loadRunways() adds later paint on
 // top of this automatically -- no explicit layer ordering needed.
 function initApproachLayer() {
   map.addSource('approaches', { type: 'geojson', data: approachPointsGeoJSON() });
@@ -3738,17 +3736,15 @@ function viewRangeText() {
 }
 
 // ---- Runway outlines --------------------------------------------------
-// Real runway and taxiway geometry from OpenStreetMap, as the radar keeps it
-// (#87, 2026-10-26): deploy/offline-map.py asks Overpass for the area round
-// the radar about once a month, by its position rounded to 0.05 degrees, and
-// core-feed.py serves that copy at /api/runways. This page used to ask
-// Overpass itself, from the kiosk at every start and from every visitor's
-// browser on the public page, with the antenna's exact position in the
-// query. Purely additive: with no copy anywhere, the map and radar work
-// without runway outlines.
+// The runways round the radar, each a line between its two ends, from the
+// radar's own table (deploy/runways.tsv: OurAirports, public domain;
+// 2026-12-29). core-feed.py picks out the ones round the radar, by its
+// position rounded to 0.05 degrees, and serves them at /api/runways, so no
+// outside service is asked. Purely additive: without an answer, the map and
+// radar work without runway outlines.
 const RUNWAYS_URL = '/api/runways';
-// Not built yet (a new location, or Overpass was down when the radar asked),
-// or the radar not answering: asked again this often while the page is open.
+// No table yet, no location yet, or the radar not answering: asked again
+// this often while the page is open.
 const RUNWAYS_RETRY_MS = 5 * 60 * 1000;
 
 // A rough, immediate approximation of final approach corridors, derived
@@ -3783,14 +3779,10 @@ function extendedApproachLines(runwayGeojson) {
   return { type: 'FeatureCollection', features };
 }
 
-// Runway geometry for a fixed home location never changes at runtime, so a
-// successful fetch is worth remembering across reloads, not just within one
-// -- a kiosk restart used to mean waiting out the full Overpass retry cycle
-// (a couple of minutes in the worst case) before runways reappeared, every
-// single time. Caching the last successful result means a restart shows real
-// runways immediately; loadRunways() still runs in the background regardless
-// to pick up the radar's newer copy, and a failed refresh just leaves the
-// already-displayed cached copy alone.
+// Runway geometry for a fixed home location never changes at runtime, so the
+// last answer is remembered across reloads: a restart shows the runways at
+// once, and loadRunways() still runs in the background to pick up a newer
+// one. A failed refresh leaves the copy already drawn alone.
 const RUNWAY_CACHE_KEY = 'stratoscan_runways_v1';
 
 // The radar's copy says where it was built for (its "centre"). One built for
@@ -3829,20 +3821,13 @@ function applyRunwayData(geojson) {
     paint: { 'line-color': '#c7d0d3', 'line-width': 1.6, 'line-opacity': 0.45, 'line-dasharray': [2, 3] },
   });
   map.addLayer({
-    id: 'runways-taxiway',
-    type: 'line',
-    source: 'runways',
-    filter: ['==', ['get', 'aeroway'], 'taxiway'],
-    paint: { 'line-color': '#5a6469', 'line-width': 1.2 },
-  });
-  map.addLayer({
     id: 'runways-runway',
     type: 'line',
     source: 'runways',
     filter: ['==', ['get', 'aeroway'], 'runway'],
     paint: { 'line-color': '#c7d0d3', 'line-width': 2.5 },
   });
-  for (const id of ['runway-extensions', 'runways-taxiway', 'runways-runway']) map.moveLayer(id);
+  for (const id of ['runway-extensions', 'runways-runway']) map.moveLayer(id);
 }
 
 function loadCachedRunways() {
@@ -3867,13 +3852,13 @@ async function loadRunways() {
     // has changed (its ETag), so a copy rebuilt for a new place is never
     // read from a cache older than it.
     const res = await fetch(RUNWAYS_URL, { cache: 'no-cache', signal: timeLimit(LOCAL_SLOW_TIMEOUT_MS) });
-    if (!res.ok) { drain(res); retry(); return; }   // 404: not built yet
+    if (!res.ok) { drain(res); retry(); return; }   // 404: no table or no location yet
     geojson = await res.json();
   } catch (e) {
     retry(); // the radar not answering -- map/radar work fine without runways meanwhile
     return;
   }
-  if (!geojson || !Array.isArray(geojson.features) || !geojson.features.length || !runwaysAreHere(geojson)) {
+  if (!geojson || !Array.isArray(geojson.features) || !runwaysAreHere(geojson)) {
     retry();
     return;
   }

@@ -6,7 +6,7 @@ import CoreLocation
 /// initMap()/recolorLabels()/loadRunways(): "liberty" style (the "dark"
 /// OpenFreeMap style turned out to be near-grayscale by design), place
 /// labels flipped to light-text/dark-halo, and a runway GeoJSON layer
-/// (the radar's, or Overpass's) once `runwayGeoJSON` arrives.
+/// (the app's own table) once `runwayGeoJSON` arrives.
 ///
 /// Darkening (the equivalent of #mapbg's CSS `filter: brightness()
 /// saturate()`) is deliberately NOT done here — MLNMapView is Metal-backed,
@@ -226,12 +226,6 @@ struct MapBackgroundView: UIViewRepresentable {
             guard let shape = try? MLNShape(data: data, encoding: String.Encoding.utf8.rawValue) else { return }
             let source = MLNShapeSource(identifier: "runways", shape: shape, options: nil)
             style.addSource(source)
-
-            let taxiway = MLNLineStyleLayer(identifier: "runways-taxiway", source: source)
-            taxiway.predicate = NSPredicate(format: "aeroway == %@", "taxiway")
-            taxiway.lineColor = NSExpression(forConstantValue: UIColor(Color(hex: "#5a6469")))
-            taxiway.lineWidth = NSExpression(forConstantValue: 1.2)
-            style.addLayer(taxiway)
 
             let runway = MLNLineStyleLayer(identifier: "runways-runway", source: source)
             runway.predicate = NSPredicate(format: "aeroway == %@", "runway")

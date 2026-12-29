@@ -186,12 +186,9 @@ the start, and each item says so or says what turns it on:
   screen and browsers at home load the page's two typefaces from Google Fonts, which sees their IP address; the public
   page doesn't load them, and tells the services it uses nothing about the
   page that asked (no referrer).
-- **Runway outlines** (since 2026-10-26): about once a month the radar asks
-  OpenStreetMap's Overpass service for the runways and taxiways in a box
-  about 45 nm across, centered on its location rounded to about 5 km. It
-  keeps them and hands them to its own screen, its public page and the app,
-  so none of those asks Overpass. Overpass sees that area and the radar's
-  IP address, like any web request.
+- **Runway outlines** come from a table on the radar itself. Nothing is asked
+  of any service for them (until 2026-12-29 the radar asked OpenStreetMap's
+  Overpass service about once a month).
 - **Two lists of aircraft, weekly.** Once a week the radar downloads two
   public files from GitHub: the list of notable aircraft (plane-alert-db),
   and the aircraft database tar1090 uses (tar1090-db). From the second it
@@ -584,12 +581,8 @@ and if your phone stops being allowed flight times. What you typed into the
 search field is not saved. Turn this off under Settings, "Look up flight
 times". The flight is then added with the route from VRS as before.
 
-**Runway outlines** on the map come from your radar, which keeps a copy from
-OpenStreetMap's Overpass service (above). Only when the app can't reach your
-radar and has no copy of its own does it ask Overpass itself: for the area
-round your radar, with its middle rounded to about 5 km. It keeps the
-outlines on the phone and asks again at most once a month. Overpass then
-sees that area and your IP address, like any web request.
+**Runway outlines** on the map come from a table inside the app. Nothing is
+asked of any service for them.
 
 **Airline logos** (since 2026-10-08; off unless you turn on "Airline marks"
 in Settings). To show an airline's mark beside its name, the app (and the

@@ -552,8 +552,7 @@ CSP_DIRECTIVES = (
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",    # map tiles and sprites, overlay tiles, the aircraft photos
-    # No Overpass since #87 (2026-10-26): the page reads the radar's runway
-    # outlines from /api/runways.
+    # Runway outlines come from the radar itself, /api/runways (#87).
     "connect-src 'self' https://tiles.openfreemap.org https://api.open-meteo.com "
     "https://mapservices.weather.noaa.gov https://mesonet.agron.iastate.edu "   # storm radar: NWS, IEM while NWS is down (#130, #134)
     "https://fonts.googleapis.com "

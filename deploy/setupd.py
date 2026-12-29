@@ -76,7 +76,7 @@ ERASE_MARK = os.path.join(PRIVATE_DIR, "erase-pending.json")
 CONFIG_JSON = "/var/www/html/config.json"
 OFFLINE_MAP_DIR = "/var/www/html/offline-map"
 OFFLINE_MAP = "/opt/stratoscan/offline-map.py"
-OFFLINE_MAP_LIMIT = "30min"     # the map and runway downloads, in all (net-watchdog's too)
+OFFLINE_MAP_LIMIT = "30min"     # the map download, in all (net-watchdog's too)
 AIRPORTS_JSON = "/opt/stratoscan/airports.json"
 
 CANDIDATE_PROFILE = "fr-candidate"

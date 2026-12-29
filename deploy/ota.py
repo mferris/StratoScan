@@ -179,6 +179,9 @@ DEPLOY_ALLOWED = {
     # time, so no restart is needed.
     "screen-resume.sh",
     "airports.json", "net-watchdog.py",
+    # Every runway in the world, for /api/runways; core-feed.py looks at the
+    # file itself, so no restart mapping (2026-12-29).
+    "runways.tsv",
     # Makes a unit's own TLS certificate once (run by its oneshot service).
     "tls-cert.sh",
     # Builds the on-device fallback map; run by setupd and net-watchdog.

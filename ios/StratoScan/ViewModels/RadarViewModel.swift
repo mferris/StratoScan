@@ -1143,22 +1143,15 @@ final class RadarViewModel: ObservableObject {
 
     private var runwaysTask: Task<Void, Never>?
 
-    /// The runway outlines: the phone's copy at once, and the radar's (or,
-    /// with neither, Overpass's) behind, only when that copy is old or
-    /// missing (#87). Never in the way of the first look at the radar, which
-    /// used to wait on Overpass (over a minute of "connecting" when it was
-    /// overloaded, 2026-10-25).
+    /// The runway outlines, from the app's own table, read in the background:
+    /// never in the way of the first look at the radar.
     private func loadRunways() {
         guard let home else { return }
         let ring = ringNm
-        if let kept = RunwayClient.cachedRunwayGeoJSON(center: home, rangeNm: ring) {
-            runwayGeoJSON = kept.data
-            if kept.fresh { return }
-        }
         runwaysTask?.cancel()
         runwaysTask = Task { [weak self] in
-            guard let data = await RunwayClient.fetchRunwayGeoJSON(center: home, rangeNm: ring),
-                  let self, self.home == home else { return }
+            let data = await RunwayClient.geoJSON(center: home, rangeNm: ring)
+            guard let self, self.home == home else { return }
             self.runwayGeoJSON = data
         }
     }
