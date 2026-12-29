@@ -15,7 +15,7 @@ path instead:
 
   1. THE VERSIONS ARE CHOSEN AND TESTED FIRST. os-packages.json, shipped with
      each signed release, names the exact versions to install. It reaches a
-     radar only through the release rings (ota.py point 4): RDU, ring 0, runs
+     radar only through the release rings (ota.py point 4): ring 0, a test radar, runs
      them first, and each later ring gets them after its soak. A radar never
      moves a held package to a version nobody has tried.
 
@@ -438,7 +438,7 @@ def start_trial(steps, state):
     images = []
     for m in new:
         # Debian's merged /usr: /lib is a link to /usr/lib, and dpkg knows
-        # the modules only by their /usr/lib path (found on RDU 2026-10-13,
+        # the modules only by their /usr/lib path (found 2026-10-13,
         # before the first trial: asking by /lib finds nothing, and a failed
         # trial would have left its kernel installed).
         for base in ("/usr/lib/modules", MODULES_DIR):
@@ -453,7 +453,7 @@ def start_trial(steps, state):
     run_cmd(["sync"], timeout=60)
     # systemd 257 (trixie) takes the firmware's argument only as an option:
     # the older `systemctl reboot "0 tryboot"` is refused as "Too many
-    # arguments", which on RDU's first trial (2026-10-13) left everything
+    # arguments", which on the first trial (2026-10-13) left everything
     # staged and nothing rebooting. A refused reboot now undoes the trial
     # rather than leave it waiting for whatever restart comes next.
     rc, _, err = run_cmd(["systemctl", "reboot", "--reboot-argument=0 tryboot"], timeout=60)
@@ -562,8 +562,8 @@ def prune_kernels(state, have=None):
     """Remove the packages of every Raspberry Pi kernel but the radar's own
     and the one it came from (state["keep_kernels"], set when a trial is
     kept). Each kernel is about 190 MB on the card and nothing else removes
-    them: the daily updates leave kernels to this program, and on RDU two
-    were already kept by 2026-10-14. Removing an older kernel leaves the boot
+    them: the daily updates leave kernels to this program, so they would
+    pile up. Removing an older kernel leaves the boot
     partition alone (its hooks act only when no kernel of that flavor is
     left), and apt is asked first, so nothing goes but those packages."""
     keep = state.get("keep_kernels")

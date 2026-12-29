@@ -33,7 +33,7 @@ apns = (ROOT / "relay/src/apns.js").read_text()
 # ---- it is off, and the exception is said wherever the list is said to stay ----
 check("WATCH_ALERTS === 'owner' || env.WATCH_ALERTS === 'all' ? env.WATCH_ALERTS : null" in watches
       and re.search(r'^# WATCH_ALERTS = "owner"$', (ROOT / "relay/wrangler.example.toml").read_text(), re.M) is not None
-      and "**This is off, except where the StratoScan maintainer is trying it first**" in part,
+      and "**This is off, except where the relay's maintainer has turned it on**" in part,
       "it is off unless the relay is told otherwise, and the page says so")
 link = "(#watch-alerts-with-the-app-closed)"
 short = flat[flat.index("## The short version"):flat.index("## The radar ")]

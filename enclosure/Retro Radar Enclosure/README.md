@@ -89,10 +89,10 @@ and hertz reached them only in the later 1960s. MHZ is kept because it reads
 plainly today; "MC" in place of "MHZ" in the cover's lettering, in both
 full designs, would be the period spelling. Until 2026-11-01 the lettering was Liberation Sans Bold, 6 mm
 on the plate, 7 mm on the covers and 5.6 on the arc, made that big and
-fattened so its strokes would print; the owner found it too big.
+fattened so its strokes would print; that was too big.
 
 All of it is now **3.8 mm tall, with 0.7 mm strokes and 1.15 mm between
-letters** (4.3 mm, 0.85 mm and 1.3 mm until the owner asked for it a little
+letters** (4.3 mm, 0.85 mm and 1.3 mm until it was made a little
 smaller, the same day), set once as `lettering_cap`, `lettering_pen` and
 `lettering_track` in `retro-enclosure.scad` and
 `kitten-enclosure-twotone.scad` (shared: change both). Why those numbers:
@@ -419,7 +419,7 @@ of a solid disc. `vents_clear_of_mount` holds the new position and
 position had (487 mm³ with the flange at y=81).
 
 **The low grille moved again on 2026-10-29,** from (0, −68) up to (6, −46),
-just under the central grille, with the owner's OK: the bottom of the plate is
+just under the central grille: the bottom of the plate is
 the regulator's tray's now ([The regulator's place](#the-regulators-place)).
 It keeps its 19 holes, so the same area of intake, but 22 mm higher: its air
 has that much less height to rise through the case before it leaves at the
@@ -562,8 +562,8 @@ case folders and `shell_dials.stl`, and re-run every check.
 ### Speakers: a hollow sleeve, not a solid block
 
 Each speaker used to sit on a solid block 15 mm deep, with the grille drilled
-through it as long tubes: about 38 cm³ of plastic a side for nothing (the
-owner noticed, 2026-10-23). Now a 1.6 mm sleeve with the speaker's own
+through it as long tubes: about 38 cm³ of plastic a side for nothing.
+Since 2026-10-23 a 1.6 mm sleeve with the speaker's own
 100 × 45 mm outline runs from the speaker's face to the wall. It keeps the
 sound going out through the grille instead of into the case. Four 6 mm screw
 pads in its corners take the same 92 × 36 mm screws. The shell went from
@@ -576,7 +576,7 @@ the same probe reaching 1 mm into the wall, is its positive control.
 ### The regulator's place
 
 **`power_regulator_tray`** holds the regulator (63.5 × 27.25 mm, measured on
-the first unit's regulator on 2026-10-30, and 12.3 mm from its underside to
+a real one on 2026-10-30, and 12.3 mm from its underside to
 the top of its tallest capacitor, measured on 2026-10-17, so about 16 mm off
 the plate in the tray) at one place on the plate's inner face, screwed down,
 and its two leads and the coax run along set routes, tied to bridges on the
@@ -587,7 +587,7 @@ from the terminals, so a pull on the pigtail landed on the terminal screws,
 and nothing said where the leads ran.
 
 **Left and right here are as seen from behind the case**, where anyone
-fitting the plate stands. Seen that way, on the first unit: the trigger
+fitting the plate stands. Seen that way, on a built unit: the trigger
 board's socket is at the lower left; the Pi's USB-C power plug goes in at the
 upper right, pointing up; and the FlyCatcher's two SMA jacks are on its
 right-hand edge, their plugs pointing right, toward the right-hand speaker.
@@ -704,7 +704,7 @@ are (below).
   its terminal to its tie. A pull on a lead then lands on the tray, not on
   the terminal's screw. **Put each tie's head on top, over the leads:** the
   tray's lower side is 4 mm from the plate's lip, and a head there would hit
-  it. The terminals were measured on the first unit's regulator, with its
+  it. The terminals were measured on a real regulator, with its
   leads in (2026-10-30): the leads leave them about 2 mm over the board's top
   face, to their middle, and nothing stands past either end of the board,
   neither the terminals nor the input jack and the USB socket. So the
@@ -729,7 +729,7 @@ are (below).
   rather than bending it. **Put each tie's head on top, over the cable,
   except at the pigtail's third bridge,** beside the Pi's USB ports: there,
   put it on the speaker's side, on the plate, so nothing there stands more
-  than 10.7 mm up, under the plugs in those ports. On the first unit a
+  than 10.7 mm up, under the plugs in those ports. On one build a
   regulator lead ended up wrapped round an antenna cable and 1090 MHz fell to
   a few messages a minute; the routes keep them apart.
 - **Ties:** 14 in all, **150 mm long and 3.6 mm wide**: one at each saddle
@@ -773,7 +773,7 @@ right:
    board. It should drop in onto its two ribs, between the walls and the
    tongues' ends, without forcing. If it has to be forced, or sits on a
    tongue, measure your regulator's board: the pocket is drawn 0.5 mm bigger
-   all round than the first unit's, 63.5 × 27.25 mm (`pwr_reg_l`,
+   all round than the one measured, 63.5 × 27.25 mm (`pwr_reg_l`,
    `pwr_reg_w`).
 3. Put a tie through each of the two grooves under the floor, round the tray
    and the board, and pull them snug.
@@ -784,7 +784,7 @@ right:
    rim, and pull it tight. Each lead should come straight out of its terminal
    onto the saddle, its ferrule clear of the tongue under it. If a lead has
    to bend up or down more than a millimeter to reach the saddle, your
-   terminals' wire entries are not 2 mm over the board, as on the first unit,
+   terminals' wire entries are not 2 mm over the board, as on the one measured,
    or your board is not 1.6 mm thick: measure them and set `pwr_reg_term_h`
    and `pwr_reg_pcb_t`.
 6. Run the twisted 12 V pair from the trigger board through its four bridges,
@@ -811,8 +811,8 @@ When the plate goes on, hold it about 5 cm behind the case:
    USB and HDMI leads), check that the pigtail, and the tie at its third
    bridge, pass under the USB plugs without touching them, and that no
    angled USB or HDMI cable points down onto the pigtail or the ferrite. Keep
-   the FlyCatcher's USB lead off the pigtail: on the first unit a disturbed
-   USB plug has already dropped the receiver.
+   the FlyCatcher's USB lead off the pigtail: a disturbed
+   USB plug can drop the receiver.
 4. Ease the plate home. Each run's slack arches off the plate on its own side
    of its curb.
 
@@ -826,13 +826,13 @@ FlyCatcher's two SMA jacks are along its edge (then narrow `hat_sma_span` to
 them: it gains the 12 V pair and the pigtail's plug real room), the standoffs
 between the Pi and the FlyCatcher, and the thickness of the regulator's board
 (`pwr_reg_pcb_t`). The regulator's size and its terminals were measured on
-the first unit (2026-10-30); if yours differs, measure those too
+a real one (2026-10-30); if yours differs, measure those too
 (`pwr_reg_l`, `pwr_reg_w`, `pwr_reg_term_*`, `pwr_reg_overhang`).
 
 `hat_envelope` is the box the checks keep everything on the plate out of, for
 the Pi and its HAT: the Pi 5's 85 × 56 mm board on the display's 58 × 49
 holes, long side across the case, its USB and Ethernet end on the left seen
-from behind (the owner's unit, 2026-10-29), its ports standing about 3 mm
+from behind (measured 2026-10-29), its ports standing about 3 mm
 past that end and its USB-C and micro-HDMI sockets 1.2 mm past its top edge,
 and a standard 65 × 56.5 mm HAT for the FlyCatcher, from the plate's inner face
 to the shelf under the display. The plugs in the Pi's USB ports aren't in it:
@@ -842,7 +842,7 @@ at most at its third bridge (step 3 above checks it). `sma_plug_zone` is where
 the FlyCatcher's two SMA plugs can be: from its right-hand edge (seen from
 behind) out to the speaker, and within 23 mm of the edge's middle, since a
 jack can't stand over the HAT's mounting holes. `hat_stack` is the stack's
-height, measured on the first unit (2026-10-29): the Pi, the FlyCatcher and
+height, measured on a built unit (2026-10-29): the Pi, the FlyCatcher and
 its switches stand 46 mm from the back of the display. Taken from the display
 module's metal back, the reading that leaves the least room, the switches'
 tops are 10.2 mm off the plate's inner face (15 mm if it was from the glass);
@@ -1271,7 +1271,7 @@ The FlyCatcher has two antenna inputs, 1090 and 978 MHz, and the Nooelec bundle 
 
 **The plate's cable hole grew from 11 to 13 mm the same day.** A back plate printed before that — including one printed from the y=81 plate committed earlier on 2026-10-07 — will not pass the second plug and must be reprinted.
 
-**Two styles, by the jumper's bulkhead body.** Measure the body behind the shoulder across its flats: the jumpers on hand come as 8 mm and as 11 mm hexes, and `antenna_mount_twin_8` / `antenna_mount_twin_11` (with their covers) are cut for each — slot = flats + 0.8, a pocket the hex's size under the panel, the tower, bar and cover sized to suit. Both take the same 6.35 mm barrel. Any other size is one number: `antenna_mount_twin([9, 9])`, or a mixed pair. A round body has nothing for the slot to hold; the jack is then held with thin pliers through the open channel while its nut goes on, before the cover.
+**Two styles, by the jumper's bulkhead body.** Measure the body behind the shoulder across its flats: the jumpers come as 8 mm and as 11 mm hexes, and `antenna_mount_twin_8` / `antenna_mount_twin_11` (with their covers) are cut for each — slot = flats + 0.8, a pocket the hex's size under the panel, the tower, bar and cover sized to suit. Both take the same 6.35 mm barrel. Any other size is one number: `antenna_mount_twin([9, 9])`, or a mixed pair. A round body has nothing for the slot to hold; the jack is then held with thin pliers through the open channel while its nut goes on, before the cover.
 
 **Which side is which:** the cover carries each tower's frequency, engraved under it and read from behind the case — `1090` on the left, `978` on the right (`ant_twin_labels`; `ant_twin_label_on = false` for a plain cover). The 1090 whip is the shorter one.
 

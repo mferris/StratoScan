@@ -144,7 +144,7 @@ test('"owner" is the maintainer\'s own paired phones; "all" is any paired phone'
   assert.equal(r.body.reason, 'not_paired');
   assert.equal((await status(e, stranger, unit)).body.allowed, false);
 
-  // Back to "owner": the friend's list is neither served nor alerted for.
+  // Back to "owner": the other phone's list is neither served nor alerted for.
   e.WATCH_ALERTS = 'owner';
   assert.deepEqual((await fetchLists(e, unit)).body.watches.map(w => w.phone), [phone.id]);
   assert.deepEqual(await alert(e, unit, friend, body.rev), { status: 403, body: { reason: 'no_list' } });

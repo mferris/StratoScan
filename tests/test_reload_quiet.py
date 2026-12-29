@@ -2,7 +2,7 @@
 """A memory-guard reload waits for an alert to finish, and alerts already
 raised are not raised again after it (2026-10-13).
 
-Seen on RDU: the shared-memory guard's reload landed six seconds into a
+Seen on a radar: the shared-memory guard's reload landed six seconds into a
 nearby alert; the voice stopped mid-sentence, the start-up picture showed,
 and the reloaded page announced the same aircraft again.
 

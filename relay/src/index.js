@@ -25,12 +25,12 @@
 // GET  /v1/net/aircraft   signed by any unit or phone; the network's aircraft near a rounded place (aircraft.js)
 // GET  /v1/net/find       signed by any unit or phone; one aircraft by registration or address, anywhere (aircraft.js)
 // GET  /v1/net/turbulence signed by any unit or phone; where turbulence is forecast, the same answer for all (turbulence.js)
-// POST /v1/unit/tailnet          a given-away radar's one-time Tailscale key (#48; tailnet.js)
+// POST /v1/unit/tailnet          a managed radar's one-time Tailscale key (#48; tailnet.js)
 // POST /v1/flights     signed by one of the maintainer's own phones; flight times and search, passed through (flights.js)
 // GET  /fleet          the maintainer's view of every unit (HTTP Basic auth)
 // GET  /fleet.json     the same, as JSON
-// POST /fleet/name     name a unit ("Dad's radar")
-// POST /fleet/tailnet/* approve a given radar's public address, forget one, mark a phone yours (tailnet.js)
+// POST /fleet/name     name a unit ("Attic radar")
+// POST /fleet/tailnet/* approve a managed radar's public address, forget one, mark a phone yours (tailnet.js)
 // GET  /health         liveness
 //
 // A unit that cannot reach this keeps working exactly as before: the radar
@@ -249,8 +249,8 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
   // (the radar's approach and its own); one countdown per aircraft is
   // enough, so the first that it wants wins.
   // A phone whose nearby alerts are about where it is alone gets no
-  // countdown for its radar either (2026-12-20): away from home, "Where I
-  // am" brought the radar's countdowns from across the country.
+  // countdown for its radar either (2026-12-20): far from the radar, "Where
+  // I am" still brought the radar's countdowns.
   const aboutRadar = wants.includes('near_radar') || !wants.includes('near_me');
   const aboutMe = wants.includes('near_me');
   const seenHex = new Set();

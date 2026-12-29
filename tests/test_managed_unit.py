@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A managed (gift) unit's hardening (security review 2026-10-04, items 6
+"""A managed unit's hardening (security review 2026-10-04, items 6
 and 8): SSH only over the tailnet, a narrow sudo rule for the maintainer's
 login and one SSH key per fleet -- and none of it unless the installer is
 told MANAGED=1. Writes to the shared stores only from private addresses
@@ -51,7 +51,7 @@ check("92-stratoscan-managed-writes.conf" not in managed and "lighttpd_conf \"$c
       "the stores' private-address rule is installed on every unit, not in the block")
 before = "\n".join(l for l in block[0].split("== managed unit")[0].splitlines() if not l.lstrip().startswith("#"))
 check("MANAGED" not in before, "nothing before the block depends on MANAGED")
-doc = open(os.path.join(ROOT, "docs", "gifting-a-unit.md")).read()
-check("MANAGED=1" in doc and "MAINTAINER_PUBKEY" in doc, "the gifting notes say how")
+doc = open(os.path.join(ROOT, "docs", "managed-radars.md")).read()
+check("MANAGED=1" in doc and "MAINTAINER_PUBKEY" in doc, "the managed radar notes say how")
 print("managed unit checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

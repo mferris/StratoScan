@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A WiFi chip that refuses to join is reset, not retried for good (#240, 2026-12-22).
 
-A radar was off its network for 15 hours with its router up. The chip saw
+A radar was off its network for hours with its router up. The chip saw
 the network and the driver turned down every join on the spot. 154 retries
 ended the same way, because the only reset (#111) looks for scans that fail
 and these did not. A restart cleared it.

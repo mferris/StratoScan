@@ -5,6 +5,6 @@
     "X-FR-Time" : "1800000000"
   },
   "method" : "GET",
-  "note" : "Signed by ios\/Radome\/Pairing\/RelayIdentity.swift with a throwaway key, for cross-language interop testing only.",
+  "note" : "Signed by ios\/StratoScan\/Pairing\/RelayIdentity.swift with a throwaway key, for cross-language interop testing only.",
   "path" : "\/v1\/phone\/units"
 }

@@ -15,8 +15,8 @@ below. It is configured to read the feed readsb already produces (relay on
 127.0.0.1:30104, so the radar is untouched:
   - FlightAware's decoder (dump1090-fa) is never installed: it would fight
     readsb for the SDR stick. Hence --no-install-recommends.
-  - PiAware's remote auto/manual update features are switched off. A gifted
-    unit changes only through this project's signed updates.
+  - PiAware's remote auto/manual update features are switched off. A
+    radar changes only through this project's signed updates.
   - Its default extra listening ports (30105/30106, on every interface) are
     not opened: results go only to readsb, locally.
 

@@ -41,7 +41,7 @@ ss.lan_addresses = lambda: ["192.168.1.23"]
 ss.qr_svg = lambda text: None
 
 # ---- what a name may be ---------------------------------------------------------------
-check("an ordinary name is kept", ss.clean_name("Mom's radar") == "Mom's radar")
+check("an ordinary name is kept", ss.clean_name("Pilot's radar") == "Pilot's radar")
 check("spaces are tidied", ss.clean_name("  Lake   house ") == "Lake house")
 check("accents and emoji are fine", ss.clean_name("Zürich ✈") == "Zürich ✈")
 check("empty is not a name", ss.clean_name("   ") is None)
@@ -67,11 +67,11 @@ with open(ss.STATE_FILE) as f:
     check("and leaves nothing behind in the state file", "name" not in json.load(f))
 
 # ---- the pairing link -------------------------------------------------------------------
-ss.set_name("Mom's radar")
+ss.set_name("Pilot's radar")
 offer = ss.dress_offer({"link": "stratoscan://pair?u=" + "A" * 43 + "&s=" + "b" * 22, "expires": 0})
 q = parse_qs(urlparse(offer["link"]).query)
-check("the pairing link carries the name", q.get("n") == ["Mom's radar"])
-check("encoded, so it can't add parameters of its own", "&n=Mom%27s%20radar" in offer["link"])
+check("the pairing link carries the name", q.get("n") == ["Pilot's radar"])
+check("encoded, so it can't add parameters of its own", "&n=Pilot%27s%20radar" in offer["link"])
 ss.set_name("a&s=evil")
 q = parse_qs(urlparse(ss.dress_offer({"link": "stratoscan://pair?u=x&s=real"})["link"]).query)
 check("a name with & and = stays one parameter", q.get("s") == ["real"] and q.get("n") == ["a&s=evil"])

@@ -5,9 +5,9 @@ import Network
 /// (#76). Every radar advertises `_stratoscan._tcp` (deploy/avahi-stratoscan.service);
 /// this browses for it, asks each radar found who it is (the LAN-only
 /// `/setup/api/hello` carries its unit id, a public fact), and returns the
-/// first that is paired with this phone. Seen on 2026-10-23: the router gave
-/// RDU a new address after its card was rebuilt, and the app sat on the old
-/// one, out of reach, until the owner retyped it.
+/// first that is paired with this phone. Without this, when
+/// the router gives a radar a new address, the app sits on the old one, out
+/// of reach, until the owner retypes it.
 enum RadarFinder {
     /// The home address ("http://<IPv4>") of a paired radar, or nil. Also
     /// records the address on the paired radar, so Settings shows it.

@@ -60,7 +60,7 @@
 //
 // Toward the upstream services the relay behaves as one well-mannered
 // client: one fetch at a time per key (single-flight), a short gap between
-// fetches (adsb.lol refuses bursts, 420/429 measured on the unit), and a
+// fetches (adsb.lol refuses bursts, 420/429 measured on a radar), and a
 // refusal passed on as 503 with a Retry-After rather than retried.
 //
 // Both the cache (Cloudflare's, per data center) and the upstream fetch can
@@ -73,7 +73,7 @@ export const DISC_R_NM = 250;                      // what adsb.lol serves at mo
 export const DISC_SPACING_NM = DISC_R_NM * Math.SQRT2;   // discs this far apart leave no gap
 export const LATTICE_ROWS = Math.ceil(10800 / DISC_SPACING_NM);   // 31 rows of discs pole to pole
 export const DISC_TTL_S = 10;
-// A real disc is about 400 KB (791 aircraft round RDU, 2026-10-13); the
+// A real disc is about 400 KB (791 aircraft, 2026-10-13); the
 // busiest is a few times that. Checked in full before it is shared, so the
 // cap also bounds that check's CPU (1.2 ms for 400 KB, 4.8 ms for 2 MB).
 export const DISC_MAX_BYTES = 3 * 1024 * 1024;

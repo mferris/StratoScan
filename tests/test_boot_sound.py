@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """A take-off sound when the radar is plugged in, never after a restart (#81).
 
-The owner's ask (2026-10-23). The unit reports whether this boot was a
-power-on: the bootloader's copy of the Pi's reset flags (PM_RSTS) has HADPOR,
-bit 12, set when the power came on, and other bits after a reboot or a
-watchdog reset (RDU read 0x1000 after a replug). The panel plays the sound
-once per boot, in the first five minutes, through the usual volume, mute and
-quiet hours, and only while its setting is on.
+The unit reports whether this boot was a power-on: the bootloader's copy of the
+Pi's reset flags (PM_RSTS) has HADPOR, bit 12, set when the power came on, and
+other bits after a reboot or a watchdog reset (a Pi 5 read 0x1000 after a
+replug). The panel plays the sound once per boot, in the first five minutes,
+through the usual volume, mute and quiet hours, and only while its setting is
+on.
 
-And it plays alone (2026-10-28). At the owner's plug-in test it played over
+And it plays alone (2026-10-28). On plugging in it played over
 an aircraft's chime and announcement, as the page announced what was already
 in range. On the panel alerts now wait from page load until the boot answer
 says whether it plays, and while it plays; then they come in turn, an
 emergency first. Without a power-on they wait only for that answer, and never
 more than 15 s for it.
 
-And a cabin ding first (2026-10-28): the owner asked for the "ding" heard
-inside an airliner, then the take-off. Both go on the audio clock at once,
+And a cabin ding first (2026-10-28): the "ding" heard inside an
+airliner, then the take-off. Both go on the audio clock at once,
 the take-off 0.2-0.4 s after the ding, and alerts wait for the whole of it.
 The take-off's roar swells up from nothing, so started 1.3 s after the ding,
 as at first, it left over 2 s of near-silence between them. Switching the
@@ -48,12 +48,12 @@ spec = importlib.util.spec_from_file_location("setup_server", ROOT / "deploy" / 
 ss = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ss)
 tmp = pathlib.Path(tempfile.mkdtemp())
-# Read off RDU: 0x1000 after a replug (2026-10-23), 0x1020 after the weekly
-# patch restart (2026-10-26). HADPOR stays set through a reboot, so the reboot
+# Read off a Pi 5: 0x1000 after a replug, 0x1020 after the weekly patch
+# restart. HADPOR stays set through a reboot, so the reboot
 # bits beside it are what tell the two apart; an earlier version took HADPOR
 # alone as a power-on and would have played after that restart.
-for label, raw, want in (("power-on (0x1000, RDU after a replug)", b"\x00\x00\x10\x00", True),
-                         ("RDU's weekly patch restart (0x1020)", b"\x00\x00\x10\x20", False),
+for label, raw, want in (("power-on (0x1000, after a replug)", b"\x00\x00\x10\x00", True),
+                         ("the weekly patch restart (0x1020)", b"\x00\x00\x10\x20", False),
                          ("a watchdog or software reset alone", b"\x00\x00\x00\x20", False),
                          ("HADPOR with any other reset bit", b"\x00\x00\x10\x05", False)):
     (tmp / "rsts").write_bytes(raw)

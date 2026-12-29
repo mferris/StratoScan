@@ -85,7 +85,7 @@ struct MapBackgroundView: UIViewRepresentable {
         /// own EPSG:3857 box (MapLibre fills `{bbox-epsg-3857}`). NOAA first
         /// because its quality control removes clear-air speckle (birds,
         /// insects, dust, ground clutter), so the map shows rain and snow
-        /// only (owner's choice 2026-12-12, #134). It covers every area in
+        /// only (2026-12-12, #134). It covers every area in
         /// WeatherRadar's table and is redrawn every 10 minutes.
         static let nwsTiles = "https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer?service=WMS&request=GetMap&version=1.3.0&layers=0&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true"
         /// NOAA's data is 1 km, so past zoom 8 the map stretches its tiles.

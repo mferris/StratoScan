@@ -4,7 +4,7 @@
 # Raspberry Pi OS is a desktop system: it starts printing, Bluetooth, a VNC
 # remote-desktop helper, USB automounting, a battery monitor, NFS and
 # cloud-init on every boot. A radar uses none of them. Each is small and
-# mostly idle (measured on RDU: everything outside Chromium, readsb and the
+# mostly idle (measured on a Pi 5: everything outside Chromium, readsb and the
 # StratoScan services under 1% of a core), so this is not where the power
 # goes; it is fewer things to start, patch, listen and go wrong, on a device
 # in someone else's house.

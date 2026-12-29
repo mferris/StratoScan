@@ -16,7 +16,7 @@ of user:
 | "I'm waiting on someone to arrive." | A person waiting for someone who flies | Supporter |
 
 Some issues need a narrower name for one corner of these three: the
-Spotter, the Pilot, the Neighbor, the Learner and the Gift recipient. They
+Spotter, the Pilot, the Neighbor, the Learner and the Hands-off owner. They
 are in [Narrower names](#narrower-names).
 
 ## How to use this page
@@ -56,7 +56,7 @@ Fit words used below: **core** = they would choose StratoScan for this;
 | Pilot | A pilot or student pilot |
 | Neighbor | Someone who lives near an airport |
 | Learner | A child, a student or a teacher |
-| Gift recipient | Someone who was given a radar and will never open Settings |
+| Hands-off owner | Someone whose radar was set up by someone else, and who will never open Settings |
 | Accessibility | Needs that cut across everyone |
 
 **Moments.** The same words are used in alerts, issues and this page:
@@ -334,10 +334,10 @@ demo; spoken announcements.
 **Not to build.** Accounts, class rosters, or leaderboards with
 children's data.
 
-### Gift recipient
+### Hands-off owner
 
-**Who.** Was given a radar. Will never open Settings. See
-[gifting-a-unit.md](gifting-a-unit.md).
+**Who.** Has a radar that someone else set up and looks after. Will never
+open Settings. See [managed-radars.md](managed-radars.md).
 
 **Their moments, in order.** Unbox; plug in; join WiFi; a working
 screen; the first alert; years of no-touch running; a WiFi change or a
@@ -345,7 +345,7 @@ move.
 
 **Serves them today.** Touchscreen and app setup; the setup hotspot;
 staged updates; watchdogs; health reports; quiet boot; the empty-sky
-clock screen; the giver's fleet view.
+clock screen; the fleet view of whoever looks after the radar.
 
 **Missing.**
 - The open setup and WiFi reliability items.
@@ -378,13 +378,13 @@ accessible app.
 ## Feature-by-persona fit
 
 EN = Enthusiast, TR = Traveler, SU = Supporter; then the narrower names:
-SP = Spotter, PI = Pilot, NB = Neighbor, LE = Learner, GR = Gift recipient.
+SP = Spotter, PI = Pilot, NB = Neighbor, LE = Learner, HO = Hands-off owner.
 Status: **today** = shipped or built; **partial** = some of it exists;
 **planned** = an open issue.
 
 ### Seeing aircraft
 
-| Capability | Status | EN | TR | SU | SP | PI | NB | LE | GR |
+| Capability | Status | EN | TR | SU | SP | PI | NB | LE | HO |
 |---|---|---|---|---|---|---|---|---|---|
 | Live round radar on the screen | today | core | useful | useful | useful | useful | useful | core | core |
 | Map, zoom to the whole world | today | core | core | core | useful | useful | — | useful | — |
@@ -406,7 +406,7 @@ Status: **today** = shipped or built; **partial** = some of it exists;
 
 ### Knowing what it is
 
-| Capability | Status | EN | TR | SU | SP | PI | NB | LE | GR |
+| Capability | Status | EN | TR | SU | SP | PI | NB | LE | HO |
 |---|---|---|---|---|---|---|---|---|---|
 | Route and city names | today | core | core | core | useful | — | useful | useful | useful |
 | Type name and photo | today | core | useful | useful | core | useful | useful | core | useful |
@@ -418,7 +418,7 @@ Status: **today** = shipped or built; **partial** = some of it exists;
 
 ### Alerts
 
-| Capability | Status | EN | TR | SU | SP | PI | NB | LE | GR |
+| Capability | Status | EN | TR | SU | SP | PI | NB | LE | HO |
 |---|---|---|---|---|---|---|---|---|---|
 | Emergency squawk | today | core | — | useful | useful | useful | — | — | — |
 | Rare and notable nearby | today | core | — | — | core | — | — | useful | useful |
@@ -432,7 +432,7 @@ Status: **today** = shipped or built; **partial** = some of it exists;
 
 ### Watch a flight
 
-| Capability | Status | EN | TR | SU | SP | PI | NB | LE | GR |
+| Capability | Status | EN | TR | SU | SP | PI | NB | LE | HO |
 |---|---|---|---|---|---|---|---|---|---|
 | Enter a flight; "I'm on it" / "I'm meeting it" (#163: built, typed by hand, for the airlines the app knows) | partial | useful | core | core | — | useful | — | — | — |
 | Add from pasted text or a boarding-pass barcode (#187, #188) | planned | — | core | useful | — | — | — | — | — |
@@ -453,7 +453,7 @@ Status: **today** = shipped or built; **partial** = some of it exists;
 
 ### Cool aircraft nearby
 
-| Capability | Status | EN | TR | SU | SP | PI | NB | LE | GR |
+| Capability | Status | EN | TR | SU | SP | PI | NB | LE | HO |
 |---|---|---|---|---|---|---|---|---|---|
 | Notable alerts by group, each with a distance (groups: #155, built; choosing them: #178, #199) | partial | core | — | — | core | useful | — | useful | useful |
 | Notable aircraft seen only by the network, with arrival time (#195) | planned | core | — | — | core | — | — | useful | — |
@@ -466,7 +466,7 @@ Status: **today** = shipped or built; **partial** = some of it exists;
 
 ### History, weather, sharing, setup
 
-| Capability | Status | EN | TR | SU | SP | PI | NB | LE | GR |
+| Capability | Status | EN | TR | SU | SP | PI | NB | LE | HO |
 |---|---|---|---|---|---|---|---|---|---|
 | Logbook, statistics, year in review | today | core | — | — | useful | useful | useful | useful | useful |
 | Approach heatmap | today | core | — | — | core | useful | core | useful | — |
@@ -475,7 +475,7 @@ Status: **today** = shipped or built; **partial** = some of it exists;
 | Weather on the radar and the app | today | useful | core | core | useful | core | — | useful | useful |
 | Empty-sky clock screen | today | useful | — | useful | — | — | — | — | core |
 | Public address for the radar | today | useful | useful | core | — | — | — | core | useful |
-| Fleets (the giver's view) | today | useful | — | useful | — | — | — | useful | core |
+| Fleets (the view of whoever looks after the radars) | today | useful | — | useful | — | — | — | useful | core |
 | Feeding the networks | today | core | — | — | — | — | — | — | — |
 | Setup, staged updates, health reports, watchdogs | today | useful | useful | useful | useful | useful | useful | useful | core |
 | 978 MHz second radio | today | core | — | — | — | core | — | — | — |
@@ -497,11 +497,11 @@ features that serve one.
 | One "watched thing" with alerts: a flight, an aircraft, a type, a group (#149) | TR, SU, EN, SP, PI | "Watch a flight" and "cool aircraft nearby" share one saved list (#153), one set of rules for matching, estimates and moments (#154), one alert path (#156), and one mark on the screen (#161). Do not build them twice. |
 | Hidden flag on the radar's own aircraft (#151, #152) | all | Built. Without it, "hidden aircraft never alert" would hold only for network aircraft. |
 | Alerts at a chosen place (#180) | SU, SP, NB, EN | Generalizes "approaching me". |
-| Watched things on the radar's screen, with sound and speech (#168, #203) | SU, GR, EN, accessibility | Uses the existing alert, speech and highlight paths. Only for watches whose owner chose it. |
-| Share with an expiry and a revoke (#176, #207) | TR, SU, GR, LE | One sharing design for flights and watches. |
+| Watched things on the radar's screen, with sound and speech (#168, #203) | SU, HO, EN, accessibility | Uses the existing alert, speech and highlight paths. Only for watches whose owner chose it. |
+| Share with an expiry and a revoke (#176, #207) | TR, SU, HO, LE | One sharing design for flights and watches. |
 | Rewind and history in the app, with export (#205) | EN, NB, LE, PI | Exports hold only what the antenna heard. |
-| "Explain this" cards (#196) | LE, GR, NB, accessibility | Also helps new enthusiasts. |
-| Setup and WiFi reliability | GR and every owner | Not a new feature, but the gift case depends on it. |
+| "Explain this" cards (#196) | LE, HO, NB, accessibility | Also helps new enthusiasts. |
+| Setup and WiFi reliability | HO and every owner | Not a new feature, but a hands-off owner depends on it. |
 | Accessibility (#129, #14, #197, #198) | all | Part of every feature. |
 
 ---

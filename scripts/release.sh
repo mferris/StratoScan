@@ -10,7 +10,7 @@
 #   stratoscan-<version>.tar.gz   the payload: index.html, deploy/ and sounds/
 #   manifest.json                  version, serial, per-file sha256, bundle sha256
 #   manifest.stratoscan.sig        an ssh signature over the manifest
-#   manifest.json.sig              the same, for updaters from before the rename
+#   manifest.json.sig              the same, for earlier updaters
 #   rollout.json                   how far it may go: a ring 0-3, paused or not
 #   rollout.json.sig               an ssh signature over the policy
 #
@@ -30,9 +30,9 @@
 # took the working tree).
 #
 # A RELEASE REACHES UNITS IN RINGS (performance audit, 2026-10-09). Ring 0 is
-# the maintainer's own radar, 1 family, 2 early adopters, 3 everyone; a unit's
-# ring is in /etc/stratoscan/ring (RING= to the installer; none means 3). A
-# fresh release starts at ring 0. After the canary has run it for a day,
+# your own test radar, 1 a few trusted radars, 2 early adopters, 3 everyone; a
+# unit's ring is in /etc/stratoscan/ring (RING= to the installer; none means
+# 3). A fresh release starts at ring 0. After ring 0 has run it for a day,
 # `rollout <version> --ring N` lets the next ring in; before that the script
 # refuses unless told --force. `--pause` stops the spread, `--resume` lifts
 # the pause; a unit that already has the release keeps it, since there is no
@@ -54,7 +54,7 @@
 #        sh scripts/release.sh rollout <version> --pause | --resume [--ring N]
 set -eu
 
-# The key file was ~/.ssh/flightradar-signing before the rename; same key.
+# An older name for the key file still works; same key.
 DEFAULT_KEY="$HOME/.ssh/stratoscan-signing"
 [ -f "$DEFAULT_KEY" ] || DEFAULT_KEY="$HOME/.ssh/flightradar-signing"
 KEY="${STRATOSCAN_SIGNING_KEY:-${FLIGHTRADAR_SIGNING_KEY:-$DEFAULT_KEY}}"   # the old variable still works
@@ -206,7 +206,7 @@ latest_release_serial() {
 # Writes $1/rollout.json for the release whose manifest.json (and, when it
 # has one already, rollout.json) is in $1. Actions: cut (a new release,
 # ring $3), set (ring $3), pause, resume, show. Prints what it did, or
-# refuses: widening past ring 0 inside the canary's first day needs --force.
+# refuses: widening past ring 0 inside ring 0's first day needs --force.
 write_policy() {   # <dir> <action> <ring> <force 0|1>
     python3 - "$1" "$2" "$3" "$4" <<'PY'
 import calendar, json, os, sys, time
@@ -214,7 +214,7 @@ import calendar, json, os, sys, time
 d, action, ring, force = sys.argv[1:5]
 FMT = "%Y-%m-%dT%H:%M:%SZ"
 SOAK_H = 24
-RING_NAMES = {0: "the maintainer's own radar", 1: "family", 2: "early adopters", 3: "everyone"}
+RING_NAMES = {0: "your own test radar", 1: "a few trusted radars", 2: "early adopters", 3: "everyone"}
 
 manifest = json.load(open(os.path.join(d, "manifest.json")))
 serial, version = int(manifest["serial"]), manifest["version"]
@@ -253,11 +253,11 @@ else:
 
 widening = new_ring > 0 and (cur_ring is None or new_ring > cur_ring)
 if action != "cut" and widening and out_h < SOAK_H and force != "1":
-    print(f"  REFUSED: {version} has been out for {out_h:.1f} h; the canary (ring 0) soaks it for "
+    print(f"  REFUSED: {version} has been out for {out_h:.1f} h; ring 0 soaks it for "
           f"{SOAK_H} h before it widens. --force to widen anyway.", file=sys.stderr)
     sys.exit(1)
 if action == "cut" and new_ring > 0:
-    print(f"  note: cut straight to {describe(new_ring, False)}, no canary")
+    print(f"  note: cut straight to {describe(new_ring, False)}, no soak on ring 0")
 
 policy = {
     "kind": "rollout", "version": version, "serial": serial,
@@ -304,7 +304,7 @@ if [ "$MODE" = rollout ]; then
     # manifest, the ring and the release time (which the soak check reads)
     # from the policy. So neither is believed until its signature checks out
     # against deploy/allowed_signers (security review 2026-11-03). A release
-    # from before the rename carries only the older manifest signature.
+    # from before 2026-09-30 carries only the older manifest signature.
     verified "$T/manifest.json" "$T/manifest.stratoscan.sig" stratoscan stratoscan-release \
         || verified "$T/manifest.json" "$T/manifest.json.sig" flightradar flightradar-release \
         || { echo "REFUSED: the manifest downloaded for $VERSION is not signed by the release key -- nothing in it is trusted, nothing signed" >&2; exit 1; }
@@ -436,8 +436,8 @@ print(f"  version {version}  serial {serial}  commit {sha[:10]}  {len(files)} fi
 PY
 
 # Two signatures while units move over (2026-09-30): the 'stratoscan' one that
-# current updaters prefer, and the 'flightradar' one that updaters from before
-# the rename can read (they only look for manifest.json.sig). Same key.
+# current updaters prefer, and an older one that earlier updaters
+# can read (they only look for manifest.json.sig). Same key.
 load_key
 ssh-keygen -Y sign -f "$KEY" -n stratoscan "$OUT/manifest.json" >/dev/null
 mv "$OUT/manifest.json.sig" "$OUT/manifest.stratoscan.sig"
@@ -473,5 +473,5 @@ gh release create "$VERSION" --target "$SHA" \
     "$OUT/rollout.json" "$OUT/rollout.json.sig" \
     --title "$VERSION" --notes "StratoScan $VERSION (serial $SERIAL, commit $SHORT, rollout ring $RING)"
 echo "  published $VERSION at ring $RING"
-[ "$RING" = 0 ] && echo "  after a day on the canary: sh scripts/release.sh rollout $VERSION --ring 1  (then 2, 3)"
+[ "$RING" = 0 ] && echo "  after a day on ring 0: sh scripts/release.sh rollout $VERSION --ring 1  (then 2, 3)"
 exit 0

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A followed aircraft stays followed while the map is zoomed and moved (#147 follow-up).
 
-Owner's ask, 2026-12-17: follow an aircraft from its details, close the
+Since 2026-12-17: follow an aircraft from its details, close the
 details, then zoom in and out and move the map, with the aircraft still
 followed and plainly marked among the others. It lost its circle when the
 details closed (the circle was the tapped aircraft's, not the follow's), and

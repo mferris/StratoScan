@@ -207,11 +207,10 @@ check(osu.wanted_versions() == {}, "a broken file is ignored")
 shipped = json.loads((D / "os-packages.json").read_text())
 check(shipped["kind"] == "os-packages" and isinstance(shipped["packages"], dict),
       "the shipped os-packages.json has the right shape")
-# Chromium 156 (security review 2026-11-03, SR-09): four packages at one
-# build. chromium-sandbox is among them again (2026-11-15): the archive
-# offers it at that version, checked on ring 0, which only lacks the package
-# itself. Left out, a unit that has it would keep a 154 sandbox beside a 156
-# browser.
+# Chromium 156 (security review 2026-11-03, SR-09): four packages at one build.
+# chromium-sandbox is among them again (2026-11-15): the archive offers it at
+# that version. Left out, a unit that has it would keep a 154 sandbox beside a
+# 156 browser.
 pk = shipped["packages"]
 cr = {n: v for n, v in pk.items() if n.startswith("chromium")}
 check(sorted(cr) == ["chromium", "chromium-common", "chromium-l10n", "chromium-sandbox"],
@@ -219,7 +218,7 @@ check(sorted(cr) == ["chromium", "chromium-common", "chromium-l10n", "chromium-s
 check(set(cr.values()) == {"1:156.0.8078.159-1~deb13u1+rpt1"}, "all at the same 156 build")
 check(all(osu.package_class(n) == "app" for n in cr), "each is one os-update.py moves as the browser")
 # 2026-12-03: the archive had dropped the 156.0.8078.79, 6.18.50 and Wi-Fi
-# firmware rpt1 builds, so all three move to ring 0 on trial together. Each
+# firmware rpt1 builds, so all three moved together. Each
 # kernel package sits at one build, the Wi-Fi firmware at one build, and the
 # boot firmware stays where it was.
 kn = {n: v for n, v in pk.items() if n.startswith("linux-")}
@@ -227,17 +226,12 @@ check(len(kn) == 4 and set(kn.values()) == {"1:6.18.65-1+rpt1"}, "the four kerne
 fw = {n: v for n, v in pk.items() if n.startswith("firmware-")}
 check(len(fw) == 5 and set(fw.values()) == {"1:20260519-1~bpo13+1+rpt4"}, "the five Wi-Fi firmware packages at one build")
 check(pk.get("raspi-firmware") == "1:1.20260915-1", "the boot firmware pin is as it was")
-check("2026-12-03" in shipped["tested_on"] and "6.18.65" in shipped["tested_on"]
-      and "156.0.8078.114" in shipped["tested_on"], "its note says the 12-03 builds are on trial at ring 0")
-# 2026-12-28: Chromium and the Wi-Fi firmware had been replaced again.
-note = shipped["tested_on"].split("2026-12-28:")[-1]
+note = shipped["tested_on"]
 check("156.0.8078.159" in note and "rpt4" in note and "not yet tested" in note,
-      "its note says the 12-28 builds go to ring 0 on trial, not yet tested")
-check("156" in shipped["tested_on"] and "on trial on 2026-11-15" in shipped["tested_on"]
-      and "passed there on 2026-11-21" in shipped["tested_on"], "its note says 156 passed its trial at ring 0 (2026-11-21)")
-check("chromium-sandbox is pinned" in shipped["tested_on"] and "not listed" not in shipped["tested_on"]
-      and "offered none" not in shipped["tested_on"],
-      "and that chromium-sandbox is pinned, no longer that the archive had none")
+      "its note names the new builds and says they are not yet tested")
+check("6.18.65" in note, "and the kernel's")
+check("chromium-sandbox is pinned" in note and "ring 0" not in note,
+      "and that chromium-sandbox is pinned, with no one radar's history")
 write_packages(pk)
 world = World()
 fresh(world)
@@ -249,14 +243,14 @@ check([s[0] for s in steps] == ["chromium", "chromium-common", "chromium-l10n", 
 steps = osu.plan(osu.wanted_versions(), {"chromium": old, "chromium-common": old, "chromium-l10n": old,
                                          "linux-image-rpi-2712": pk["linux-image-rpi-2712"]}, {})
 check([s[0] for s in steps] == ["chromium", "chromium-common", "chromium-l10n"],
-      "on a unit without chromium-sandbox (ring 0) three move, and apt is not asked to install a fourth")
+      "on a unit without chromium-sandbox three move, and apt is not asked to install a fourth")
 steps = osu.plan(osu.wanted_versions(), {"chromium": "1:156.0.8078.79-1~deb13u1+rpt1",
                                          "chromium-common": "1:156.0.8078.79-1~deb13u1+rpt1",
                                          "linux-image-rpi-2712": "1:6.18.50-1+rpt1",
                                          "firmware-brcm80211": "1:20260519-1~bpo13+1+rpt1"}, {})
 check(sorted((s[0], s[3]) for s in steps) == [("chromium", "app"), ("chromium-common", "app"),
                                               ("firmware-brcm80211", "boot"), ("linux-image-rpi-2712", "boot")],
-      "on a unit like ring 0 on 2026-12-03, the browser moves and the kernel and Wi-Fi firmware go to a trial boot")
+      "on a unit with older builds of all three, the browser moves and the kernel and Wi-Fi firmware go to a trial boot")
 
 world = World()
 fresh(world)
@@ -560,7 +554,7 @@ world.calls.clear()
 osu.confirm()
 check(world.ran("apt-get", "purge") and "cleanup" not in osu.load_state(), "which removes it")
 
-# the reboot is refused (as systemd 257 refused the old form on RDU)
+# the reboot is refused (as systemd 257 refused the old form)
 make_boot()
 set_tryboot(False)
 world = World()
@@ -596,8 +590,8 @@ check(rc == 1 and not world.ran("apt-get", "install") and "cannot boot a trial" 
 
 
 # ---- older kernels are removed ----------------------------------------------
-# Each kernel is about 190 MB on the card, and nothing else removed them: RDU
-# had two by 2026-10-14, and a monthly kernel would add ~2 GB a year.
+# Each kernel is about 190 MB on the card, and nothing else removed them:
+# a monthly kernel would add ~2 GB a year.
 
 def kernel_pkgs(v):
     return {f"linux-image-{v}+rpt-rpi-2712": "x", f"linux-image-{v}+rpt-rpi-v8": "x",

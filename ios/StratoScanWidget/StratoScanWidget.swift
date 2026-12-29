@@ -188,7 +188,7 @@ struct RadarWidgetView: View {
 
 struct StratoScanWidget: Widget {
     var body: some WidgetConfiguration {
-        // "RadomeNearby": the kind iOS knows placed widgets by -- renaming it would
+        // The kind iOS knows placed widgets by -- renaming it would
         // silently remove every one already on someone's home screen. Kept.
         StaticConfiguration(kind: "RadomeNearby", provider: Provider()) { entry in
             if #available(iOS 17.0, *) {

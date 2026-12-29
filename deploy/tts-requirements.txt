@@ -1,6 +1,6 @@
 # Piper TTS and everything it pulls in, pinned exactly and by hash.
 # Installed with: pip install --require-hashes -r deploy/tts-requirements.txt
-# Versions are the ones running on RDU (2026-09-28). Hashes are PyPI's own
+# Versions are the ones tested on a Pi 5 (2026-09-28). Hashes are PyPI's own
 # sha256 for every file of each version, so any platform's wheel matches.
 # To update: bump a version here, regenerate its hashes from
 # https://pypi.org/pypi/<name>/<version>/json, and test on a unit.

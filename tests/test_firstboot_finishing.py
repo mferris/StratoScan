@@ -342,9 +342,9 @@ const up = { claimed: false, claimCode: 'ABCD2345', setupQr: '<svg/>',
         check(not o["claimedShown"], "a claimed radar shows no overlay")
 
 # ---- the guide tells the owner -----------------------------------------------
-guide = (ROOT / "docs" / "gifting-a-unit.md").read_text()
+guide = (ROOT / "docs" / "managed-radars.md").read_text()
 check("Keep it plugged" in guide and "starts it over" in guide,
-      "the gifting guide says to leave a new radar plugged in, and why")
+      "the managed radar guide says to leave a new radar plugged in, and why")
 
 print(f"\n{'FAILED' if fails else 'passed'}: {fails} failure(s)")
 sys.exit(1 if fails else 0)

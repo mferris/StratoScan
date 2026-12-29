@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Following an aircraft beyond the radar's range outlives a phone asleep (#147).
 
-Owner's report, 2026-12-17: a followed aircraft from the public network was
+Until 2026-12-17 a followed aircraft from the public network was
 gone, and the follow with it, after the phone slept for a few minutes (not
 killed). The network's aircraft were dropped as too old, and the next
 question was asked round where the aircraft had been, at the 5 nm the follow

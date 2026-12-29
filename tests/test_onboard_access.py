@@ -9,8 +9,8 @@ tailnet join. Now:
     the radar's own names;
   - a change only from the kiosk page's own origin;
   - on a radar not yet set up, every change carries the screen's code;
-  - on one that is, nothing asks for the admin password (#112, 2026-12-05,
-    the owner's rule: nothing done on the radar itself does). Until then a
+  - on one that is, nothing asks for the admin password (#112, 2026-12-05:
+    nothing done on the radar itself does). Until then a
     new password, another WiFi network, a tailnet, the public page and
     pairing needed it. With that gone, the boundary below IS the protection,
     so it is pinned here: who may connect, and that nothing forwards here.
@@ -333,7 +333,7 @@ check(code == 200 and verbs == ["fleet_status", "set_health_report"], "and off, 
 verbs.clear()
 _plain = ss.call_setupd
 ss.call_setupd = lambda verb, params=None, timeout=120: (verbs.append(verb), {"ok": True, "result": (
-    {"available": True, "fleet": {"name": "Family"}} if verb == "fleet_status" else {"verb": verb})})[1]
+    {"available": True, "fleet": {"name": "Neighbors"}} if verb == "fleet_status" else {"verb": verb})})[1]
 code, body, _ = ask("POST", "/onboard/health", {"enabled": False})
 check(code == 409 and body["error"]["code"] == "in_fleet" and "set_health_report" not in verbs,
       "but not off while in a fleet, whose administrator relies on them")

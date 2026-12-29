@@ -1,7 +1,7 @@
 {
  "kind": "os-packages",
  "about": "The exact versions of the held packages (Chromium, the kernel, Wi-Fi firmware) a radar may install, tested on ring 0 first. os-update.py installs them; see #73. Empty: every radar keeps the versions it has.",
- "tested_on": "ring 0 (RDU), 2026-10-13: kernel 6.18.34 to 6.18.50 on trial, firmware with it. Chromium 156 went to ring 0 on trial on 2026-11-15 (154 ran there from 10-12) and passed there on 2026-11-21. 2026-12-03: the archive no longer offered those builds, so Chromium 156.0.8078.114, kernel 6.18.65 and the Wi-Fi firmware's rpt3 build go to ring 0 on trial together (raspi-firmware is unchanged). chromium-sandbox is pinned at the same build as the other three: the archive offered it at the pinned build each time (.79 on 2026-11-15, .114 on 2026-12-03); ring 0 does not have that package installed, and os-update.py leaves alone a package a radar does not have. 2026-12-28: the archive no longer offered Chromium 156.0.8078.114 or the Wi-Fi firmware's rpt3 build, so Chromium 156.0.8078.159 (chromium-sandbox with it) and the rpt4 build go to ring 0 on trial; not yet tested there. The kernel and raspi-firmware are unchanged",
+ "tested_on": "Pinned 2026-12-28 to what the archive offered: Chromium 156.0.8078.159 and the Wi-Fi firmware's rpt4 build, both not yet tested on a radar; kernel 6.18.65 and raspi-firmware as before. chromium-sandbox is pinned at the same build as the other three Chromium packages; os-update.py leaves alone a package a radar does not have",
  "packages": {
   "chromium": "1:156.0.8078.159-1~deb13u1+rpt1",
   "chromium-common": "1:156.0.8078.159-1~deb13u1+rpt1",

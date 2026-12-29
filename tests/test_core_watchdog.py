@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """net-watchdog brings the core feed back (#115, 2026-12-05).
 
-On the first radar given away, stratoscan-core stayed down for a whole boot
+On one radar, stratoscan-core stayed down for a whole boot
 while readsb was fine, so the screen said NO SIGNAL with no planes, and only a
 power cycle fixed it. check_core asks the feed itself and restarts it after
 every second missed check. A real HTTP server stands in for the feed.

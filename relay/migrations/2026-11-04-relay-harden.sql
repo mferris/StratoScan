@@ -4,7 +4,7 @@
 --
 --   npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-11-04-relay-harden.sql
 --
--- If the login may not use --file (as the fleet tables found, README), run
+-- If the login may not use --file (README), run
 -- each statement below in order with --command="...".
 --
 -- Additive only: two new columns with defaults and five indexes. No row is

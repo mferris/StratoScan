@@ -2,8 +2,8 @@
 """
 Opt-in health reports from this unit to the StratoScan relay (relay/).
 
-A gifted unit lives in someone else's house, and until now the only way to
-learn it had died was for them to mention it. With the owner's consent, this
+A managed radar can live in someone else's house, and without this the only way
+to learn it had died is for them to mention it. With the owner's consent, this
 sends a small report every REPORT_EVERY_S: software version, uptime,
 receiver health, storage wear, clock battery, temperature. Never a location,
 hostname, network address or anything about what was seen overhead; the
@@ -294,7 +294,7 @@ def collect():
                     "throttled": throttled},
         # get_throttled's "under-voltage has occurred" bit is since boot and
         # never clears, so it cannot say whether the supply is still dipping.
-        # The kernel logs each dip; a day's count can (RDU: ~260 a day on the
+        # The kernel logs each dip; a day's count can (~260 a day measured on the
         # display's USB-C passthrough, 2026-10-09, issue #53).
         "power": {"undervoltage_24h": undervoltage_24h()},
         "ring": unit_ring(),

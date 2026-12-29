@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The app finds its radar on the home network after an address change (#76).
 
-On 2026-10-23 the router had given RDU a new address after its card was
-rebuilt, and the app sat on the old one, "out of reach", until the owner
-retyped it. Now every radar advertises _stratoscan._tcp through avahi, and when
-the home address doesn't answer and the phone is on a local network, the app
-browses for that service, asks each radar's LAN-only hello for its unit id, and
-keeps the one it is paired with.
+When a router gave the radar a new address (#76, 2026-10-23), the app sat on
+the old one, "out of reach", until the owner retyped it. Now every radar
+advertises _stratoscan._tcp through avahi, and when the home address doesn't
+answer and the phone is on a local network, the app browses for that service,
+asks each radar's LAN-only hello for its unit id, and keeps the one it is
+paired with.
 
 Run: python3 tests/test_radar_discovery.py
 """

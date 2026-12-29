@@ -71,12 +71,12 @@ own = {
     "IPv6 loopback": "[::1]",
     "IPv6 link-local": "[fe80::1c2b:3cff:fe4d:5e6f]",
     "the tailnet address": "100.101.102.103",
-    "a Bonjour name": "stratoscan-rdu.local",
-    "a Bonjour name, any case, trailing dot": "StratoScan-RDU.LOCAL.",
-    "the tailnet name": "stratoscan-rdu.example-tailnet.ts.net",
-    "MagicDNS's short name, or a router's bare name": "stratoscan-rdu",
-    "a router's name under home.arpa": "stratoscan-rdu.home.arpa",
-    "a router's name under lan": "stratoscan-rdu.lan",
+    "a Bonjour name": "stratoscan-000000.local",
+    "a Bonjour name, any case, trailing dot": "StratoScan-000000.LOCAL.",
+    "the tailnet name": "stratoscan-000000.example-tailnet.ts.net",
+    "MagicDNS's short name, or a router's bare name": "stratoscan-000000",
+    "a router's name under home.arpa": "stratoscan-000000.home.arpa",
+    "a router's name under lan": "stratoscan-000000.lan",
     "localhost with a port": "localhost:8080",
 }
 for what, host in own.items():
@@ -90,7 +90,7 @@ foreign = ["attacker.example", "rebind.attacker.example", "192.168.1.23.attacker
            "detectportal.firefox.com", "x.y.z.example",
            # A FRITZ!Box's names, but .box is a public top-level domain and
            # fritz.box a registered name in it, so anyone could have one.
-           "stratoscan-rdu.fritz.box", "fritz.box"]
+           "stratoscan-000000.fritz.box", "fritz.box"]
 for host in foreign:
     check(not answers(host), "not answered: %r" % host)
 

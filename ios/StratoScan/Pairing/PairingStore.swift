@@ -3,7 +3,7 @@ import UIKit
 
 /// The radars this phone is paired with. A radar's own screen shows a QR code
 /// holding `stratoscan://pair?u=<unit>&s=<one-time secret>&h=<LAN address>`
-/// (`radome://` from units before 2026.10.01.2, still accepted);
+/// (the older scheme some units use is still accepted);
 /// scanning it (Camera app or in-app) lands here. The secret goes to the
 /// relay once and is never stored; the LAN and public addresses, when
 /// present, point the radar view at this radar if it reads none yet.

@@ -6,7 +6,6 @@ because it signs with the unit key (heartbeat.py owns it).
   1. The owner taps "Pair a phone" on the radar's own screen. start() makes a
      one-time secret, tells the relay only its SHA-256, and returns a link the
      screen shows as a QR code:  stratoscan://pair?u=<unit id>&s=<secret>
-     (radome:// before 2026.10.01.2; the app accepts both)
   2. The phone scans it (the Camera app opens the StratoScan app), and presents
      the secret to the relay with its own signed request. The relay links the
      two and spends the code; it expires anyway after 10 minutes.

@@ -15,7 +15,7 @@ has no other way to get. Networking jobs:
 
 2. FALL BACK TO A HOTSPOT. If the device has no usable connection, raise
    'StratoScan-Setup' so someone with a phone can reach the setup page.
-   This is the entire first-run story for a recipient: a device fresh out of
+   This is the entire first-run story for an owner: a device fresh out of
    the box has no credentials for their WiFi and they have no SSH.
 
 The hotspot ALTERNATES rather than latching: concurrent AP+STA is unreliable
@@ -42,7 +42,7 @@ AP_PERIOD_S = 300          # how long to hold the AP up before retrying real net
 # FIRST failed check, and that check was a single ping with a 3s timeout --
 # so one lost packet during a mesh roam or an AP reboot was enough to take a
 # working radar off the network until someone power-cycled it. Confirmed on
-# this receiver: fr-hotspot's NetworkManager timestamp showed the AP being
+# a Pi 5: fr-hotspot's NetworkManager timestamp showed the AP being
 # raised while the WiFi was healthy (-47dBm, 0/60 packet loss).
 #
 # An UNCLAIMED unit keeps the old fast path. It has no network to lose, and
@@ -74,7 +74,7 @@ RECEIVER_STALE_S = 180
 RECEIVER_BOOT_GRACE_S = 300
 RECEIVER_RESTARTS = "/run/stratoscan-net/receiver-restarts"
 RECEIVER_REBOOT_AFTER = 3          # restarts that did not bring data back
-# A radio whose chip has hung (seen on RDU 2026-09-28: the FlyCatcher stopped
+# A radio whose chip has hung (seen 2026-09-28: a FlyCatcher stopped
 # answering USB) needs its power cut. A Pi 5 reboot does NOT cut USB power, so
 # rebooting alone left it hung. The Pi 5's four onboard hubs share one VBUS
 # switch: it only goes off when every hub's ports are off (uhubctl README).
@@ -84,7 +84,7 @@ USB_CYCLED = "/run/stratoscan-net/usb-power-cycled"
 MIN_USB_CYCLE_INTERVAL_S = 30 * 60
 USB_OFF_S = 3
 USB_SETTLE_S = 6
-# When the radio has dropped off USB altogether (RDU 2026-09-30, a loose
+# When the radio has dropped off USB altogether (seen 2026-09-30, a loose
 # connector: "Cannot enable. Maybe the USB cable is bad?"), restarting readsb
 # can't help -- there is nothing for it to open -- and three restarts two
 # minutes apart cost about seven minutes of NO SIGNAL before the power cycle
@@ -133,14 +133,14 @@ MIN_REBOOT_INTERVAL_S = 6 * 3600
 # with its own cadence instead of a systemd timer, which logged three lines
 # per run -- about 2,000 a day -- for a job that mostly has nothing to say.
 # The public web address (#82). Tailscale can stop publishing the radar's
-# public name while the radar still has Funnel on and sees nothing wrong: on
-# 2026-10-23 it happened during a run of restarts, and the owner found out a
-# day later, away from home, when the app said the radar was out of reach.
+# public name while the radar still has Funnel on and sees nothing wrong: it
+# can happen during a run of restarts, and the first sign is the app, away
+# from home, saying the radar is out of reach.
 # So every PUBLIC_CHECK_S the radar asks public DNS -- over HTTPS, so a
 # router or ISP can't answer for it -- whether its name still resolves, and
 # fetches a harmless path of its own public page through Funnel. Once that
-# has failed for PUBLIC_REPAIR_AFTER_S (Tailscale's DNS took 40 minutes to
-# come back on 10-24, so a slow name is not yet a broken one), it repairs it
+# has failed for PUBLIC_REPAIR_AFTER_S (Tailscale's DNS can take 40 minutes to
+# come back, so a slow name is not yet a broken one), it repairs it
 # the way the setup page's switch does: setupd's funnel_repair, which only
 # touches a public address the owner turned on and checks the gateway first.
 # At most one repair every PUBLIC_REPAIR_GAP_S and PUBLIC_REPAIRS_PER_DAY a
@@ -403,7 +403,7 @@ def saved_wifi_networks():
     """How many WiFi networks NetworkManager could join, the setup hotspot and an
     unconfirmed candidate aside; None when nmcli can't be asked (assume some).
 
-    A power cut soon after boot once left RDU's only saved network empty
+    A power cut soon after boot can leave a radar's only saved network empty
     (NetworkManager's netplan YAML, 0 bytes; #80, 2026-10-23). With nothing
     to rejoin, waiting for the connection to come back was eight minutes of
     a dark radar for nothing.
@@ -423,7 +423,7 @@ def saved_wifi_networks():
 # hotspot down here and run `nmcli device connect wlan0`, which lets
 # NetworkManager pick any saved profile for the device; the hotspot's was
 # still saved, and it was picked again every time. A bench unit stayed on its
-# setup network for half an hour after its router came back, until the owner
+# setup network for half an hour after its router came back, until someone
 # switched the setup network off from the panel. Now setupd does the whole
 # retry as one change, under its change lock: the hotspot's profile goes, each
 # saved network is brought up by its UUID (two profiles can share a name), and
@@ -482,7 +482,7 @@ def retry_known_networks(unclaimed=False):
               + ("reloading its driver did not help" if res.get("reset") else "not reset") + why
               + " (#240)", flush=True)
     if res.get("stuck") and os.path.lexists(WIFI_WORKED_MARK):
-        # A restart is what cleared it on 2026-12-22. Only when the WiFi
+        # A restart is what cleared it when it was seen. Only when the WiFi
         # has worked since the last one: whatever a restart did not cure,
         # another would not either, so this can never become a loop. The
         # reboot brake holds it as well.
@@ -775,11 +775,11 @@ def check_kiosk():
 # ---- the core feed (#115, 2026-12-05) --------------------------------------
 # Every screen draws from the core feed (stratoscan-core, /api/aircraft), the
 # network's aircraft included, so with it down the panel says NO SIGNAL and
-# shows nothing while the receiver under it is fine. Seen on the first radar
-# given away: after one boot it stayed down until the next power cycle, and
+# shows nothing while the receiver under it is fine. Seen on one
+# radar: after one boot it stayed down until the next power cycle, and
 # Restart=always never brought it back (that acts only when a process it
 # started exits; a unit whose start never ran, or failed, or a process that
-# stopped answering, waits for ever). A given radar has no SSH, so this is
+# stopped answering, waits for ever). A radar may have no SSH, so this is
 # its only way back. It asks the feed itself, not lighttpd, and restarts it
 # after two missed checks in a row (about four minutes). Never a reboot: a
 # feed that will not start is not helped by one, and the journal line below
@@ -833,7 +833,7 @@ def check_core():
 # boot: the installer it runs waited on a unit that waits for first boot
 # itself, until the 30-minute limit killed it, so it began again at every
 # boot and put the image's programs back over every update. The fixed image
-# finishes; this settles the ones already out there. The image build had
+# finishes; this settles radars flashed from the old one. The image build had
 # already installed and enabled everything, and the run that was cut off
 # started it all, so calling it done skips nothing a radar needs. Only after
 # it has run at least once and is not running now. One gap is left: if this
@@ -963,7 +963,7 @@ def check_uat_power(now=None):
           f"the 978 MHz decoder is running again", flush=True)
 
 
-# Alert sounds and the 5 V supply (#53, 2026-10-11). On RDU most under-voltage
+# Alert sounds and the 5 V supply (#53, 2026-10-11). On a Pi 5 most under-voltage
 # warnings came one or two seconds after a nearby-aircraft chime: the speakers
 # run off the display's board, so off the Pi's 5 V, and a loud chime is a burst
 # of current. While the supply has dipped LIMIT_DIPS times in LIMIT_WINDOW_S,
@@ -1098,7 +1098,7 @@ def maybe_refresh_aircraft_flags():
 
 def public_name_lookup(name):
     """The IPv4 addresses public DNS gives for `name`: a list, empty when the
-    name doesn't exist (the 2026-10-23 failure), None when no DNS-over-HTTPS
+    name doesn't exist (the failure #82 is about), None when no DNS-over-HTTPS
     service answered (not the address's fault, so not counted against it)."""
     import urllib.parse
     import urllib.request
@@ -1215,9 +1215,9 @@ def maybe_check_public_address(now=None):
     _write_public_state(state)
 
 
-# A given radar's public address (#48, 2026-12-05): setupd's tailnet_enrol
+# A managed radar's public address (#48, 2026-12-05): setupd's tailnet_enrol
 # does the work and keeps its own schedule (it answers at once when nothing
-# is due), so this only asks, on a radar built for giving that has been set
+# is due), so this only asks, on a radar built as a managed one that has been set
 # up. Its slowest step is `tailscale up` (90 s) plus the Funnel guard and the
 # relay, so the wait is well past that.
 GIVE_FLAG = "/etc/stratoscan/give"
@@ -1233,7 +1233,7 @@ def maybe_enrol_public_address():
     # One line per change, not per check (#78).
     if state != _enrol_last["state"]:
         _enrol_last["state"] = state
-        print(f"net-watchdog: public address for a given radar: {state}", flush=True)
+        print(f"net-watchdog: public address for a managed radar: {state}", flush=True)
 
 
 def maybe_send_health_report():

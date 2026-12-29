@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WiFi settings survive a power cut (#80, 2026-10-23).
 
-After two sudden power cuts RDU came back with no WiFi: NetworkManager had
+After two sudden power cuts a radar came back with no WiFi: NetworkManager had
 rewritten its netplan-backed profile (/etc/netplan/90-NM-<uuid>.yaml) just
 after boot, and the cut a minute later left it 0 bytes. The installer now
 moves netplan-backed profiles to NetworkManager keyfiles and clears empty YAML,

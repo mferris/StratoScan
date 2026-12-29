@@ -53,7 +53,7 @@ CASES = [
     ("a browser at home on the radar's address", JSON, "192.168.1.23", "http://192.168.1.23", True),
     ("the same over https on 4443", JSON, "192.168.1.23:4443", "https://192.168.1.23:4443", True),
     ("the same over https on 443", JSON, "192.168.1.23", "https://192.168.1.23", True),
-    ("a browser on the radar's Bonjour name", JSON, "stratoscan-rdu.local", "http://stratoscan-rdu.local", True),
+    ("a browser on the radar's Bonjour name", JSON, "stratoscan-000000.local", "http://stratoscan-000000.local", True),
     ("a charset on the type", JSON + "; charset=utf-8", "192.168.1.23", "http://192.168.1.23", True),
     ("a program on the radar (no Origin)", JSON, "127.0.0.1", None, True),
     ("plain text, as a page elsewhere sends without asking", "text/plain", "192.168.1.23", "https://attacker.example", False),

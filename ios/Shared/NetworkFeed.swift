@@ -79,7 +79,7 @@ enum NetworkFeed {
     /// The widest disc the relay answers for.
     static let relayMaxNm = 269.0
 
-    // A view wider than one disc (the owner's ask, 2026-10-08): several discs on
+    // A view wider than one disc (2026-10-08): several discs on
     // a square grid spaced so they leave no gap, at most 3 x 3 of them covering
     // the middle of the view; the rest of a continent stays empty, and the
     // footer says how far the picture reaches. Asked for less often than one

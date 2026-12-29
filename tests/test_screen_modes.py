@@ -91,7 +91,7 @@ check("fetch('/wake/mode?m='" in page and "applyScreenPolicy(); }, 60 * 1000)" i
 for label in ("Sleeps when idle", "Always on", "As the rest of the day", "Dark — alerts light it", "Dark and silent", "Sounds during quiet hours"):
     check(label in page, f"the settings offer '{label}'")
 
-# ---- found on RDU 2026-10-11: the screen would not wake ------------------------
+# ---- found 2026-10-11: the screen would not wake -------------------------------
 # 1. After a fresh boot the listener started before the session published
 #    WAYLAND_DISPLAY, so every wlopm call failed. It now finds the socket.
 import os

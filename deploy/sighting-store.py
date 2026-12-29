@@ -16,7 +16,7 @@ whichever browser happened to be open when a plane flew by. lighttpd proxies
 Alongside the counts each aircraft carries a classification -- operator class
 (commercial / private / military) and airframe kind (jet / heavy / prop /
 helicopter / lighter-than-air) -- so the Statistics screens can answer "what
-actually flies over this house" rather than only "how many". The classifying
+actually flies over" rather than only "how many". The classifying
 happens on the page, where the type database and the callsign are already
 resolved; this end only stores and aggregates what it is told.
 
@@ -57,7 +57,7 @@ resolved; this end only stores and aggregates what it is told.
 
 The store lives in memory and is written to disk at most every
 FLUSH_INTERVAL seconds, plus on shutdown. It used to be re-read and rewritten
-whole on every POST: measured on the RDU unit, 3.5 GB written in 17 hours
+whole on every POST: measured on a Pi 5, 3.5 GB written in 17 hours
 from a file under 1 MB. At the MAX_HEXES ceiling on a busy site (SFO,
 Schiphol) that pattern reaches ~100 GB/day -- a consumer SD card's whole
 endurance in a year or two. The cost of batching is at most FLUSH_INTERVAL of
@@ -91,7 +91,7 @@ MAX_HEXES = 50000
 # Evict down to this, not to MAX_HEXES exactly, so a full store evicts in
 # occasional chunks rather than scanning all entries on every new aircraft.
 EVICT_TO = MAX_HEXES - 1000
-# Every 30 minutes, not 10 (2026-10-14): RDU's 1.4 MB store was 200 MB/day
+# Every 30 minutes, not 10 (2026-10-14): a 1.4 MB store was 200 MB/day
 # of the card's 1.85 GB/day. A power cut loses at most this much counting.
 FLUSH_INTERVAL = 1800
 # A real body is ~40 bytes for a bare increment and ~150 with a classification

@@ -81,7 +81,7 @@ struct RadarInvite: View {
                     } label: { Label("Try it with recorded traffic", systemImage: "play.circle") }
                 }
             } footer: {
-                Text("Traffic recorded near RDU airport, as an owner sees it. Off in Settings.")
+                Text("Recorded traffic, as an owner sees it. Off in Settings.")
             }
         }
         .navigationTitle("What a radar adds")

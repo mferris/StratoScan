@@ -1,6 +1,5 @@
-// A given-away radar's public address (#48, decision 2026-12-05: "only
-// radars you give away"). Tailscale's API is a stand-in (TS_FETCH): the
-// tests see every request the relay would make to it.
+// A managed radar's public address (#48, 2026-12-05). Tailscale's API is a
+// stand-in (TS_FETCH): the tests see every request the relay would make to it.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -198,7 +197,7 @@ test('a pairing long before or after the first ask approves nothing', async () =
 
 test("an owner pairing hours before a radar's first ask approves nothing (2026-12-05 review)", async () => {
   // A radar the maintainer paired with to test or to help set up, not built
-  // to give: root on its card touches the flag and asks the next morning.
+  // as a managed one: root on its card touches the flag and asks the next morning.
   const ts = tailscale();
   const e = env(ts);
   const u = await newUnit(), phone = await newUnit();
@@ -404,13 +403,13 @@ test('the relay-wide caps hold approved radars back with "busy", and strangers c
   const { n } = e.DB.raw.prepare("SELECT COUNT(*) AS n FROM tailnet_grants WHERE state = 'waiting'").get();
   assert.equal(n, TAILNET_MAX_PENDING, 'a flood pushes out its own oldest');
   // ...and an approved radar still gets its key.
-  const gifts = [];
+  const granted = [];
   for (let i = 0; i < 4; i++) {
     const u = await newUnit();
     await pair(e, u, phone);
-    gifts.push(await askKey(e, u));
+    granted.push(await askKey(e, u));
   }
-  assert.deepEqual(gifts.map(g => g.body.state), ['issued', 'issued', 'issued', 'busy'], 'TAILNET_MAX_GRANTS from the wrangler var');
+  assert.deepEqual(granted.map(g => g.body.state), ['issued', 'issued', 'issued', 'busy'], 'TAILNET_MAX_GRANTS from the wrangler var');
 
   const e2 = env(tailscale());
   ownerPhone(e2, phone);
@@ -448,7 +447,7 @@ test('requests are signed, replay-guarded and closed in shape', async () => {
 test('an erased radar retires its row and its key; the new id waits for the maintainer', async () => {
   const ts = tailscale();
   const e = env(ts);
-  const u = await newUnit(), phone = await newUnit(), giftee = await newUnit();
+  const u = await newUnit(), phone = await newUnit(), other = await newUnit();
   ownerPhone(e, phone);
   await pair(e, u, phone);
   await askKey(e, u);
@@ -457,10 +456,10 @@ test('an erased radar retires its row and its key; the new id waits for the main
   assert.equal(row(e, u).state, 'erased');
   assert.ok(ts.calls.some(c => c.method === 'DELETE' && c.url.endsWith('/keys/kid1')));
   assert.deepEqual((await askKey(e, u)).body, { state: 'used' }, 'the old id can never re-arm itself');
-  // At the giftee's: a new id, their phone, and no key until the maintainer says so.
+  // At its owner's: a new id, their phone, and no key until the maintainer says so.
   const fresh = await newUnit();
   clock += 3 * 86400;
-  await pair(e, fresh, giftee);
+  await pair(e, fresh, other);
   assert.equal((await askKey(e, fresh)).body.state, 'waiting');
   const r = await fleetPost(e, '/fleet/tailnet/approve', { unit: fresh.id });
   assert.equal(r.status, 303);
@@ -472,38 +471,38 @@ test('an erased radar retires its row and its key; the new id waits for the main
 test('the fleet page shows the rows and the phones, and its forms need the token and this site', async () => {
   const ts = tailscale();
   const e = env(ts);
-  const mine = await newUnit(), phone = await newUnit(), gift = await newUnit(), giftee = await newUnit();
-  // The maintainer's own named radar, and a gift with the giftee's phone on it.
+  const mine = await newUnit(), phone = await newUnit(), managed = await newUnit(), other = await newUnit();
+  // The maintainer's own named radar, and a managed one with its owner's phone on it.
   e.DB.raw.prepare("INSERT INTO units (id, name, first_seen, last_seen, last_ts) VALUES (?, 'Home', ?, ?, 0)").run(mine.id, clock, clock);
-  await pair(e, mine, phone, 'iPhone Duo');
-  await askKey(e, gift);
-  await pair(e, gift, giftee, 'iPhone Duo');
-  e.DB.raw.prepare("UPDATE units SET name = 'Gift' WHERE id = ?").run(gift.id);
+  await pair(e, mine, phone, 'iPhone');
+  await askKey(e, managed);
+  await pair(e, managed, other, 'iPhone');
+  e.DB.raw.prepare("UPDATE units SET name = 'Managed' WHERE id = ?").run(managed.id);
 
   const page = await (await worker.fetch(new Request(BASE + '/fleet', {
     headers: { Authorization: 'Basic ' + btoa('m:fleet-test-token') } }), e)).text();
-  assert.ok(page.includes('Public addresses for given radars'));
-  assert.ok(page.includes(await tailnetHostname(gift.id)));
+  assert.ok(page.includes('Public addresses for managed radars'));
+  assert.ok(page.includes(await tailnetHostname(managed.id)));
   assert.ok(page.includes(phone.id.slice(0, 8)), 'the phone on the maintainer\'s own radar is offered');
   assert.ok(page.includes('paired with: Home'), 'with the radars it is paired with');
-  assert.ok(!page.includes(giftee.id.slice(0, 8)), "a giftee's phone, paired only with a gift, never is");
+  assert.ok(!page.includes(other.id.slice(0, 8)), "another owner's phone, paired only with a managed radar, never is");
 
-  assert.equal((await fleetPost(e, '/fleet/tailnet/phone', { phone: giftee.id, mine: '1' })).status, 303);
+  assert.equal((await fleetPost(e, '/fleet/tailnet/phone', { phone: other.id, mine: '1' })).status, 303);
   assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM owner_phones').get().n, 0, 'and a forged post for it does nothing');
   assert.equal((await fleetPost(e, '/fleet/tailnet/phone', { phone: phone.id, mine: '1' }, 'https://evil.example')).status, 403);
   assert.equal((await fleetPost(e, '/fleet/tailnet/phone', { phone: phone.id, mine: '1' }, null)).status, 403);
   const noAuth = await worker.fetch(new Request(BASE + '/fleet/tailnet/approve', {
-    method: 'POST', body: 'unit=' + gift.id, headers: { Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded' } }), e);
+    method: 'POST', body: 'unit=' + managed.id, headers: { Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded' } }), e);
   assert.equal(noAuth.status, 401);
-  assert.equal(row(e, gift).approved, null);
+  assert.equal(row(e, managed).approved, null);
   assert.equal((await fleetPost(e, '/fleet/tailnet/phone', { phone: phone.id, mine: '1' })).status, 303);
   assert.deepEqual(e.DB.raw.prepare('SELECT phone FROM owner_phones').all().map(r => r.phone), [phone.id]);
   assert.equal((await fleetPost(e, '/fleet/tailnet/phone', { phone: phone.id })).status, 303);
   assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM owner_phones').get().n, 0, 'and taken off again');
 
-  assert.equal((await fleetPost(e, '/fleet/tailnet/forget', { unit: gift.id })).status, 303);
-  assert.equal(row(e, gift).state, 'forgotten');
-  assert.deepEqual((await askKey(e, gift)).body, { state: 'used' });
+  assert.equal((await fleetPost(e, '/fleet/tailnet/forget', { unit: managed.id })).status, 303);
+  assert.equal(row(e, managed).state, 'forgotten');
+  assert.deepEqual((await askKey(e, managed)).body, { state: 'used' });
 });
 
 test('the daily cleanup forgets only asks nobody approved, from radars long silent', async () => {

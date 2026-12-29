@@ -409,7 +409,7 @@ func hosts(_ what: String, _ name: String?, _ lan: String? = nil) {
     let c = RadarSetup.homeCandidates(hostname: name, lan: lan)
     print(what, c.isEmpty ? "-" : c.joined(separator: ","))
 }
-hosts("H-GOOD", "stratoscan-rdu")
+hosts("H-GOOD", "stratoscan-000000")
 hosts("H-BOTH", "StratoScan2", "192.168.1.23")
 hosts("H-LONG", String(repeating: "a", count: 63))
 hosts("H-TOOLONG", String(repeating: "a", count: 64))
@@ -453,7 +453,7 @@ hosts("H-LANPUBLIC", nil, "8.8.8.8")
         check("and one with no certificate, a good one, or a pairing link is not taken for it",
               out.get("BAD-NONE") == ["false"] and out.get("BAD-GOOD") == ["false"] and out.get("BAD-PAIR") == ["false"])
         check("a hello's one-label host name is looked for as <name>.local: %s" % out.get("H-GOOD"),
-              out.get("H-GOOD") == ["stratoscan-rdu.local"])
+              out.get("H-GOOD") == ["stratoscan-000000.local"])
         check("beside the link's own home address: %s" % out.get("H-BOTH"), out.get("H-BOTH") == ["StratoScan2.local,192.168.1.23"])
         check("up to 63 characters and no more: %s" % out.get("H-TOOLONG"),
               out.get("H-LONG") == ["a" * 63 + ".local"] and out.get("H-TOOLONG") == ["-"])

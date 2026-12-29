@@ -243,7 +243,7 @@ def main():
         failures.append(f"only {len(reqs)} wake request(s); expected a retry")
 
     # The kiosk user is found, never assumed (2026-10-13): the script once
-    # hard-coded the first unit's user, so a unit from the factory image
+    # hard-coded one unit's user, so a unit from the factory image
     # ("stratoscan") never found its paint stamp and never updated itself.
     src = SCRIPT.read_text()
     fn = src[src.index("kiosk_user() {"):]

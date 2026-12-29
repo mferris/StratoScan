@@ -4,11 +4,9 @@
 # live on the maintainer's machine, passphrase-protected, and never touch this
 # device, GitHub, or CI. A release is accepted only if it carries a signature
 # made by the matching private key, in the "stratoscan" namespace (or, while
-# releases carry both, the old "flightradar" one -- see SIGNATURES in ota.py).
+# releases carry both, the older one -- see SIGNATURES in ota.py).
 #
 # "Passphrase-protected" is a requirement, not something this file can check.
-# It was briefly untrue: the key was first generated without a passphrase, and
-# releases up to 2026.09.13.3 were signed in that state. It is protected now.
 # Every unit that trusts this key trusts whoever can read that file, so if it
 # is ever regenerated or copied, re-protect it with
 #   ssh-keygen -p -f ~/.ssh/stratoscan-signing
@@ -29,7 +27,7 @@
 #
 # A fork puts its own key here, and names its own relay (STRATOSCAN_RELAY_URL,
 # heartbeat.py): a radar without the maintainer's key has none by default.
-# The same key under its new and old names (2026-09-30). The old line goes
+# The same key under two names, for older units. The old line goes
 # once every unit has been through the installer with this file.
 stratoscan-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGwjYgspX5EgL4ECYiqh2IZz2lnt/NiVS5QS6ngwf8T/ stratoscan release signing
 flightradar-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGwjYgspX5EgL4ECYiqh2IZz2lnt/NiVS5QS6ngwf8T/ stratoscan release signing (old name)

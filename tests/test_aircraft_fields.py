@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """One aircraft, one description (#77, docs/aircraft-fields.md).
 
-The owner found the app's tags and details and the radar's own "felt like two
-different applications". This reads both sides -- index.html and the app's
-Swift -- and fails when their tag lines, detail fields, labels or formats
-drift apart, and checks that the core feed carries what the app needs to
-show them: sighting counts and the notable reason.
+The app's tags and details and the radar's own had drifted apart. This reads
+both sides -- index.html and the app's Swift -- and fails when their tag lines,
+detail fields, labels or formats drift apart, and checks that the core feed
+carries what the app needs to show them: sighting counts and the notable
+reason.
 
 Run: python3 tests/test_aircraft_fields.py
 """

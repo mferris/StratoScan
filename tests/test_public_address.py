@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """The radar notices when its public web address stops working, and repairs it (#82).
 
-On 2026-10-23 Tailscale stopped publishing RDU's public name during a run of
-restarts. The radar still had Funnel on and saw nothing wrong, and the owner
-found out a day later, away from home, when the app said the radar was out of
-reach. Now net-watchdog checks the address every ten minutes: public DNS over
-HTTPS, then a harmless path of the public page through Funnel. Once it has
-been down half an hour it repairs it the way the setup page's switch does.
-That's setupd's funnel_repair: only an address the owner turned on, gateway
-guard first. At most once an hour and four times a day. The panel's network
-pill and the app at home say so meanwhile.
+Tailscale can stop publishing a radar's public name, as it did on 2026-10-23
+during a run of restarts. The radar still had Funnel on and saw nothing wrong,
+and all its owner saw was the app saying it was out of reach. Now net-watchdog
+checks the address every ten minutes: public DNS over HTTPS, then a harmless
+path of the public page through Funnel. Once it has been down half an hour it
+repairs it the way the setup page's switch does. That's setupd's funnel_repair:
+only an address the owner turned on, gateway guard first. At most once an hour
+and four times a day. The panel's network pill and the app at home say so
+meanwhile.
 
 Run: python3 tests/test_public_address.py
 """

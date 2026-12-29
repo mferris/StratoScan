@@ -12,7 +12,7 @@
 #
 # Worse than the false rollback: Chromium restarted against a blanked panel
 # comes up WINDOWED -- tab bar, address bar, desktop behind it -- which on a
-# gifted unit is indistinguishable from the thing being broken.
+# managed radar is indistinguishable from the thing being broken.
 #
 # So this does not simply run `ota.py apply` on a timer. It wakes the panel
 # through the same /wake endpoint the touchscreen uses, waits for the stamp to
@@ -41,7 +41,7 @@ WAKE_EVERY_S="${STRATOSCAN_WAKE_EVERY_S:-15}"
 # The desktop user the kiosk runs as, found the way ota.py's
 # detect_kiosk_user finds it: an explicit override, then the display
 # manager's autologin user (that IS the kiosk session; later files win),
-# then uid 1000. This was hard-coded to the first unit's user, which a unit
+# then uid 1000. This was hard-coded to one user name, which a unit
 # built from the factory image ("stratoscan") doesn't have: its paint stamp
 # was then never found, and it would never have applied an update by itself
 # (found 2026-10-13, reviewing the image for #5).

@@ -1,6 +1,6 @@
 #!/bin/sh
-# One-time move of a unit from the project's old 'flightradar' names to
-# 'stratoscan' (2026-09-30). Run by install-setup-server.sh before it installs
+# One-time move of a unit from older names to the
+# 'stratoscan' ones (2026-09-30). Run by install-setup-server.sh before it installs
 # anything; does nothing on a fresh install or on a unit already moved.
 #
 # What must survive, and is MOVED, never re-created:
@@ -39,7 +39,7 @@ if [ -e "$NEW" ]; then
   exit 1
 fi
 
-echo "== moving this unit from 'flightradar' names to 'stratoscan' =="
+echo "== moving this unit from older names to 'stratoscan' =="
 
 # 0. Backup of everything below, before any of it changes.
 mkdir -p "$ROOT/var/backups"

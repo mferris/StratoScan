@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Nothing on the radar waits without a time limit (#86, 2026-10-26).
 
-The owner asked that the radar never wait with no limit "for free map or
-anything else". The audit of every outside call found the waits a person
+The radar should never wait with no limit, for the free map or anything
+else. The audit of every outside call found the waits a person
 notices: the app's poll held by adsb.lol through the core feed's ?network=1
 and network-compare's /network; the app's hello held by a probe of nmcli and
 tailscale; a Remote access sign-in that read `tailscale up` with no deadline

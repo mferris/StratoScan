@@ -69,7 +69,7 @@ struct RadarSetupView: View {
     /// The words about what goes out, as on the radar's screen and its
     /// setup page (#136).
     static let healthConsent = "A short check every few hours to the maintainer, never your location, network or what flew overhead. While on, the radar also gets the network\u{2019}s aircraft (from FlyItalyADSB), routes and owners through StratoScan\u{2019}s service, which is told only places rounded to about 30 miles and keeps nothing about who asked."
-    static let healthGivenLine = "On from setup, because this radar was built to be given. Reports go to the StratoScan maintainer. Switch them off here; the radar won\u{2019}t turn them back on unless it is erased."
+    static let healthGivenLine = "On from setup, because this is a managed radar. Reports go to the StratoScan maintainer. Switch them off here; the radar won\u{2019}t turn them back on unless it is erased."
 
     /// Health reports, asked before the radar is claimed (#136, 2026-12-12),
     /// with on pre-selected: the answer goes with the claim.

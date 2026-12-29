@@ -29,10 +29,10 @@ def check(ok, what):
         fails += 1
 
 
-# RDU's own kernel command line, from a Raspberry Pi Imager install
-RDU_CMDLINE = ("console=serial0,115200 console=tty1 root=PARTUUID=92fa63a6-02 rootfstype=ext4 "
-               "fsck.repair=yes rootwait quiet splash plymouth.ignore-serial-consoles "
-               "ds=nocloud;i=rpi-imager-1786642372509 cfg80211.ieee80211_regdom=US")
+# A Pi 5's kernel command line, from a Raspberry Pi Imager install
+PI_CMDLINE = ("console=serial0,115200 console=tty1 root=PARTUUID=0a1b2c3d-02 rootfstype=ext4 "
+              "fsck.repair=yes rootwait quiet splash plymouth.ignore-serial-consoles "
+              "ds=nocloud;i=rpi-imager-1700000000000 cfg80211.ieee80211_regdom=US")
 CONFIG = "dtparam=audio=on\n[pi5]\ndtoverlay=nospi10\n[all]\ndtparam=fan_temp2=70000\n"
 
 
@@ -43,7 +43,7 @@ def run(fw, autostart):
 
 with tempfile.TemporaryDirectory() as t:
     t = pathlib.Path(t)
-    (t / "cmdline.txt").write_text(RDU_CMDLINE + "\n")
+    (t / "cmdline.txt").write_text(PI_CMDLINE + "\n")
     (t / "config.txt").write_text(CONFIG)
     (t / "autostart").write_text("/usr/bin/lwrespawn /usr/bin/pcmanfm-pi &\n/usr/bin/lwrespawn /usr/bin/wf-panel-pi &\n"
                                  "/usr/bin/kanshi &\n/usr/bin/lxsession-xdg-autostart\n")
@@ -57,10 +57,10 @@ with tempfile.TemporaryDirectory() as t:
     check("console=serial0,115200" in words, "the serial console is kept, for a UART cable")
     for w in ("quiet", "splash", "plymouth.ignore-serial-consoles", "logo.nologo", "loglevel=3", "vt.global_cursor_default=0"):
         check(words.count(w) == 1, "the command line has %s once" % w)
-    check("root=PARTUUID=92fa63a6-02" in words and "rootwait" in words, "the root device and rootwait are untouched")
-    check("ds=nocloud;i=rpi-imager-1786642372509" in words, "a word with a semicolon survives")
-    check(set(RDU_CMDLINE.split()) - {"console=tty1"} <= set(words), "nothing else was dropped")
-    check((t / "cmdline.txt.stratoscan-orig").read_text() == RDU_CMDLINE + "\n", "the original command line is kept")
+    check("root=PARTUUID=0a1b2c3d-02" in words and "rootwait" in words, "the root device and rootwait are untouched")
+    check("ds=nocloud;i=rpi-imager-1700000000000" in words, "a word with a semicolon survives")
+    check(set(PI_CMDLINE.split()) - {"console=tty1"} <= set(words), "nothing else was dropped")
+    check((t / "cmdline.txt.stratoscan-orig").read_text() == PI_CMDLINE + "\n", "the original command line is kept")
 
     cfg = (t / "config.txt").read_text()
     check(cfg.startswith(CONFIG), "config.txt keeps everything it had")

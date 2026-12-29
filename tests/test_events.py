@@ -81,7 +81,7 @@ spec.loader.exec_module(ev)
 
 
 class _AtHome(ev.Detector):
-    """A detector whose readsb has said where the antenna is (RDU), so the test
+    """A detector whose readsb has said where the antenna is (RDU airport), so the test
     phones, all within 100 nm of it, count as within reach (2026-12-20)."""
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)

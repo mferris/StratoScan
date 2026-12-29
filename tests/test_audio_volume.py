@@ -2,12 +2,12 @@
 """The speakers start at 70% (2026-10-17).
 
 WirePlumber starts a new output at 40% (0.4 cubed, 0.064, on its linear
-scale), and on RDU that made the alerts and spoken announcements much too
+scale), and that made the alerts and spoken announcements much too
 quiet next to the speakers' own full-scale test. The installer puts a
 WirePlumber setting in place so a new unit's output starts at 70% instead,
 without touching a volume an owner has already set.
 
-Checked on RDU's WirePlumber 0.5.8: `pw-config -n wireplumber.conf merge
+Checked on a Pi 5 with WirePlumber 0.5.8: `pw-config -n wireplumber.conf merge
 wireplumber.settings` merges this file's value. WirePlumber itself can't run
 here, so this checks the file and the installer.
 

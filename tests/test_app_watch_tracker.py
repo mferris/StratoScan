@@ -6,11 +6,11 @@ aircraft up to date while the app is on screen: it puts what the app already
 has to the rules, saves, keeps trails, writes what the map draws, raises
 banners and, when its switch is on, asks the network within a budget.
 
-The first part reads the Swift: the four switches are as the owner answered
-the privacy review (#150), the first three on and the timed landing notice
-off; it reads no clock of its own, logs nothing, keeps only two bare numbers in the preferences,
-and every member it reads of the view model and of an aircraft is one the
-real files have.
+The first part reads the Swift: the four switches are as the privacy review
+settled them (#150), the first three on and the timed landing notice off; it
+reads no clock of its own, logs nothing, keeps only two bare numbers in the
+preferences, and every member it reads of the view model and of an aircraft is
+one the real files have.
 
 Where swiftc is installed the second part compiles the real files for the Mac
 (Watch.swift, WatchRules.swift, WatchFile.swift, WatchList.swift,
@@ -53,7 +53,7 @@ TABLE = ROOT / "shared/notable-groups.json"
 REAL = ["Watch.swift", "WatchRules.swift", "WatchFile.swift", "WatchList.swift", "NotableGroups.swift", "WatchMatch.swift",
         "FlightSearch.swift"]
 SWITCHES = ["routeLookupForAbsentFlights", "asksNetwork", "tailWatches", "timedLandingNotice"]
-# The owner's answers to the privacy review's questions 1 to 4 (#150).
+# The answers to the privacy review's questions 1 to 4 (#150).
 ANSWERS = {"routeLookupForAbsentFlights": True, "asksNetwork": True, "tailWatches": True, "timedLandingNotice": False}
 fails = 0
 
@@ -91,7 +91,7 @@ src = code(raw)
 for name in SWITCHES:
     want = "true" if ANSWERS[name] else "false"
     check(re.search(r"static let %s = %s\b" % (name, want), src) is not None,
-          "the switch %s is %s, as the owner answered" % (name, "on" if ANSWERS[name] else "off"))
+          "the switch %s is %s, as the privacy review settled" % (name, "on" if ANSWERS[name] else "off"))
 
 # docs/privacy.md says what the app does with the switches as they are: a
 # switch is turned on in the same change that puts its words in the page.

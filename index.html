@@ -49,7 +49,7 @@
   }
 
   /* Pale, light-mode option: light blue/green wash, black text. Accent
-     colors (altitude bands, alerts, RDU highlight) are NOT pastel versions
+     colors (altitude bands, alerts, airport highlight) are NOT pastel versions
      of the same blue/green -- a background wash and its foreground signal
      colors sharing one hue family is exactly what makes a light theme hard
      to read for colorblind users, so these lean on the same hue spread as
@@ -462,7 +462,7 @@
   /* Matches the highlight ring drawn around the blip itself (see
      COLORS.airportHighlight/drawPlanes) -- a rectangular outline rather than a
      literal circle, since the tag is a box, but same color/purpose: this
-     plane is plausibly on RDU's frequency right now (landing/taking off
+     plane is plausibly on the home airport's frequency right now (landing/taking off
      within AIRPORT_PROXIMITY_NM). */
   /* The rare-aircraft reason, in the detail panel. Uses the same accent as
      the landing/takeoff ring so "the app is pointing at something" reads
@@ -711,7 +711,7 @@
 
   /* Due west, right at the dial's edge -- deliberately placed past where
      the aircraft label ring sits (~87% of the way to the edge, see
-     HANDOFF.md's LABEL_RING_RADIUS), so a westbound plane's label can
+     LABEL_RING_RADIUS), so a westbound plane's label can
      overlap this fairly often. Accepted tradeoff for "as close to the
      edge as possible," same as labels already sometimes overlap each
      other during heavy traffic -- the button still renders on top
@@ -999,7 +999,7 @@
   }
   #settingsBackdrop.show { opacity: 1; pointer-events: auto; }
 
-  /* The settings type scale, in one place (owner, 2026-12-06: the settings
+  /* The settings type scale, in one place (2026-12-06: the settings
      text was still too small for an older person to read on the panel, at
      arm's length on a 7-inch round screen of 1080 px, about 6 px a mm).
      Nothing in a settings view is below 18 px now: notes about 19 px, row
@@ -1359,7 +1359,7 @@
     background: var(--mid);
   }
   /* First-run instructions, shown on the radar's own screen.
-     This is the ONLY channel a recipient has before the device is on their
+     This is the ONLY channel its owner has before the device is on their
      network: no SSH, no LAN address, no app. It must therefore carry
      everything needed to get in -- the hotspot name and password, the
      address to open, and the claim code. */
@@ -1434,8 +1434,8 @@
   #obWifi .why { color: #e3b341; }
 
   /* On-screen keyboard. Without one the device cannot be set up from its own
-     screen at all -- a WiFi password has to be typeable somehow, and a
-     recipient may have no phone to hand. Takes the whole display while open
+     screen at all -- a WiFi password has to be typeable somehow, and its
+     owner may have no phone to hand. Takes the whole display while open
      because on a 1080px round panel there is no room to share. */
   #kbd {
     position: absolute;
@@ -1724,9 +1724,9 @@ function withinTime(p, ms) {
   });
   return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
-// ---- Saved settings from before the rename -----------------------------
-// Everything this page keeps in localStorage was stored under 'flightradar'
-// keys until the project became StratoScan. Copy each one across once, before
+// ---- Saved settings under older keys -----------------------------------
+// Everything this page keeps in localStorage was once stored under other
+// keys. Copy each one across once, before
 // anything below reads them, so a kiosk keeps its theme, alert settings,
 // quiet hours, cached home and runways through the update instead of quietly
 // resetting to defaults. A key already set under the new name wins.
@@ -1751,11 +1751,10 @@ try {
 // The unit's core feed (roadmap 1.8, 1.9, #33): the aircraft readsb hears,
 // already labeled -- operator by the shared labels.py, route and owner
 // looked up on the unit and cached there -- so this page asks nothing else
-// for them. The default since 2026-10-04, after days beside the old path and
-// a side-by-side check on RDU's public page (same aircraft, routes and
-// owners). The old path -- readsb's aircraft.json read here, with route and
-// owner services asked from every visitor's browser -- was kept one release as a
-// fallback and removed on 2026-10-08 after a quiet week.
+// for them. The default since 2026-10-04, after a side-by-side check
+// with the old path (same aircraft, routes and owners). The old path --
+// readsb's aircraft.json read here, with route and owner services asked from
+// every visitor's browser -- was kept one release as a fallback and removed on 2026-10-08.
 const CORE_URL = '/api/aircraft';
 
 // A core-feed aircraft in the shape the rest of the page reads (readsb's),
@@ -1876,7 +1875,7 @@ let canvasMinMs = 1000 / CANVAS_FPS - 4;
 const SMOOTH_TAU = 0.35;         // seconds; exponential smoothing time constant for plane motion
 // A position from readsb is not "now" -- it is the last position message
 // readsb decoded, and `seen_pos` says how long ago that was. Measured against
-// the live feed here, that age runs a median of ~7s and a 90th percentile of
+// a live feed, that age runs a median of ~7s and a 90th percentile of
 // ~48s, because ADS-B position squitters arrive far less often than the
 // velocity/altitude ones (and drop out entirely at the edge of coverage).
 // Drawing a blip at that raw fix puts a jet up to 8nm -- a third of the radar
@@ -1901,11 +1900,11 @@ const LEADER_BASE_OPACITY = 0.55; // matches #leaders line's CSS opacity -- scal
 
 // Every tracked aircraft always shows its recent flight path (drawTrails, in
 // the main loop below) -- originally only drawn for the plane with an open
-// detail panel, but always-on for every plane in view was preferred. This
-// receiver has no server-side trace history (readsb's data/traces/*.json
-// isn't populated on this Pi), so the trail is built client-side from the
+// detail panel, but always-on for every plane in view was preferred. There
+// is no server-side trace history (readsb's data/traces/*.json isn't
+// populated on the Pi), so the trail is built client-side from the
 // positions the polls report -- it only covers time since this page was
-// last loaded, not real flight history. See HANDOFF.md.
+// last loaded, not real flight history.
 // A trail point is a REPORTED position (the raw fix, as bearing/range from
 // home), never where the blip was drawn. The blip is a guess between fixes:
 // eased toward its target (SMOOTH_TAU) and dead-reckoned along the last
@@ -1999,7 +1998,7 @@ function esc(s) {
 // ICAO airline designators (ICAO Doc 8585, a public standard) mapped to a
 // display name, IATA code, and a badge color loosely associated with the
 // carrier — not an attempt at exact brand colors, just visual distinction.
-// Scoped to carriers plausible near a US East Coast receiver; unmapped
+// Scoped to carriers plausible near a US receiver; unmapped
 // codes (private GA, unlisted operators) simply get no badge.
 const AIRLINES = {
   AAL: { name: 'American Airlines',      iata: 'AA', color: '#a5342a' },
@@ -2055,7 +2054,7 @@ const MILITARY_COLOR = '#4b5a3c';
 // makes the two look like different kinds of object rather than the same
 // aircraft seen two ways.
 // A transponder can be configured with a placeholder instead of a callsign,
-// and this receiver regularly sees "00000000" over the house. It is not blank,
+// and a receiver regularly sees "00000000". It is not blank,
 // so every "is there a callsign?" test passed it, and it was then badged
 // "Private Aircraft", looked up as a flight number -- which came back Nantes
 // to Paris, at which point a screen full of real information was carrying a
@@ -2182,7 +2181,7 @@ function viewCentre() { return { x: CX + view.ox, y: CY + view.oy, r: R * view.s
 // way across the screen; zooming in multiplies its offset until it hit that
 // limit, which then dragged the view back towards the radar instead of
 // keeping the spot under the fingers ("it zooms in and jumps to the right
-// and down", RDU, 2026-10-14). Near the radar it worked. A first fix allowed
+// and down", 2026-10-14). Near the radar it worked. A first fix allowed
 // 2,500 nm, and France, 3,300 nm away, still jumped home.
 // The view's position maps to the globe as viewCentreLatLon does: east-west
 // along each latitude, which covers the world. So the limits are the map's
@@ -2616,7 +2615,7 @@ function destinationPoint(lat, lon, bearingDeg, distanceNm) {
   return [lambda2 * 180 / Math.PI, phi2 * 180 / Math.PI]; // [lon, lat] -- GeoJSON coordinate order
 }
 
-// Aircraft in the immediate vicinity of RDU's runways, climbing or
+// Aircraft in the immediate vicinity of the home airport's runways, climbing or
 // descending -- deliberately narrow (tight radius + real vertical rate, not
 // just "low altitude") so normal traffic flying low nearby doesn't get
 // flagged. Originally recolored the blip/label entirely (COLOR_LANDING red /
@@ -2679,8 +2678,8 @@ function airportPhaseOf(p) {
   return null;
 }
 
-// ---- RDU approach-path accumulation -------------------------------------
-// Builds a faint picture of RDU's *real* arrival corridors from actually-
+// ---- Approach-path accumulation -------------------------------------
+// Builds a faint picture of the home airport's *real* arrival corridors from actually-
 // observed traffic, growing more defined the more landings it sees --
 // persisted server-side (not localStorage -- see APPROACH_STORE_URL below)
 // so it's shared across every viewer and keeps building across kiosk
@@ -2689,24 +2688,22 @@ function airportPhaseOf(p) {
 // which OSM/Overpass has real geometry for -- FAA approach plates are PDF
 // charts, not simple line data); see extendedApproachLines() above for the
 // free-but-approximate stand-in this complements.
-const AIRPORT_APPROACH_RADIUS_NM = 12;       // track candidate points out to this far from RDU
+const AIRPORT_APPROACH_RADIUS_NM = 12;       // track candidate points out to this far from the airport
 function approachCeilingFt() { return AIRPORT.elevFt + 6000; } // ignore traffic well above a normal approach profile
 // "Actually landed" confirmation window -- deliberately looser than a
-// well-sited receiver would need. This receiver's antenna isn't mast-
-// mounted yet (see HANDOFF.md), so ADS-B reception at low altitude/close
-// range is likely worse than these numbers would suggest for a mature
-// setup: a real landing's signal can plausibly drop out well before the
+// well-sited receiver would need. Many antennas sit low down
+// rather than on a mast, so ADS-B reception at low altitude/close range is
+// often poor: a real landing's signal can plausibly drop out well before the
 // aircraft is actually this close/low, which would mean confirmApproachOnDrop
 // never fires and a genuine landing's buffered points get silently
-// discarded. Revisit (tighten back up) once the new antenna is mast-mounted
-// and reception characteristics actually improve -- these values are a
-// starting point for current conditions, not a settled calibration.
+// discarded. A mast-mounted antenna could use tighter values -- these are
+// a starting point, not a settled calibration.
 const AIRPORT_APPROACH_CONFIRM_RADIUS_NM = 4;
 function approachConfirmAltFt() { return AIRPORT.elevFt + 3000; }
 // Only the part of a landing flown towards the field counts (2026-10-23).
 // Every point below the ceiling used to, so a plane flying circuits added its
 // downwind and crosswind legs on every lap, and the climb out of each
-// touch-and-go: on RDU that filled the land round the field with squares and
+// touch-and-go: that filled the land round the field with squares and
 // buried the approach paths. A point counts when the plane is not climbing and
 // is heading within APPROACH_MAX_OFF_DEG of the field, or is close in, where
 // the runways lie off to the side of the field's center. Helicopters never
@@ -2822,7 +2819,7 @@ const SIGHTING_STORE_URL = '/sightings';
 const sightingCounts = new Map(); // hex -> { total, nearby }
 
 // A plane briefly dropping off ADS-B reception (weak/unmounted antenna --
-// see the RDU-approach notes on this) and reappearing seconds later is the
+// see the approach notes on this) and reappearing seconds later is the
 // *same* real-world visit, not a new one -- but `planes` losing the hex
 // during that gap (see COAST_TOTAL_MS) makes applyUpdate/checkNearbyAlert
 // look like a fresh sighting. This cooldown survives that coast-and-return
@@ -2897,7 +2894,7 @@ function recordSighting(hex, kind) {
 // ---- Flight statistics ---------------------------------------------
 // The counts above answer "have I seen this one before?". These answer the
 // questions the Statistics screens ask of the whole accumulated history: who
-// flies over this house (commercial / private / military), what flies over it
+// flies over (commercial / private / military), what kind of aircraft
 // (jets / props / helicopters), how much of it actually comes close, and what
 // the extremes have been.
 //
@@ -3040,7 +3037,7 @@ function noteFlightRecords(pl) {
 // Called once per poll (not per animation frame -- this wants real GPS
 // fixes, not smoothed/eased blip positions) for each tracked aircraft.
 // Buffers candidate points on `pl` while a plane is plausibly on approach
-// to RDU (within radius, below a normal-approach altitude ceiling), and
+// to the airport (within radius, below a normal-approach altitude ceiling), and
 // commits that buffer to the persistent store once the plane is confirmed
 // to have actually landed -- either it reaches 'ground' status close in, or
 // (since ADS-B reception commonly drops out right at touchdown, especially
@@ -3115,7 +3112,7 @@ function zoomForRange(rangeNm, lat, rPixels) {
   // computed straight from the 256px constant renders one level too far in
   // -- barely visible right at `home` (zero range), but growing fast with
   // distance, since it's a per-nm scale error not a fixed offset. That's
-  // what made real ground features (e.g. RDU's runways) drift further and
+  // what made real ground features (e.g. an airport's runways) drift further and
   // further from where the radar independently plots aircraft at the same
   // true bearing/range, the farther out you looked -- the "-1" corrects for
   // the doubled tile size (2x pixels per tile = 1 fewer zoom level needed).
@@ -3478,7 +3475,7 @@ function initApproachLayer() {
     // effectively invisible once #mapbg's own `brightness(0.3)` filter (see
     // initMap) darkens it further on top -- confirmed live against the real
     // accumulated point data (thousands of points, correctly clustered right
-    // over RDU) that at the production numbers nothing perceptible reached
+    // over the airport) that at the production numbers nothing perceptible reached
     // the screen at the normal operating zoom.
     // Originally a solid orange fill (matching --low), but that both read as
     // an undifferentiated blob and visually blended into the base map's own
@@ -3518,7 +3515,7 @@ function initApproachLayer() {
     // is about twice the spacing everywhere (2.3 px at the normal zoom, 1 px
     // at zoom 8). The first grid's radius ran close to the spacing and stopped
     // growing at zoom 16, so the map showed a dotted pattern, and zoomed in it
-    // broke into polka dots (RDU, 2026-10-23). Intensity came down from 2.5 to
+    // broke into polka dots (2026-10-23). Intensity came down from 2.5 to
     // 2 as the wider kernels overlap more.
     paint: {
       'heatmap-weight': ['get', 'w'],
@@ -3578,7 +3575,7 @@ function recolorLabels() {
   // why those come out right without any override. It is NOT true of water,
   // which this style fills at a solid rgb(158,189,255) -- a MEDIUM blue,
   // neither light enough to recede nor dark enough to glow. The result was
-  // found on a real receiver location, not this one: a harbor or lake shows
+  // found at a location by the water: a harbor or lake shows
   // up as a big, flat, oddly bright field, wrong on any theme but especially
   // wrong on the one styled as a mostly-black screen with sparse traces.
   //
@@ -3890,7 +3887,7 @@ async function loadRunways() {
 // NOAA's NEXRAD radars, drawn from NOAA's own National Weather Service map
 // service (radar_base_reflectivity), which is MRMS: the radars' base
 // reflectivity on a 1 km grid, quality controlled, every 10 minutes. The
-// quality control is why it comes first (owner's choice, 2026-12-12, #134):
+// quality control is why it comes first (2026-12-12, #134):
 // it removes the clear-air returns -- birds, insects, dust, ground clutter --
 // that covered the raw composite in speckle on a dry day, so what is left is
 // rain and snow. No key and no account; NOAA's work is public domain and it
@@ -4523,8 +4520,8 @@ document.getElementById('onboard').addEventListener('pointerup', (e) => {
 // ---- Night dimming ------------------------------------------------------
 // Darkens the whole display between sunset and sunrise at the RECEIVER's own
 // coordinates, so it tracks the seasons on its own instead of needing hours
-// typed in twice a year (sunset here swings from ~17:00 in December to
-// ~20:30 in June). Pixels only -- this Pi exposes no backlight control, so
+// typed in twice a year (sunset can move by hours between December and
+// June). Pixels only -- the Pi exposes no backlight control, so
 // the backlight stays lit; the real power-off is the separate screensaver
 // service (deploy/stratoscan-screensaver.service).
 const NIGHT_DIM_CHECK_MS = 60 * 1000;
@@ -4730,7 +4727,7 @@ const THEMES = [
   { key: 'highcontrast', label: 'High Contrast', sub: 'True black, colorblind-safe colors, easiest to read', swatchBg: '#000000', swatchAccent: '#ffd400' },
   { key: 'radar', label: 'Retro Radar', sub: 'Old radar screen look, phosphor green on black', swatchBg: '#000000', swatchAccent: '#39ff14' },
 ];
-// Daylight by default (2026-10-01, the owner's choice), first in the list;
+// Daylight by default (2026-10-01), first in the list;
 // a theme someone picked is remembered and wins.
 let uiTheme = 'daylight';
 try {
@@ -4845,8 +4842,8 @@ function getMasterGain() {
 // disagreed for arbitrarily long, and anything that later read the node would
 // have read a lie. Called on every change instead.
 // While the unit's 5 V supply is dipping, alert sounds are capped: a loud
-// chime is a burst of current from the same supply, and on RDU it was what
-// tipped the supply under (#53, 2026-10-11). The unit decides
+// chime is a burst of current from the same supply, enough to
+// tip the supply under (#53, 2026-10-11). The unit decides
 // (net-watchdog.py writes /data/power.json) and lifts the cap once the supply
 // has been steady for hours; the owner's own volume setting is never changed.
 const POWER_VOLUME_CAP = 0.3;
@@ -4985,7 +4982,7 @@ document.addEventListener('pointerdown', () => {
 
 // Shared tone-sequence player -- each note is [freq, startOffset, dur, peakGain].
 // Factored out of what used to be playAlertSound's own body so the emergency
-// and RDU-phase sounds below can each get a distinct, recognizable shape
+// and airport-phase sounds below can each get a distinct, recognizable shape
 // (note count/pitch/gain) without duplicating the oscillator boilerplate.
 function playTones(notes) {
   try {
@@ -5276,7 +5273,7 @@ preloadSoundTheme(soundTheme());
 
 // Two-note ascending chime in the classic theme; a meow in the kitten one.
 // ---- Take-off sound at power-on (#81) -------------------------------------
-// The owner's ask (2026-10-23): something nice when the radar is first plugged
+// (2026-10-23) Something nice when the radar is first plugged
 // in, an airliner taking off, and never after a restart or a fault. The unit
 // says whether this boot was a power-on (setup-server boot_info: the Pi's
 // HADPOR reset flag); the page plays it once per boot, in the first minutes,
@@ -5302,7 +5299,7 @@ function bootSoundPlays() {
 }
 
 // ---- The take-off sound plays alone (#81, 2026-10-28) ----------------------
-// At the owner's plug-in test (RDU, 2026-10-28) the take-off sound played at
+// Until 2026-10-28 the take-off sound could play at
 // the same moment as an aircraft's chime and announcement: the page announces
 // what is already in range as soon as it loads, and nothing made the two take
 // turns. Now, on the panel, alerts hold back from the moment the page loads
@@ -5343,19 +5340,19 @@ function playStartupAlone() {
 }
 
 // ---- The chime, then the take-off (#81, 2026-10-28/29) --------------------
-// The owner's ask: the chime heard inside an airliner, then the take-off,
-// instead of the take-off alone. On 2026-10-29 the owner chose, by ear, a
-// two-tone chime, high then low, 0.6 s apart, over a single ding. On
+// The chime heard inside an airliner, then the take-off,
+// instead of the take-off alone. Since 2026-10-29 it is a
+// two-tone chime, high then low, 0.6 s apart, rather than a single ding. On
 // 2026-12-06 the notes moved from 1047 and 831 Hz (C6 down a major third to
 // G#5) to the airliner's own: D5 then B4 (587 and 494 Hz), a minor third down,
-// because the owner heard the old pair as not quite the cabin's. The take-off starts 0.9 s after the chime's first note: its roar
+// because the old pair was not quite the cabin's. The take-off starts 0.9 s after the chime's first note: its roar
 // swells up from nothing and is heard about 1.5 s in, so the engines follow
 // the second note by about a second.
 //
 // The speakers are fed over HDMI, and an HDMI audio stream loses roughly its
 // first second while the display wakes its audio up. The startup sound is the
 // first thing the page plays after a boot, so it was the one that opened that
-// stream, and its first note was lost (the owner heard the take-off without
+// stream, and its first note was lost (the take-off was heard without
 // its ding, 2026-10-29). So it opens the stream first, with STARTUP_WAKE_S of
 // a signal far too quiet to hear (not silence, which some sinks take for
 // nothing playing), and starts counting only once the context is running.
@@ -5490,7 +5487,7 @@ function playEmergencySound() {
 }
 
 // A single short, quiet note -- deliberately the least intrusive of the
-// three, since this fires for every RDU landing/takeoff and that's frequent
+// three, since this fires for every landing/takeoff at the home airport and that's frequent
 // enough that anything louder or busier would get old fast. Landing pitches
 // down, takeoff pitches up, so the two are distinguishable by ear without
 // looking at the screen.
@@ -5505,8 +5502,8 @@ function playAirportPhaseSound(phase) {
 // reasoning for why this belongs on the poll, not the render loop.
 // ---- One alert at a time ---------------------------------------------------
 // Two alerts close together used to collide: the second replaced the first's
-// panel, and both spoke at once (RDU, 2026-10-14: "they don't stack ... they
-// both talk over each other"). Now an alert that arrives while another is on
+// panel, and both spoke at once (2026-10-14), talking over
+// each other. Now an alert that arrives while another is on
 // screen waits its turn: the panel says how many more are waiting, each
 // alert gets ALERT_MIN_SHOW_MS on screen and its words finish before the
 // next one's chime, and closing the panel brings the next at once. An
@@ -5578,8 +5575,8 @@ function showAlertsWaiting() {
 
 // ---- Nearby alert: once per half hour per plane (#79) ------------------------
 // A plane flying circuits came inside the ring every five minutes, and every
-// lap re-armed the alert: one night the panel lit 26 times in two and a half
-// hours (RDU, 2026-10-23). The phone's alerts already wait half an hour per
+// lap re-armed the alert: a panel lit 26 times in two and a half
+// hours (2026-10-23). The phone's alerts already wait half an hour per
 // plane (COOLDOWN_S in deploy/events.py); the panel's now do too. Kept in
 // localStorage, in wall-clock ms, so neither the 04:00 restart nor the shm
 // guard's reloads forget it. The sighting counts are separate and unchanged.
@@ -6120,7 +6117,7 @@ function renderNetStatus() {
 // blocks for military/government airframes. This is the commonly-published
 // list, and it is deliberately a conservative subset: a missing range costs
 // a missed alert, while a wrong range costs a false one, so erring toward
-// omission is the safe direction. Measured against this receiver's own
+// omission is the safe direction. Measured against a receiver's own
 // catalog of 384 aircraft it matched exactly one (ae206d, a US military
 // address) -- about 1 in 400, which is the rate a rarity alert wants.
 const MILITARY_HEX_RANGES = [
@@ -6164,7 +6161,7 @@ const NOTABLE_TYPES = new Map([
 ]);
 
 // "Never seen here before" is the most appealing reason and the least usable
-// one early on: measured against the live store, 70% of all sighting events
+// one early on: measured against a young store, 70% of all sighting events
 // were still first-ever sightings, because the catalog only held 384
 // aircraft. Firing on 7 of every 10 planes is not a rarity alert. So this
 // reason stays switched off until the receiver has met enough traffic for
@@ -6548,12 +6545,12 @@ function checkEmergencySquawk(pl) {
 }
 
 
-// ---- RDU landing/takeoff chime -------------------------------------------
+// ---- Landing/takeoff chime -------------------------------------------
 // Reuses airportPhaseOf's own classification (tight radius + real vertical rate
 // right at field elevation -- see its comment above) so "sounds like a
 // landing/takeoff" always matches "highlighted like one" on screen, rather
 // than keeping a second, possibly-drifting definition of the same thing. No
-// auto-popped panel here, unlike the other two alerts -- RDU traffic is
+// auto-popped panel here, unlike the other two alerts -- airport traffic is
 // frequent enough that interrupting the display for every one would be a lot
 // more disruptive than a quiet chime.
 function checkAirportPhaseAlert(pl) {
@@ -6683,7 +6680,7 @@ async function lookupType(hex) {
 
 // ---- Data loading --------------------------------------------------
 // The receiver is the only source of the radar's location, so a receiver
-// that dies (RDU 2026-09-28: the SDR hung and readsb could not start) used to
+// that dies (the SDR hangs, say, and readsb can't start) used to
 // leave the screen with no map at all -- just "LOCATING..." -- and the map
 // then had to start from nothing when data came back. The last known
 // location is remembered here (written only when it changes), so the map
@@ -7416,7 +7413,7 @@ function drawPlanes(dt) {
     p.opacity = Math.min(coastFade, drFade);
 
     const { x, y } = polarToXY(p.bearing, p.range);
-    const color = altColor(p.alt); // no longer overridden for RDU landing/takeoff -- see airportPhaseOf's comment above
+    const color = altColor(p.alt); // no longer overridden for landing/takeoff -- see airportPhaseOf's comment above
     const airportPhase = airportPhaseOf(p);
     p.anchorX = x * scale;
     p.anchorY = y * scale;
@@ -7469,7 +7466,7 @@ function drawPlanes(dt) {
     }
     if (followed) {
       // A reticle round the followed aircraft, pulsing, so it can't be
-      // missed in the middle of a zoomed picture (the owner's ask).
+      // missed in the middle of a zoomed picture.
       const pulse = 0.65 + 0.35 * Math.sin(now / 250);
       ctx.save();
       ctx.globalAlpha = p.opacity * pulse;
@@ -7843,7 +7840,7 @@ function tick(ts) {
   if (!sweepAnim) sweepEl.style.transform = `rotate(${sweepAngle}rad)`;   // perf flag sweepJs only
 
   // The aircraft canvas is redrawn less often than the sweep turns. Measured
-  // on RDU (#35): repainting that full-screen canvas was ~3/4 of Chromium's
+  // on a Pi 5 (#35): repainting that full-screen canvas was ~3/4 of Chromium's
   // GPU load -- shrinking it to 1px took the GPU process from ~96% of a core
   // to ~21%, and neither the blips' glow nor anything else came close. At
   // 20 nm a jet at 450 kt crosses about 3 px a second, so 5 redraws a second
@@ -7959,7 +7956,7 @@ function showDetailPanel(p, isAlert = false, alertLabel = 'WITHIN 2 MILES', aler
 // aircraft data credits the PlaneBase database, and caches the answer; it is
 // not read from any country's registry. Only the owner's name and the
 // country of registration, deliberately: nothing that narrows down a real person's location the way an address
-// would (see HANDOFF.md for the earlier, declined request to go further).
+// would.
 // Until 2026-10-08 this page asked adsbdb itself when the feed was down;
 // now it only reads what the feed brought.
 function lookupOwner(hex) { return ownerCache.get(hex) || null; }
@@ -9077,9 +9074,9 @@ const WMO = {
 };
 
 // The configured airport's country decides, where it is known. Configs
-// written before country was recorded (the first unit's) fall back to the
+// written before country was recorded (older radars') fall back to the
 // unit's time zone, which setup always sets and which, unlike the kiosk
-// browser's language (en-GB on the first unit), actually says where it is.
+// browser's language (often en-GB), actually says where it is.
 // US zones are listed rather than matched by "America/": Toronto is not.
 const US_TIME_ZONES = /^(America\/(New_York|Detroit|Chicago|Denver|Boise|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Menominee|Puerto_Rico|Indiana\/|Kentucky\/|North_Dakota\/)|Pacific\/(Honolulu|Guam))/;
 function useFahrenheit() {
@@ -9987,7 +9984,7 @@ function renderDeviceSetup() {
   }
   if (deviceView === 'remote') {
     const rem = deviceStatus && deviceStatus.remote || {};
-    // A given radar sets up its own public address (#48, 2026-12-05): what
+    // A managed radar sets up its own public address (#48, 2026-12-05): what
     // it is doing, in the radar's words, above whatever else this shows.
     const ps = deviceStatus && deviceStatus.publicSetup;
     const auto = ps && ps.message
@@ -10116,7 +10113,7 @@ function renderDeviceSetup() {
   // keyboard "restart" can sound scarier than it is.
   const rebootNow = 'Takes about a minute — settings and history are kept';
   const rem = d.remote || {};
-  const remAuto = d.publicSetup && d.publicSetup.message;     // a given radar's (#48)
+  const remAuto = d.publicSetup && d.publicSetup.message;     // a managed radar's (#48)
   const remNow = rem.state === 'Running'
     ? (rem.publicUrl ? `Public page at ${rem.publicUrl}` : `Connected as ${rem.magicDnsName || 'this device'}`)
     : (remAuto || 'Not connected');
@@ -10192,9 +10189,9 @@ let fleetState = null;   // /onboard/fleet: { available, fleet: { name } | null 
 let healthState = null;  // /onboard/health: { available, enabled, relayConfigured, last }
 // The words about what goes out, shared by the row and first setup's question (#136).
 const HEALTH_CONSENT = 'A short check every few hours to the maintainer, never your location, network or what flew overhead. While on, the radar also gets the network\u2019s aircraft (from FlyItalyADSB), routes and owners through StratoScan\u2019s service, which is told only places rounded to about 30 miles and keeps nothing about who asked.';
-// The given radar's line (#135); each surface adds its own control's words
+// The managed radar's line (#135); each surface adds its own control's words
 // ("Tap", "Untick", "Switch") before HEALTH_KEPT_OFF.
-const HEALTH_GIVEN_LINE = 'On from setup, because this radar was built to be given. Reports go to the StratoScan maintainer.';
+const HEALTH_GIVEN_LINE = 'On from setup, because this is a managed radar. Reports go to the StratoScan maintainer.';
 const HEALTH_KEPT_OFF = 'the radar won\u2019t turn them back on unless it is erased.';
 // First setup's answer (#136): on, pre-selected, every time it is asked, even
 // on an erased radar whose reports were off before.
@@ -10210,7 +10207,7 @@ function healthRow() {
     : 'On — the first report goes out within a few minutes';
   return `
     <div class="${fleet && h.enabled ? 'sp-stat' : 'sp-menu-row'}"${fleet && h.enabled ? '' : ' data-act="health-toggle"'}><div><div class="sp-label">Health reports</div>
-      <div class="sp-sub">${esc(now)}${fleet && h.enabled ? esc(`. Kept on while in "${fleet.name || ''}"`) : ''}${!fleet && h.given && h.enabled ? esc('. On from setup, because this radar was built to be given; tap to turn off') : ''}</div>
+      <div class="sp-sub">${esc(now)}${fleet && h.enabled ? esc(`. Kept on while in "${fleet.name || ''}"`) : ''}${!fleet && h.given && h.enabled ? esc('. On from setup, because this is a managed radar; tap to turn off') : ''}</div>
       <div class="sp-sub">${esc(HEALTH_CONSENT)}</div></div>
       <div class="sp-chevron">${h.enabled ? 'ON' : 'OFF'}</div></div>`;
 }
@@ -11194,8 +11191,8 @@ document.getElementById('rewindBtn').addEventListener('pointerup', (e) => {
 });
 
 // The status pill (2026-11-01). A tap on it only ever showed a toast, and
-// that at the top of the dial, far from the finger: on the panel the owner
-// saw the pill flash and nothing else. The pill says whether the radar is
+// that at the top of the dial, far from the finger: on the panel the
+// pill flashed and nothing else. The pill says whether the radar is
 // online, so a tap opens what fixes it when it is not: Device setup, with
 // its WiFi row and the pill's own detail line at the top. A public viewer
 // has no network settings to open, so there it stays the detail as a toast.
@@ -11240,7 +11237,7 @@ document.getElementById('netPill').addEventListener('pointerup', (e) => {
 });
 
 // ---- The map key (#222) ---------------------------------------------------
-// A tester asked for a legend to the colors of the aircraft's tags. The key
+// A legend to the colors of the aircraft's tags. The key
 // says what this page draws, and only what it draws now: the altitude bands
 // (a tag's left edge and callsign, the mark and its trail all take them),
 // the ring round an aircraft landing or taking off, the network's dashed
@@ -11364,7 +11361,7 @@ function syncFingers() {
   viewFingers = viewPointers.size;
   if (home) locEl.textContent = formatLoc();
 }
-// Lock and follow (the owner's ask, 2026-10-08): a zoomed view that stays,
+// Lock and follow (2026-10-08): a zoomed view that stays,
 // on an area or on one aircraft. The lock holds the view where it is; FOLLOW
 // on an aircraft's detail panel keeps it in the middle of the dial, zoomed
 // in (3× unless already closer), until it is lost -- then the zoom stays,

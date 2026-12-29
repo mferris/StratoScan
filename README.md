@@ -7,36 +7,28 @@
 
 # StratoScan
 
-*Formerly Radome, and before that FlightRadar.*
-
 A live ADS-B flight radar on a round display, built on a
 Raspberry Pi and a cheap SDR dongle — no subscription and no API keys on the
 radar. It needs nothing but its own receiver and a browser; an optional iPhone
 app brings it to your pocket.
 
-![StratoScan running on the physical kiosk display](docs/screenshots/kiosk.png)
+![The StratoScan radar display](docs/screenshots/kiosk.png)
 
-<sub>Centered on RDU airport. Map: OpenFreeMap © OpenMapTiles, data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).</sub>
+<sub>Map: OpenFreeMap © OpenMapTiles, data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).</sub>
 
-## Status
+To build one, start with [Getting started](#getting-started) and the
+[parts list](docs/SHOPPING.md). To run the whole thing yourself, phone alerts
+included, see [Running your own version](#running-your-own-version). Plans and
+design decisions are in [docs/ROADMAP.md](docs/ROADMAP.md), tracked as
+[issues](https://github.com/mferris/StratoScan/issues).
 
-*As of 2026-10-03.* One unit (RDU) runs around the clock on release
-`2026.10.02.1`. The plan is in [docs/ROADMAP.md](docs/ROADMAP.md), tracked
-as [issues](https://github.com/mferris/StratoScan/issues), and the parts it still
-needs are in the [shopping list](docs/SHOPPING.md).
-
-| Area | State |
+| Part | What it is |
 |---|---|
-| The radar (kiosk) | Running unattended; updates itself from signed releases. One labeled aircraft feed on the unit for every screen (`/api/aircraft`); drawing cost halved |
-| Phase 4 extras | Done: rewind, notable aircraft, empty-sky screen, spoken announcements, year in review, opt-in FlightAware feeding |
-| Relay (push, fleets, health) | Live on Cloudflare Workers. Fleets: groups of radars with their own administrators, who see health and visit counts, never locations |
-| iPhone and iPad app | Working on a real iPhone: QR pairing, push alerts (about the radar, where you are, or both, including aircraft approaching *you*), widgets, Live Activity (also on CarPlay), home/away switching, the network's aircraft, zoom, a compass, Sky view with tracks, the logbook, weather, color themes, radar names. Setting up a new radar from the app, one QR code to paired (simulator-tested). A no-radar mode and an iPad layout (simulator-tested) |
-| Apple Watch app | Built (glance radar, complications, Smart Stack); waiting for TestFlight to reach a real Watch |
-| Security review | Full scan done 2026-09-28; every finding fixed and verified on the running unit |
-| Factory SD image | Builds and passes its checks in CI; not yet test-flashed or published |
-| Built, rolling out to the unit | Visitor counts for the public page (counts, not tracking), fleets on the radar's setup page, setting up from the app; the kiosk's switch to the core feed |
-| Cases | Retro and Kitten: heat-set insert posts, a twin antenna mount (1090 and 978 MHz, or external antennas), cleaner speaker grilles |
-| Next up | Factory image test, the Watch on a real wrist, hardware v2 (light sensor, bezel), a second receiver for 978 MHz |
+| The radar | A Raspberry Pi with an ADS-B receiver and a round display. Works on its own; updates itself from signed releases |
+| The apps | iPhone, iPad and Apple Watch, optional. They also work without a radar |
+| The relay | A Cloudflare Worker with a D1 database, optional. Pairs phones, sends alerts, and fetches routes and the public network's aircraft |
+| The factory image | A ready-to-flash SD card image, built by a GitHub workflow |
+| The cases | Printable OpenSCAD designs: Retro and Kitten, each with or without dials |
 
 ## What it does
 
@@ -123,7 +115,7 @@ too.
   long list; every setting is one tap from the top, and the panel scrolls by
   dragging anywhere on it. Choices persist per-device
 - **Configurable home airport** — 3,269 airports worldwide are bundled, so
-  a unit can be moved or given away and re-pointed at a different field. The
+  a radar can be moved and re-pointed at a different field. The
   landing highlight, approach heatmap and ATC link all follow it
 - **Set up entirely from the touchscreen** — WiFi (with an on-screen
   keyboard), receiver location, home airport, remote access and a factory
@@ -167,9 +159,8 @@ too.
   the network's. They are tracked, not just plotted: each keeps its identity
   between polls, is dead-reckoned forward from its last fix, and draws a
   dashed trail. Tap one to see what the network knows about it, clearly
-  marked as reported rather than received. Measured here, the receiver was hearing 44% of the traffic
-  in range, and 8 of the 9 it missed were below 4,000ft — the signature of a
-  blocked horizon rather than a deaf receiver
+  marked as reported rather than received. Missing mostly low aircraft is the
+  signature of a blocked horizon rather than a deaf receiver
 - **Touch detail panel** — tap any aircraft for registration, squawk, vertical
   rate, and more
 - **"What was that?"** — a rewind button lists the closest passes of the last
@@ -243,8 +234,8 @@ scanning a QR code on its screen:
 - **Home and away** — on your WiFi the app talks to the radar directly; away
   from home it switches to the radar's public HTTPS page by itself. The away
   address is learned from the radar
-- **Demo mode** — a few minutes of real traffic recorded near RDU, so the
-  app can be tried without a radar
+- **Demo mode** — a few minutes of recorded traffic, so the app can be
+  tried without a radar
 
 ## How it works
 
@@ -264,9 +255,9 @@ scanning a QR code on its screen:
         (what's worth an alert)        (pairing, push, fleet health)     (alerts, Live Activity)
 ```
 
-The **relay** ([`relay/`](relay/)) is the project's one server. Units send it
+The **relay** ([`relay/`](relay/)) is the only server StratoScan uses. Units send it
 signed events and health reports (asked at first setup, on pre-selected;
-on from setup on a radar built to be given, see [docs/privacy.md](docs/privacy.md)); it pairs phones with units and holds
+on from setup on a radar built as managed, see [docs/privacy.md](docs/privacy.md)); it pairs phones with units and holds
 Apple's push key, so no unit ever carries a secret that can act for the whole
 fleet; and it is the one cache through which reporting radars get the public
 network's aircraft and owners (see *Data sources*). The radar never
@@ -318,8 +309,8 @@ exact coordinates before they leave your network — see
 [Security](#security) below.
 
 **Device setup (optional)**: everything above works on a receiver you
-configured yourself. If you want a unit someone *else* can set up — moved to a
-new house, or given away — install the setup server:
+configured yourself. If you want a unit someone *else* can set up, install
+the setup server:
 
 ```bash
 sudo sh deploy/install-setup-server.sh
@@ -359,7 +350,7 @@ stranding the device.
 leaks unlinked `/dev/shm` mappings at roughly 200–300 MB/h of daytime
 rendering. Left alone it fills the 4GB tmpfs in five to twelve hours, GPU
 allocations start failing with `TransferBuffer::Initialize() failed`, and the
-panel freezes on a stale frame — twice in one 34-hour stretch here.
+panel freezes on a stale frame — twice in one 34-hour test.
 `stratoscan-kiosk-restart.timer` restarts the kiosk at 04:00, when the panel
 is already blanked and the sky is empty, returning `/dev/shm` from ~2GB to
 ~200MB. The frozen-display watchdog in `wake-listener.py` stays as the
@@ -397,7 +388,7 @@ every morning. The guard now wakes the panel, restarts, waits for Chromium to
 take the display, and only then puts the panel back as it found it.
 
 It also **repairs a windowed browser however it happens**, not just when the
-guard itself caused it — that is the failure a recipient would simply live
+guard itself caused it — that is a failure an owner would simply live
 with. Every run it grabs the screen and measures the top-left corner:
 fullscreen reads 0 on this panel, windowed reads 232, so the threshold sits
 at 60 with a wide margin. Verified by breaking it deliberately and watching
@@ -457,14 +448,15 @@ code, then scan it from the app. Push alerts need your own relay and an APNs
 key (see [relay/README.md](relay/README.md)); without them the app still
 shows the live radar.
 
-**Relay**: a Cloudflare Worker on the free plan. From `relay/`:
+**Relay**: a Cloudflare Worker that fits the free plan. From `relay/`: copy
+`wrangler.example.toml` to `wrangler.toml` and fill in your own values, then
 `npm test`, then `npm run db:init && npx wrangler deploy`. Apple's `.p8` key
 goes in with `wrangler secret put APNS_KEY`, never into the repo.
 
 ## Running your own version
 
-A fork is welcome. The service behind this project is not part of it, so
-bring your own:
+A fork is welcome. This repository is the source code only, so bring your
+own services:
 
 - **Relay.** Run your own ([relay/README.md](relay/README.md)) and point both
   halves at it. The app takes its address from `STRATOSCAN_RELAY_HOST` in
@@ -490,7 +482,7 @@ bring your own:
 index.html      the whole web app — single file, no build step
 dev-server.py   local-only dev proxy (not deployed)
 deploy/         systemd units, same-origin services, events, pairing and the setup server
-docs/           roadmap, spec, privacy policy, gifting guide, screenshots
+docs/           roadmap, spec, privacy policy, managed radars, screenshots
 enclosure/      parametric OpenSCAD source for the printed cases (two designs)
 tests/          regression tests for the security-critical paths
 vendor/         vendored MapLibre GL JS (self-hosted, no CDN dependency)
@@ -501,8 +493,7 @@ scripts/        signed release script
 image/          factory SD-card image build (run in CI)
 ```
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes and
-[HANDOFF.md](HANDOFF.md) for the detailed development history.
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Data sources
 
@@ -531,8 +522,7 @@ two, FlyItalyADSB and AeroDataBox, both optional:
 
 **One service asks for everyone.** Radars and phones get the network's
 aircraft only from the relay ([`relay/src/aircraft.js`](relay/src/aircraft.js)),
-which asks FlyItalyADSB with the project's key (since 2026-12-11; they came
-from adsb.lol before). A question names a place rounded to half a degree
+which asks FlyItalyADSB with the relay's own key. A question names a place rounded to half a degree
 (the relay refuses a finer one) and how far out to look. The relay fetches a
 circle about 500 km in radius, for most views one of a fixed grid, keeps it
 up to two minutes for everyone who asks about that area, and keeps nothing
@@ -564,9 +554,8 @@ plans in particular are not for commercial use.
 
 ## Security
 
-If you expose this beyond your own LAN (e.g. a Tailscale Funnel URL, like the
-live deployment this repo was built against), a few things are worth knowing
-before you do:
+If you expose this beyond your own LAN (e.g. a Tailscale Funnel URL), a few
+things are worth knowing before you do:
 
 - **The receiver's exact coordinates are not something you want publicly
   reachable.** `readsb`'s own `receiver.json` endpoint returns
@@ -581,8 +570,7 @@ before you do:
   with two or three aircraft positions, those fields pinpoint the receiver, which undid the rounding entirely.
 - **readsb writes more than the page needs, and the rest locates the
   antenna.** `aircraft.binCraft.zst`, the binary feed tar1090 prefers,
-  carries the receiver's position *unrounded* in its header — found on the
-  live tunnel on 2026-10-04, next to a rounded `receiver.json` — and
+  carries the receiver's position *unrounded* in its header, and
   `outline.json` (the range outline, drawn around the antenna), the
   `history_*.json` files and `chunks/` are past snapshots. Under
   `/tar1090/data/`, `/tar1090/chunks/` and `/tar1090/globe_history/` the
@@ -694,7 +682,7 @@ their own licenses and terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.m
 
 ## Setting one up somewhere else
 
-The first build assumed the continental US in more places than was obvious,
+Early versions assumed the continental US in more places than was obvious,
 and each one was a hard stop rather than a rough edge:
 
 - **Coordinates were forced into the northern and western hemispheres.** The
@@ -759,14 +747,15 @@ the radio still follows the old region until then, and that nothing else is
 waiting on it, so leaving it until the next power-on is a legitimate choice
 rather than an unfinished step.
 
-## Updating a unit that has been given away
+## Updating radars
 
-A gifted radar cannot be fixed by SSH, so it can update itself — carefully.
+A radar in someone else's house cannot be fixed by SSH, so it can update
+itself — carefully.
 
 **Signed, or refused.** A release is accepted only if its manifest carries an
 Ed25519 signature (`ssh-keygen -Y`) from the key in
-`deploy/allowed_signers`, which is baked in before a unit ships. The private
-half lives on the maintainer's machine and never touches a device, GitHub, or
+`deploy/allowed_signers`, which is installed with it. The private
+half lives on the machine that signs releases and never touches a device, GitHub, or
 CI. GitHub is delivery, not trust: a compromised account or token could
 publish a release, it could not sign one. `ssh-keygen` rather than minisign or
 gpg because it is already installed — no new dependency on a box nobody can
@@ -791,14 +780,14 @@ owns the device forever.
 
 Checking is a timer (twice a day, randomized). **Installing is a deliberate
 act** from the settings screen or the setup page: a unit that silently
-replaced its own software overnight would be a different thing to give
-somebody. Neither surface ever claims "up to date" for a device that has
+replaced its own software overnight would be a different thing to live
+with. Neither surface ever claims "up to date" for a device that has
 simply never looked.
 
 The manifest carries each file's **executable bit** as well as its hash, and
 only that bit — a manifest that could set arbitrary permissions on root-owned
 files would be a much larger thing to sign off on than one that can say "this
-is a program". It is there because the first real update installed a new
+is a program". It is there because an early update installed a new
 `ota.py` without its executable bit and broke its own updater; the services
 survived only because their units run `python3 <script>` rather than exec'ing
 it.
@@ -821,15 +810,15 @@ the last release's. `--commit <ref>` builds an older commit, which is how a
 fix goes out without whatever else has landed since.
 
 **A release reaches units in rings.** Each release carries a signed
-`rollout.json` saying how far it may go: ring 0 is the maintainer's own
-radar, 1 family, 2 early adopters, 3 everyone. A unit's ring is in
+`rollout.json` saying how far it may go: ring 0 is
+your own test radar, 1 a few trusted ones, 2 early adopters, 3 everyone. A unit's ring is in
 `/etc/stratoscan/ring` (the installer's `RING=`; a managed unit starts in
 ring 1, a unit with no file is in ring 3; a factory image is built for one
 ring, 3 unless its workflow's `ring` input says 1 or 2), and the updater installs a newer
 release only when the policy names it, is not paused, and covers the unit's
 ring — otherwise the settings screen says the release is rolling out in
 stages and has not reached this device yet. A new release starts at ring 0;
-after a day on the canary, `sh scripts/release.sh rollout <version> --ring 1`
+after a day on the test radar, `sh scripts/release.sh rollout <version> --ring 1`
 lets the next ring in (the script refuses to widen sooner unless told
 `--force`), `--pause` stops the spread, and a unit that already has the
 release keeps it: there is no downgrade, a fix is the next release. The
@@ -851,7 +840,7 @@ checks this against the last release before it builds anything.
 
 ## Built to run for ten years
 
-Measured on the first unit and reviewed for a decade of unattended running at
+Measured on a Pi 5 and reviewed for a decade of unattended running at
 busy sites (SFO, Schiphol) as well as quiet ones:
 
 - **SD card wear.** The stores keep their data in memory and write at most
@@ -863,7 +852,7 @@ busy sites (SFO, Schiphol) as well as quiet ones:
   aircraft seen *least recently*, so daily regulars survive a full store, and
   their counts stay in the all-time totals. Routine "all is well" log lines
   are gone: each journal line costs the card ~60 KB of writes. Measured in
-  steady state (2026-10-14): 0.81 GB/day, about 3 TB over ten years, a small
+  steady state: 0.81 GB/day, about 3 TB over ten years, a small
   share of a high-endurance card's rating. Everything that grows has a
   ceiling (the journal 200 MB, the history ~6 MB, old kernels are removed),
   so a 64 GB card stays about 15% full.
@@ -888,7 +877,7 @@ busy sites (SFO, Schiphol) as well as quiet ones:
 
 These system-level pieces (unattended-upgrades, sysctl, unit files) are
 installed by `deploy/install-setup-server.sh`, never by an update — re-run it
-on any unit before it leaves the house. What remains is hardware: an RTC
+when they change. What remains is hardware: an RTC
 battery (ML-2020, with `dtparam=rtc_bbat_vchg`) keeps the clock across power
 cuts, and a high-endurance SD card or an NVMe drive is the better medium for
 a decade.

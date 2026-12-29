@@ -199,8 +199,8 @@ struct ContentView: View {
                 if inWallMode {
                     // Wall mode: one quiet way out, top right. It says what
                     // it is when wall mode starts, when the app opens in it,
-                    // and after a tap on the empty map (#123: a tester stuck
-                    // in wall mode saw no Settings and took the old faint icon
+                    // and after a tap on the empty map (#123: with
+                    // Settings hidden, the old faint icon was easily taken
                     // for map furniture). A tap that picks an aircraft leaves
                     // it alone (#213).
                     VStack {
@@ -1136,7 +1136,7 @@ struct ContentView: View {
         let mono = Font.system(size: 10 * ui, weight: .medium, design: .monospaced)
         let pad = geo.size.height * 0.06
         if viewModel.isDemo {
-            Text("DEMO · TRAFFIC RECORDED NEAR RDU").font(mono).tracking(2).foregroundColor(pal.textDim).padding(.bottom, pad)
+            Text("DEMO · RECORDED TRAFFIC").font(mono).tracking(2).foregroundColor(pal.textDim).padding(.bottom, pad)
         } else if viewModel.networkOn && !viewModel.hasViewCentre && (!viewModel.hasRadar || (!viewModel.connecting && !viewModel.connected)) {
             // Without a radar (or with one that can't be reached and whose
             // place was never read) the view is the sky around the phone, and
@@ -1295,8 +1295,8 @@ struct FollowButtons: View {
     }
 }
 
-/// The map's color key (#222): a TestFlight tester asked what the colors
-/// of the aircraft's boxes mean. Folded, a chip with the four altitude
+/// The map's color key (#222): what the colors of the
+/// aircraft's boxes mean. Folded, a chip with the four altitude
 /// colors; a tap opens a card with what each color and mark means. It names
 /// only what the map draws now: the network's half-filled marks while there
 /// are any, the follow ring while an aircraft is followed, a watched one's
@@ -1626,7 +1626,7 @@ private struct WelcomeView: View {
                             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(pal.mid, lineWidth: 1.5))
                     }
                     .buttonStyle(.plain)
-                    Text("Recorded traffic near Raleigh-Durham. No location needed.")
+                    Text("Recorded traffic. No location needed.")
                         .font(.system(size: 15 * ui))
                         .foregroundColor(pal.textDim)
                         .multilineTextAlignment(.center)

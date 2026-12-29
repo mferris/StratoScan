@@ -1,7 +1,7 @@
 # StratoScan — Project Spec & Shopping List
-*(Pi 5 build, two-wave purchase order)*
+*(Pi 5 build, bought in two waves)*
 
-A live ADS-B flight radar on a true round 7" display, built custom (not ported), 3D-printed enclosure on the Bambu H2D.
+A live ADS-B flight radar on a true round 7" display, built custom (not ported), with a 3D-printed enclosure.
 
 ---
 
@@ -26,7 +26,7 @@ A live ADS-B flight radar on a true round 7" display, built custom (not ported),
 
 All housed in one wall-mounted enclosure. Power cord runs down to the nearest outlet inside a paintable cord raceway. Antenna cable runs a short distance to the nearest window.
 
-**Why this is simpler than it sounds:** your panel is HDMI (video) + USB-C (touch as a standard USB input). To the Pi, it's just a monitor. No custom drivers, no ribbon cables, no firmware overlays.
+**Why this is simpler than it sounds:** the panel is HDMI (video) + USB-C (touch as a standard USB input). To the Pi, it's just a monitor. No custom drivers, no ribbon cables, no firmware overlays.
 
 ## 3. Purchase Plan — Two Waves
 
@@ -52,7 +52,7 @@ Confirms you actually receive real aircraft at your location before committing t
 | Short HDMI + USB-C cables (panel to Pi) | — | $12 | Amazon |
 | Paintable cord raceway (3–6ft) | For the power cable run to the outlet | $12 | Amazon / hardware store |
 | Wall anchors / mounting screws | Skip if you already have some on hand | $10 | any hardware store |
-| Filament for enclosure | Matte PLA/PETG, 2 colors via AMS2 Pro | — | you already have this |
+| Filament for enclosure | Matte PLA/PETG, 1 or 2 colors | — | any filament store |
 
 **Total: roughly $360–370**
 
@@ -77,14 +77,14 @@ Confirms you actually receive real aircraft at your location before committing t
 
 **Hand this section to Claude Code as-is**, along with the existing prototype file, to kick off the build — it's scoped as incremental steps with a visual checkpoint at each stage.
 
-**License:** plan to publish the finished app on GitHub under MIT — the foundation (`readsb`, Raspberry Pi OS, Chromium) is all open source, and this makes your renderer a contribution back rather than just a consumer of it.
+**License:** the app is MIT, on a foundation (`readsb`, Raspberry Pi OS, Chromium) that is all open source.
 
-## 5. Enclosure Plan (Bambu H2D)
+## 5. Enclosure Plan
 
 - **All-in-one housing** — Pi, dongle, and cabling live inside the same enclosure as the display; only power and antenna cables exit
 - **Bezel ring** — thin, flush frame around the glass edge; this is the part people see, worth the extra print time for a clean fit
 - **Rear shell** — houses the Pi 5, RTL-SDR dongle, and cable routing; leave an access panel for the microSD card
 - **Cable exits** — two small grommeted openings at the bottom edge: one for power (feeding into the cord raceway), one for the antenna cable
 - **Wall mount** — French cleat or keyhole slots printed directly into the rear shell
-- **Two-tone option** (AMS2 Pro) — matte black bezel with a thin accent-color ring for a premium finish
+- **Two-tone option** (a multi-color printer) — matte black bezel with a thin accent-color ring for a premium finish
 - **Ventilation** — a few discreet slots on the rear shell near the active cooler; don't seal it up completely for 24/7 operation

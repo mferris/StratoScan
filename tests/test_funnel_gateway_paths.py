@@ -2,7 +2,7 @@
 """Regression test for the Funnel gateway's local-only path filter.
 
 This exists because the original filter compared the RAW request path, and
-three bypasses were live-exploitable against the deployed device: /./wake,
+three bypasses were exploitable on a real radar: /./wake,
 /x/../wake and /%77ake all returned 204 (the endpoint powering on the
 display) instead of 404, reachable by anyone holding the public Funnel URL.
 
@@ -43,7 +43,7 @@ MUST_BLOCK = [
     # merely starting with the same letters is a different path. That is true
     # of the gateway in isolation and false of the system: lighttpd routes on
     # a bare regex prefix ($HTTP["url"] =~ "^/setup"), so every one of these
-    # reaches a privileged backend. Verified against the live public tunnel
+    # reaches a privileged backend. Verified on a radar's public address
     # before the fix -- /setupx returned the setup server's own 401, and
     # /wakeup reached the wake service. The test agreeing with the bug is why
     # it survived: 45/45 green with the hole wide open.
@@ -169,10 +169,10 @@ def main():
         failures.append("wrongly matched: '/tar1090/data/receiver.jsonx'")
 
     # aircraft.json carries each aircraft's distance and bearing from the
-    # antenna (r_dst, r_dir), which locate it exactly (54 m from three
-    # aircraft on RDU's public URL, 2026-09-28). Every spelling that reaches
+    # antenna (r_dst, r_dir), which locate it exactly (to 54 m from three
+    # aircraft, 2026-09-28). Every spelling that reaches
     # the file must be served stripped. These variants all returned the raw
-    # feed through the live tunnel before the fix.
+    # feed through the public address before the fix.
     strip_checks = 0
     for p in ["/tar1090/data/aircraft.json", "/tar1090/data/aircraft.json?x=1",
               "/tar1090/data/aircraft%2Ejson", "/TAR1090/data/aircraft.json"]:

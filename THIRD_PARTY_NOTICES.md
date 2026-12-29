@@ -106,10 +106,7 @@ A pre-built device image redistributes these too, under the same source offer.
 ## Not a license issue, but worth knowing
 
 - **Trademark.** "Flightradar24" is a registered trademark of Flightradar24 AB.
-  This project was called "FlightRadar" until 2026-09-28 and was renamed
-  "StratoScan" to stay clear of it. A few internal
-  names keep the old one so that units, apps and saved settings from before the
-  rename carry over; none is shown to people using them.
+  StratoScan is not affiliated with it.
 - **Registered-owner names** shown for private aircraft come from adsbdb,
   which credits PlaneBase. They are never stored in this repository.
 

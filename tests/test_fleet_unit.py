@@ -43,7 +43,7 @@ def fake_call(method, path, payload=None):
 
 hb._call = fake_call
 hb.send = lambda report=None: (sent.append(1) or (True, "HTTP 200"))
-local = {hb.SETUP_HELLO: {"name": "Mom's radar", "unit": "x", "claimed": True},
+local = {hb.SETUP_HELLO: {"name": "Kitchen radar", "unit": "x", "claimed": True},
          hb.VISITS_URL: {"days": [{"date": f"2026-10-0{i}", "views": i, "unique": i // 2, "bots": 9,
                                   "hours": [1] * 24} for i in range(1, 10)]}}
 hb._local_json = lambda url: local.get(url, {})
@@ -54,16 +54,16 @@ check("and a report carries nothing extra", hb.fleet_extras() == {})
 
 # ---- joining ------------------------------------------------------------------------------
 hb.set_enabled(False)
-replies["/v1/unit/fleet"] = (200, {"ok": True, "fleet": {"name": "Family"}})
+replies["/v1/unit/fleet"] = (200, {"ok": True, "fleet": {"name": "Neighbors"}})
 r = hb.fleet_join("abcd-efgh-jkmn")
 check("joining sends the code to the relay", calls[-1] == ("POST", "/v1/unit/fleet", {"code": "abcd-efgh-jkmn"}))
-check("and says which fleet", r == {"fleet": {"name": "Family"}} and hb.fleet()["name"] == "Family")
+check("and says which fleet", r == {"fleet": {"name": "Neighbors"}} and hb.fleet()["name"] == "Neighbors")
 check("it turns health reports on", hb.enabled() is True)
 check("and sends one straight away", sent == [1])
 check("remembering they were off before", hb.fleet()["health_was"] is False)
 
 x = hb.fleet_extras()
-check("in a fleet, a report carries the radar's name", x.get("name") == "Mom's radar")
+check("in a fleet, a report carries the radar's name", x.get("name") == "Kitchen radar")
 check("and its last week of visit counts", len(x.get("visits", [])) == 7 and x["visits"][-1] == {"date": "2026-10-09", "views": 9, "unique": 4})
 check("counts only: no hours, robots or anything else", set(x["visits"][0]) == {"date", "views", "unique"})
 check("and never a location", not ({"lat", "lon", "latitude", "longitude"} & set(json.dumps(x).replace('"', " ").split())))
@@ -76,7 +76,7 @@ try:
 except ValueError as e:
     refused = str(e)
 check("a wrong code says why, in words", refused == "That invite code isn't right, or has been replaced.")
-check("and leaves the fleet as it was", hb.fleet()["name"] == "Family")
+check("and leaves the fleet as it was", hb.fleet()["name"] == "Neighbors")
 
 # ---- leaving --------------------------------------------------------------------------------
 r = hb.fleet_leave()

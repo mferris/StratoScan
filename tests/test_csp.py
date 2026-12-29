@@ -2,8 +2,8 @@
 """The public page's Content-Security-Policy (security review 2026-10-04,
 item 5): scripts only from the page's own files and its one inline block,
 named by hash -- never 'unsafe-inline' -- so a script that slipped past the
-page's escaping could still not run. Report-only until a quiet spell on the
-live radar; violation reports are counted, bounded, never stored."""
+page's escaping could still not run. Report-only until a quiet spell on a
+real radar; violation reports are counted, bounded, never stored."""
 import base64
 import hashlib
 import importlib.util

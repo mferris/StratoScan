@@ -241,9 +241,9 @@ final class RadarSetup: ObservableObject {
     /// Health reports, asked before the claim (#136, 2026-12-12), with on
     /// pre-selected, as on the radar's screen and its setup page: the answer
     /// goes in the claim itself, which the radar saves before it counts as
-    /// set up, so a given radar's #135 turn-on never comes first and no
+    /// set up, so a managed radar's #135 turn-on never comes first and no
     /// radar is set up without an answer. Asked when the radar's hello says
-    /// it has them (healthAvailable); healthGiven adds the given-radar line.
+    /// it has them (healthAvailable); healthGiven adds the managed-radar line.
     @Published var sendHealthReports = true
     @Published private(set) var healthAvailable = false
     @Published private(set) var healthGiven = false
@@ -1178,7 +1178,7 @@ final class RadarSetup: ObservableObject {
         /// (joining, ok, failed) and, when it failed, why, never the network.
         let join: Join?
         /// Before setup only (#136): whether first setup asks about health
-        /// reports, and whether this is a given radar (#135).
+        /// reports, and whether this is a managed radar (#135).
         let health: HealthOffer?
     }
 

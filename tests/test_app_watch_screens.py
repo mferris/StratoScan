@@ -105,7 +105,7 @@ words = block(view, "enum WatchWords")
 # ---- the file itself -----------------------------------------------------------
 check(re.findall(r"^import (\w+)", raw, re.M) == ["SwiftUI"], "the screens import SwiftUI alone")
 # The day: a calendar inside the form, never the compact pop-up, which closed
-# at once whenever the form redrew (TestFlight 15).
+# at once whenever the form redrew.
 pickers = re.findall(r"DatePicker\([^\n]*\n(?:[^\n]*\n){0,3}", view)
 check(pickers and all(".datePickerStyle(.graphical)" in p for p in pickers),
       "every date picker on the watch screens is the in-form calendar, not the compact pop-up")
@@ -428,10 +428,10 @@ check('Button("Stop keeping an eye on this") {' in acts and "list?.remove(id)" i
       and '"This aircraft can\'t be watched."' in words, "what it says once watched, not identified, or refused")
 check("@Environment(\\.watchTracker) private var tracker" in acts and "static let defaultValue: WatchTracker? = nil" in view,
       "details shown where there is no tracker offer nothing")
-# the owner's answers to the privacy review's questions 1 to 4 (#150)
+# the answers to the privacy review's questions 1 to 4 (#150)
 for name, on in (("routeLookupForAbsentFlights", True), ("asksNetwork", True), ("tailWatches", True), ("timedLandingNotice", False)):
     check(re.search(r"static let %s = %s\b" % (name, "true" if on else "false"), tracker) is not None,
-          "the switch %s is %s, as the owner answered" % (name, "on" if on else "off"))
+          "the switch %s is %s, as the privacy review settled" % (name, "on" if on else "off"))
 
 # ---- no real airline, flight or person in a string -----------------------------
 real_codes = set(re.findall(r'^\s*"([A-Z]{3})": Airline\(', airlines, re.M))
@@ -517,7 +517,7 @@ for text in ('"\\(name) is delayed"', '"\\(name) gate change"', '"\\(name) is ca
              "time, \\(min) min late (airline's time).", '"Now gate \\(now) (was \\(was))."',
              '"The airline lists it as cancelled. Check with the airline."'):
     check(text in words, "a change of the airline's times can say " + text[:60])
-# ---- AeroDataBox never on the map (the owner's decision, 2026-12-18) ----------------
+# ---- AeroDataBox never on the map (decided 2026-12-18) ----------------
 # Every piece of code that draws over or on the map, and what it may not read.
 ADB_FIELDS = (".schedule", "schedule?", "schedule!", ".lookup", "tracker.news", "callsignNews", "plannedHex", "FlightSearch.",
               "flightClient", "WatchNewsRow", "notForNavigation", "WatchWords.credit")

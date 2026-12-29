@@ -1,13 +1,15 @@
 # StratoScan relay
 
-The one small server the project runs: a Cloudflare Worker with a D1
-database. It receives **opt-in health reports** and **events** from units,
+StratoScan's one small server: a Cloudflare Worker with a D1 database. It
+receives **opt-in health reports** and **events** from units,
 pairs phones with units by QR code, sends push alerts and Live Activities to
-those phones through Apple (APNs), and shows the maintainer a fleet page. The design is
-in [docs/ROADMAP.md](../docs/ROADMAP.md#architecture-the-relay).
+those phones through Apple (APNs), and shows its maintainer (whoever runs
+it) a fleet page. The design is in
+[docs/ROADMAP.md](../docs/ROADMAP.md#architecture-the-relay).
 
 **A fork runs its own relay.** If you build your own version of the radar or
-the app, deploy your own relay (below) and point your build at it:
+the app, deploy your own relay ("Run your own relay", below) and point your
+build at it:
 `STRATOSCAN_RELAY_URL` for the radar's core, network, events, setupd and
 netwatchdog services, and `STRATOSCAN_RELAY_HOST` in
 `ios/Config/Team.xcconfig` for the app. Get your own
@@ -220,7 +222,7 @@ route from VRS, as before.
   plan an error in the relay's count only stops lookups early. The app
   always shows "Flight times: AeroDataBox" where the data shows, with
   "Informational only. Not for navigation or safety.", and never shows it on
-  the map. This repository's key is never shared.
+  the map. Never share your key or commit it.
 - **CPU:** a flight's answer is a few KB. A departures board can be large:
   one over 600 KB is not read. Measured in Node 26 on made-up boards, timing
   the whole route ask (reading the bytes, parsing, trimming every row, and
@@ -309,7 +311,7 @@ and deploy.
 
 ## Fleets
 
-A fleet is a group of radars with its own administrators (roadmap 1.13): for example, the radars one person has given to their family, or a club's radars.
+A fleet is a group of radars with its own administrators (roadmap 1.13): for example, the radars one person looks after, or a club's radars.
 
 **Making one** (the maintainer, on `/fleet` behind `FLEET_TOKEN`):
 1. Use **Create fleet** to get an **invite code** and an **administrator link**. Each is shown **once**; the relay keeps only their SHA-256.
@@ -324,7 +326,7 @@ A fleet is a group of radars with its own administrators (roadmap 1.13): for exa
 
 It never shows a location (health reports carry none), phones or alerts. An administrator can remove a radar or replace the invite code.
 
-**Storage:** three tables, `fleets`, `fleet_admins` and `fleet_members`, in `schema.sql`. On the live database they were created with `wrangler d1 execute --command`, because `--file` needs an API permission the maintainer's login doesn't have. An administrator's link can be replaced, by the administrator ("Replace my link" on their page) or by the maintainer: the old one stops working at once and says so when opened; `fleet_admins.replaced_hash` and `replaced` were added the same way on 2026-10-08.
+**Storage:** three tables, `fleets`, `fleet_admins` and `fleet_members`, in `schema.sql`. An administrator's link can be replaced, by the administrator ("Replace my link" on their page) or by the maintainer: the old one stops working at once and says so when opened.
 
 ## Security model
 
@@ -444,9 +446,9 @@ of the Worker, or the paid plan, helps:
 - The fleet page requires HTTP Basic auth against the `FLEET_TOKEN` secret.
   With no secret set, the page doesn't exist at all. Its forms refuse
   cross-site posts.
-- Given radars' public addresses (#48, `src/tailnet.js`): a radar from an
-  image built for giving asks `POST /v1/unit/tailnet` for a one-time,
-  pre-authorized `tag:stratoscan` key to the maintainer's tailnet. Its flag
+- Managed radars' public addresses (#48, `src/tailnet.js`): a managed radar
+  is one set up for someone else, from an image built for that. It
+  asks `POST /v1/unit/tailnet` for a one-time, pre-authorized `tag:stratoscan` key to the maintainer's tailnet. Its flag
   only asks; the relay hands a key out only when one of the maintainer's
   phones (marked on `/fleet`) paired with it from half an hour before its
   first ask to a day after, or the maintainer approved it on `/fleet`. At
@@ -454,20 +456,30 @@ of the Worker, or the paid plan, helps:
   reports it joined, ten keys a day in all; **Allow again** on `/fleet`
   gives a radar that never joined two more. The OAuth client's secret is a Worker secret scoped to
   creating such keys; with it unset, every radar is told "off". Steps in
-  `docs/gifting-a-unit.md`.
+  `docs/managed-radars.md`.
 
-## Deploy (once, by the maintainer)
+## Run your own relay
+
+You need:
+- a Cloudflare account (the free plan is enough to start), and Node with npm;
+- for alerts on phones, an Apple Developer account with an APNs auth key, and
+  your own build of the app;
+- optionally, a domain on Cloudflare. Without one, take the `routes` line out
+  of `wrangler.toml` and the relay answers on its workers.dev address.
+
+First copy `wrangler.example.toml` to `wrangler.toml` (git ignores it) and
+fill in your own values; the comments in it say what each one is. Then, once:
 
 ```bash
 cd relay
 npm install
 npx wrangler login                                  # opens a browser
-npx wrangler d1 create stratoscan-relay             # copy the id into wrangler.toml (start from wrangler.example.toml)
+npx wrangler d1 create stratoscan-relay             # copy the id into wrangler.toml
 npm run db:init                                     # applies schema.sql
 npx wrangler secret put FLEET_TOKEN                 # choose a long random password
 npx wrangler secret put APNS_KEY < AuthKey_XXXX.p8  # the APNs auth key from developer.apple.com
                                                     # (key id, team id and app id go in wrangler.toml [vars])
-# optional, for given radars' public addresses (#48; docs/gifting-a-unit.md):
+# optional, for managed radars' public addresses (#48; docs/managed-radars.md):
 # npx wrangler secret put TS_OAUTH_CLIENT_ID
 # npx wrangler secret put TS_OAUTH_CLIENT_SECRET
 # optional, for the network's aircraft (your own key from flyitalyadsb.com):
@@ -483,8 +495,10 @@ npm run deploy                                      # serves the custom domain i
 After a change to `schema.sql` (new tables only, never altered ones), run
 `npm run db:init` again before `npm run deploy`. It is safe to repeat.
 A change to an existing table comes as a file in `migrations/`, run once
-on the live database before deploying the Worker that needs it; each file
-says how. `schema.sql` already includes every migration, so a new database
+on your database before deploying the Worker that needs it; each file
+says how. If your login may not use `wrangler d1 execute --file` (it needs an
+API permission of its own), run each statement with `--command` instead.
+`schema.sql` already includes every migration, so a new database
 needs none of them (and `db:init` fails on an older database until its
 migrations have run).
 
@@ -525,5 +539,5 @@ npm test
 ```
 
 The tests run the Worker and its real SQL (Node's built-in SQLite behind a
-D1 stand-in). They include a request signed by the Python unit client on a
-real device, so the two sides can't silently drift apart.
+D1 stand-in). They include a request signed by the Python unit client, so
+the two sides can't silently drift apart.

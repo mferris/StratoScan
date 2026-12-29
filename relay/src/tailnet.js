@@ -1,12 +1,12 @@
-// A public address for radars the maintainer gives away (#48, decision
-// 2026-12-05: "only radars you give away").
+// A public address for managed radars, and only those (#48, 2026-12-05). A
+// managed radar is one the maintainer sets up for someone else.
 //
 // POST /v1/unit/tailnet               signed by a unit; asks for, or reports on, a one-time key
 // POST /fleet/tailnet/approve         the maintainer approves one waiting radar (/fleet)
 // POST /fleet/tailnet/forget          the maintainer retires a row (/fleet)
 // POST /fleet/tailnet/phone           the maintainer marks a phone as theirs, or not (/fleet)
 //
-// A radar built from an image made for giving (/etc/stratoscan/give) asks
+// A radar built from an image for managed radars (/etc/stratoscan/give) asks
 // here during first setup for a pre-authorized, single-use auth key tagged
 // tag:stratoscan, joins the maintainer's tailnet with it, and turns its
 // public address (Funnel) on. Nothing secret is on the radar or in the
@@ -21,8 +21,8 @@
 //     front of them while it was already asking (and listed as waiting on
 //     /fleet), or within minutes of it starting to. A pairing from before
 //     that doesn't count: the first ask is the radar's own word, so an
-//     earlier pairing with a radar that wasn't built to give (one paired to
-//     test, or to help a friend) would let root on its card touch the flag
+//     earlier pairing with a radar that wasn't built as a managed one (one
+//     paired to test, or to help someone) would let root on its card touch the flag
 //     and be approved (2026-12-05 review);
 //   - or an Approve click on /fleet, behind FLEET_TOKEN, for a radar that
 //     was erased away from the maintainer (an erase gives the radar a new
@@ -34,9 +34,9 @@
 // one tag. With either unset every radar is told "off". The relay keeps
 // Tailscale's id for each key it made, never the key.
 //
-// What this can't stop, and docs/gifting-a-unit.md says so: root on a gift's
-// SD card can read the key in the few seconds before it is used, or use the
-// node afterwards, to put another machine on the tailnet as tag:stratoscan
+// What this can't stop, and docs/managed-radars.md says so: root on a managed
+// radar's SD card can read the key in the few seconds before it is used, or
+// use the node afterwards, to put another machine on the tailnet as tag:stratoscan
 // and publish it with Funnel. The ACL wall (no rule with the tag as source)
 // is what keeps that machine from reaching anything; the key is single use,
 // expires in TAILNET_KEY_EXPIRY_S, and each radar id gets at most
@@ -66,7 +66,7 @@ export function configured(env) {
   return !!(env.TS_OAUTH_CLIENT_ID && env.TS_OAUTH_CLIENT_SECRET);
 }
 
-// The most gifts the plan allows: a wrangler var can change it without a
+// The most managed radars the plan allows: a wrangler var can change it without a
 // code change, since plans change.
 const maxGrants = env => {
   const n = Number(env.TAILNET_MAX_GRANTS);
@@ -225,7 +225,7 @@ export function tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, es
     if (!approvedBy) {
       // Not (yet) one of the maintainer's: recorded, so /fleet has a name to
       // approve, and the radar keeps asking. Strangers' asks can't crowd out
-      // a gift: an approved radar is never refused for this.
+      // a managed radar: an approved one is never refused for this.
       plan.write = row ? 'touch' : 'insert';
       return null;
     }
@@ -398,8 +398,8 @@ export function tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, es
       const phone = String(form.get('phone') || '');
       if (form.get('mine') === '1') {
         // Only a phone the page offered: paired with a radar the maintainer
-        // named that has no row here. That can be an older gift's (before
-        // #48, or a hand-installed one) the maintainer named, so the page
+        // named that has no row here. That can be an older managed radar's
+        // (before #48, or a hand-installed one) the maintainer named, so the page
         // lists every radar each phone is paired with.
         const offered = await db.prepare(`SELECT 1 FROM pairings p JOIN units u ON u.id = p.unit
             WHERE p.phone = ? AND u.name IS NOT NULL AND p.unit NOT IN (SELECT unit FROM tailnet_grants)`).bind(phone).first();
@@ -433,12 +433,12 @@ export function tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, es
          FROM owner_phones o ORDER BY o.added`
     ).all();
     // Phones paired with a radar the maintainer named that has no row above.
-    // That is not only the maintainer's own: a gift from before #48, or a
-    // hand-installed one, has no row, so its giftee's phone is offered too
+    // That is not only the maintainer's own: a managed radar from before
+    // #48, or a hand-installed one, has no row, so its owner's phone is offered too
     // if the maintainer named it (2026-12-05 review). Each phone is listed
     // once with every radar it is paired with, its first pairing's date and
     // the start of its id, so the maintainer can tell their own phone from
-    // a giftee's. The phone names itself, so its name alone proves nothing.
+    // another owner's. The phone names itself, so its name alone proves nothing.
     const { results: offered } = await db.prepare(
       `SELECT p.phone, MIN(p.name) AS name, MIN(p.created) AS created,
               (SELECT GROUP_CONCAT(COALESCE(u2.name, '(unnamed)'), ', ') FROM pairings p2 LEFT JOIN units u2 ON u2.id = p2.unit
@@ -452,16 +452,16 @@ export function tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, es
       <form method="post" action="/fleet/tailnet/phone" style="display:inline"><input type="hidden" name="phone" value="${esc(p.phone)}"><button>Not mine</button></form></li>`).join('');
     const offerRows = (offered || []).map(p => `<li>${esc(p.name || 'a phone')} <code>${esc(p.phone.slice(0, 8))}</code>, first paired ${esc(day(p.created))}, paired with: ${esc(p.radars || '')}
       <form method="post" action="/fleet/tailnet/phone" style="display:inline"><input type="hidden" name="phone" value="${esc(p.phone)}"><input type="hidden" name="mine" value="1"><button>Mine</button></form></li>`).join('');
-    return `<h2>Public addresses for given radars</h2>
+    return `<h2>Public addresses for managed radars</h2>
 <p>${configured(env) ? 'On.' : 'Off: the Tailscale client secrets are not set, and every radar is told so.'}
-A radar from a give image gets a one-time key when one of your phones below pairs with it while it is asking (from half an hour before its first ask to a day after), or when you approve it here.
+A managed radar gets a one-time key when one of your phones below pairs with it while it is asking (from half an hour before its first ask to a day after), or when you approve it here.
 <b>Allow again</b> gives a radar that had its keys and never joined one more go.</p>
 ${rows ? `<table><tr><th>Radar</th><th>State</th><th>Asked</th><th>Approved</th><th>Key</th><th></th></tr>${rows}</table>` : '<p>No radar has asked yet.</p>'}
 <h3>Your phones</h3>
-<p>Pairing one of these with a give-image radar lets it join your tailnet. Don't scan radars you didn't build. These phones, and only these, also get flight times (AeroDataBox): mark only phones that are really yours.</p>
+<p>Pairing one of these with a managed radar lets it join your tailnet. Don't scan radars you didn't build. These phones, and only these, also get flight times (AeroDataBox): mark only phones that are really yours.</p>
 <ul>${mineRows || '<li>None yet.</li>'}</ul>
 ${offerRows
-    ? `<p>Phones paired with radars you named. Before clicking Mine, check the radars each is paired with: a giftee's phone paired with a gift you named is listed too, and a phone names itself.</p><ul>${offerRows}</ul>`
+    ? `<p>Phones paired with radars you named. Before clicking Mine, check the radars each is paired with: the phone of someone whose managed radar you named is listed too, and a phone names itself.</p><ul>${offerRows}</ul>`
     : '<p>No phone to offer: phones are offered once a radar they are paired with has a name in the table above (give your own radar one).</p>'}`;
   }
 

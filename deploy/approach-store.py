@@ -14,7 +14,7 @@ growing picture. lighttpd proxies /approaches requests to it (see
 A grid of counts, not a list of points (2026-10-14). It used to keep the last
 6,000 raw positions, and the page records one a second, up to 400 a landing:
 the "picture built over time" was the last 15-40 landings, an hour or two at
-RDU. Now each landing adds one to every CELL_DEG square (about 200 m) it
+a busy airport. Now each landing adds one to every CELL_DEG square (about 200 m) it
 passed through, so every landing is kept, for good, in a file that stays
 small: only the squares along the approach paths ever fill.
 
@@ -48,7 +48,7 @@ LISTEN = ("127.0.0.1", 8082)
 STORE_PATH = os.path.join(os.environ.get("STATE_DIRECTORY", "."), "approaches.json")
 # The points list this replaced, kept once at conversion so it can be undone.
 V1_BACKUP = STORE_PATH + ".points-v1"
-CELL_DEG = 0.002          # ~220 m north-south, ~180 m east-west at RDU
+CELL_DEG = 0.002          # ~220 m north-south, ~180 m east-west at 36 degrees north
 # Squares within the page's 12 nm approach radius number ~40,000 at most;
 # real approach paths fill a few thousand. Past the cap the least-used go.
 MAX_CELLS = 40000

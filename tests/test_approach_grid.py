@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The landing heatmap keeps every landing, as counts on a grid (2026-10-14).
 
-It kept the last 6,000 raw positions, one a second per landing: on RDU that
+It kept the last 6,000 raw positions, one a second per landing: that
 was the last 15-40 landings. Now each landing adds one to every ~200 m
 square it passed through. These checks run deploy/approach-store.py's own
 code, and the page's binning under node, so the two cannot drift apart.

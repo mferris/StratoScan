@@ -137,8 +137,8 @@ HOME_DP = 2             # the receiver's position as everything here uses it (se
 MAX_BODY = 400_000
 
 # ---- the network round a view (roadmap 2.23 on the kiosk, 2026-10-08) -------
-# A view that fits one circle is one question. A wider one (the owner's ask,
-# 2026-10-08) is several, on a square grid spaced so they leave no gap, at
+# A view that fits one circle is one question. A wider one
+# (2026-10-08) is several, on a square grid spaced so they leave no gap, at
 # most 3 x 3 of them covering the middle of the view; the rest of a continent
 # stays empty, and the answer says how far it reaches. The grid is laid round
 # the view's middle rounded to PLACE_STEP, never the real one, and each center

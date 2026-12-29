@@ -70,7 +70,7 @@ mount_hole_x = 58; mount_hole_y = 49;
 // one number that has had to move every time the internals changed.
 shell_depth_note = "56 -> 61 for the FlyCatcher HAT's pre-amp switches";
 shell_depth = 61;           // front glass face to back of the tallest component
-// The stack, measured on the owner's unit (2026-10-29): the Pi, the FlyCatcher
+// The stack, measured on a built unit (2026-10-29): the Pi, the FlyCatcher
 // and its switches stand 46 mm from the back of the display. Not said from
 // which back, so this takes the one that leaves the least room, the display
 // module's metal back, panel_glass_depth - glass_thickness (4.83 mm) behind
@@ -354,7 +354,7 @@ back_key_clear = 0.5;               // per side, between the block and the notch
 // extension: an 11 x 8 window, two M3 holes 16.5 mm apart and a 2 mm pocket
 // with the screw heads in it. That extension does not fit this plate.
 //
-// 37 mm below where it was ([60, -14]): the owner's ask, 2026-10-10. At
+// 37 mm below where it was ([60, -14]), since 2026-10-10. At
 // the old spot the power jumper bent hard against the Pi's USB ports; the
 // bottom center, tried first, did not suit either.
 usbc_cut_pos     = [60, -51];
@@ -362,8 +362,8 @@ usbc_cut_pos     = [60, -51];
 // molding be up to 12.35 x 6.5 mm, and real ones run bigger: thick strain
 // reliefs, braided cables. 14 x 10 takes any that keeps to the standard,
 // with 0.8 mm to spare each side across and 1.7 above and below, and
-// moldings that don't, up to about 13.4 x 9.4. The owner's went through
-// the old 11 x 8 window.
+// moldings that don't, up to about 13.4 x 9.4. One such plug went
+// through the old 11 x 8 window.
 usbc_recess_w    = 14;
 usbc_recess_h    = 10;
 usbc_recess_r    = 2.5;    // its corners, as round as a molding's
@@ -410,8 +410,8 @@ fan_grille_dia = 26;
 // y=68 to y=81 -- the vent was underneath the mount, which is no use to
 // anybody. Directly opposite it is clear of the flange, the standoffs, the
 // USB-C window and the screw ring.
-// Moved again, from [0, -68] up to just under the central grille (2026-10-29,
-// the owner's OK): the bottom of the plate is the regulator tray's now, the
+// Moved again, from [0, -68] up to just under the central grille (2026-10-29):
+// the bottom of the plate is the regulator tray's now, the
 // one place far enough from the FlyCatcher and the coax with room for its
 // leads (see "The regulator's place"). The same 19 holes, so the same area of
 // intake, but 22 mm higher: its air has that much less height to rise through
@@ -868,7 +868,7 @@ module cradle_rails() {
 // its corners land the speaker's real 92x36mm hole pattern; the grille is
 // cut through the wall in front of it. Until 2026-10-23 the bracket was a
 // solid block 15mm deep with the grille drilled through it as tubes, some
-// 50 cm3 of plastic a side for nothing (the owner's ask).
+// 50 cm3 of plastic a side for nothing.
 // ============================================================
 module speaker_bracket(angle) {
     r_wall  = outer_dia/2 - wall;
@@ -1226,7 +1226,7 @@ module antenna_mount_sma() {
 // The FlyCatcher has two inputs, 1090 and 978 MHz, and the antenna bundle two
 // hinged whips with SMA plugs. One mount holds both: the same flange, bolt
 // circle and arm as the others, ending in a crossbar with a bulkhead jack at
-// each end. Bought for it: two SMA male to SMA female bulkhead RG316 jumpers,
+// each end. Made for two SMA male to SMA female bulkhead RG316 jumpers,
 // about 30cm -- the bulkhead end in a tower, the plug end on the FlyCatcher.
 //
 // The counter-tilt stays. The whips' hinges could take up the case's lean,
@@ -1243,8 +1243,8 @@ module antenna_mount_sma() {
 // rigid metal about 9mm across and 15-20mm long, and a body that fat cannot
 // turn a right-angle corner inside an 11mm bore (the geometry allows a few
 // millimeters of rigid length there, not twenty). The checks only ever
-// passed a straight probe down each leg. Found by the owner, printed part
-// in hand.
+// passed a straight probe down each leg. Found with the printed
+// part in hand.
 //
 // Now nothing turns a corner. The crossbar and towers are one "goalpost"
 // with an open channel on the face away from the case (local +Y, which is
@@ -1266,7 +1266,7 @@ module antenna_mount_sma() {
 // 2026-10-07), and 2 of panel + 0.6 of washer + 2.5 of nut leaves 4.9mm for
 // the whip's own coupling nut. 3mm would leave 3.9, which is marginal.
 //
-// Two styles of this mount (2026-10-08): the owner's jumpers come with an
+// Two styles of this mount (2026-10-08): these jumpers come with an
 // 8mm hex body or an 11mm one, and a mount is printed for one kind. Every
 // size that depends on the body -- slot, pocket, tower width, the bar's
 // thickness, the cover's tab and pad, the screw positions -- is a function
@@ -1302,8 +1302,8 @@ ant_twin_cover_top = 25.8;  // the cover's tabs stop under the pocket
 ant_twin_m2_hole   = 3.0;   // M2 heat-set insert, 3.2mm across the knurl (3.2 if the kit's are the 3.5mm kind). MEASURE the kit's.
 ant_twin_m2_depth  = 6;
 ant_twin_screw_hole = 2.4;  // M2 clearance through the cover
-// Counterbored so the M2 cap heads sit mostly below the face (the owner's
-// ask, 2026-10-10): 3.8mm heads, 2mm tall, in 4.4mm bores 1.5mm deep, so
+// Counterbored so the M2 cap heads sit mostly below the face (since
+// 2026-10-10): 3.8mm heads, 2mm tall, in 4.4mm bores 1.5mm deep, so
 // they stand 0.5mm proud and 1.5mm of cover stays under them. The cover
 // prints outer face down, so each bore opens on the plate and its roof is a
 // 1mm-wide ring round the screw hole: a bridge any slicer spans, which the
@@ -1857,7 +1857,7 @@ module gorton_text(s, h, p, t, halign = "center", valign = "center") {
 // (h - 3p)/2, so h >= 1.6 + 3p = 3.7 mm, and 3.8 leaves 0.05 mm a side to
 // spare. The letters stand 1.15 mm apart, the same share of the cap height
 // as before. 4.3 mm tall with a 0.85 mm pen and 1.3 mm apart until
-// 2026-11-01, which the owner found a little big.
+// 2026-11-01, which was a little big.
 lettering_cap   = 3.8;
 lettering_pen   = 0.7;
 lettering_track = 1.15;
@@ -1872,7 +1872,7 @@ lettering_track = 1.15;
 // lettering has strokes at least 0.7 mm wide and its counters and the gaps
 // between its letters at least 0.8 mm open, which tests/test_enclosure_core.py
 // measures (check 13). From 2026-10-31 to 2026-11-01 that was done with
-// Liberation Sans Bold made 6-7 mm tall and fattened, which the owner found
+// Liberation Sans Bold made 6-7 mm tall and fattened, which was
 // too big; since 2026-11-01 every lettering is the engraving font above
 // (gorton_text), whose strokes are all one pen wide, at lettering_cap.
 //
@@ -1946,7 +1946,7 @@ module test_lettering_cover() {
 // plate's inner face (since 2026-10-29; until then it was stuck on with VHB
 // tape wherever the case had room: see "The regulator's place", below).
 //
-// The socket goes through the plate since 2026-10-29. The owner's power kept
+// The socket goes through the plate since 2026-10-29. The power kept
 // cutting out when the cable moved: the plug would not make a good
 // connection. Until then the socket's face sat at the plate's inner face,
 // behind the whole 3 mm plate, so a plug's molding had to travel through a
@@ -1976,9 +1976,9 @@ module test_lettering_cover() {
 //
 // The stop replaced a 1.75 mm filament pin (2026-10-29). The pin crossed the
 // tube 0.25 mm behind the board, so the board had that much play and more as
-// the pin bent. The owner put two M2 screws in the pin's holes instead, their
-// tips pressing on the board; it held, but the power cut out twice in two
-// days when the cable was jiggled. Now nothing touches the board but the
+// the pin bent. Two M2 screws in the pin's holes instead, their tips
+// pressing on the board, held it, but the power still cut out when the cable
+// was jiggled. Now nothing touches the board but the
 // plate in front, the stop's two crush ribs on its back edge, the tube's
 // floor under it and the two ribs in the tube's roof on its socket, and the
 // screws hold everything with no slack:
@@ -2036,7 +2036,7 @@ module test_lettering_cover() {
 // socket rides under on its way in. They are clear of the wires: those are
 // soldered at the board's back edge.
 //
-// Measured on the owner's boards, 2026-10-17, except where it says otherwise.
+// Measured on real boards, 2026-10-17, except where it says otherwise.
 pwr_trig_l        = 19.19;  // socket face to the board's back edge
 pwr_trig_w        = 10.72;  // across the board
 pwr_trig_t        = 4.83;   // the board's underside to the socket's flat top
@@ -2093,7 +2093,7 @@ pwr_top_rib_x       = 1.5;  // either side of the middle
 pwr_top_rib_len     = 4.0;  // along the socket from the plate, then a 45-degree ramp
 pwr_top_rib_squeeze = 0.15; // how far they press into the socket's top, as printed
 // The regulator: a 9-36 V to 5.2 V module. Its board is 63.5 x 27.25,
-// measured on the owner's regulator on 2026-10-30; until then the tray was
+// measured on a real one on 2026-10-30; until then the tray was
 // drawn for the published 63 x 27.
 pwr_reg_l         = 63.5;
 pwr_reg_w         = 27.25;
@@ -2126,8 +2126,8 @@ pwr_tie_d         = 1.2;
 //
 // Left and right, here and in the guides, are as seen from BEHIND the case,
 // where anyone fitting the plate stands: +x is the viewer's LEFT and -x the
-// RIGHT, +y up (as for the twin mount's towers, below). Seen that way, on the
-// owner's unit (2026-10-29): the trigger board's socket is at the lower left;
+// RIGHT, +y up (as for the twin mount's towers, below). Seen that way, on a
+// built unit (2026-10-29): the trigger board's socket is at the lower left;
 // the Pi's USB-C power plug goes in at the upper right, pointing up; and the
 // FlyCatcher's two SMA jacks are on its right-hand edge, their plugs pointing
 // right, toward the right-hand speaker. The coax comes in at the top, at the
@@ -2156,8 +2156,8 @@ pwr_tie_d         = 1.2;
 //     tray alone with under a millimeter to spare, its ends against the Pi and
 //     the rim, with no room for a lead;
 //   - the bottom center is the best of all, and the low grille was there, so
-//     it moved up to just under the central one (fan_grille_pos; the owner's
-//     OK, 2026-10-29).
+//     it moved up to just under the central one (fan_grille_pos,
+//     2026-10-29).
 // Within the bottom the place is a compromise between three things: the
 // output end stays short of the trigger mount's nearer ear (x 35.4 against
 // 44.3), so the pigtail can turn up beside it; the input end stays low
@@ -2191,7 +2191,7 @@ pwr_tie_d         = 1.2;
 // is level with the terminals' wire entries, less half a lead, so each lead
 // runs straight from its terminal to its tie and a pull on it lands on the
 // tray, not on the terminal's screw. The terminals aren't drawn. Their height
-// and set-back below (pwr_reg_term_*) were measured on the owner's regulator
+// and set-back below (pwr_reg_term_*) were measured on a real regulator
 // on 2026-10-30, the saddles and the tray's length follow from them, and the
 // checks hold the result. Two grooves under the floor, 4.6 mm wide, take a
 // tie each, round the tray and the board: they keep the board in the tray,
@@ -2224,7 +2224,7 @@ pwr_tie_slot_w      = 4.6;
 pwr_tie_slot_h      = 1.1;          // a 3.6 mm tie, 1.3 mm thick, has 1.6 mm at its edges
 pwr_tie_slot_floor  = 1.0;          // under each saddle's slot
 // The regulator's screw terminals and the leads in them (2026-10-29): not
-// drawn. Measured on the owner's regulator on 2026-10-30, with its leads in:
+// drawn. Measured on a real regulator on 2026-10-30, with its leads in:
 // they leave the terminals about 2 mm over the board's top face, to their
 // middle, and nothing stands past either end of the board, neither the
 // terminals nor the input jack and the USB socket. Until then these were
@@ -3027,8 +3027,8 @@ module pi_posts() {
 //   - the Pi 5's 85 x 56 board hangs from the display on the 58 x 49 holes at
 //     the middle (mount_hole_x, mount_hole_y), long side across the case;
 //   - its component side faces the plate, with the HAT on its GPIO header,
-//     and its USB and Ethernet end is at +x, the left seen from behind. The
-//     owner settled that on 2026-10-29: seen from behind, the Pi's USB-C plug
+//     and its USB and Ethernet end is at +x, the left seen from behind. Settled
+//     on 2026-10-29: seen from behind, the Pi's USB-C plug
 //     goes in at the upper right, pointing up. A board can't be mirrored, so
 //     its GPIO header is along its bottom edge, and its USB-C socket and two
 //     micro-HDMI sockets along its top edge, standing about 1.2 mm past it,

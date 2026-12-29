@@ -2,7 +2,7 @@
 // SQL (the D1 stand-in from test/), to see what one radar and one phone cost
 // the relay and that no cap is hit at a given size.
 //
-//   node scale-test.mjs                 # the family: 5 radars, 3 phones each
+//   node scale-test.mjs                 # the default: 5 radars, 3 phones each
 //   node scale-test.mjs 100 2           # 100 radars, 2 phones each
 //
 // Each radar: a health report every 6 h, 12 alerts a day in bursts, its box

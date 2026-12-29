@@ -5,7 +5,7 @@
 #
 # The desktop also reports activity when an application asks to keep the
 # screen awake, and Chromium asks for as long as the page plays a sound
-# (2026-10-16, found on RDU: every alert chime turned the desktop "active"
+# (found 2026-10-16: every alert chime turned the desktop "active"
 # two seconds before its audio stream opened, with no touch at all). So each
 # chime woke the dark panel for the full IDLE_MINUTES, all night, and an
 # alert's own chime turned its two-minute hold into twenty minutes.

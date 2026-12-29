@@ -10,7 +10,7 @@ sets the same thing itself.
 
 PSU_MAX_CURRENT in the EEPROM would also hide the warning at boot, but writing
 the EEPROM flashes the newest bootloader with it, and this project never moves
-the bootloader (os-update.py holds rpi-eeprom). On RDU that would have taken it
+the bootloader (os-update.py holds rpi-eeprom). On one Pi 5 that would have taken it
 from May's to September's.
 
 This runs the installer's step on a stand-in config.txt.

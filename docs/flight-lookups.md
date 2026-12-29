@@ -133,7 +133,7 @@ The checks, each refused as 400 `bad_request` at no cost:
 In this order, cheapest first: the per-address limits every write has; the
 signature and the key's own limit; then **the maintainer's own phones**. A
 phone may ask only when it is in `owner_phones` (marked "Mine" under "Your
-phones" on `/fleet`, the same list that lets a give-image radar join the
+phones" on `/fleet`, the same list that lets a managed radar join the
 tailnet), it is still paired with a radar, and its key is not a radar's.
 Anything else is 403 `not_enabled`, which the app treats as "not
 available": "Add a flight" is then the form with the route from VRS. Only a

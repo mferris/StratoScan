@@ -72,16 +72,16 @@ test('only the maintainer can create a fleet, and only from the fleet page', asy
   const e = env();
   assert.equal((await worker.fetch(form('/fleet/fleets/new', { name: 'x' }, { auth: false }), e)).status, 401);
   assert.equal((await worker.fetch(form('/fleet/fleets/new', { name: 'x' }, { origin: 'https://evil.example' }), e)).status, 403);
-  const { html } = await createFleet(e, 'Family');
+  const { html } = await createFleet(e, 'Neighbors');
   assert.match(html, /shown <b>once<\/b>/);
   const row = await e.DB.prepare('SELECT * FROM fleets').first();
-  assert.equal(row.name, 'Family');
+  assert.equal(row.name, 'Neighbors');
   assert.ok(!html.includes(row.invite_hash), 'the page shows the code, never its stored hash');
 });
 
 test('secrets are stored only as fingerprints', async () => {
   const e = env();
-  const { code, token } = await createFleet(e, 'Family');
+  const { code, token } = await createFleet(e, 'Neighbors');
   const dump = JSON.stringify([
     ...(await e.DB.prepare('SELECT * FROM fleets').all()).results,
     ...(await e.DB.prepare('SELECT * FROM fleet_admins').all()).results]);
@@ -91,14 +91,14 @@ test('secrets are stored only as fingerprints', async () => {
 
 test('a radar joins with the invite code, can check, and can leave', async () => {
   const e = env(), u = await newUnit();
-  const { code } = await createFleet(e, 'Family');
+  const { code } = await createFleet(e, 'Neighbors');
   let r = await worker.fetch(await signed(u, '/v1/unit/fleet', JSON.stringify({ code: 'ABCD-EFGH-JKMN' })), e);
   assert.equal(r.status, 404, 'a wrong code joins nothing');
   r = await worker.fetch(await signed(u, '/v1/unit/fleet', JSON.stringify({ code: code.toLowerCase() })), e);
   assert.equal(r.status, 200);
-  assert.deepEqual((await r.json()).fleet, { name: 'Family' });
+  assert.deepEqual((await r.json()).fleet, { name: 'Neighbors' });
   r = await worker.fetch(await signed(u, '/v1/unit/fleet', '', 'GET'), e);
-  assert.deepEqual((await r.json()).fleet, { name: 'Family' });
+  assert.deepEqual((await r.json()).fleet, { name: 'Neighbors' });
   r = await worker.fetch(await signed(u, '/v1/unit/fleet/leave', '{}'), e);
   assert.equal(r.status, 200);
   r = await worker.fetch(await signed(u, '/v1/unit/fleet', '', 'GET'), e);
@@ -107,7 +107,7 @@ test('a radar joins with the invite code, can check, and can leave', async () =>
 
 test('joining needs the radar’s own signature', async () => {
   const e = env(), u = await newUnit(), other = await newUnit();
-  const { code } = await createFleet(e, 'Family');
+  const { code } = await createFleet(e, 'Neighbors');
   const forged = await signed(other, '/v1/unit/fleet', JSON.stringify({ code }));
   forged.headers.set('X-FR-Unit', u.id);
   assert.equal((await worker.fetch(forged, e)).status, 401);
@@ -115,17 +115,17 @@ test('joining needs the radar’s own signature', async () => {
 
 test('an administrator sees their fleet, and only theirs', async () => {
   const e = env(), a = await newUnit(), b = await newUnit();
-  const fam = await createFleet(e, 'Family');
+  const fam = await createFleet(e, 'Neighbors');
   const club = await createFleet(e, 'Club');
   await worker.fetch(await signed(a, '/v1/unit/fleet', JSON.stringify({ code: fam.code })), e);
   await worker.fetch(await signed(b, '/v1/unit/fleet', JSON.stringify({ code: club.code })), e);
-  await worker.fetch(await signed(a, '/v1/heartbeat', hb({ name: 'Mom’s radar', visits: [{ date: 'd', views: 12, unique: 5 }] })), e);
+  await worker.fetch(await signed(a, '/v1/heartbeat', hb({ name: 'Attic radar', visits: [{ date: 'd', views: 12, unique: 5 }] })), e);
   clock += 1;
   await worker.fetch(await signed(b, '/v1/heartbeat', hb({ name: 'Clubhouse' })), e);
 
   const cookie = await signIn(e, fam.token);
   const html = await (await worker.fetch(new Request(BASE + '/f', { headers: { Cookie: cookie } }), e)).text();
-  assert.match(html, /Mom’s radar/);
+  assert.match(html, /Attic radar/);
   assert.match(html, /12 views, 5 visitors/);
   assert.ok(!html.includes('Clubhouse') && !html.includes(b.id.slice(0, 10)), 'another fleet’s radar is not shown');
   assert.equal((await worker.fetch(new Request(BASE + '/f'), e)).status, 401, 'no cookie, no page');
@@ -134,7 +134,7 @@ test('an administrator sees their fleet, and only theirs', async () => {
 
 test('an administrator can remove a radar from their fleet, not from another', async () => {
   const e = env(), a = await newUnit(), b = await newUnit();
-  const fam = await createFleet(e, 'Family');
+  const fam = await createFleet(e, 'Neighbors');
   const club = await createFleet(e, 'Club');
   await worker.fetch(await signed(a, '/v1/unit/fleet', JSON.stringify({ code: fam.code })), e);
   await worker.fetch(await signed(b, '/v1/unit/fleet', JSON.stringify({ code: club.code })), e);
@@ -148,7 +148,7 @@ test('an administrator can remove a radar from their fleet, not from another', a
 
 test('a new invite code replaces the old one', async () => {
   const e = env(), u = await newUnit();
-  const fam = await createFleet(e, 'Family');
+  const fam = await createFleet(e, 'Neighbors');
   const cookie = await signIn(e, fam.token);
   const html = await (await worker.fetch(form('/f/invite', {}, { cookie, auth: false }), e)).text();
   const fresh = /class="secret">([0-9A-Z-]{14})</.exec(html)[1];
@@ -158,15 +158,15 @@ test('a new invite code replaces the old one', async () => {
 
 test('the maintainer’s page lists fleets without their secrets', async () => {
   const e = env();
-  const fam = await createFleet(e, 'Family');
+  const fam = await createFleet(e, 'Neighbors');
   const html = await (await worker.fetch(new Request(BASE + '/fleet', { headers: { Authorization: basic } }), e)).text();
-  assert.match(html, /Family/);
+  assert.match(html, /Neighbors/);
   assert.ok(!html.includes(fam.code) && !html.includes(fam.token));
 });
 
 test('an administrator can replace their link; the old one says it was replaced', async () => {
   const e = env();
-  const fam = await createFleet(e, 'Family');
+  const fam = await createFleet(e, 'Neighbors');
   const cookie = await signIn(e, fam.token);
   const r = await worker.fetch(form('/f/link', {}, { cookie, auth: false }), e);
   assert.equal(r.status, 200);
@@ -185,7 +185,7 @@ test('an administrator can replace their link; the old one says it was replaced'
 
 test('the maintainer can replace an administrator’s link from the fleet page', async () => {
   const e = env();
-  const fam = await createFleet(e, 'Family');
+  const fam = await createFleet(e, 'Neighbors');
   const listing = await (await worker.fetch(new Request(BASE + '/fleet', { headers: { Authorization: basic } }), e)).text();
   const id = /name="admin" value="(\d+)"/.exec(listing)?.[1];
   assert.ok(id, 'the maintainer’s page lists the administrator');

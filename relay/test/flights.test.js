@@ -3,7 +3,7 @@
 // from relay/test/fixtures/adb-*.json, all made up: the tests see every
 // request the relay would make to it. No real key, no real call.
 //
-// The owner's decision (2026-12-18) these tests hold the relay to:
+// The rules (2026-12-18) these tests hold the relay to:
 //   1. only the maintainer's own phones get AeroDataBox data; every other
 //      phone is refused, and no /fleet setting can change that;
 //   2. nothing AeroDataBox sends is stored: every D1 write in the flight
@@ -197,7 +197,7 @@ test('only POST, only signed: GET is 404, an unsigned request 401, a copied requ
   assert.equal((await worker.fetch(req, e)).status, 409);
 });
 
-// ---- the gate: the maintainer's own phones only (decision point 1) -----------------
+// ---- the gate: the maintainer's own phones only (rule 1) -----------------
 
 test('only a phone marked as the maintainer\'s own, still paired, gets anything; every other phone is refused', async () => {
   const { e, up } = makeEnv('adb-find-two-legs.json');
@@ -208,9 +208,9 @@ test('only a phone marked as the maintainer\'s own, still paired, gets anything;
   const stranger = await newKey();
   assert.equal(await status(stranger), 403, 'not paired');
 
-  // A giftee's or a friend's phone, paired with a named radar: refused.
+  // Another person's phone, paired with a named radar: refused.
   const other = await newKey();
-  pairPhone(e, 'radar-1', other, 'Friend iPhone', false);
+  pairPhone(e, 'radar-1', other, 'Other iPhone', false);
   for (const body of [{ ask: 'status' }, findAsk(), { ask: 'days', number: 'XX123', date: '2026-01-10' },
     { ask: 'route', from: 'QQA', to: 'RDU', part: 'rest' }]) {
     const r = await ask(e, other, body);
@@ -250,7 +250,7 @@ test('no /fleet setting can open flight times to another phone: the old switches
   const { e, up } = makeEnv('adb-find-two-legs.json', { ADB_PHONES_PER_RADAR: '9' });
   addRadar(e);
   const other = await newKey();
-  pairPhone(e, 'radar-1', other, 'Friend iPhone', false);
+  pairPhone(e, 'radar-1', other, 'Other iPhone', false);
   for (const path of ['/fleet/flights/unit', '/fleet/flights/phone', '/fleet/flights/purge']) {
     const r = await fleetPost(e, path, { unit: 'radar-1', phone: other.id, on: '1' });
     assert.equal(r.status, 404, path);
@@ -399,7 +399,7 @@ test('every upstream URL is built by the relay, goes to RapidAPI with the key he
   }
 });
 
-// ---- nothing is stored (decision point 2) -------------------------------------------
+// ---- nothing is stored (rule 2) -------------------------------------------
 
 const SIGNING_TABLES = ['replay_guard', 'write_budget'];
 test('nothing AeroDataBox sends is stored: every D1 write in the flight path is to a counter table', async () => {
@@ -919,7 +919,7 @@ test('flights.js logs only fixed words, never with console.log', () => {
 test('/fleet shows the counts and the maintainer\'s own phones by name, never a phone id, a flight or a route', async () => {
   const { e, phone } = await world('adb-find-two-legs.json');
   const friend = await newKey(), loose = await newKey();
-  pairPhone(e, 'radar-1', friend, 'Friend iPhone', false);
+  pairPhone(e, 'radar-1', friend, 'Other iPhone', false);
   e.DB.raw.prepare('INSERT INTO owner_phones (phone, added) VALUES (?, ?)').run(loose.id, clock);
   await ask(e, phone, findAsk());
   await ask(e, phone, { ask: 'route', from: 'QQA', to: 'RDU', part: 'rest' });
@@ -930,7 +930,7 @@ test('/fleet shows the counts and the maintainer\'s own phones by name, never a 
   assert.match(section, /4 of 10000 units used/);
   assert.match(section, /Test iPhone \(yours\): gets flight times/);
   assert.match(section, /a phone \(yours\): not paired with a radar, so none/);
-  assert.ok(!section.includes('Friend iPhone'), "another phone is not listed: it can't be switched on");
+  assert.ok(!section.includes('Other iPhone'), "another phone is not listed: it can't be switched on");
   assert.match(section, /Nothing AeroDataBox sends is kept here/);
   for (const word of [phone.id, friend.id, loose.id, 'radar-1', 'XX 123', 'XX123', 'QQA', 'RDU', 'Example', KEY]) {
     assert.ok(!section.includes(word), word);

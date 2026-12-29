@@ -172,7 +172,7 @@ export function assess(unit, now) {
   // Only the states that mean something went wrong. 'checked' is the normal
   // state after the nightly check finds nothing new, 'staged' and 'applying'
   // are an update in progress, 'ok' is one installed; flagging those made
-  // every healthy radar look wrong (seen on the fleet page 2026-10-04).
+  // every healthy radar look wrong (2026-10-04).
   if (p.ota && ['error', 'rolled_back'].includes(p.ota.state)) flags.push(`update ${p.ota.state.replace('_', ' ')}`);
   // Operating-system patching (#73). The daily security run touches its stamp
   // each day it runs; a week without one is a radar that has stopped
@@ -276,8 +276,8 @@ export function cleanKinds(v) {
   return out.length === known.length ? out : null;
 }
 
-// A public address for radars the maintainer gives away (#48, 2026-12-05;
-// tailnet.js). Each key is single use, pre-authorized, tagged, and expires
+// A public address for managed radars, set up for someone else (#48,
+// 2026-12-05; tailnet.js). Each key is single use, pre-authorized, tagged, and expires
 // in TAILNET_KEY_EXPIRY_S if unused.
 export const TAILNET_TAG = 'tag:stratoscan';
 export const TAILNET_KEY_EXPIRY_S = 600;
@@ -301,7 +301,7 @@ export const TAILNET_ASK_MIN_S = 60;               // a radar asks every 2 minut
 // before the radar's first ask to TAILNET_PAIR_WINDOW_S after it. Mostly
 // after (2026-12-05 review): the first ask is the radar's word, and the give
 // flag is only a request, so a pairing made long before it proves nothing
-// about the radar being built to give. Root on the card of a radar the
+// about the radar being built as a managed one. Root on the card of a radar the
 // maintainer paired with to test or to help set up could touch the flag and
 // ask the next morning. The short grace covers pairing just before the
 // radar's setup finished and it first asked.

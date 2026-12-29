@@ -16,16 +16,15 @@ VERSION=${VERSION:-$(date -u +%Y.%m.%d)}
 # still passes.
 BUILD_DAY=$(date -u +%Y%m%d)
 OUT=${OUT:-$REPO/image-out}
-# The control arc (Retro or Kitten with Dials, roadmap 5.1): every unit built
-# from this image has one (2026-11-21), so the image turns it on, by writing
+# The control arc (Retro or Kitten with Dials, roadmap 5.1): the image turns
+# it on unless told otherwise, by writing
 # /etc/stratoscan/controls.json. CONTROLS=0 builds an image for a case
 # without the arc, whose pins are then left alone.
 CONTROLS=${CONTROLS:-1}
 case "$CONTROLS" in 0|1) ;; *) echo "CONTROLS must be 0 or 1, not $CONTROLS"; exit 1 ;; esac
 # The rollout ring every unit from this image starts in (scripts/release.sh):
-# 1 family, 2 early adopters, 3 everyone (the default). Never 0, the
-# maintainer's own radar. An image unit has no shell, so its ring is fixed
-# here: build a family's units with RING=1.
+# 1 a few trusted radars, 2 early adopters, 3 everyone (the default). Never 0,
+# your own test radar. An image unit has no shell, so its ring is fixed here.
 RING=${RING:-3}
 case "$RING" in 1|2|3) ;; *) echo "RING must be 1, 2 or 3, not $RING"; exit 1 ;; esac
 # Trickle-charge the RTC cell (dtparam=rtc_bbat_vchg). Only for units fitted
@@ -33,7 +32,7 @@ case "$RING" in 1|2|3) ;; *) echo "RING must be 1, 2 or 3, not $RING"; exit 1 ;;
 # or burst. Off by default, and never guessed.
 RTC_RECHARGEABLE=${RTC_RECHARGEABLE:-0}
 case "$RTC_RECHARGEABLE" in 0|1) ;; *) echo "RTC_RECHARGEABLE must be 0 or 1, not $RTC_RECHARGEABLE"; exit 1 ;; esac
-# For radars the maintainer gives away (#48, 2026-12-05): GIVE=1 writes
+# For managed radars (#48, 2026-12-05; docs/managed-radars.md): GIVE=1 writes
 # /etc/stratoscan/give, and a unit with it asks the relay for a public
 # address during first setup. The file holds no secret and only asks: the
 # relay hands a key out only to a radar the maintainer approved, so an image
@@ -265,7 +264,7 @@ TAR_GIT=$MNT/usr/local/share/tar1090/git
   [ "$CONTROLS" = "1" ] && echo "control arc: on (Retro or Kitten with Dials)" || echo "control arc: off (no arc)"
   echo "rollout ring: $RING"
   [ "$RTC_RECHARGEABLE" = "1" ] && echo "RTC cell charging: on (ML-2020 only)" || echo "RTC cell charging: off"
-  [ "$GIVE" = "1" ] && echo "given radars: yes (asks the relay for a public address at setup; #48; health reports on from setup; #135)" || echo "given radars: no"
+  [ "$GIVE" = "1" ] && echo "managed radars: yes (asks the relay for a public address at setup; #48; health reports on from setup; #135)" || echo "managed radars: no"
   echo "dump978: $DUMP978_TAG ($DUMP978_COMMIT)"
   echo "piper-tts: $(chroot "$MNT" /opt/stratoscan/tts/venv/bin/pip show piper-tts | awk '/^Version/{print $2}')"
   echo

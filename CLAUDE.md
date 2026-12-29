@@ -14,6 +14,12 @@ Never add:
   customers;
 - how the maintainer runs their own service: signing keys, fleet lists,
   monitoring, runbooks.
+- particular radars: where one is, who has it, what it runs or how it is
+  doing. Write "a radar" or "a test radar". This holds for issues, pull
+  requests and commit messages too;
+- earlier names of this project, in any text. The project is StratoScan. A few
+  identifiers keep an older string because installed radars and apps depend on
+  it: leave those as they are, without explaining the name.
 
 Use placeholders instead: `<radar>`, `<user>`, `relay.example.com`,
 `com.example.stratoscan`. Test fixtures use RDU airport (35.8776, -78.7875)
