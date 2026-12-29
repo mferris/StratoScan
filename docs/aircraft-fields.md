@@ -61,8 +61,10 @@ reads, in the theme in use. They list only what the page draws:
 - a note that bigger marks fly higher and the shape shows the kind of
   aircraft (left out on a small screen).
 
-The radar's screen draws no hollow marks and no predicted paths, so the key
-names neither. The page has no metres setting, so heights are in feet. The
+While a phone's flights are on the screen a row says how they are drawn: a
+ring and a trail in the follow color, dashed where it is an estimate. The
+radar's screen draws no other predicted paths, and no other hollow marks.
+The page has no metres setting, so heights are in feet. The
 key sits right of the zoom, home and lock buttons, is sized by the screen,
 and tags keep off it. While an aircraft is followed, the open card moves up
 off its tag, blip and ring, but never with its top past the middle of the

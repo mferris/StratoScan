@@ -87,6 +87,7 @@ CONTROLS = ["gearBtn", "rewindBtn", "zoomInBtn", "zoomOutBtn", "homeBtn", "lockB
 # Static: every overlay control the markup draws over the map is listed.
 listed = line(r"^const OVERLAY_CONTROLS = .*$")
 check(all(f"#{c}" in listed for c in CONTROLS), "OVERLAY_CONTROLS lists the pill, the lock and every other button over the map")
+check("#flightCard" in listed, "and the card of a phone's flights (tests/test_page_flights.py taps it)")
 check("OVERLAY_CONTROLS" in line(r"^const VIEW_NOT_A_DRAG = .*$"), "a press on any of them is never a drag of the map")
 check(not re.search(r"getElementById\('netPill'\)\.addEventListener\('click'", code),
       "the pill no longer waits for 'click', which comes after the stage has picked an aircraft")
@@ -159,6 +160,8 @@ function getAudioCtx() { return { resume: () => Promise.resolve() }; }
 function goHome() { log.push('home'); }
 function setLocked() { log.push('lock'); }
 function setView() { log.push('pan'); }
+function panViewBy() { log.push('pan'); }
+function dragOffFollow() {}
 """ + src + r"""
 // One touch, as Chromium delivers it: each event from the target up through
 // its ancestors to the stage, stopping where a listener stops it.
