@@ -617,7 +617,9 @@ no list is sent and the app shows no switch for it.
 Where it is on, **every flight you add shows on your radar's screen until you
 make it private**, alerts or no alerts. Flights already in your list when the
 app first has this are shown too. Anyone who can see the radar can see the
-flight there: its number, where it is and where it is going. It is never on
+flight there: its number, where it is and where it is going. "My flights" on
+that screen lists them all, those still to come too, with their day, and those
+that have landed, with when. Never the airline's times. It is never on
 the radar's public page. The radar gets no note, and not whether you are on
 the flight or meeting it.
 
@@ -627,6 +629,9 @@ the flight or meeting it.
   private flight with no alerts asked for isn't sent at all. With alerts on,
   the radar still gets it, without the mark that lets it be shown, so that it
   can tell you.
+- **Remove, on the radar's screen,** takes a flight off that screen only, and
+  anyone at the radar can do it, or put it back. Your phone keeps the flight
+  and its alerts, and isn't told.
 - **One radar.** It is the first one you paired, until you choose another in
   Settings; pointing the map elsewhere doesn't move your flights. (On a phone
   that already had several when the app first got this, it is the one the map
@@ -727,7 +732,8 @@ flight's way. This too needs health reports on.
 | What | Where | How long |
 |---|---|---|
 | The locked list | The relay | Until you turn this off with no flight shown on the radar, or unpair it, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
-| The flights on the radar's screen, and their trails | The radar, in memory (its screen's part can be swapped to the card) | Until the flight ends, you make it private or remove it, or the radar restarts |
+| The flights on the radar's screen, and their trails | The radar, in memory (its screen's part can be swapped to the card) | Until up to an hour after the flight lands, you make it private or remove it, or the radar restarts |
+| A flight you removed at the radar's screen: a random number for it, and when that can go. No flight | The radar's card | Until it is put back, your phone stops showing it, or the list it was in would have ended |
 | The unlocked list, and alerts waiting to go | The radar, in memory only. Its log has counts, never a flight | No longer than the locked list. Gone when the radar restarts |
 | The ids of the phones it accepts | The radar's card | Until this is turned off on the radar, or the radar is reset. Turning it off in the app, or unpairing, doesn't remove them |
 | A flight's scheduled or expected times, in the unlocked list | The radar, in memory only | Until six days after the relay got them, or the list goes |

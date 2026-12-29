@@ -52,6 +52,9 @@ alerts use -- and the lookups are made once and cached.
                                   For that screen alone: nobody else is
                                   answered, at home or away. Passed on, never
                                   kept and never logged
+    POST /api/watch-remove        {"id": a row's} takes a flight off that
+                                  screen, {"putBack": true} brings all of
+                                  them back. From that screen alone
 
 Hidden aircraft (#151, #152). An operator can ask the FAA to limit its
 aircraft's tracking data (LADD) or fly under a privacy address (PIA). Every
@@ -180,6 +183,8 @@ PUBLIC_MARKER = "X-FR-Public"
 # lighttpd's user: the one caller whose X-Forwarded-For is believed.
 SHOWN_URL = os.environ.get("STRATOSCAN_SHOWN_URL", "http://127.0.0.1:8092/api/watch-positions")
 SHOWN_PATH = "/api/watch-positions"
+REMOVE_PATH = "/api/watch-remove"
+REMOVE_BODY_MAX = 512
 SHOWN_READ_MAX = 4 << 20
 SHOWN_GONE_S = 60.0     # the events service away for longer than this: there is nothing to show
 PROXY_USER = os.environ.get("STRATOSCAN_PROXY_USER", "www-data")
@@ -1383,6 +1388,24 @@ class Shown:
 SHOWN = Shown()
 
 
+def remove_shown(body):
+    """Hand on what the screen asked to take off it, or to put back: the
+    events service's status, 503 when it can't be had."""
+    key = heartbeat.load_key(create=False)
+    if not key:
+        return 503
+    url = urllib.parse.urljoin(SHOWN_URL, REMOVE_PATH)
+    headers = {"Content-Type": "application/json", **heartbeat.sign_headers(key, "POST", REMOVE_PATH, body)}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers, method="POST"), timeout=3) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        e.close()
+        return e.code if e.code in (400, 404) else 503
+    except (OSError, ValueError):
+        return 503
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     # A client that connects and then sends nothing (or reads nothing) held a
     # thread for good; now the socket gives up after this many seconds
@@ -1482,9 +1505,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
+        """One thing can be asked for, by the radar's own screen alone. As
+        JSON: a page from elsewhere can't send that without asking first,
+        which nothing here allows."""
+        if urllib.parse.urlsplit(self.path).path != REMOVE_PATH:
+            return self._read_only()
+        uid = peer_uid(self.client_address, self.connection.getsockname())
+        if self.headers.get(PUBLIC_MARKER) is not None \
+                or not from_the_screen(uid, ",".join(self.headers.get_all("X-Forwarded-For") or [])):
+            return self._send(404, {"error": "not found"})
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = 0
+        if self.headers.get_content_type() != "application/json" or not 0 < size <= REMOVE_BODY_MAX:
+            return self._send(400, {"error": "bad request"})
+        status = remove_shown(self.rfile.read(size))
+        self._send(status, {"ok": True} if status == 200 else {"error": "not done"})
+
+    def _read_only(self):
         self._send(405, {"error": "read only"})
 
-    do_PUT = do_DELETE = do_PATCH = do_POST
+    do_PUT = do_DELETE = do_PATCH = _read_only
 
     def log_message(self, *a):
         pass

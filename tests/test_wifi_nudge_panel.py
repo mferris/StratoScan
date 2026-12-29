@@ -171,6 +171,7 @@ function joinOutcome() { return 'wrong password'; }
 function renderSettingsPanel() { log.push('render:' + settingsSection + '/' + deviceView); }
 function hideDetailPanel() { detailPanelEl.classList.remove('show'); }
 function stopPhonePolling() {}
+function hideFlightList() {}
 function loadDeviceStatus() { return Promise.resolve(); }
 function findPlaneAtStagePoint() { return null; }
 function findGhostAtStagePoint() { return null; }

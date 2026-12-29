@@ -1026,6 +1026,58 @@
   #flightCard .fc-x { flex: none; justify-content: center; width: max(38px, calc(56 * var(--u))); padding: 0; font-size: max(14px, calc(22 * var(--u))); }
   #flightCard .fc-foot button { flex: 1 1 auto; justify-content: center; white-space: nowrap; font-size: max(10px, calc(17 * var(--u))); font-weight: 600; }
   #flightCard .fc-foot button + button { border-left: 1px solid color-mix(in srgb, var(--follow) 30%, transparent); }
+  /* Only the way to the list, with none of them in the air. */
+  #flightCard.fc-only { width: max(calc(260 * var(--u)), 150px); border-radius: 999px; }
+  #flightCard.fc-only .fc-foot { border-top: none; }
+  /* On a small stage it is where the empty-sky clock has its logo. */
+  @media (max-width: 640px), (max-height: 640px) {
+    .stage:has(> #flightCard.fc-only:not([hidden])) > #emptySky .es-brand { display: none; }
+  }
+  /* "My flights": the whole list, over the map, as wide as the glass allows. */
+  #flightList {
+    --u: calc(min(100vmin, 1080px) / 1080);
+    --fl-dim: color-mix(in srgb, var(--text-dim) 45%, var(--text));
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(72%, 620px);
+    max-height: 76%;                    /* its corners inside the round glass, on a small one too (below) */
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    padding: calc(18 * var(--u)) calc(20 * var(--u));
+    border-radius: calc(20 * var(--u));
+    border: 1.5px solid color-mix(in srgb, var(--follow) 75%, transparent);
+    background: linear-gradient(var(--panel-bg-strong), var(--panel-bg-strong)), var(--bg);   /* solid: it is text over text */
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    font-size: max(12px, calc(20 * var(--u)));
+    line-height: 1.35;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+    z-index: 57;
+  }
+  @media (max-width: 900px), (max-height: 900px) { #flightList { max-height: 66%; } }
+  #flightList[hidden], #flightListBackdrop[hidden] { display: none; }
+  #flightListBackdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 56; }
+  #flightList h2 { margin: 0 0 calc(10 * var(--u)); text-align: center; font-size: max(15px, calc(28 * var(--u))); line-height: 1.2; }
+  #flightList .fl-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; }
+  #flightList .fl-row { padding: calc(12 * var(--u)) calc(14 * var(--u)); margin-bottom: calc(10 * var(--u)); border-radius: calc(14 * var(--u));
+    border: 1px solid var(--panel-border); overflow-wrap: anywhere; }
+  #flightList .fl-row.on { border-color: var(--follow); background: color-mix(in srgb, var(--follow) 12%, transparent); }
+  #flightList .fl-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  #flightList .fl-top b { font-size: max(14px, calc(25 * var(--u))); }
+  #flightList .fl-top span, #flightList .fl-more, #flightList .fl-none { color: var(--fl-dim); }
+  #flightList .fl-acts { display: flex; gap: calc(12 * var(--u)); margin-top: calc(10 * var(--u)); }
+  #flightList button { -webkit-appearance: none; appearance: none; flex: 1; min-height: max(38px, calc(56 * var(--u))); padding: 0 12px;
+    border-radius: 999px; border: 1.5px solid color-mix(in srgb, var(--text-dim) 70%, transparent); background: none; color: var(--text);
+    font: inherit; font-weight: 600; cursor: pointer; }
+  #flightList button:active { background: color-mix(in srgb, var(--follow) 22%, transparent); }
+  #flightList button:focus:not(:focus-visible) { outline: none; }
+  #flightList button:disabled { opacity: 0.5; }
+  #flightList .fl-follow { border-color: var(--follow); color: var(--follow); }
+  #flightList > .fl-none { flex: none; text-align: center; }
+  #flightList .fl-end { flex: none; display: flex; gap: calc(12 * var(--u)); margin-top: calc(8 * var(--u)); }
   /* The bands' colors, while one is on the dial: to the right of the key's
      chip, below the middle and inside the rim. The open key says the same. */
   #roughKey {
@@ -1777,6 +1829,8 @@
   <div id="homeBtn" title="Back to the radar" aria-label="Back to the radar">⌂</div>
   <div id="lockBtn" title="Keep this view" aria-label="Keep this view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="closed" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="open" d="M8 11V7a4 4 0 0 1 8 0v1"/></svg></div>
   <div id="mapKey"><button type="button" id="mapKeyBtn" aria-label="Color key" aria-expanded="false" aria-controls="mapKeyCard"><span class="mk-dots" aria-hidden="true"></span>Key</button><div id="mapKeyCard" role="region" aria-labelledby="mapKeyHead" hidden><h2 class="mk-head" id="mapKeyHead">What the colors and marks mean</h2><ul id="mapKeyList"></ul><p class="mk-note">Bigger marks fly higher; the shape shows the kind of aircraft.</p></div></div>
+  <div id="flightListBackdrop" hidden></div>
+  <div id="flightList" role="dialog" aria-label="My flights" hidden></div>
   <div id="settingsBackdrop"></div>
   <div id="settingsPanel"></div>
   <div id="splash" aria-hidden="true"><!--brand:logo--><svg class="ss-logo" viewBox="0 0 473 100" role="img" aria-label="StratoScan"><rect width="100" height="100" rx="22" fill="#0a1a3a"/><g transform="translate(10 10) scale(0.8)"><circle cx="50" cy="50" r="36" fill="none" stroke="#274a86" stroke-width="4"/><path d="M50 50 L50 14 A36 36 0 0 1 81.2 32 Z" fill="#5ee7ff" opacity="0.32"/><line x1="50" y1="50" x2="81.2" y2="32" stroke="#5ee7ff" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="50" r="3.4" fill="#5ee7ff"/><circle cx="27" cy="67" r="3.4" fill="#3ddc97"/><circle cx="35" cy="53" r="4.2" fill="#5ee7ff"/><circle cx="46" cy="36" r="5" fill="#ffffff"/></g><g transform="translate(116 71)"><path class="ss-strato" d="M3.3 -6.18V-11.459999999999999H10.139999999999999V-8.28L12.42 -6.0H25.5L27.9 -8.4V-16.14L25.56 -18.48H9.6L3.42 -24.599999999999998V-35.82L9.6 -42.0H28.08L34.26 -35.82V-30.48H27.419999999999998V-33.72L25.08 -36.0H12.6L10.26 -33.72V-26.759999999999998L12.6 -24.48H28.56L34.74 -18.3V-6.3L28.439999999999998 0.0H9.48ZM44.34 -5.9399999999999995V-24.119999999999997H38.940000000000005V-29.88H44.46V-39.6H51.120000000000005V-29.88H60.3V-24.119999999999997H51.120000000000005V-8.1L53.46 -5.76H60.3V0.0H50.28ZM66.0 -29.88H72.3V-24.779999999999998L77.28 -29.88H85.56V-24.06H78.78L72.78 -17.939999999999998V0.0H66.0ZM89.16 -5.34V-12.42L94.5 -17.7H109.91999999999999V-22.14L107.69999999999999 -24.36H98.28L96.06 -22.14V-20.22H89.39999999999999V-23.7L95.52 -29.88H110.46L116.58 -23.7V0.0H110.39999999999999V-4.62L105.6 0.0H94.5ZM104.94 -5.34 109.91999999999999 -10.139999999999999V-12.66H97.74L95.82 -10.799999999999999V-7.14L97.61999999999999 -5.34ZM126.77999999999999 -5.9399999999999995V-24.119999999999997H121.38V-29.88H126.89999999999999V-39.6H133.56V-29.88H142.73999999999998V-24.119999999999997H133.56V-8.1L135.89999999999998 -5.76H142.73999999999998V0.0H132.72ZM147.84 -6.0V-23.88L153.78 -29.88H170.34L176.33999999999997 -23.88V-6.0L170.34 0.0H153.78ZM167.16 -5.7 169.56 -8.1V-21.779999999999998L167.16 -24.18H157.01999999999998L154.62 -21.779999999999998V-8.1L157.01999999999998 -5.7Z"/><path class="ss-scan" d="M182.94 -6.18V-11.459999999999999H189.77999999999997V-8.28L192.05999999999997 -6.0H205.14L207.54 -8.4V-16.14L205.2 -18.48H189.23999999999998L183.05999999999997 -24.599999999999998V-35.82L189.23999999999998 -42.0H207.71999999999997L213.89999999999998 -35.82V-30.48H207.05999999999997V-33.72L204.71999999999997 -36.0H192.23999999999998L189.89999999999998 -33.72V-26.759999999999998L192.23999999999998 -24.48H208.2L214.38 -18.3V-6.3L208.07999999999998 0.0H189.11999999999998ZM220.68 -5.9399999999999995V-23.939999999999998L226.56 -29.88H242.34L248.28 -23.88V-18.96H241.5V-21.72L239.1 -24.06H229.85999999999999L227.46 -21.72V-8.16L229.85999999999999 -5.819999999999999H239.1L241.5 -8.16V-10.92H248.28V-6.0L242.34 0.0H226.56ZM253.38 -5.34V-12.42L258.71999999999997 -17.7H274.14V-22.14L271.92 -24.36H262.5L260.28 -22.14V-20.22H253.62V-23.7L259.74 -29.88H274.68L280.8 -23.7V0.0H274.62V-4.62L269.82 0.0H258.71999999999997ZM269.15999999999997 -5.34 274.14 -10.139999999999999V-12.66H261.96L260.04 -10.799999999999999V-7.14L261.84 -5.34ZM288.29999999999995 -29.88H294.59999999999997V-24.419999999999998L300.06 -29.88H309.53999999999996L315.84 -23.58V0.0H309.06V-21.72L306.71999999999997 -24.06H301.32L295.08 -17.759999999999998V0.0H288.29999999999995Z"/><path class="ss-strato" d="M326.2923782234957 -38.230830945558736H321.96V-42.0H335.08710601719196V-38.230830945558736H330.7114040114613V-26.880000000000003H326.2923782234957ZM336.6900859598854 -42.0H341.02246418338103L344.87828080229224 -34.375014326647566H344.9216045845272L348.82074498567334 -42.0H353.153123209169V-26.880000000000003H348.90739255014324V-35.11151862464183H348.82074498567334L345.78808022922635 -29.436103151862465H344.0118051575931L341.02246418338103 -35.11151862464183H340.93581661891113V-26.880000000000003H336.6900859598854Z"/></g></svg><!--/brand:logo--></div>
@@ -3940,7 +3994,9 @@ let flightsAt = -1e9;                    // performance.now() of the last good a
 let flightsAsking = false;
 let flightsCredit = null;
 let forecastAt = null;                   // when the turbulence forecast was read, unix s
-let flightPage = 0;                      // "2 more": the first of the others shown
+let flightList = null;                   // every flight shown here, in the air or not; null: a radar that doesn't say
+let flightsRemoved = 0;                  // how many were taken off at this screen
+let flightsTurn = 0;                     // an answer asked for before something was removed is not used
 let followCentred = true;                // the view is on the followed one; a drag leaves it, and the follow goes on
 
 const flightNum = (v, lo, hi) => (typeof v === 'number' && v >= lo && v <= hi ? v : null);
@@ -4006,21 +4062,25 @@ function readFlight(a, now, gotAt) {
 }
 
 async function refreshWatchFlights() {
-  if (!ON_DEVICE || PUBLIC_PAGE || networkPublic) { if (flights.length) setFlights([]); return; }
+  if (!ON_DEVICE || PUBLIC_PAGE || networkPublic) { if (flights.length || flightList) { flightList = null; flightsRemoved = 0; setFlights([]); } return; }
   if (flightsAsking) return;
   flightsAsking = true;
+  const turn = flightsTurn;
   try {
     const res = await fetch(FLIGHTS_URL, { cache: 'no-store', signal: timeLimit(LOCAL_TIMEOUT_MS) });
     if (!res.ok) { drain(res); throw new Error('HTTP ' + res.status); }
     const d = await res.json();
     if (!d || d.v !== 1 || !Array.isArray(d.flights) || !Number.isFinite(d.now)) throw new Error('not an answer');
+    if (turn !== flightsTurn) return;
     flightsAt = performance.now();
+    flightList = readFlightList(d.list);
+    flightsRemoved = flightNum(d.removed, 0, 1000) || 0;
     flightsCredit = flightText(d.credit, 200);
     forecastAt = flightNum(d.forecastAt, 1, 1e11);
     const seen = new Set();
     setFlights(d.flights.map(a => readFlight(a, d.now, flightsAt)).filter(f => f && !seen.has(f.hex) && seen.add(f.hex)));
   } catch (e) {
-    if (flights.length && performance.now() - flightsAt > FLIGHTS_KEEP_MS) setFlights([]);
+    if ((flights.length || flightList) && performance.now() - flightsAt > FLIGHTS_KEEP_MS) { flightList = null; flightsRemoved = 0; setFlights([]); }
   } finally {
     flightsAsking = false;
   }
@@ -4043,6 +4103,7 @@ function setFlights(list) {
   if (showingTogether()) {
     if (list.length < 2) { together = null; armViewReturn(); if (home) locEl.textContent = formatLoc(); } else showTogether(true);
   }
+  renderFlightList();
   renderMapCredits();
   if (home) locEl.textContent = formatLoc();   // one may have come into the view, or left it
   canvasDirty = true;
@@ -4126,21 +4187,13 @@ function togetherWords(n) {
 
 // ---- the card ----
 // A few rows at most, in the list's order, the followed one always among
-// them; "2 more" goes on to the next ones and round again.
+// them; the rest are in "My flights".
 function flightRows() {
   const max = flightRowsMax();
   if (flights.length <= max) return flights;
   const others = flights.filter(f => f.hex !== followHex);
-  const n = max - (flights.length - others.length);
-  const from = Math.min(flightPage, others.length - n);
-  const shown = new Set(others.slice(from, from + n));
+  const shown = new Set(others.slice(0, max - (flights.length - others.length)));
   return flights.filter(f => f.hex === followHex || shown.has(f));
-}
-function moreFlights() {
-  const others = flights.filter(f => f.hex !== followHex).length;
-  const n = flightRowsMax() - (flights.length - others);
-  const from = Math.min(flightPage, others - n);
-  flightPage = from + n >= others ? 0 : from + n;
 }
 const FLIGHT_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.9 0 1.5 1.2 1.5 3v4.2l8 4.8v2l-8-2.4v4.6l2.5 1.9V22l-4-1.2L8 22v-1.9l2.5-1.9v-4.6l-8 2.4v-2l8-4.8V5c0-1.8.6-3 1.5-3z"/></svg>';
 const FOLLOW_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>';
@@ -4148,6 +4201,10 @@ const flightCardEl = document.getElementById('flightCard');
 let flightCardDrawn = '';
 function renderFlightCard() {
   let html = '';
+  const more = flightList !== null && (flightList.length > 0 || flightsRemoved > 0);
+  flightCardEl.classList.toggle('fc-only', !flights.length);
+  const listButton = (rest) => `<button type="button" data-act="list" aria-label="My flights${rest ? `, ${rest} more` : ''}">${rest ? `${rest} more` : 'My flights'}</button>`;
+  if (!flights.length && more) html = `<div class="fc-foot">${listButton(0)}</div>`;
   if (flights.length) {
     const rows = flightRows(), rest = flights.length - rows.length;
     html = '<div class="fc-cap">FROM A PHONE</div>' + rows.map(f => {
@@ -4156,10 +4213,8 @@ function renderFlightCard() {
         + `${on ? FOLLOW_ICON : FLIGHT_ICON}<span class="fc-words"><b>${name}</b><span>${line}</span>${rough ? `<span class="fc-rough">${rough}</span>` : ''}</span></button>`
         + (on ? `<button type="button" class="fc-x" data-act="stop" aria-label="Stop following ${name}">✕</button>` : '') + '</div>';
     }).join('');
-    if (flights.length > 1) {
-      html += '<div class="fc-foot">' + (rest ? `<button type="button" data-act="more">${rest} more</button>` : '')
-        + `<button type="button" data-act="all" aria-pressed="${showingTogether()}">${togetherWords(flights.length)}</button></div>`;
-    }
+    if (more || flights.length > 1) html += '<div class="fc-foot">' + (more ? listButton(rest) : '')
+      + (flights.length > 1 ? `<button type="button" data-act="all" aria-pressed="${showingTogether()}">${togetherWords(flights.length)}</button>` : '') + '</div>';
   }
   // Written again on a stage of another size, and once it is out from under a panel: it is measured below.
   const key = html && `${stage.clientWidth}|${flightCardEl.offsetHeight > 0}|${html}`;
@@ -4175,7 +4230,7 @@ function renderFlightCard() {
 }
 // A tap on a row follows that flight; on the one the view is on, its details.
 function flightCardAct(act) {
-  if (act === 'more') moreFlights();
+  if (act === 'list') showFlightList();
   else if (act === 'stop') stopFollowing();
   else if (act === 'all') { if (showingTogether()) endTogether(); else showTogether(); }
   else {
@@ -4199,6 +4254,139 @@ flightCardEl.addEventListener('pointerup', (e) => {
 });
 flightCardEl.addEventListener('click', (e) => { if (e.detail === 0 && flightActAt(e.target)) flightCardAct(flightActAt(e.target)); });   // a keyboard
 flightCardEl.addEventListener('dblclick', (e) => e.stopPropagation());   // two quick taps are not the map's zoom
+
+// ---- "My flights": every one of them, in the air or not ----
+const FLIGHT_LIST_URL = '/api/watch-remove';
+const FLIGHT_LIST_IDLE_MS = 60 * 1000;   // left open, it closes
+const FLIGHT_LIST_STATES = [...FLIGHT_STATES, 'waiting', 'ground', 'elsewhere', 'landed', 'probably_landed'];
+const FLIGHT_LIST_CALM_MS = 600;         // presses this soon after the rows moved were meant for what was there before
+const flightListEl = document.getElementById('flightList'), flightListBackdropEl = document.getElementById('flightListBackdrop');
+let flightListDrawn = '', flightListBusy = false, flightListTimer = null, flightListNote = '';
+
+function readFlightList(list) {
+  if (!Array.isArray(list)) return null;
+  const seen = new Set();
+  return list.slice(0, 400).flatMap(r => {
+    if (!r || typeof r.id !== 'string' || !/^[0-9a-f]{8,64}$/.test(r.id) || seen.has(r.id) || !FLIGHT_LIST_STATES.includes(r.state) || !flightText(r.name, 12)) return [];
+    seen.add(r.id);
+    return [{ id: r.id, hex: typeof r.hex === 'string' && /^[0-9a-f]{6}$/i.test(r.hex) ? r.hex.toLowerCase() : null, name: flightText(r.name, 12), state: r.state,
+      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), from: flightText(r.from, 4), to: flightText(r.to, 4) }];
+  });
+}
+// The app's sections, in the order that matters here: in the air, to come, over.
+const flightSection = (r) => (r.hex && flightByHex.has(r.hex) ? 0 : ['landed', 'probably_landed', 'elsewhere'].includes(r.state) ? 2 : 1);
+function flightListRows() {
+  const eta = (r) => flightEta(flightByHex.get(r.hex)) ?? Infinity;
+  return [...flightList].sort((a, b) => flightSection(a) - flightSection(b)
+    || (flightSection(a) === 0 ? eta(a) - eta(b) || 0 : (a.date || '').localeCompare(b.date || '')) || a.name.localeCompare(b.name));
+}
+// How one that is not in the air stands. The day is the one the person gave;
+// the airline's times are never here (docs/flight-lookups.md).
+function flightListLine(r, now = new Date()) {
+  const at = r.landedAt === null ? '' : new Date(r.landedAt * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (r.state === 'landed') return at ? `Landed ${at}` : 'Landed';
+  if (r.state === 'probably_landed') return at ? `Probably landed about ${at} (estimated)` : 'Probably landed (estimated)';
+  if (r.state === 'elsewhere') return 'On the ground, not at its destination';
+  if (r.state === 'ground') return 'On the ground';
+  const day = r.date && new Date(r.date + 'T00:00');
+  return day && day > now ? day.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : 'Looking for it';
+}
+function flightListMore(f) {
+  const at = flightPlace(f), left = f.dest ? haversineBearingRange(at.lat, at.lon, f.dest[0], f.dest[1]).range : null;
+  return [f.alt === null ? null : formatAltitude(f.alt), left === null ? null : `${Math.round(left)} nm to go`].filter(Boolean).join(', ');
+}
+let flightListFinger = false, flightListScrolledAt = -1e9, flightListLater = null, flightListCalmUntil = -1e9;
+function renderFlightList(now = false) {
+  clearTimeout(flightListLater);
+  if (flightListEl.hidden) return;
+  if (!flightList) { hideFlightList(); return; }
+  // Written again under a finger, the rows would stop scrolling: it waits.
+  if (!now && (flightListFinger || performance.now() - flightListScrolledAt < 250)) { flightListLater = setTimeout(renderFlightList, 250); return; }
+  const dis = flightListBusy ? ' disabled' : '';
+  const html = '<h2>My flights</h2><div class="fl-rows">' + (flightList.length ? '' : '<div class="fl-none">No flights on this screen.</div>') + flightListRows().map(r => {
+    const f = r.hex && flightByHex.get(r.hex), on = !!f && f.hex === followHex, name = esc(r.name);
+    const route = [r.from, r.to].filter(Boolean).join(' → '), rough = f ? nextRough(f) : '', more = f ? flightListMore(f) : '';
+    return `<div class="fl-row${on ? ' on' : ''}"><div class="fl-top"><b>${name}</b><span>From a phone</span></div>${route ? `<div>${esc(route)}</div>` : ''}<div>${esc(f ? flightLine(f) : flightListLine(r))}</div>`
+      + `${more ? `<div class="fl-more">${esc(more)}</div>` : ''}${rough ? `<div>${esc(rough)}</div>` : ''}<div class="fl-acts">`
+      + (f ? `<button type="button" class="fl-follow" data-act="${on ? 'stop' : 'follow'} ${f.hex}" aria-label="${on ? 'Stop following' : 'Follow'} ${name}"${home ? '' : ' disabled'}>${on ? 'Stop following' : 'Follow'}</button>` : '')
+      + `<button type="button" data-act="remove ${r.id}" aria-label="Remove ${name} from this screen"${dis}>Remove</button></div></div>`;
+  }).join('') + `</div>${flightListNote ? `<div class="fl-none" role="status">${esc(flightListNote)}</div>` : ''}<div class="fl-end">`
+    + (flightsRemoved ? `<button type="button" data-act="back"${dis}>Put back ${flightsRemoved} removed</button>` : '') + '<button type="button" data-act="close">Back to the map</button></div>';
+  if (html === flightListDrawn) return;
+  const top = flightListEl.querySelector('.fl-rows')?.scrollTop || 0;
+  flightListDrawn = html;
+  flightListEl.innerHTML = html;
+  flightListEl.querySelector('.fl-rows').scrollTop = top;
+}
+function showFlightList() {
+  if (!flightList) return;
+  hideDetailPanel();
+  hideSettingsPanel();
+  hideWifiNudge();
+  flightListEl.hidden = flightListBackdropEl.hidden = false;
+  flightListDrawn = flightListNote = '';
+  flightListFinger = false;
+  flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2;
+  renderFlightList(true);
+  flightListEl.querySelector('.fl-rows').scrollTop = 0;   // from the top, wherever it was left
+  flightListStays();
+}
+function hideFlightList() {
+  flightListEl.hidden = flightListBackdropEl.hidden = true;
+  clearTimeout(flightListTimer);
+}
+function flightListStays() { clearTimeout(flightListTimer); flightListTimer = setTimeout(hideFlightList, FLIGHT_LIST_IDLE_MS); }
+// Off this screen only: the phone keeps it, and so do its alerts.
+async function askFlightList(body) {
+  if (flightListBusy) return;
+  flightListBusy = true;
+  flightListNote = '';
+  renderFlightList(true);
+  try {
+    const res = await fetch(FLIGHT_LIST_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: timeLimit(LOCAL_TIMEOUT_MS) });
+    drain(res);
+    if (!res.ok && res.status !== 404) throw new Error('HTTP ' + res.status);   // 404: it has gone, or changed; the list says which
+    flightsTurn++;
+    flightsAsking = false;
+    await refreshWatchFlights();
+  } catch (e) {
+    flightListNote = body.putBack ? "Couldn't put them back. Try again." : "Couldn't remove it. Try again.";
+  } finally {
+    flightListBusy = false;
+    flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS;
+    renderFlightList(true);
+  }
+}
+function flightListAct(act) {
+  const [what, which] = act.split(' ');
+  flightListStays();
+  if (what === 'close') hideFlightList();
+  else if (what === 'follow') { hideFlightList(); if (flightByHex.has(which)) followFlight(which); }
+  else if (what === 'stop') { if (followHex === which) stopFollowing(); renderFlightList(true); }
+  else if (what === 'remove') askFlightList({ id: which });
+  else if (what === 'back') askFlightList({ putBack: true });
+  canvasDirty = true;
+}
+// As on the card: a press that began on a button and ends on the same one. A
+// finger that moved was scrolling.
+let flightListPress = null;
+const flightListActAt = (el) => { const b = el instanceof Element && el.closest('#flightList [data-act]'); return b && !b.disabled ? b.dataset.act : null; };
+flightListEl.addEventListener('pointerdown', (e) => { flightListStays(); flightListFinger = true; flightListPress = { id: e.pointerId, act: flightListActAt(e.target), x: e.clientX, y: e.clientY }; });
+flightListEl.addEventListener('pointercancel', () => { flightListPress = null; });   // the browser scrolls with it: it is still down
+for (const type of ['touchend', 'touchcancel']) flightListEl.addEventListener(type, () => { flightListFinger = false; });
+addEventListener('pointerup', () => { flightListFinger = false; }, true);   // a mouse let go outside it
+flightListEl.addEventListener('scroll', () => { flightListScrolledAt = performance.now(); flightListStays(); }, { capture: true, passive: true });
+for (const el of [flightListEl, flightListBackdropEl]) el.addEventListener('dblclick', (e) => e.stopPropagation());   // not the map's zoom
+flightListEl.addEventListener('pointerup', (e) => {
+  e.stopPropagation();
+  const press = flightListPress, act = flightListActAt(document.elementFromPoint(e.clientX, e.clientY));
+  flightListPress = null;
+  flightListFinger = false;
+  if (performance.now() < flightListCalmUntil) return;
+  if (press && press.id === e.pointerId && act && act === press.act && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 12) flightListAct(act);
+});
+flightListEl.addEventListener('click', (e) => { if (e.detail === 0 && flightListActAt(e.target)) flightListAct(flightListActAt(e.target)); });   // a keyboard
+flightListBackdropEl.addEventListener('pointerup', (e) => { e.stopPropagation(); if (performance.now() >= flightListCalmUntil) hideFlightList(); });
 
 // ---- following one of them ----
 function followFlight(hex) {
@@ -11687,6 +11875,7 @@ function showSettingsPanel() {
   // The WiFi row is not drawn over Settings (#141, 2026-12-13); showWifiNudge
   // leaves it hidden while the panel shows.
   hideWifiNudge();
+  hideFlightList();
   settingsViewChangedAt = Date.now();
   settingsSection = null; // always open at the top level
   deviceView = null; deviceMsg = ''; deviceBusy = false;
@@ -11698,6 +11887,7 @@ function showSettingsPanel() {
 }
 
 function hideSettingsPanel() {
+  hideFlightList();   // whatever opens over the settings opens over this too, an alert first of all
   settingsPanelEl.classList.remove('show');
   settingsBackdropEl.classList.remove('show');
   stopPhonePolling();
@@ -12238,7 +12428,7 @@ stage.style.touchAction = 'none';
 // The controls drawn over the map. A press on one is never a drag, and a tap
 // on one never reaches the aircraft picking below, whatever label is drawn
 // under it (the lock and the pill were missing, 2026-11-01).
-const OVERLAY_CONTROLS = '#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #netPill, #mapKey, #flightCard';
+const OVERLAY_CONTROLS = '#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #netPill, #mapKey, #flightCard, #flightList, #flightListBackdrop';
 const VIEW_NOT_A_DRAG = OVERLAY_CONTROLS + ', #detailPanel, #detailBackdrop, #settingsPanel, #settingsBackdrop, #onboard, #kbd, #splash';
 const VIEW_STEP = 1.5;              // one tap of + or -
 function syncFingers() {

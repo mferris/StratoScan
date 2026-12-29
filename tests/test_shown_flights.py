@@ -98,8 +98,9 @@ def rec(nm, hex="a00001", flight="XXX123", source="antenna", seen=0, **more):
 
 class Rig:
     def __init__(self, *lists, net=False):
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(ev.SHOWN_BOOK)
+        for path in (ev.SHOWN_BOOK, ev.SHOWN_AWAY):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
         self.now, self.air, self.flags = float(T0), [], "installed"
         self.asked, self.answer, self.sky = [], None, []
         self.trails, self.net, self.listed = None, net, {}
@@ -156,7 +157,7 @@ class Rig:
 
 # ---- what may be shown ------------------------------------------------------------------
 r = Rig()
-check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": []}, "nothing watched: an empty answer")
+check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0}, "nothing watched: an empty answer")
 r = Rig([flight(show=None, **heard(100, antenna=True)), flight(2, show=False, **heard(100, hex="a00002"))])
 r.air = [rec(90), rec(90, hex="a00002")]
 r.tick(n=3)
@@ -165,13 +166,13 @@ r = Rig([flight(**heard(100))])
 check(r.doc is None, "before the first look there is no answer, not an empty one")
 r.air = [rec(90, seen=2)]
 r.tick()
-check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights"} and r.doc["v"] == 1, "the answer holds these fields and no others")
+check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed"} and r.doc["v"] == 1, "the answer holds these fields and no others")
 f = r.rows[0]
 check((f["hex"], f["name"], f["callsign"], f["state"], f["how"], f["at"]) == ("a00001", "XXX 123", "XXX123", "airborne", "antenna", T0 + 3), "heard by the antenna, and when")
 check((f["altFt"], f["gs"], f["track"], f["from"], f["to"], f["dest"], f["path"]) == (34000, 440, 250, "QQA", "RDU", RDU, True) and 700 < f["etaS"] < 1500, "where it goes, and about when")
 check(all(type(f[k]) is int for k in ("at", "altFt", "gs", "track", "etaS")) and f["trail"][-1] == [f["lat"], f["lon"], 34000, f["at"]] and json.dumps(r.doc), "in whole numbers, its trail ending where it is")
 text = json.dumps(r.doc)
-check(not [x for x in (SECRETS[1], "phone0", "0000-4000", "moments", "landed", "secret", "fired") if x in text] and "secret" not in json.dumps(r.s.given), "nothing of a phone, a secret or an alert")
+check(not [x for x in (SECRETS[1], "phone0", "0000-4000", "moments", '"landed"', "secret", "fired") if x in text] and "secret" not in json.dumps(r.s.given), "nothing of a phone, a secret or an alert")
 check(r.doc["credit"] is None, "with the antenna's positions alone there is nobody to credit")
 for number, more, name in ((" xx0123", {}, "XX 0123"), ("XXX 123", {}, "XXX 123"), (None, {}, "XXX123"), ("  ", {}, "XXX123"), ("XX123", {}, "XX 123")):
     r = Rig([flight(**heard(100))])
@@ -580,6 +581,123 @@ long = [[35 + i / 1000, -78, 9000, T0 + 45 * i] for i in range(390)]
 t = ev.thinned(long)
 check(len(t) == 200 and t[0] == long[0] and t[-1] == long[-1] and max(b[3] - a[3] for a, b in zip(t, t[1:])) <= 90, "at most 200 points, with no gap made that would be drawn as one")
 
+# ---- the whole list, and what is taken off it at the screen ------------------------------------------------
+LISTED = {"id", "hex", "name", "state", "date", "landedAt", "from", "to"}
+
+
+def states(r):
+    return {x["name"]: x["state"] for x in r.doc["list"]}
+
+
+def row(r, name):
+    return next(x for x in r.doc["list"] if x["name"] == name)
+
+
+four = [flight(1, **heard(100)), flight(2, "XXX200", day="2026-01-12"),
+        flight(3, "XXX300", **dict(heard(5, hex="a00003", state="landed"), landedAt=T0 - 60, fired=[{"moment": "landed", "at": T0 - 60}])),
+        flight(4, "XXX400", **dict(heard(5, hex="a00004", state="waiting"), last=dict(heard(5)["last"], ground=True, callsign="XXX400")))]
+r = Rig(four).tick()
+check(states(r) == {"XXX 123": "airborne", "XXX 200": "waiting", "XXX 300": "landed", "XXX 400": "ground"}, "every flight is on the list, and how it stands: %s" % states(r))
+check(all(set(x) == LISTED for x in r.doc["list"]), "with these fields and no others")
+check([x["hex"] for x in r.doc["list"] if x["hex"]] == ["a00001"] == [f["hex"] for f in r.rows], "an address only for one that is in the air")
+check(row(r, "XXX 300")["landedAt"] == T0 - 60 and row(r, "XXX 200")["date"] == "2026-01-12" and (row(r, "XXX 200")["from"], row(r, "XXX 200")["to"]) == ("QQA", "RDU"), "when it landed; the day, and where it goes")
+text = json.dumps(r.doc)
+check(not [x for x in (SECRETS[1], "phone0", "0000-4000", "moments", "secret", "fired", "sched") if x in text], "nothing of a phone, a watch's own id or an alert")
+r = Rig([flight(3, "XXX300", **dict(heard(5, state="landed"), landedAt=T0, fired=[{"moment": "landed", "at": T0, "timeEstimated": True}]))]).tick()
+check(row(r, "XXX 300")["landedAt"] is None, "a landing whose time was only due has no time")
+r = Rig([flight(2, "XXX200", schedule={"from": {"sched": T0 + 777}, "to": {"sched": T0 + 7777}, "until": T0 + 99999})]).tick()
+check(states(r) == {"XXX 200": "waiting"} and "777" not in json.dumps(r.doc["list"]), "the airline's times are not in it")
+r = Rig([flight(**heard(100))])
+r.air = [rec(90, dbFlags=8)]
+check(r.tick().doc["list"] == [], "a hidden aircraft's flight is not on the list either")
+r = Rig([flight()])
+r.air = [rec(90, dbFlags=8)]
+check(r.tick(n=3).doc["list"] == [], "nor when this radar is the one that finds the aircraft: it isn't called 'not found'")
+r = Rig([flight()])
+r.air = [rec(90)]
+check(states(r.tick(n=2)) == {"XXX 123": "airborne"}, "(found)")
+r.air = [rec(90, dbFlags=8)]
+r.tick()
+r.air = []
+check(r.tick(n=3).doc["list"] == [], "nor when it is found to be hidden later")
+r = Rig([flight(**dict(heard(5), state="waiting", last=dict(heard(5)["last"], ground=True)))], net=True)
+r.sky = [rec(300, flight="XXX999", source="network")]
+seen = [states(r.tick(2)) for _ in range(200)]
+check(all(list(s) == ["XXX 123"] for s in seen) and r.asked, "one whose aircraft flies something else first stays on the list at every look")
+r = Rig([flight(**heard(100))])
+r.flags = "none"
+check(r.tick().doc["list"] == [], "nor is anything while it can't be told who is hidden")
+r = Rig([flight(**heard(2000))], net=True)
+r.answer = (200, {"ac": [], "pending": 1})
+r.tick()
+check(r.rows == [] and [(x["state"], x["hex"]) for x in r.doc["list"]] == [("waiting", None)], "one that waits for the network's word is listed without its aircraft")
+
+watches = [flight(1, **heard(100)), flight(2, "XXX200", **dict(heard(200, hex="a00002")))]
+r = Rig(watches, [flight(5, **heard(100))]).tick()
+r.air = [rec(95)]
+gone = row(r, "XXX 123")["id"]
+check(r.s.remove(gone) and [f["hex"] for f in r.rows] == ["a00002"] and list(states(r)) == ["XXX 200"] and r.doc["removed"] == 1, "removed: off the map and the list at once, whichever phones show it")
+check(json.loads(pathlib.Path(ev.SHOWN_AWAY).read_text()).keys() == {watches[0]["id"], "00000000-0000-4000-8000-000000000005"} and os.stat(ev.SHOWN_AWAY).st_mode & 0o777 == 0o600,
+      "kept on storage: the watches' ids and nothing else")
+check(not r.s.remove(gone) and not r.s.remove("x") and r.doc["removed"] == 1, "once; and what is no row removes nothing")
+r.tick(n=5)
+check(list(states(r)) == ["XXX 200"] and len(r.held["phone0"]["watches"]) == 2, "it stays off, though the antenna hears it, and the phones' lists are whole")
+r.start()
+check(r.lists_again().tick() and list(states(r)) == ["XXX 200"] and r.doc["removed"] == 1, "after a restart too")
+r.s.give({})
+check(len(r.s.away) == 2, "with no list held, nothing is known, so nothing is forgotten")
+r.lists_again().tick()
+r.lists(watches, [flight(5, **heard(100)), flight(6, **heard(100))]).tick()
+check("XXX 123" in states(r), "a phone that adds it later shows it")
+r = Rig(watches).tick()
+r.s.remove(row(r, "XXX 123")["id"])
+r.lists([dict(watches[0], show=False), watches[1]]).tick()
+check(not os.path.exists(ev.SHOWN_AWAY) and r.doc["removed"] == 0 and "XXX 123" not in states(r), "the phone stops showing it: nothing left to keep")
+check("XXX 123" in states(r.lists(watches).tick()), "and shows it again: it is back")
+for name in list(states(r)):
+    r.s.remove(row(r, name)["id"])
+check((r.doc["list"], r.rows, r.doc["removed"]) == ([], [], 2) and r.doc["credit"] is None, "all of them removed: an empty list that says how many")
+r.tick()
+check(r.doc["removed"] == 2 and not r.s.flights, "and nothing is worked out or asked for them")
+r.s.put_back()
+r.tick()
+check(set(states(r)) == {"XXX 123", "XXX 200"} and r.doc["removed"] == 0 and not os.path.exists(ev.SHOWN_AWAY), "put back: all of them")
+r = Rig(watches).tick()
+turn, stale = r.s.turn, r.s.drawn(rules, int(r.now))
+r.s.remove(row(r, "XXX 123")["id"])
+r.s.publish(turn, *stale)
+check("XXX 123" not in states(r), "a look that was under way does not bring it back")
+r = Rig([flight(2, "XXX200")]).tick()
+name = row(r, "XXX 200")["id"]
+r.air = [rec(90, flight="XXX200")]
+r.tick()
+check(states(r) == {"XXX 200": "airborne"} and row(r, "XXX 200")["id"] != name and r.s.remove(name) and r.doc["list"] == [] or r.doc["removed"] == 1, "a row the screen had a moment ago still removes its flight")
+r = Rig(watches).tick()
+r.s.remove(row(r, "XXX 123")["id"])
+wrote = os.stat(ev.SHOWN_AWAY).st_mtime_ns
+r.tick(n=30)
+check(os.stat(ev.SHOWN_AWAY).st_mtime_ns == wrote, "it is not written again at every look")
+for w in [x for p in r.held.values() for x in p["watches"]]:
+    w["expires"] += 3 * 86400
+for p in r.held.values():
+    p["until"] += 3 * 86400
+r.tick()
+check(json.loads(pathlib.Path(ev.SHOWN_AWAY).read_text())[watches[0]["id"]] == T0 + 400000 + 3 * 86400, "but it is when the list was made to last longer")
+r.s.give({})
+r.now += 20 * 86400
+r.s.give({})
+check(not os.path.exists(ev.SHOWN_AWAY) and not r.s.away, "with no list held it goes once its own time has passed")
+r = Rig(watches).tick()
+r.s.remove(row(r, "XXX 123")["id"])
+r.now += 20 * 86400
+r.start()
+r.s.give({})
+check(not os.path.exists(ev.SHOWN_AWAY), "after a restart too")
+for bad in ("[]", "{", '{"x": 1}', '{"00000000-0000-4000-8000-000000000001": "a"}', '{"00000000-0000-4000-8000-000000000001": 5}'):
+    pathlib.Path(ev.SHOWN_AWAY).write_text(bad)
+    check(ev.ShownFlights.read_away(T0) == {}, "a file that makes no sense removes nothing: " + bad)
+os.unlink(ev.SHOWN_AWAY)
+
 # ---- who may read it --------------------------------------------------------------------------------------
 KEY = Ed25519PrivateKey.generate()
 r = Rig([flight(**heard(100))]).tick()
@@ -627,6 +745,49 @@ with contextlib.redirect_stdout(LOG), contextlib.redirect_stderr(LOG):
     check(get(url, {"X-Forwarded-For": "127.0.0.1"})[0] == 503, "the events service just gone: no answer, so the screen keeps what it has for a minute")
     cf.SHOWN.last = None
     check(get(url, {"X-Forwarded-For": "127.0.0.1"})[1]["flights"] == [], "nothing there at all: nothing is watched")
+    front.shutdown()
+
+    # taking one off: from the same screen alone
+    r = Rig(watches).tick()
+    r.s.unit_key = lambda: KEY
+    srv = ev.ShownServer(("127.0.0.1", 0), r.s)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % srv.server_address[1]
+    cf.SHOWN_URL = base + ev.SHOWN_PATH
+    front = http.server.ThreadingHTTPServer(("127.0.0.1", 0), cf.Handler)
+    threading.Thread(target=front.serve_forever, daemon=True).start()
+    door = "http://127.0.0.1:%d" % front.server_address[1]
+
+    def post(url, body, **headers):
+        body = body if isinstance(body, bytes) else json.dumps(body).encode()
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers, method="POST"), timeout=5) as a:
+                return a.status
+        except urllib.error.HTTPError as e:
+            e.close()
+            return e.code
+
+    take, js = {"id": row(r, "XXX 123")["id"]}, {"Content-Type": "application/json"}
+    signed = lambda body, path=ev.SHOWN_REMOVE_PATH, key=KEY, method="POST": ev.hb.sign_headers(key, method, path, json.dumps(body).encode())
+    for name, h in {"no signature": {}, "another key's": signed(take, key=Ed25519PrivateKey.generate()), "one for another body": signed({"id": "x"}),
+                    "one for reading": signed(take, path=ev.SHOWN_PATH, method="GET")}.items():
+        check(post(base + ev.SHOWN_REMOVE_PATH, take, **h) == 404, "another program on the radar removes nothing: " + name)
+    own = {"X-Forwarded-For": "127.0.0.1", **js}
+    for name, h in {"a device at home": {**own, "X-Forwarded-For": "127.0.0.1, 192.168.1.23"}, "the public address": {**own, cf.PUBLIC_MARKER: "1"}, "not by way of lighttpd": js}.items():
+        check(post(door + cf.REMOVE_PATH, take, **h) == 404, "nor does " + name)
+    uid[0] = 1000
+    check(post(door + cf.REMOVE_PATH, take, **own) == 404, "nor another user")
+    uid[0] = 33
+    check(post(door + cf.REMOVE_PATH, take, **{**own, "Content-Type": "text/plain"}) == 400, "nor a page from elsewhere, which can't send JSON unasked")
+    check(post(door + cf.REMOVE_PATH, b"x" * 600, **own) == 400 and post(door + cf.REMOVE_PATH, b"{", **own) == 400 and post(door + cf.REMOVE_PATH, {"id": 5}, **own) == 400
+          and post(door + cf.REMOVE_PATH, {**take, "putBack": True}, **own) == 400, "nor what makes no sense")
+    check(post(door + "/api/aircraft", take, **own) == 405 and post(door + cf.SHOWN_PATH, take, **own) == 405, "and nothing else there can be written to")
+    check(r.doc["removed"] == 0, "(nothing was removed by any of these)")
+    check(post(door + cf.REMOVE_PATH, take, **own) == 200 and r.doc["removed"] == 1 and list(states(r)) == ["XXX 200"], "the radar's own screen does")
+    check(post(door + cf.REMOVE_PATH, take, **own) == 404 and post(door + cf.REMOVE_PATH, {"putBack": True}, **own) == 200 and r.doc["removed"] == 0, "and puts it back")
+    srv.shutdown()
+    srv.server_close()
+    check(post(door + cf.REMOVE_PATH, take, **own) == 503, "with the events service gone it says so")
     front.shutdown()
 
 table = os.path.join(tmp, "tcp")
