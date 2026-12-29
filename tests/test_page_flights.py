@@ -86,6 +86,8 @@ HOME = {"lat": 35.8776, "lon": -78.7875}
 state = {"flights": [], "aircraft": [], "watch": 200, "v": 1, "credit": None, "forecast": None}   # forecast: how long ago it was read, s
 asked = []
 TYPES = {".html": "text/html", ".mjs": "text/javascript", ".css": "text/css"}
+# the only files the stand-in serves, listed beforehand: a request picks one, it never makes a path
+VENDOR = {"/" + f.relative_to(ROOT).as_posix(): f for f in (ROOT / "vendor").rglob("*") if f.is_file()}
 
 
 class Radar(http.server.BaseHTTPRequestHandler):
@@ -113,8 +115,8 @@ class Radar(http.server.BaseHTTPRequestHandler):
         now = int(time.time())
         if path in ("/", "/index.html"):
             return self.reply(200, (ROOT / "index.html").read_bytes(), "text/html")
-        if path.startswith("/vendor/") and ".." not in path and (ROOT / path[1:]).is_file():
-            return self.reply(200, (ROOT / path[1:]).read_bytes(), TYPES.get(pathlib.Path(path).suffix, "text/plain"))
+        if path in VENDOR:
+            return self.reply(200, VENDOR[path].read_bytes(), TYPES.get(VENDOR[path].suffix, "text/plain"))
         if path == "/tar1090/data/receiver.json":
             return self.reply(200, json.dumps(HOME).encode())
         if path == "/offline-map/meta.json":
@@ -344,7 +346,7 @@ try {
   await tap('all'); out.count.all = await count();
   await reset(); await run(`window.uat = false; planes.get('a0000a').lastSeen -= 60000; planes.get('a00001').lastSeen -= 60000`); await radar({ aircraft: [] }); await run(`applyUpdate([])`);
   await show({ flights: mine.slice(2).concat(F('a00004', 'XXX104', 53, -30, { state: 'estimated', how: 'estimated' })) });
-  out.count.homeNone = await count(); await tap('all'); out.count.allFar = await count(); await reset();
+  out.count.noneHeard = await count(); await tap('all'); out.count.allFar = await count(); await reset();
   // one the antenna hears beyond its ring, drawn from the network's answer: heard
   await show({ aircraft: [{ ...other, lat: 36.8 }], flights: [] }); await run(`setView(0, 0, 0.2)`); await net(true, `[['a0000a', 36.8, -78.9, true], ['a000f1', 35.0, -78.9, true]]`);
   out.count.beyondRing = await count(); out.count.deaf = await run(`return [countText({ heard: 0, missed: 1, on978: 0 }, false)]`); await run(`viewFeedCovered = 60`); out.count.reach = await run(`return viewRangeText()`);
@@ -581,7 +583,7 @@ def judge(o):
     check(c["followFarNetwork"][0] == "2 AIRCRAFT", "with one of the network's beside it, and none off the dial: %s" % c["followFarNetwork"][0])
     check(c["draggedOff"] == ["0 AIRCRAFT", True], "dragged off the dial: none, and no local data there: %s" % c["draggedOff"])
     check(c["all"] == ["4 AIRCRAFT \u00b7 1 ON 978", False], "all of them: every one on the dial, once: %s" % c["all"])
-    check(c["homeNone"][0] == "0 AIRCRAFT" and c["allFar"] == ["2 AIRCRAFT", False], "a pair over the ocean: %s, then %s" % (c["homeNone"][0], c["allFar"]))
+    check(c["noneHeard"][0] == "0 AIRCRAFT" and c["allFar"] == ["2 AIRCRAFT", False], "a pair over the ocean: %s, then %s" % (c["noneHeard"][0], c["allFar"]))
     check(c["beyondRing"][0] == "2 AIRCRAFT" and c["deaf"][0] == "0 AIRCRAFT \u00b7 1 NOT HEARD" and "NETWORK TO 60NM" in c["reach"], "past the ring the count is one number, as in the app, each once; home with none heard it still says so; how far the network's go is said: %s, %s, %s" % (c["beyondRing"][0], c["deaf"][0], c["reach"]))
     r = o["rough"]
     check(r["older"]["row"] == [None] and r["older"]["details"] == [] and r["older"]["key"] and "Turbulence" not in (r["older"]["credit"] or ""), "an older radar, that sends no forecast: nothing of turbulence")
