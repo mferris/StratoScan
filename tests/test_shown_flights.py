@@ -592,7 +592,7 @@ t = ev.thinned(long)
 check(len(t) == 200 and t[0] == long[0] and t[-1] == long[-1] and max(b[3] - a[3] for a, b in zip(t, t[1:])) <= 90, "at most 200 points, with no gap made that would be drawn as one")
 
 # ---- the whole list, and what is taken off it at the screen ------------------------------------------------
-LISTED = {"here", "shared", "id", "hex", "name", "state", "date", "landedAt", "from", "to"}
+LISTED = {"news", "here", "shared", "id", "hex", "name", "state", "date", "landedAt", "from", "to"}
 
 
 def states(r):
@@ -617,6 +617,39 @@ r = Rig([flight(3, "XXX300", **dict(heard(5, state="landed"), landedAt=T0, fired
 check(row(r, "XXX 300")["landedAt"] is None, "a landing whose time was only due has no time")
 r = Rig([flight(2, "XXX200", schedule={"from": {"sched": T0 + 777}, "to": {"sched": T0 + 7777}, "until": T0 + 99999})]).tick()
 check(states(r) == {"XXX 200": "waiting"} and "777" not in json.dumps(r.doc["list"]), "the airline's times are not in it")
+# ---- what the screen is told when it happens (#168) ----
+def news(r):
+    return {x["name"]: x["news"] for x in r.doc["list"] if x["news"]}
+
+
+r = Rig([flight()])
+r.air = [rec(1500, alt="ground", gs=0)]
+check(news(r.tick(n=3)) == {}, "nothing told while it waits")
+gate = rules.toward(FAR, RDU, 6)
+r.air = [rec(0, lat=gate[0], lon=gate[1], alt=3000, vrate=2000)]
+r.tick()
+check(news(r) == {"XXX 123": [["took_off", False], ["heard", False]]}, "it took off, and this antenna hears it: %s" % news(r))
+check(news(r.tick(5, n=30)) != {} and news(r.tick(5, n=10)) == {}, "told for three minutes")
+r.air = [rec(20, alt=6000, vrate=-1200)]
+check(news(r.tick()) == {"XXX 123": [["approach", False]]}, "then on approach: %s" % news(r))
+r.tick(5, n=60)
+r.air = [rec(2, alt=1000, vrate=-700)]
+r.tick(5)
+r.air = [rec(0, alt="ground", gs=30)]
+check(news(r.tick()) == {"XXX 123": [["landed", False]]} and row(r, "XXX 123")["state"] == "landed", "then landed: %s" % news(r))
+check(news(r.tick(5, n=60)) == {}, "once each")
+check(news(Rig([flight(**heard(100))]).tick()) == {}, "what had happened before this was asked to show it is no news")
+r = Rig([flight(3, "XXX300", **dict(heard(5, state="landed"), landedAt=T0, fired=[{"moment": "landed", "at": T0, "timeEstimated": True, "certain": False}]))]).tick()
+check(news(r) == {}, "nor a landing nobody saw, worked out from its aircraft's next flight")
+r = Rig([flight()]).tick(n=3)
+off = int(r.now) - 600
+r.lists([flight(**dict(heard(900, at=int(r.now)), airborneAt=off, firstMatchedAt=off, fired=[{"moment": "took_off", "at": off}]))])
+check(news(r.tick()) == {"XXX 123": [["took_off", False]]}, "a takeoff a phone was first to find is told, ten minutes on: %s" % news(r))
+r = Rig([flight(3, "XXX300", **dict(heard(5, state="landed"), landedAt=T0, fired=[{"moment": "landed", "at": T0, "timeEstimated": True, "certain": True}]))]).tick()
+check(news(r) == {"XXX 300": [["landed", False]]}, "a landing that is sure, though not when, is no guess")
+r = Rig([flight()])
+r.air = [rec(20, alt=6000, vrate=-1200, dbFlags=8)]
+check(r.tick(n=3).doc["list"] == [], "and nothing of a hidden aircraft")
 r = Rig([flight(**heard(100))])
 r.air = [rec(90, dbFlags=8)]
 check(r.tick().doc["list"] == [], "a hidden aircraft's flight is not on the list either")

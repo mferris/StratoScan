@@ -174,7 +174,7 @@ def _panel_state():
 # one of these for ALERT_HOLD_S (stratoscan-screensaver.service) unless
 # someone touches it; any other wake (an update about to check its paint)
 # gets the full idle time.
-ALERT_WAKES = ("nearby", "rare", "emergency")
+ALERT_WAKES = ("nearby", "rare", "emergency", "flight")
 ALERT_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "stratoscan-alert-wake")
 # Written when the page reports its splash painted; boot-cover.py watches it.
 PAGE_PAINTED_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "stratoscan-page-painted")

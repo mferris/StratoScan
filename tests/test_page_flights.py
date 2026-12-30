@@ -603,6 +603,27 @@ try {
   await run(`hideDetailPanel(); goHome(); setView(0, 0, 0.2);`); await settled(); await run(idle); const n1 = await n(); await run(`await refreshViewFeed();`); out.idlePlain = (await n()) - n1;
   await reset();
 
+  // what a tracked flight does is told, once, in the alerts' queue
+  const said = `window.said = []; const s0 = speak, w0 = wakeScreenForAlert, p0 = playFlightSound; speak = (t) => said.push(t); wakeScreenForAlert = (w) => said.push('wake ' + w); playFlightSound = (m) => said.push('sound ' + m);`;
+  const told = async () => { const o = await run(`const o = { said: window.said.splice(0), alert: alertPanelUp(), text: detailPanelEl.innerText.split('\\n').map(x => x.trim()).filter(Boolean), follow: !!detailPanelEl.querySelector('.dp-follow'), waiting: alertQueue.length }; return o`); return o; };
+  const N = (news, more = {}) => [L('b1', 'XXX 101', 'airborne', { hex: 'a00001', news, ...more })];
+  await run(`(0, eval)(${JSON.stringify(said)}); newsTold = []; sessionStorage.removeItem(NEWS_TOLD_KEY)`);
+  out.news = {};
+  await show({ flights: [F('a00001', 'XXX 101', 41.98, -87.9, { callsign: 'DAL101', etaS: 540, state: 'approach' })], list: N([]) }); out.news.none = await told();
+  await show({ list: N([['took_off', false], ['heard', false]]) }); out.news.off = await told(); await run(`hideDetailPanel()`);
+  await show({}); await show({ list: N([['took_off', false], ['heard', false]], { name: 'XXX 0101' }) }); await show({ list: N([['took_off', false], ['heard', false]], { id: 'c1'.repeat(12) }) }); out.news.once = await told();
+  await run(`raiseAlert({ pl: { hex: 'other' }, show: () => detailPanelEl.classList.add('show', 'alert') })`);
+  await show({ list: [L('d1', 'XXX 900', 'airborne', { news: [['took_off', false]] })] }); await show({ list: [L('d1', 'XXX 900', 'airborne', { news: [['took_off', false], ['heard', false]] })] });
+  await run(`window.said.splice(0); alertOnScreen.shownAt -= 60000; soundBusyUntil = 0; showNextAlert()`); out.news.waited = await told(); await run(`hideDetailPanel()`);
+  await show({ list: N([['approach', false]]) }); out.news.approach = await told();
+  if (shots) { await run(`document.getElementById('nightDim').style.display = 'none'`); const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/radar-news.png', Buffer.from(r.result.data, 'base64')); await run(`document.getElementById('nightDim').style.display = ''`); }
+  // landed while the last is still up: it takes its place; another flight's waits
+  await show({ flights: [], list: [...N([['approach', false], ['landed', false]], { hex: null, state: 'landed', landedAt: 5 }), L('b2', '<b>x</b>', 'probably_landed', { landedAt: 60, news: [['landed', true]] })] });
+  out.news.landed = await told(); await run(`alertOnScreen.shownAt -= 60000; soundBusyUntil = 0; showNextAlert()`); out.news.guess = await told(); await run(`hideDetailPanel()`);
+  await run(`alertSettings.flightNews = false; newsTold = []`); await show({}); out.news.switched = await told(); await run(`alertSettings.flightNews = true`); await show({}); out.news.later = await told();
+  out.news.kept = await run(`return JSON.parse(sessionStorage.getItem(NEWS_TOLD_KEY)).length`);
+  await show({ flights: [], list: null }); await run(`hideDetailPanel()`); await reset();
+
   // any aircraft the network sees can be followed, and one heard here past the antenna
   const NET = (more = {}) => ({ hex: 'a000f9', flight: 'XXX909', lat: 40, lon: -90, alt: 30000, gs: 420, track: 90, seen_pos: 1, dbFlags: 0, ...more });
   const nets = async (...ac) => { await radar({ around: ac }); await settled(); await run(`viewFeedLast = { at: -1e9, key: '' }; await refreshViewFeed();`); await frame(); };
@@ -820,6 +841,16 @@ def judge(o):
     check(len(o["tags"]) == 5 and not any(o["tags"]), "aircraft to the north keep their tags off the card: %s" % o["tags"])
     check(o["plain"]["follow"] == "a00001" and near(o["plain"]["nm"], 20 / 3, 0.01) and o["plainDragged"]["follow"] is None, "any other aircraft: closer in, and a drag lets it go, as before")
     check(o["plainLost"]["toast"] == "Lost XXX101" and o["plainLost"]["follow"] is None, "and losing it says so, as before")
+    nw = o["news"]
+    check(nw["none"]["said"] == [] and not nw["none"]["alert"], "nothing new, nothing said")
+    check(nw["off"]["said"] == ["wake flight", "sound took_off", "Delta Air Lines 1 0 1 has taken off."] and nw["off"]["alert"] and "TOOK OFF" in nw["off"]["text"] and "XXX 101" in nw["off"]["text"] and nw["off"]["follow"],
+          "a takeoff wakes the screen, sounds, is said and shows the flight: %s" % nw["off"])
+    check(nw["once"]["said"] == [], "once, under another name or row too")
+    check("TOOK OFF" in nw["waited"]["text"], "a takeoff waiting its turn is not replaced by being in range: %s" % nw["waited"])
+    check(nw["approach"]["said"][1:] == ["sound approach", "Delta Air Lines 1 0 1 is on approach. It lands in about 9 minutes."] and "ON APPROACH" in nw["approach"]["text"], "on approach, with when: %s" % nw["approach"])
+    check("LANDED" in nw["landed"]["text"][1] and "Landed at RDU" in nw["landed"]["text"] and nw["landed"]["waiting"] == 1 and nw["landed"]["said"][-1] == "wake flight" and not nw["landed"]["follow"], "landed takes its place, and another flight's waits: %s" % nw["landed"])
+    check("PROBABLY LANDED" in " ".join(nw["guess"]["text"]) and "<b>x</b>" in nw["guess"]["text"] and "has probably landed." in nw["guess"]["said"][-1], "a guess says so: %s" % nw["guess"])
+    check(nw["switched"]["said"] == [] == nw["later"]["said"] and nw["kept"] >= 3, "switched off it says nothing, nor when it is switched on again")
     nt = o["net"]
     check(nt["hidden"]["follow"] is None and "asked not to be tracked" in nt["hidden"]["text"] and nt["hiddenFollow"] is None, "a hidden aircraft can't be followed, and the details say why")
     check(nt["unknown"]["follow"] is None and "asked not to be tracked" not in nt["unknown"]["text"], "nor one nobody has cleared, which is said to be nothing else")
