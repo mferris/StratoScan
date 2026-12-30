@@ -186,9 +186,9 @@ mark_k = float(re.search(r"const MARK_K = ([\d.]+);", html).group(1))
 check(bool(reach) and bool(outer) and (int(outer.group(1)) + int(outer.group(2))) * mark_k <= int(reach.group(1)),
       "the card keeps off the whole reticle, at the top of its pulse")
 rv = (ROOT / "ios/StratoScan/Views/RadarView.swift").read_text()
-check("let inner = 20 * s" in rv and "(25 + 3 * CGFloat(pulse)) * uiScale" in rv and "watchRingPt: CGFloat { 13 * uiScale }" in rv and "(inner + 7 * s)" in rv
+check("let inner = 20 * s" in rv and "(25 + 3 * CGFloat(pulse)) * uiScale" in rv and "watchRingPt: CGFloat { 16 * uiScale }" in rv and "(inner + 7 * s)" in rv
       and "strokeRing(x, y, 20, 2, opacity" in reticle and outer.groups() == ("25", "3") and "lineTo(x + 27 * MARK_K" in reticle
-      and "strokeRing(x, y, 13, 1.5, 1, COLORS.follow)" in html and "now.timeIntervalSinceReferenceDate * 2 * .pi / 1.6" in rv and "performance.now() / 1600 * 2 * Math.PI" in reticle,
+      and "strokeRing(x, y, 16, 1.5, 1, COLORS.follow)" in html and "now.timeIntervalSinceReferenceDate * 2 * .pi / 1.6" in rv and "performance.now() / 1600 * 2 * Math.PI" in reticle,
       "the rings round a followed and a tracked aircraft are the app's, size for size")
 check(dp.count("placed.push({ x: lx, y: ly, w: p.labelW, h: p.labelH });") == 2 and "stageRect.height, placed, dial)" in dp
       and "const dial = { cx: cxScaled, cy: cyScaled, r: boundRadiusScaled };" in dp,
@@ -196,8 +196,8 @@ check(dp.count("placed.push({ x: lx, y: ly, w: p.labelW, h: p.labelH });") == 2 
 check("mapKeyBadges = badges;" in dp and dp.count("if (hasAirlineBadge(p)) badges = true;") == 2
       and "p.airlineLabel) badges" not in dp, "the badge row follows the airline badges shown")
 hab = line(r"^  return !!p\.airlineIcao && .*$")
-check(hab == "  return !!p.airlineIcao && p.airlineLabel !== PRIVATE_LABEL && p.airlineLabel !== ACQUIRING_LABEL;",
-      "a real airline's badge: not the private-aircraft, identifying or military label")
+check(hab == "  return !!p.airlineIcao && ![PRIVATE_LABEL, OTHER_LABEL, ACQUIRING_LABEL].includes(p.airlineLabel);",
+      "a real airline's badge: not the private-aircraft, other-operator, identifying or military label")
 # Only the chip and the open card take a tap; the key's empty box passes it on.
 check("pointer-events: none;" in css and "  #mapKeyBtn, #mapKeyCard { pointer-events: auto; }" in keycss,
       "a tap in the key's empty space reaches the aircraft; only the chip and the card take one")
@@ -248,7 +248,7 @@ TAGCLEAR += html[fit_start:html.index("\n}\n", fit_start) + 2] if fit_start >= 0
 check(fit_start >= 0, "the page has mapKeyCardFitWidth")
 hab_start = html.find("function hasAirlineBadge(")
 TAGCLEAR += html[hab_start:html.index("\n}\n", hab_start) + 2] if hab_start >= 0 else ""
-TAGCLEAR = "\n".join([line(r"^const PRIVATE_LABEL = .*$"), line(r"^const ACQUIRING_LABEL = .*$"), TAGCLEAR])
+TAGCLEAR = "\n".join([line(r"^const PRIVATE_LABEL = .*$"), line(r"^const OTHER_LABEL = .*$"), line(r"^const ACQUIRING_LABEL = .*$"), TAGCLEAR])
 check(bool(TAGCLEAR), "the page has tagClearOf")
 
 if not shutil.which("node"):
@@ -274,7 +274,8 @@ class El {
   set innerHTML(v) { this._html = v; } get innerHTML() { return this._html; }
   querySelector(sel) { return sel === '.mk-dots' ? this.dots : null; }
 }
-const els = { mapKey: new El('mapKey'), mapKeyBtn: new El('mapKeyBtn'), mapKeyCard: new El('mapKeyCard'), mapKeyList: new El('mapKeyList') };
+const els = { mapKey: new El('mapKey'), mapKeyBtn: new El('mapKeyBtn'), mapKeyCard: new El('mapKeyCard'), mapKeyList: new El('mapKeyList'), mapKeyKinds: new El('mapKeyKinds') };
+const AIRCRAFT_ART = { outlines: Object.fromEntries(['airliner_narrow', 'business_jet', 'single_piston', 'helicopter', 'military_jet'].map(k => [k, { path: 'M 0 0 Z' }])) };
 els.mapKey.classList = { set: new Set(), toggle(c, on) { on ? this.set.add(c) : this.set.delete(c); }, contains(c) { return this.set.has(c); } };
 els.mapKeyBtn.dots = new El('dots');
 els.mapKeyBtn.attrs['aria-expanded'] = 'false';
@@ -292,10 +293,10 @@ const PERF = { noNetwork: false };
 // The key's code runs once per "page load", against whatever storage holds.
 function load() {
   for (const el of Object.values(els)) el.listeners = {};   // a new page: the last one's handlers are gone
-  return new Function('document', 'localStorage', 'COLORS', 'ALT_BANDS', 'ALT_UNKNOWN', 'networkDrawn', 'getFollow', 'getGhosts', 'getBadges', 'MAP_KEY_BADGE_SAMPLE', 'getFlights', 'getRough',
+  return new Function('document', 'localStorage', 'COLORS', 'ALT_BANDS', 'ALT_UNKNOWN', 'networkDrawn', 'getFollow', 'getGhosts', 'getBadges', 'MAP_KEY_BADGE_SAMPLE', 'getFlights', 'getRough', 'AIRCRAFT_ART',
     UI.replace(/\bfollowHex\b/g, 'getFollow()').replace(/\bghosts\b/g, 'getGhosts()').replace(/\bmapKeyBadges\b/g, 'getBadges()').replace(/\bflights\b/g, 'getFlights()').replace(/\broughShown\b/g, 'getRough()') +
     '\nreturn { mapKeyRows, syncMapKey, setMapKeyOpen, setMapKeyCardSqueezed, isOpen: () => mapKeyOpen };')(
-    document, localStorage, COLORS, ALT_BANDS, ALT_UNKNOWN, networkDrawn, () => followHex, () => ghosts, () => mapKeyBadges, MAP_KEY_BADGE_SAMPLE, () => flights, () => roughShown);
+    document, localStorage, COLORS, ALT_BANDS, ALT_UNKNOWN, networkDrawn, () => followHex, () => ghosts, () => mapKeyBadges, MAP_KEY_BADGE_SAMPLE, () => flights, () => roughShown, AIRCRAFT_ART);
 }
 const UI = __UI__;
 function fire(el, type, e) { for (const f of el.listeners[type] || []) f(e); }
@@ -478,6 +479,7 @@ out.badge = {
   feedAirline: hasAirlineBadge(PL({ airlineIcao: 'AAL', airlineLabel: 'American Airlines' })),
   private: hasAirlineBadge(PL({ airlineIcao: null, airlineLabel: PRIVATE_LABEL })),
   unknownCode: hasAirlineBadge(PL({ airlineIcao: 'TST', airlineLabel: PRIVATE_LABEL })),   // a callsign like TST101
+  other: hasAirlineBadge(PL({ airlineIcao: 'TST', airlineLabel: OTHER_LABEL })),
   military: hasAirlineBadge(PL({ airlineIcao: null, airlineLabel: 'US military' })),
   identifying: hasAirlineBadge(PL({ airlineIcao: null, airlineLabel: ACQUIRING_LABEL })),
 };
@@ -591,8 +593,8 @@ console.log(JSON.stringify(out));
     check(dp.find("fit = mapKeyCardFitWidth(") < dp.find("raise = mapKeyCardRaise(") and "if (fit === null) {" in dp,
           "drawPlanes fits the card beside the followed aircraft first, and raises or folds it only when that is too narrow")
     bd = out["badge"]
-    check(bd == {"airline": True, "feedAirline": True, "private": False, "unknownCode": False, "military": False, "identifying": False},
-          "the badge row counts an airline's badge, never the private, military or identifying label: %s" % bd)
+    check(bd == {"airline": True, "feedAirline": True, "private": False, "unknownCode": False, "other": False, "military": False, "identifying": False},
+          "the badge row counts an airline's badge, never the private, another operator's, military or identifying label: %s" % bd)
     tp = cl["twoParts"]
     hit = lambda b: tp["x"] < b[0] + b[2] + 4 and tp["x"] + 60 > b[0] - 4 and tp["y"] < b[1] + b[3] + 4 and tp["y"] + 30 > b[1] - 4
     check(not hit((100, 350, 90, 40)) and not hit((196, 200, 140, 190)) and 2 <= tp["x"] <= 480 - 62 and 2 <= tp["y"] <= 480 - 32,

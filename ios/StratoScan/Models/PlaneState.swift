@@ -67,8 +67,20 @@ final class PlaneState: Identifiable {
     var isMilitary = false
     /// The outline drawn when there is no photo of it or of its type.
     var kind: AircraftKind {
-        aircraftKind(desc: typeDesc, wtc: wtc, category: category, typeCode: typeCode, military: isMilitary)
+        if let typeCode, let k = AircraftArt.shared.marks.kinds[typeCode] { return k }
+        return aircraftKind(desc: typeDesc, wtc: wtc, category: category, typeCode: typeCode, military: isMilitary)
     }
+    /// The kind its mark on the map is drawn as. The map draws every aircraft
+    /// many times a second: worked out again only when what it is made from
+    /// has changed.
+    var markKind: AircraftKind {
+        let from = [typeCode, typeDesc, wtc, category, airlineIcao, isMilitary ? "mil" : nil]
+        if let marked, marked.from == from { return marked.kind }
+        let k = AircraftArt.shared.markKind(kind, typeCode: typeCode, airline: airlineIcao.flatMap { AirlineTable.byICAO[$0] == nil ? nil : $0 })
+        marked = (from, k)
+        return k
+    }
+    private var marked: (from: [String?], kind: AircraftKind)?
     var lastSeen: Date = Date()
     /// Reported by a public network, not heard by this radar (roadmap 2.8).
     var isNetwork = false
@@ -268,7 +280,7 @@ final class PlaneState: Identifiable {
             badgeColor = AirlineTable.militaryColor
             hasAirlineBadge = false
         } else {
-            airlineLabel = n.airline?.name ?? AirlineTable.privateLabel
+            airlineLabel = n.airline?.name ?? (n.airlineIcao == nil ? AirlineTable.privateLabel : AirlineTable.otherLabel)
             badgeColor = n.airline?.color ?? AirlineTable.privateColor
             hasAirlineBadge = n.airline != nil
         }

@@ -166,7 +166,9 @@ if not swiftc or platform.system() != "Darwin":
 else:
     work = pathlib.Path(tempfile.mkdtemp(prefix="colorkey"))
     # The ColorKey itself, lifted out of ContentView.swift with its arrow.
-    (work / "ColorKey.swift").write_text("import SwiftUI\n\n" + key + "\n\n" + body(content, "private struct KeyArrow: Shape {") + "\n")
+    (work / "ColorKey.swift").write_text("import SwiftUI\n\n" + key + "\n\n" + body(content, "private struct KeyArrow: Shape {") + "\n"
+                                      + body((IOS / "StratoScan/Views/AircraftDetailView.swift").read_text(), "struct OutlineShape: Shape {") + "\n"
+                                      + "extension AircraftArt { static let shared: AircraftArt = .empty }\n")
     (work / "main.swift").write_text(r"""
 import SwiftUI
 import AppKit
@@ -278,7 +280,8 @@ print("LIFT raised-clear", lift(k.offsetBy(dx: 0, dy: -80), 80, CGRect(x: 300, y
                                   "|Dashed line: the short way to its destination, an estimate"],
               "the rows' words: %s" % out.get("TEXT"))
         check(out.get("SPOKEN") == ["Color key. Ground or unknown. Under 10,000 ft. 10,000 to 25,000 ft. 25,000 ft and up. "
-                                    "Ring: the aircraft you are following"], "VoiceOver reads: %s" % out.get("SPOKEN"))
+                                    "Ring: the aircraft you are following. The shape is the kind of aircraft: airliner, business jet, "
+                                    "propeller, helicopter, military jet, or an arrow when it is not known."], "VoiceOver reads: %s" % out.get("SPOKEN"))
         check(out.get("TAP") and float(out["TAP"][0]) >= 44, "at least 44 points to tap, either way")
         lifts = dict(l.split(" ", 1) for l in out.get("LIFT", []))
         check(lifts.get("over") == "76.0 76.0", "over the words, it goes just above them (6 pt), and stays there: %s" % lifts.get("over"))

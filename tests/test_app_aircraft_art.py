@@ -91,6 +91,11 @@ check("Self.typeImages[e.thumb] = img" in lt and "Self.typeImages.count >= 64" i
 # ---- the plane's type -----------------------------------------------------------------------------
 check(all(f in plane for f in ("var typeCode: String?", "var typeDesc: String?", "var wtc: String?", "var category: String?",
                                "var isMilitary = false")), "a plane keeps its type code, description, wake class, category and military")
+check("if let typeCode, let k = AircraftArt.shared.marks.kinds[typeCode] { return k }" in plane, "a type code in the table settles its kind, as on the page")
+check("n.airlineIcao == nil ? AirlineTable.privateLabel : AirlineTable.otherLabel" in plane, "a company's callsign that is no known airline's is another operator's")
+check("cs != a.hex.uppercased()" in (IOS / "StratoScan/Models/NormalizedAircraft.swift").read_text(), "an address shown for want of a callsign is not a company's")
+radar = (IOS / "StratoScan/Views/RadarView.swift").read_text()
+check("let mark = Self.mark(isEstimate(p) ? .unknown : p.markKind)" in radar and "turns: kind != .balloon" in radar, "the map draws each aircraft's kind")
 check("aircraftKind(desc: typeDesc, wtc: wtc, category: category, typeCode: typeCode, military: isMilitary)" in plane,
       "and its kind is the shared rule")
 check("AircraftArt.typeCode(n.raw.feedType?.code)" in plane and "n.raw.category" in plane, "from the core feed")
@@ -156,6 +161,11 @@ for k in AircraftKind.allCases {
                             "closes": steps.filter { $0 == .close }.count]
 }
 let c172 = art.typePhoto(code: "c172")
+emit(["t": "marks", "sizes": art.marks.sizes, "types": art.marks.kinds.mapValues(\.rawValue), "kinds": [
+    art.markKind(.businessJet, typeCode: nil, airline: "DAL"), art.markKind(.unknown, typeCode: nil, airline: "DAL"),
+    art.markKind(.businessJet, typeCode: nil, airline: "EJA"), art.markKind(.businessJet, typeCode: "C56X", airline: "DAL"),
+    art.markKind(.businessJet, typeCode: nil, airline: nil), art.markKind(.turboprop, typeCode: nil, airline: "DAL")].map(\.rawValue),
+    "old": AircraftArt.parse(Data("{\"outlines\":{}}".utf8))?.marks.sizes.isEmpty == true])
 emit(["t": "art", "parsed": true, "outlines": outlines, "types": art.typePhotos.types.count,
       "codes": art.typePhotos.types.keys.filter { art.typePhoto(code: $0) != nil }.count,
       "c172": j(c172?.thumb), "nil": art.typePhoto(code: nil) == nil, "junk": art.typePhoto(code: "C1 72") == nil,
@@ -197,6 +207,11 @@ for (i, e) in (try! JSONDecoder().decode([Lossy].self, from: read(3))).enumerate
         kinds = next((r for r in rows if r["t"] == "kinds"), {})
         check(kinds.get("all") == list(art["outlines"]), "AircraftKind names every outline, in the table's order")
 
+        mk = next((r for r in rows if r["t"] == "marks"), {})
+        check(mk.get("sizes") == art["marks"]["sizes"] and mk.get("types") == {c: k for k, v in art["marks"]["types"].items() for c in v.split()},
+              "the marks' sizes and every type code's kind are read (%d codes)" % len(mk.get("types") or {}))
+        check(mk.get("kinds") == ["airliner_narrow", "airliner_narrow", "business_jet", "business_jet", "business_jet", "turboprop"] and mk.get("old") is True,
+              "an airline's flight of no known type is an airliner, a charter's is not: %s" % mk.get("kinds"))
         a = next((r for r in rows if r["t"] == "art"), {})
         check(a.get("parsed") is True, "AircraftArt.parse reads the app's copy")
         for k, o in art["outlines"].items():

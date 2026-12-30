@@ -40,7 +40,8 @@ struct RadarView: View {
     /// drawn as a straight line for long. The network's aircraft come less
     /// often and have a longer reach of their own (PlaneState.carryS).
     static let drMaxS: Double = 10
-    private let labelGap: CGFloat = 10
+    /// Clear of the largest mark, a wide-body's.
+    private var labelGap: CGFloat { 17 * uiScale }
     private let labelMargin: CGFloat = 4
     private let labelSpringTau = 0.22
     /// A tag looks this many slots up and down for room (#122), each half
@@ -750,7 +751,7 @@ struct RadarView: View {
     }
 
     /// The watch mark's ring, inside the tapped ring and the follow's.
-    private var watchRingPt: CGFloat { 13 * uiScale }
+    private var watchRingPt: CGFloat { 16 * uiScale }
 
     private func isWatched(_ p: PlaneState) -> Bool {
         let marks = viewModel.watchMarks
@@ -924,12 +925,8 @@ struct RadarView: View {
         let u = uiScale
 
         if s.plane == nil {
-            var tri = Path()
-            tri.move(to: CGPoint(x: 0, y: -9))
-            tri.addLine(to: CGPoint(x: 6, y: 7))
-            tri.addLine(to: CGPoint(x: 0, y: 3))
-            tri.addLine(to: CGPoint(x: -6, y: 7))
-            tri.closeSubpath()
+            // a scheduled airline's flight is an airliner; an estimate, the plain arrow
+            let mark = Self.mark(WatchMapShape.markKind(m))
             // pointed along its track, or toward where it is going
             let here = [s.coordinate.lat, s.coordinate.lon]
             let heading = m.track ?? m.destination.flatMap { $0.count == 2 ? WatchMapShape.bearingDeg(here, $0) : nil } ?? 0
@@ -938,10 +935,9 @@ struct RadarView: View {
                 ctx.rotate(by: .radians(heading * .pi / 180))
                 ctx.scaleBy(x: u * (followed ? 1.25 : 1), y: u * (followed ? 1.25 : 1))
                 if m.estimated {
-                    ctx.stroke(tri, with: .color(color.opacity(0.7)), style: StrokeStyle(lineWidth: 1.4, dash: [2, 2]))
+                    ctx.stroke(mark.path, with: .color(color.opacity(0.7)), style: StrokeStyle(lineWidth: 1.4, dash: [2, 2]))
                 } else {
-                    ctx.fill(tri, with: .color(color.opacity(0.45)))
-                    ctx.stroke(tri, with: .color(color), lineWidth: 1.8)
+                    mark.drawHollow(&ctx, color)
                 }
             }
         }
@@ -997,6 +993,44 @@ struct RadarView: View {
     /// Past this many aircraft on the screen, the network's are dots.
     static let denseFrom = 500
 
+    /// An aircraft's mark, nose up, its middle at zero: the drawing of its
+    /// kind (AircraftArt), small, as on the radar's own screen, or the arrow
+    /// when its kind is not known. A balloon has no nose to point.
+    struct Mark {
+        let path: Path; let isArrow: Bool; let turns: Bool
+        /// Room inside for half a fill; on the rest a full outline would cover
+        /// it all, and look like one heard here.
+        var isBroad = true
+
+        /// Half filled: a public network's report.
+        func drawHollow(_ ctx: inout GraphicsContext, _ color: Color) {
+            ctx.fill(path, with: .color(color.opacity(0.45)))
+            ctx.stroke(path, with: .color(color.opacity(isBroad ? 1 : 0.75)),
+                       style: StrokeStyle(lineWidth: isArrow ? 1.8 : isBroad ? 1.3 : 0.6, lineJoin: .round))
+        }
+    }
+    private static let broad: Set<AircraftKind> = [.airlinerNarrow, .airlinerWide, .militaryJet, .balloon]
+    static func mark(_ kind: AircraftKind) -> Mark { marks[kind] ?? arrow }
+    private static let arrow: Mark = {
+        var tri = Path()
+        tri.move(to: CGPoint(x: 0, y: -9))
+        tri.addLine(to: CGPoint(x: 6, y: 7))
+        tri.addLine(to: CGPoint(x: 0, y: 3))
+        tri.addLine(to: CGPoint(x: -6, y: 7))
+        tri.closeSubpath()
+        return Mark(path: tri, isArrow: true, turns: true)
+    }()
+    private static let marks: [AircraftKind: Mark] = {
+        let art = AircraftArt.shared
+        var out: [AircraftKind: Mark] = [:]
+        for kind in AircraftKind.allCases {
+            guard let size = art.marks.sizes[kind.rawValue], let o = art.outlines[kind.rawValue], let steps = AircraftArt.steps(o.path) else { continue }
+            let box = CGRect(x: -size / 2, y: -size / 2, width: size, height: size)
+            out[kind] = Mark(path: OutlineShape(steps: steps).path(in: box), isArrow: false, turns: kind != .balloon, isBroad: broad.contains(kind))
+        }
+        return out
+    }()
+
     private func drawBlip(_ context: inout GraphicsContext, p: PlaneState, dense: Bool = false) {
         if dense && p.isNetwork && p.hex != viewModel.selectedHex && p.hex != viewModel.followHex && !isWatched(p) {
             let r = 2.5 * uiScale
@@ -1005,16 +1039,13 @@ struct RadarView: View {
             return
         }
         if p.hex == viewModel.selectedHex {
-            let r = 16 * uiScale
+            // outside a tracked one's ring (16), inside a followed one's (20)
+            let r = (isFollowed(p) ? 16 : 19) * uiScale
             let ring = Path(ellipseIn: CGRect(x: p.anchorX - r, y: p.anchorY - r, width: r * 2, height: r * 2))
             context.stroke(ring, with: .color(pal.text.opacity(0.85)), lineWidth: 1.5)
         }
-        var tri = Path()
-        tri.move(to: CGPoint(x: 0, y: -9))
-        tri.addLine(to: CGPoint(x: 6, y: 7))
-        tri.addLine(to: CGPoint(x: 0, y: 3))
-        tri.addLine(to: CGPoint(x: -6, y: 7))
-        tri.closeSubpath()
+        // an estimate is the plain arrow, as in the key
+        let mark = Self.mark(isEstimate(p) ? .unknown : p.markKind)
 
         // Zoomed out past the ring, blips shrink (to half) so a region's
         // traffic reads as dots rather than a pile of arrowheads. The
@@ -1022,24 +1053,25 @@ struct RadarView: View {
         let zoomScale = isFollowed(p) ? 1.25 : min(1, max(0.5, viewModel.ringNm * 3 / viewModel.rangeNm))
         context.drawLayer { ctx in
             ctx.translateBy(x: p.anchorX, y: p.anchorY)
-            ctx.rotate(by: .radians(p.hdg * .pi / 180))
+            if mark.turns { ctx.rotate(by: .radians(p.hdg * .pi / 180)) }
             ctx.scaleBy(x: uiScale * zoomScale, y: uiScale * zoomScale)
             if isEstimate(p) {
                 // Where it should be, not where anyone saw it (#147,
                 // 2026-12-17): an outline only, faint, no glow, inside the
                 // dashed ring.
-                ctx.stroke(tri, with: .color(p.color.opacity(0.5)), style: StrokeStyle(lineWidth: 1.4, dash: [2, 2]))
+                ctx.stroke(mark.path, with: .color(p.color.opacity(0.5)), style: StrokeStyle(lineWidth: 1.4, dash: [2, 2]))
             } else if p.isNetwork {
                 // Reported by a public network, not heard by this radar: the
                 // same shape, half filled, with a solid outline and a glow, so
                 // it reads on a phone in daylight (#57) and still tells "the
                 // network says it's there" from "my radar heard this".
                 ctx.addFilter(.shadow(color: p.color.opacity(0.8), radius: 5))
-                ctx.fill(tri, with: .color(p.color.opacity(0.45)))
-                ctx.stroke(tri, with: .color(p.color), lineWidth: 1.8)
+                mark.drawHollow(&ctx, p.color)
             } else {
                 ctx.addFilter(.shadow(color: p.color, radius: 6))
-                ctx.fill(tri, with: .color(p.color))
+                ctx.fill(mark.path, with: .color(p.color))
+                // thin parts, like rotor blades, still show
+                if !mark.isArrow { ctx.stroke(mark.path, with: .color(p.color), style: StrokeStyle(lineWidth: 0.7, lineJoin: .round)) }
             }
         }
     }
@@ -1252,6 +1284,9 @@ enum WatchMapShape {
     /// The dashed path to the destination has a point this often.
     static let pathStepNm = 20.0
     private static let earthNm = 3440.065
+
+    /// What a mark's own blip is drawn as.
+    static func markKind(_ m: WatchMark) -> AircraftKind { m.airliner ? .airlinerNarrow : .unknown }
 
     /// The badge on a mark, by what kind of watch it is.
     static func symbol(for kind: Watch.Target.Kind) -> String {

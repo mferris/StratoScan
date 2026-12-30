@@ -272,7 +272,7 @@ struct AircraftDetailView: View {
     /// No photo of it or of its type: the outline of its kind, the
     /// project's own drawing, on the radar's rings, said to be a drawing.
     private func outlineView(_ p: PlaneState?) -> some View {
-        let kind = p?.kind ?? .unknown
+        let kind = p?.markKind ?? .unknown
         let outline = AircraftArt.shared.outline(kind)
         let kindLabel = outline?.label ?? "Aircraft of unknown kind"
         let steps = outline.flatMap { AircraftArt.steps($0.path) }

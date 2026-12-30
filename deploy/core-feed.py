@@ -1264,7 +1264,7 @@ class Feed:
         if cs and cs not in self.lookups.routes and isinstance(a.get("lat"), (int, float)):
             self.lookups.want_route(cs, a["lat"], a.get("lon"))
         out["owner"] = None
-        if out["operator"]["kind"] == "private":
+        if out["operator"]["kind"] in ("private", "other"):
             out["owner"] = self.lookups.owners.get(hex_)
             if hex_ not in self.lookups.owners:
                 self.lookups.want_owner(hex_)

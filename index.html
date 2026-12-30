@@ -936,6 +936,9 @@
     text-transform: uppercase; font-size: 0.88em; }
   #mapKeyCard .mk-note { margin: 4px 0 0; }
   #mapKeyList { list-style: none; margin: 0; padding: 0; }
+  #mapKeyKinds { list-style: none; padding: 0; display: grid; grid-template-columns: auto auto; gap: 2px 8px; }
+  #mapKeyKinds li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  #mapKeyKinds svg { flex: none; width: 18px; height: 18px; fill: var(--text); }
   #mapKeyList li { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
   #mapKeyList .mk-sw { flex: none; width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box; }
   /* every dot ringed in the text color, so a dim one (an unknown altitude,
@@ -1840,7 +1843,7 @@
   <div id="zoomOutBtn" title="Zoom out" aria-label="Zoom out">−</div>
   <div id="homeBtn" title="Back to the radar" aria-label="Back to the radar">⌂</div>
   <div id="lockBtn" title="Keep this view" aria-label="Keep this view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="closed" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="open" d="M8 11V7a4 4 0 0 1 8 0v1"/></svg></div>
-  <div id="mapKey"><button type="button" id="mapKeyBtn" aria-label="Color key" aria-expanded="false" aria-controls="mapKeyCard"><span class="mk-dots" aria-hidden="true"></span>Key</button><div id="mapKeyCard" role="region" aria-labelledby="mapKeyHead" hidden><h2 class="mk-head" id="mapKeyHead">What the colors and marks mean</h2><ul id="mapKeyList"></ul><p class="mk-note">Bigger marks fly higher; the shape shows the kind of aircraft.</p></div></div>
+  <div id="mapKey"><button type="button" id="mapKeyBtn" aria-label="Color key" aria-expanded="false" aria-controls="mapKeyCard"><span class="mk-dots" aria-hidden="true"></span>Key</button><div id="mapKeyCard" role="region" aria-labelledby="mapKeyHead" hidden><h2 class="mk-head" id="mapKeyHead">What the colors and marks mean</h2><ul id="mapKeyList"></ul><ul class="mk-note" id="mapKeyKinds" aria-label="Kinds of aircraft"></ul><p class="mk-note">Higher aircraft are drawn bigger.</p></div></div>
   <div id="flightListBackdrop" hidden></div>
   <div id="flightList" role="dialog" aria-label="My flights" hidden></div>
   <div id="settingsBackdrop"></div>
@@ -2225,6 +2228,9 @@ const AIRLINES = {
 };
 const PRIVATE_LABEL = 'Private Aircraft';
 const PRIVATE_COLOR = '#44494e';
+// A company's callsign (three letters and a number), but not one in AIRLINES:
+// a charter, a small airline, an air ambulance, a flying school.
+const OTHER_LABEL = 'Other operator';
 // Distinct from PRIVATE_LABEL -- this is a contact whose callsign readsb
 // hasn't decoded yet, not a confirmed GA tail number. See normalizeAircraft.
 const ACQUIRING_LABEL = 'Identifying…';
@@ -2267,16 +2273,17 @@ function airlineFor(cs, hasCallsign, hex) {
   const airline = icao ? (AIRLINES[icao] || null) : null;
   return {
     icao,
-    label: airline ? airline.name : (hasCallsign ? PRIVATE_LABEL : ACQUIRING_LABEL),
+    label: airline ? airline.name : icao ? OTHER_LABEL : (hasCallsign ? PRIVATE_LABEL : ACQUIRING_LABEL),
     color: airline ? airline.color : (hasCallsign ? PRIVATE_COLOR : ACQUIRING_COLOR),
   };
 }
 
-// A real airline's badge, not the private-aircraft, identifying or military
+// A real airline's badge, not the private-aircraft, other-operator,
+// identifying or military
 // label (those carry no airline code): what the map key's badge row counts
 // (#222).
 function hasAirlineBadge(p) {
-  return !!p.airlineIcao && p.airlineLabel !== PRIVATE_LABEL && p.airlineLabel !== ACQUIRING_LABEL;
+  return !!p.airlineIcao && ![PRIVATE_LABEL, OTHER_LABEL, ACQUIRING_LABEL].includes(p.airlineLabel);
 }
 
 // ---- State -----------------------------------------------------
@@ -2646,31 +2653,27 @@ function altColor(alt) { return COLORS[altBand(alt).color]; }
 //
 // Hit testing is unaffected: findPlaneAtStagePoint uses a fixed 22px radius
 // around the anchor, so a shrunken low blip stays exactly as easy to tap.
-const BLIP_SCALE_MIN = 0.68;    // on the ground
-const BLIP_SCALE_MAX = 1.30;    // at BLIP_SCALE_TOP_FT and above
+const BLIP_SCALE_MIN = 0.85;    // on the ground
+const BLIP_SCALE_MAX = 1.62;    // at BLIP_SCALE_TOP_FT and above
 const BLIP_SCALE_TOP_FT = 35000;
 
 function blipScale(alt) {
   if (alt === 'ground') return BLIP_SCALE_MIN;
-  if (typeof alt !== 'number') return 1;   // unknown altitude: don't imply one
+  if (typeof alt !== 'number') return 1.25;   // unknown altitude: don't imply one
   const t = Math.min(1, Math.max(0, alt / BLIP_SCALE_TOP_FT));
   return BLIP_SCALE_MIN + (BLIP_SCALE_MAX - BLIP_SCALE_MIN) * Math.sqrt(t);
 }
 
-// ---- Blip shape classification -----------------------------------------
-// Distinguishes large commercial jets / smaller jets / prop planes / rotor-
-// craft on the radar, the way tar1090's own map does. Rather than porting
-// tar1090's icon set (its own code license is unclear -- "Other"/NOASSERTION
-// on GitHub, see the aircraft-type-lookup note above for the same concern),
-// these are simple shapes drawn to match this app's existing kite-blip style.
+// ---- The kinds the statistics count -------------------------------------
+// Coarser than the marks on the map (markKind), and kept as they are: the
+// sightings already counted are filed under these.
 // Classification prefers the specific tail's ICAO type info (from the same
 // type database lookupType() already reads: typeDesc is the ICAO Doc 8643
 // 3-char code, e.g. "L2J" = landplane/2 engines/jet, "H1T" = helicopter/1
 // engine/turbine; wtc is wake-turbulence category L/M/H/J) and falls back to
 // the raw ADS-B "category" field readsb reports per-aircraft (A1 light .. A5
 // heavy, A7 rotorcraft, B2 lighter-than-air) when type info isn't known yet
-// or at all -- common for GA tails with no database entry. Unclassifiable
-// aircraft keep the original kite blip, so most traffic looks unchanged.
+// or at all -- common for GA tails with no database entry.
 function classifyAircraft(p) {
   const desc = p.typeDesc, wtc = p.wtc, cat = p.category;
   if (desc && desc.length === 3) {
@@ -2702,55 +2705,52 @@ function kitePath(c, scale) {
 }
 function drawKite(c, scale) { kitePath(c, scale); c.fill(); }
 
-function drawProp(c) {
-  c.beginPath();
-  c.moveTo(-1.5, -9);
-  c.lineTo(1.5, -9);
-  c.lineTo(1.5, -1.5);
-  c.lineTo(9, 1.5);
-  c.lineTo(9, 3.5);
-  c.lineTo(1.5, 1);
-  c.lineTo(1.5, 8);
-  c.lineTo(-1.5, 8);
-  c.lineTo(-1.5, 1);
-  c.lineTo(-9, 3.5);
-  c.lineTo(-9, 1.5);
-  c.lineTo(-1.5, -1.5);
-  c.closePath();
-  c.fill();
+// ---- An aircraft's mark: the drawing of its kind, the app's ----------------
+// An airliner, a business jet, a propeller plane, a helicopter, a military jet:
+// the outlines its details show when there is no photo (AIRCRAFT_ART), small.
+// The arrow is for one whose kind is not known.
+//
+// An airline's own flight is drawn as an airliner when nothing says more than
+// "a jet, not a big one", or nothing at all: a regional jet and a business jet
+// look the same to the rule. Not the charter companies' flights.
+function markKind(pl, hex, airlineIcao) {
+  const kind = kindOfAircraft(pl, hex);
+  const airline = !!airlineIcao && !!AIRLINES[airlineIcao] && !AIRCRAFT_ART.marks.charter.includes(airlineIcao);
+  return airline && !TYPE_KIND.has(pl ? typeCodeOf(pl) : null) && (kind === 'business_jet' || kind === 'unknown') ? 'airliner_narrow' : kind;
 }
-
-function drawHeli(c) {
-  c.beginPath();
-  c.arc(0, -2, 7, 0, Math.PI * 2);
-  c.lineWidth = 1.6;
-  c.strokeStyle = c.fillStyle;
-  c.stroke();
-  c.beginPath();
-  c.moveTo(-1.3, 4);
-  c.lineTo(1.3, 4);
-  c.lineTo(0.8, 11);
-  c.lineTo(-0.8, 11);
-  c.closePath();
-  c.fill();
-}
-
-function drawBlimp(c) {
-  c.beginPath();
-  c.ellipse(0, 0, 5, 11, 0, 0, Math.PI * 2);
-  c.fill();
-}
-
-function drawBlipShape(c, kind) {
-  switch (kind) {
-    case 'heavy': drawKite(c, 1.55); break;
-    case 'prop': drawProp(c); break;
-    case 'heli': drawHeli(c); break;
-    case 'lta': drawBlimp(c); break;
-    case 'jet':
-    case 'unknown':
-    default: drawKite(c, 1); break;
+// The airline code in a callsign, for one with no label of its own.
+const callsignIcao = (cs) => (/^([A-Z]{3})\d/.exec(cs || '') || [])[1] || null;
+// A balloon has no nose to point.
+const markTurns = (kind) => kind !== 'balloon';
+const markHalf = (kind) => kind in AIRCRAFT_ART.marks.sizes ? AIRCRAFT_ART.marks.sizes[kind] / 2 + 1 : 11;
+const markPaths = new Map();
+function markPath(kind) {
+  let p = markPaths.get(kind);
+  if (!p) {
+    p = new Path2D();
+    const k = AIRCRAFT_ART.marks.sizes[kind] / 64;
+    p.addPath(new Path2D(AIRCRAFT_ART.outlines[kind].path), new DOMMatrix([k, 0, 0, k, -32 * k, -32 * k]));
+    markPaths.set(kind, p);
   }
+  return p;
+}
+// The kinds with room inside for half a fill; on the rest a full outline
+// would cover it all, and look like one heard here.
+const BROAD_MARKS = ['airliner_narrow', 'airliner_wide', 'military_jet', 'balloon'];
+// Drawn into context c, already where and how big it goes, nose up, with its
+// colors set by the caller. `hollow`: half filled (the network's).
+function drawMark(c, kind, hollow = false) {
+  const drawn = kind in AIRCRAFT_ART.marks.sizes;
+  c.lineJoin = 'round';
+  c.globalAlpha = hollow ? 0.45 : 1;
+  if (drawn) c.fill(markPath(kind)); else drawKite(c, 1);
+  c.globalAlpha = 1;
+  if (!drawn && !hollow) return;
+  const thin = drawn && hollow && !BROAD_MARKS.includes(kind);
+  if (thin) c.globalAlpha = 0.75;
+  c.lineWidth = !drawn ? 2 : thin ? 0.6 : hollow ? 1.4 : 0.7;   // thin parts, like rotor blades, still show
+  if (drawn) c.stroke(markPath(kind)); else c.stroke();
+  c.globalAlpha = 1;
 }
 
 // ---- Glow sprites ----------------------------------------------------------
@@ -2771,7 +2771,7 @@ function glowSprite(key, extent, blur, draw) {
   c.translate(half, half);
   draw(c);
   s.half = half;
-  if (glowSprites.size > 300) glowSprites.clear();   // colors follow the theme; don't grow forever
+  if (glowSprites.size > 600) glowSprites.clear();   // colors follow the theme; don't grow forever
   glowSprites.set(key, s);
   return s;
 }
@@ -3227,6 +3227,7 @@ function postSighting(body) {
 function operatorClassOf(pl) {
   if (militaryOperator(pl.hex)) return 'mil';
   if (pl.airlineIcao && AIRLINES[pl.airlineIcao]) return 'com';
+  if (pl.airlineLabel === OTHER_LABEL) return 'com';   // it flies under a company's callsign
   if (pl.airlineLabel === PRIVATE_LABEL) return 'pri';
   return null;   // callsign not decoded yet -- nothing honest to say, ask again next poll
 }
@@ -3972,7 +3973,7 @@ async function refreshViewFeed() {
         gs: a.gs, track: a.track, seenPos: a.seen_pos,
         squawk: a.squawk ?? null, vrate: typeof a.vrate === 'number' ? a.vrate : null,
         emergency: a.emergency && a.emergency !== 'none' ? a.emergency : null,
-        category: a.category ?? null,
+        category: a.category ?? null, netTypeCode: networkTypeCode(a.type ?? a.t),
         dbFlags: typeof a.dbFlags === 'number' ? a.dbFlags : null,
         fixLat: a.lat, fixLon: a.lon, fixAt: now, lastSeenAt: now,
         trail: [], fromView: true, enriched: true,
@@ -4781,13 +4782,13 @@ function drawFlightRings() {
     if (!shown) continue;
     const followed = f.hex === followHex, guess = f.estimated && !p;
     if (followed) { if (!planeDrawn(p)) drawReticle(x, y, 1, guess); }      // drawPlanes drew it round one heard here
-    else if (guess) strokeRing(x, y, 13, 1.5, 0.7, COLORS.follow, [3, 3]);
+    else if (guess) strokeRing(x, y, 16, 1.5, 0.7, COLORS.follow, [3, 3]);
     else {
-      strokeRing(x, y, 13, 4, 0.55, COLORS.bg);
-      strokeRing(x, y, 13, 1.5, 1, COLORS.follow);
+      strokeRing(x, y, 16, 4, 0.55, COLORS.bg);
+      strokeRing(x, y, 16, 1.5, 1, COLORS.follow);
     }
     if (f.network) continue;                                                // not one of My flights: no badge
-    const off = (followed ? 28 : 13) * 0.707 * MARK_K;
+    const off = (followed ? 28 : 16) * 0.707 * MARK_K;
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
     ctx.fillStyle = COLORS.bg;
@@ -4912,14 +4913,15 @@ function drawWatchFlights() {
     if (!m.shown) continue;
     const followed = f.hex === followHex, guess = f.estimated && !p, drawn = planeDrawn(p);
     if (!drawn) {
-      const color = altColor(p ? p.alt : f.alt), q = quantizeScale(blipScale(p ? p.alt : f.alt) * (followed ? 1.4 : 1));
+      const color = altColor(p ? p.alt : f.alt), q = quantizeScale(blipScale(p ? p.alt : f.alt) * (followed ? 1.15 : 1));
       // seen by the network only: the network's half-filled mark
-      const known = typeof f.track === 'number', mark = !p && !guess ? networkMark(color, q, known) : glowSprite(`f|${guess}|${color}|${q}`, 15 * q, 10, c => {
+      const known = typeof f.track === 'number', kind = markKind(p || ghostTracks.get(f.hex) || f, f.hex, callsignIcao(f.callsign));
+      const mark = !p && !guess ? networkMark(color, q, known, kind) : glowSprite(`f|${guess}|${kind}|${color}|${q}`, markHalf(kind) * q, 10, c => {
         c.scale(q, q);
         c.fillStyle = c.strokeStyle = c.shadowColor = color;
         c.shadowBlur = 10;
-        if (!guess) { drawBlipShape(c, 'unknown'); return; }
-        c.lineWidth = 2;                 // an estimate is an outline, its ring dashed
+        if (!guess) { drawMark(c, kind); return; }
+        c.lineWidth = 2;                 // an estimate is the arrow's outline, its ring dashed
         c.shadowBlur = 4;
         kitePath(c, 1);
         c.stroke();
@@ -4927,7 +4929,7 @@ function drawWatchFlights() {
       ctx.save();
       ctx.globalAlpha = 1;
       ctx.translate(x, y);
-      ctx.rotate((p ? p.hdg : f.track ?? 0) * Math.PI / 180);
+      if (guess || markTurns(kind)) ctx.rotate((p ? p.hdg : f.track ?? 0) * Math.PI / 180);
       ctx.drawImage(mark, -mark.half, -mark.half);
       ctx.restore();
     }
@@ -7176,33 +7178,33 @@ function drawGhosts() {
     if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;   // off the dial
     // smaller when the dial shows a continent, as the app's are
     const q = quantizeScale(blipScale(g.alt) * (view.scale < 0.3 ? 0.5 : 1)), known = typeof g.track === 'number';
-    const mark = networkMark(altColor(g.alt ?? null), q, known);
+    const kind = markKind(g, g.hex, callsignIcao(g.flight)), mark = networkMark(altColor(g.alt ?? null), q, known, kind);
     ctx.save();
     ctx.globalAlpha = g.fade ?? 1;
     ctx.translate(x, y);
-    if (known) ctx.rotate(g.track * Math.PI / 180);
+    if (known && markTurns(kind)) ctx.rotate(g.track * Math.PI / 180);
     ctx.drawImage(mark, -mark.half, -mark.half);
     ctx.restore();
   }
   ctx.restore();
 }
 
-// An aircraft the network reports and this antenna doesn't hear: the app's
-// mark (RadarView.drawBlip), an arrow the way it flies, half filled in its
-// altitude's color, with a solid outline and a glow. A dot, half filled the
+// An aircraft the network reports and this antenna doesn't hear: its kind's
+// mark, the way it flies, half filled in its altitude's color, with a solid
+// outline and a glow (the app's RadarView.drawBlip). A dot, half filled the
 // same way, when nobody says which way it flies.
-function networkMark(color, q, known) {
-  return glowSprite(`n|${known}|${color}|${q}`, 15 * q, 10, c => {
+function networkMark(color, q, known, kind) {
+  return glowSprite(`n|${known ? kind : 'dot'}|${color}|${q}`, (known ? markHalf(kind) : 7) * q, 10, c => {
     c.scale(q, q);
     c.fillStyle = c.strokeStyle = c.shadowColor = color;
-    if (known) kitePath(c, 1);
-    else { c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); }
+    c.shadowBlur = 10;
+    if (known) { drawMark(c, kind, true); return; }
+    c.beginPath();
+    c.arc(0, 0, 5, 0, Math.PI * 2);
     c.globalAlpha = 0.45;
     c.fill();
     c.globalAlpha = 1;
     c.lineWidth = 2;
-    c.lineJoin = 'round';
-    c.shadowBlur = 10;
     c.stroke();
   });
 }
@@ -7265,7 +7267,7 @@ function showGhostPanel(g, looked = false) {
   // and by the tag above, so spending the badge on it too would cost the one
   // line that says who is flying.
   const { label: airlineLabel, color: badgeColor } = airlineFor(title, hasCallsign, g.hex);
-  const isPrivate = airlineLabel === PRIVATE_LABEL;
+  const isPrivate = airlineLabel === PRIVATE_LABEL || airlineLabel === OTHER_LABEL;   // its owner is worth asking for
   // Sightings are this receiver's own history, keyed by hex. A ghost being
   // absent right now says nothing about whether we have logged it before,
   // and "Never seen here before" is a genuinely different statement from
@@ -7904,7 +7906,7 @@ async function discoverDatabaseFolder() {
 // Each entry is [typeLong, typeDescription, wtc] -- typeDescription is the
 // ICAO Doc 8643 3-char code (e.g. "L2J" = landplane/2 engines/jet, "H1T" =
 // helicopter/1 engine/turbine) and wtc is wake-turbulence category (L/M/H/J).
-// Both are used by classifyAircraft() below to pick a blip shape.
+// Both help pick its mark on the map (markKind) and the kind the statistics count.
 async function loadTypeCodeTable() {
   if (!databaseFolder) return;
   try {
@@ -8737,22 +8739,22 @@ function drawPlanes(dt) {
     p.color = color;
 
     const followed = p.hex === followHex;
-    const bscale = blipScale(p.alt) * (followed ? 1.4 : 1);
+    const bscale = blipScale(p.alt) * (followed ? 1.15 : 1);   // inside its rings
     ctx.save();
     ctx.globalAlpha = p.opacity;
     ctx.translate(x, y);
-    ctx.rotate((p.hdg) * Math.PI / 180);
-    const kind = classifyAircraft(p);
+    const kind = markKind(p, p.hex, p.airlineIcao || callsignIcao(p.hasCallsign ? p.cs : null));
+    if (markTurns(kind)) ctx.rotate((p.hdg) * Math.PI / 180);
     const q = quantizeScale(bscale);
-    const blip = glowSprite(`b|${kind}|${color}|${q}`, 15 * q, 10, c => {
+    const blip = glowSprite(`b|${kind}|${color}|${q}`, markHalf(kind) * q, 10, c => {
       c.scale(q, q);
-      c.fillStyle = color;
+      c.fillStyle = c.strokeStyle = color;
       c.shadowColor = color;
       // shadowBlur is NOT scaled by c.scale -- it is in device space. Left
       // at 10 deliberately so a low, small blip keeps the same glow and does
       // not fade out on the map exactly where traffic matters most.
       c.shadowBlur = 10;
-      drawBlipShape(c, kind);
+      drawMark(c, kind);
     });
     ctx.drawImage(blip, -blip.half, -blip.half);
     ctx.restore();
@@ -8769,13 +8771,13 @@ function drawPlanes(dt) {
       // are landing or departing, i.e. the smallest ones on screen
       const q = quantizeScale(bscale);
       const hi = COLORS.airportHighlight;
-      const ring = glowSprite(`a|${hi}|${q}`, 13 * q + 1, 8, c => {
+      const ring = glowSprite(`a|${hi}|${q}`, 16 * q + 1, 8, c => {
         c.strokeStyle = hi;
         c.lineWidth = 2;
         c.shadowColor = hi;
         c.shadowBlur = 8;
         c.beginPath();
-        c.arc(0, 0, 13 * q, 0, Math.PI * 2);
+        c.arc(0, 0, 16 * q, 0, Math.PI * 2);   // clear of a wide-body's wings
         c.stroke();
       });
       ctx.drawImage(ring, -ring.half, -ring.half);
@@ -9251,7 +9253,7 @@ function showDetailPanel(p, isAlert = false, alertLabel = 'WITHIN 2 MILES', aler
   const route = routeCache.get(p.cs);
   const routeTxt = routeLine(route, true);
   const subtitle = [p.typeLabel || 'Unknown type', p.registration].filter(Boolean).join(' · ');
-  const isPrivate = p.airlineLabel === PRIVATE_LABEL;
+  const isPrivate = p.airlineLabel === PRIVATE_LABEL || p.airlineLabel === OTHER_LABEL;   // its owner is worth asking for
   const counts = sightingCounts.get(p.hex) || { total: 0, nearby: 0 };
 
   detailPanelEl.innerHTML = `
@@ -9386,6 +9388,33 @@ const AIRCRAFT_ART = {
         "unknown": {
             "label": "Aircraft of unknown kind",
             "path": "M 32 5 Q 35 5 35 11 L 35 23 L 58 31 Q 60 32 60 34 L 60 35 L 35 32 L 34 49 L 44 54 L 44 56.5 L 33.4 55 L 32 57 L 30.6 55 L 20 56.5 L 20 54 L 30 49 L 29 32 L 4 35 L 4 34 Q 4 32 6 31 L 29 23 L 29 11 Q 29 5 32 5 Z",
+        },
+    },
+    "marks": {
+        "sizes": {
+            "single_piston": 20,
+            "twin_piston": 22,
+            "turboprop": 24,
+            "business_jet": 21,
+            "airliner_narrow": 26,
+            "airliner_wide": 30,
+            "military_jet": 23,
+            "helicopter": 23,
+            "glider": 25,
+            "balloon": 20,
+            "drone": 18,
+        },
+        "charter": ["EJA", "LXJ"],
+        "types": {
+            "single_piston": "AA1 AA5 AC11 AN2 BE17 BE23 BE24 BE33 BE35 BE36 BL8 C120 C140 C150 C152 C162 C170 C172 C175 C177 C180 C182 C185 C205 C206 C207 C210 C42 C72R C77R C82R CH7A CH7B COL3 COL4 DA20 DA40 DHC2 DHC3 DV20 ERCO G115 GA8 J3 L8 M20P M20T NAVI P210 P28A P28B P28R P28S P28T P32R P32T P51 PA11 PA12 PA18 PA22 PA24 PA32 PA38 PA46 PIVI RV10 RV12 RV14 RV3 RV4 RV6 RV7 RV8 RV9 S22T SPIT SR20 SR22 T6",
+            "twin_piston": "AEST BE18 BE50 BE55 BE58 BE60 BE65 BE76 BE95 BN2P C303 C310 C320 C335 C336 C337 C340 C402 C404 C414 C421 DA42 DA62 DC3 P68 PA23 PA27 PA30 PA31 PA34 PA44",
+            "turboprop": "A400 AC90 AC95 AT43 AT44 AT45 AT46 AT72 AT73 AT75 AT76 B190 B350 BE10 BE20 BE30 BE99 BE9L BE9T C130 C208 C212 C27J C295 C30J C441 CN35 D228 D328 DH8A DH8B DH8C DH8D DHC6 DHC7 E110 E120 F27 F50 JS31 JS32 JS41 KODI L410 M600 MU2 P180 P3 P46T PAY1 PAY2 PAY3 PC12 PC21 PC6T SB20 SF34 SH33 SH36 SW2 SW3 SW4 TBM7 TBM8 TBM9 TEX2",
+            "business_jet": "ASTR BE40 C25A C25B C25C C25M C500 C501 C510 C525 C526 C550 C551 C55B C560 C56X C650 C680 C68A C700 C750 CL30 CL35 CL60 E35L E50P E545 E550 E55P EA50 F2TH F900 FA10 FA20 FA50 FA6X FA7X FA8X G150 G280 GA5C GA6C GA7C GA8C GALX GL5T GL7T GLEX GLF2 GLF3 GLF4 GLF5 GLF6 H25A H25B H25C HA4T HDJT L29A L29B LJ23 LJ24 LJ25 LJ31 LJ35 LJ40 LJ45 LJ55 LJ60 LJ70 LJ75 MU30 PC24 PRM1 SBR1 SBR2 SF50 WW24",
+            "airliner_narrow": "A19N A20N A21N A318 A319 A320 A321 AJ27 B37M B38M B39M B3XM B461 B462 B463 B712 B721 B722 B732 B733 B734 B735 B736 B737 B738 B739 B752 B753 BCS1 BCS3 C919 CRJ1 CRJ2 CRJ7 CRJ9 CRJX DC91 DC93 DC94 DC95 E135 E145 E170 E190 E195 E290 E295 E45X E75L E75S F100 F70 MD81 MD82 MD83 MD87 MD88 MD90 P8 RJ1H RJ70 RJ85 SU95",
+            "airliner_wide": "A124 A225 A306 A30B A310 A332 A333 A337 A338 A339 A342 A343 A345 A346 A359 A35K A388 A3ST B52 B741 B742 B743 B744 B748 B74R B74S B762 B763 B764 B772 B773 B778 B779 B77L B77W B788 B789 B78X BLCF C17 C5M DC10 E3CF E3TF E6 IL76 IL86 IL96 K35R L101 MD11 R135",
+            "military_jet": "A10 A4 AJET EUFI F104 F14 F15 F16 F18H F18S F22 F35 F4 F5 HAWK L39 M346 MIR2 RFAL SU27 T38 TOR",
+            "helicopter": "A109 A119 A129 A139 A149 A169 A189 ALO2 ALO3 AS32 AS3B AS50 AS55 AS65 B06 B06T B105 B212 B214 B222 B230 B407 B412 B427 B429 B430 B47G B505 B609 BK17 BO05 EC20 EC25 EC30 EC35 EC45 EC55 EC75 EN28 EN48 EXPL GAZL H160 H269 H47 H500 H53 H53S H60 H64 LYNX MI8 NH90 PUMA R22 R44 R66 S61 S64 S76 S92 TIGR UH1 UH1Y V22 WASP",
+            "glider": "GLID",
         },
     },
     "typePhotos": {
@@ -9702,7 +9731,7 @@ const AIRCRAFT_ART = {
 // address is in a military block. The rows go in order and the first that
 // fits wins; tests/fixtures/aircraft-kinds.json holds a case for each, and
 // the app's copy of this rule is checked against the same cases. The map's
-// blips keep their own, coarser classifyAircraft.
+// marks start from it (markKind).
 function aircraftKind({ desc = null, wtc = null, category = null, typeCode = null, military = false } = {}) {
   const d = typeof desc === 'string' && desc.length === 3 ? desc : null;
   const cat = category || null;
@@ -9737,7 +9766,13 @@ function pictureSubject(hex) {
   return planes.get(hex) || ghostTracks.get(hex) || null;
 }
 
+// The kind of each common type code, for an aircraft whose type is all anyone
+// says, and for the types a description and a category get wrong.
+const TYPE_KIND = new Map(Object.entries(AIRCRAFT_ART.marks.types).flatMap(([kind, codes]) => codes.split(' ').map(c => [c, kind])));
+
 function kindOfAircraft(pl, hex) {
+  const byType = TYPE_KIND.get(pl ? typeCodeOf(pl) : null);
+  if (byType) return byType;
   return aircraftKind({
     desc: pl ? pl.typeDesc : null, wtc: pl ? pl.wtc : null, category: pl ? pl.category : null,
     typeCode: pl ? typeCodeOf(pl) : null, military: !!militaryOperator(hex),
@@ -9782,7 +9817,7 @@ function outlineSvg(kind, name) {
 // captioned as a drawing so it is never taken for a photo.
 function showDrawing(photoEl, hex) {
   const pl = pictureSubject(hex);
-  const kind = kindOfAircraft(pl, hex);
+  const kind = markKind(pl, hex, pl && (pl.airlineIcao || callsignIcao(pl.flight ?? (pl.hasCallsign ? pl.cs : null))));   // as on the map
   const label = (AIRCRAFT_ART.outlines[kind] || AIRCRAFT_ART.outlines.unknown).label;
   const name = `Drawing of ${withArticle(label.charAt(0).toLowerCase() + label.slice(1))}. No photo of this aircraft or its type.`;
   photoEl.innerHTML = outlineSvg(kind, name)
@@ -12603,6 +12638,10 @@ const mapKeyEl = document.getElementById('mapKey');
 const mapKeyBtnEl = document.getElementById('mapKeyBtn');
 const mapKeyCardEl = document.getElementById('mapKeyCard');
 const mapKeyListEl = document.getElementById('mapKeyList');
+const MARK_NAMES = [['airliner_narrow', 'Airliner'], ['business_jet', 'Business jet'], ['single_piston', 'Propeller'], ['helicopter', 'Helicopter'], ['military_jet', 'Military jet']];
+document.getElementById('mapKeyKinds').innerHTML = MARK_NAMES.concat([['arrow', 'Not known']]).map(([k, name]) => k === 'arrow'
+  ? `<li><svg viewBox="-12 -10 24 20" aria-hidden="true"><path d="M0 -9L6 7L0 3L-6 7Z"/></svg>${name}</li>`
+  : `<li><svg viewBox="0 0 64 64" aria-hidden="true"><path d="${AIRCRAFT_ART.outlines[k].path}"/></svg>${name}</li>`).join('');
 let mapKeyOpen = false;     // folded until someone opens it
 try { mapKeyOpen = localStorage.getItem(MAP_KEY_OPEN_KEY) === '1'; } catch (e) { /* storage unavailable: folded */ }
 let mapKeyDrawn = null;     // what was last written, to skip unchanged frames

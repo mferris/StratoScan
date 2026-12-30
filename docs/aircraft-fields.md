@@ -12,12 +12,12 @@ Beside the blip, top to bottom:
 | Line | Example | When |
 |---|---|---|
 | Callsign, in its altitude color | `DAL54` | always |
-| Operator badge | `Delta Air Lines`, `Private Aircraft` | always |
+| Operator badge | `Delta Air Lines`, `Other operator` (a company's callsign, not an airline in the table), `Private Aircraft` | always |
 | Seen before | `SEEN ×14` | when seen more than once |
 | Type | `Airbus A330-200` | when known |
 | Altitude · speed | `33,000 ft · 495kt` | always (`On ground`, `--` for no speed) |
 | Route | `Atlanta → Lagos`, `… (unconfirmed)` in the warning color | when known |
-| Owner | `WHEELS TO WINGS LLC (United States)` | private aircraft, when known |
+| Owner | `WHEELS TO WINGS LLC (United States)` | private aircraft and other operators, when known |
 
 The app's compact label setting (callsign and altitude only, until tapped) is
 the phone's own. The app can also put the airline's logo in the badge ("Airline
@@ -58,14 +58,25 @@ reads, in the theme in use. They list only what the page draws:
   in the follow color: the app's, no altitude's (Classic `#ff4fd8`, Daylight
   `#d4127a`, High Contrast `#f0e442`, Retro Radar white). The followed
   aircraft's ring and its tag's outline are drawn in it too;
-- a note that bigger marks fly higher and the shape shows the kind of
-  aircraft (left out on a small screen).
+- the shapes: airliner, business jet, propeller, helicopter, military jet,
+  and the arrow for a kind not known; and a note that higher aircraft are
+  drawn bigger (both left out on a small screen).
 
 While a phone's flights are on the screen a row says how they are drawn: a
 ring and a trail in the follow color, dashed where it is an estimate. The
 radar's screen draws no other predicted paths, and no other hollow marks.
-The network's aircraft are the app's: an arrow half filled in its altitude's
-color, or a half-filled dot when its direction is not known.
+
+Each aircraft's mark is the drawing of its kind, the same on the radar's
+screen and in the app (`shared/aircraft-outlines.json`, sizes in
+`shared/aircraft-marks.json`), in its altitude's color. The kind comes from its
+type code when `aircraft-marks.json` lists it, else from its type's
+description, wake class and ADS-B category (`tests/fixtures/aircraft-kinds.json`).
+A known airline's flight whose type says no more than "a jet, not a big one",
+or nothing, is drawn as an airliner; not the charter companies'. The network's
+are half filled, with an outline; a half-filled dot when its direction is not
+known.
+
+
 While a band of turbulence is on the dial three rows, in the app's words,
 name its colors: light, moderate, and severe or thunderstorms.
 The page has no metres setting, so heights are in feet. The

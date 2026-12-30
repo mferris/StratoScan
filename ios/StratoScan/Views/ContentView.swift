@@ -1367,6 +1367,7 @@ struct ColorKey: View {
     /// Every row, for VoiceOver, open or folded.
     var spoken: String {
         "Color key. " + rows.map { $0.words.replacingOccurrences(of: "–", with: " to ") }.joined(separator: ". ")
+            + ". The shape is the kind of aircraft: " + Self.kindNames.dropLast().map { $0.name.lowercased() }.joined(separator: ", ") + ", or an arrow when it is not known."
     }
 
     /// How far to raise the key, measured at `key` while raised by
@@ -1446,11 +1447,34 @@ struct ColorKey: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            kinds
         }
         .frame(width: 180 * ui, alignment: .leading)
         .padding(10)
     }
     private var cardWidth: CGFloat { 180 * ui + 20 }
+
+    /// The marks' shapes, as the radar's own key has them.
+    static let kindNames: [(kind: AircraftKind, name: String)] = [
+        (.airlinerNarrow, "Airliner"), (.businessJet, "Business jet"), (.singlePiston, "Propeller"),
+        (.helicopter, "Helicopter"), (.militaryJet, "Military jet"), (.unknown, "Not known")]
+    private var kinds: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 5 * ui) {
+            ForEach(Self.kindNames, id: \.name) { k in
+                HStack(spacing: 5 * ui) {
+                    Group {
+                        if k.kind != .unknown, let steps = AircraftArt.shared.outline(k.kind).flatMap({ AircraftArt.steps($0.path) }) {
+                            OutlineShape(steps: steps).fill(pal.text)
+                        } else {
+                            KeyArrow().fill(pal.text).padding(.horizontal, 4 * ui).padding(.vertical, 2 * ui)
+                        }
+                    }
+                    .frame(width: 17 * ui, height: 17 * ui)
+                    Text(k.name).font(.system(size: 11 * ui, weight: .medium)).foregroundColor(pal.text).lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
+        }
+    }
 
     /// Proposes no more than `cap` of height to its one view, and is that
     /// view's size: the card is as tall as its rows, never taller than cap.
