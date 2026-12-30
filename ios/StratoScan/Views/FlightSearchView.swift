@@ -42,6 +42,9 @@ enum FlightScreens {
     static let oneAtATime = "StratoScan follows one flight at a time. For a trip with a change, add each flight."
     static let searchTheNumber = "Looking for a number someone sent you? Search the number."
     static let already = "Already in your flights"
+    /// The button on a result, and the line over its choices.
+    static let add = "Add flight"
+    static let addAs = "Add this flight as"
     static let changeAndAdd = "Change alerts and add a note"
     static let probablyYours = "Probably yours"
     static let noPaste = "No flight number found in what was pasted."
@@ -1039,20 +1042,36 @@ struct FlightSearchView: View {
         return FlightScreens.soldAs(last.number)
     }
 
+    /// A result: a tap on it opens its page, and the button under it adds it.
     private func card(_ leg: FlightSearch.Leg, _ answer: FlightSearch.Answer, marks: [String] = []) -> some View {
         let mine = FlightScreens.already(leg, in: list.watches)
-        return Button { detail = Detail(leg: leg, answer: answer) } label: {
-            FlightResultCard(leg: leg, answer: answer, marks: marks + (mine != nil ? [FlightScreens.already] : []))
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens it, to add it")
-        .accessibilityActions {
-            if mine == nil && !list.readOnly {
-                ForEach(Watch.Role.allCases, id: \.self) { role in
-                    Button(WatchWords.role(role)) { add(leg, answer, role, also: nil) }
+        return VStack(alignment: .leading, spacing: 4) {
+            Button { detail = Detail(leg: leg, answer: answer) } label: {
+                FlightResultCard(leg: leg, answer: answer, marks: marks + (mine != nil ? [FlightScreens.already] : []))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens its details")
+            if let mine {
+                Button("Open") { open(mine.id) }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+            } else {
+                Menu {
+                    Section(FlightScreens.addAs) {
+                        ForEach(Watch.Role.allCases, id: \.self) { role in
+                            Button(WatchWords.role(role)) { add(leg, answer, role, also: nil) }
+                        }
+                    }
+                } label: {
+                    Label(FlightScreens.add, systemImage: "plus").frame(maxWidth: .infinity, minHeight: 30)
                 }
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+                .disabled(list.readOnly)
+                .accessibilityLabel("\(FlightScreens.add), \(FlightScreens.title(leg))")
             }
         }
+        .padding(.bottom, 4)
     }
 
     // ---- asking ----
@@ -1474,6 +1493,8 @@ private struct FlightResultDetail: View {
                             .disabled(list.readOnly)
                     }
                 }
+            } header: {
+                if mine == nil { Text(FlightScreens.addAs) }
             } footer: {
                 if mine == nil {
                     VStack(alignment: .leading, spacing: 6) {
