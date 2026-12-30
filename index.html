@@ -811,7 +811,7 @@
   /* Zoom in, zoom out and (only while the view is away) home, stacked beside
      the gear: the dependable way to zoom on the panel, whatever its touch
      controller makes of a pinch; a laptop has +, - and 0 as well. */
-  #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn {
+  #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn {
     position: absolute;
     left: calc(5% + 5px);              /* centered under the gear (58px wide at 5%) */
     width: 48px;
@@ -840,11 +840,14 @@
      home button, shown while the view is away or held. Closed when on. */
   #lockBtn    { top: calc(50% + 60px); left: calc(5% + 66px); transform: translateY(-50%); display: none; }
   #lockBtn.show { display: flex; }
+  /* The eye puts the other aircraft away: under the rewind button, on the right. */
+  #eyeBtn     { top: calc(50% + 60px); left: auto; right: calc(5% + 5px); transform: translateY(-50%); }
+  #eyeBtn.on { color: var(--follow); border-color: var(--follow); }
   #lockBtn.on { color: var(--text); border-color: var(--mid); }
-  #lockBtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  #lockBtn .closed, #lockBtn.on .open { display: none; }
-  #lockBtn.on .closed { display: block; }
-  #zoomInBtn:active, #zoomOutBtn:active, #homeBtn:active, #lockBtn:active { color: var(--text); }
+  :is(#lockBtn, #eyeBtn) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  :is(#lockBtn, #eyeBtn) .closed, :is(#lockBtn, #eyeBtn).on .open { display: none; }
+  :is(#lockBtn, #eyeBtn).on .closed { display: block; }
+  #zoomInBtn:active, #zoomOutBtn:active, #homeBtn:active, #lockBtn:active, #eyeBtn:active { color: var(--text); }
   /* The map key (#222): what the colors and marks on the map mean. Inside
      the circle at the lower-left diagonal, the one stretch of the dial no
      control or text uses: the gear and zoom sit at mid-height on the left,
@@ -1227,7 +1230,7 @@
      the rewind button closed Settings instead of opening 'What was that?'.
      Only while Settings shows, so they never rise over the start-up logo
      (#splash, 50) or the WiFi row. #nightDim (59) still dims them. */
-  .stage:has(> #settingsPanel.show) > :is(#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #netPill) {
+  .stage:has(> #settingsPanel.show) > :is(#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #netPill) {
     z-index: 58;
   }
   /* The screen's heading. It used to be barely bigger than the setting names
@@ -1840,6 +1843,7 @@
   <div id="zoomInBtn" title="Zoom in" aria-label="Zoom in">+</div>
   <div id="zoomOutBtn" title="Zoom out" aria-label="Zoom out">−</div>
   <div id="homeBtn" title="Back to the radar" aria-label="Back to the radar">⌂</div>
+  <div id="eyeBtn" title="Hide aircraft" aria-label="Hide aircraft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/><path class="closed" d="M4 20L20 4"/></svg></div>
   <div id="lockBtn" title="Keep this view" aria-label="Keep this view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="closed" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="open" d="M8 11V7a4 4 0 0 1 8 0v1"/></svg></div>
   <div id="mapKey"><button type="button" id="mapKeyBtn" aria-label="Color key" aria-expanded="false" aria-controls="mapKeyCard"><span class="mk-dots" aria-hidden="true"></span>Key</button><div id="mapKeyCard" role="region" aria-labelledby="mapKeyHead" hidden><h2 class="mk-head" id="mapKeyHead">What the colors and marks mean</h2><ul id="mapKeyList"></ul><p class="mk-note">Bigger marks fly higher; the shape shows the kind of aircraft.</p></div></div>
   <div id="flightListBackdrop" hidden></div>
@@ -3922,12 +3926,14 @@ async function refreshViewFeed() {
   }
   viewFeedOn = true;
   const resting = (!!followHex || showingTogether()) && performance.now() - lastTouchedAt > VIEW_FEED_IDLE_MS;
-  if (resting !== viewFeedPaused) { viewFeedPaused = resting; locEl.textContent = formatLoc(); }
+  const away = othersAway();             // hidden, the others are not asked about, as in the app
+  if ((resting && !away) !== viewFeedPaused) { viewFeedPaused = resting && !away; locEl.textContent = formatLoc(); }
   const now0 = performance.now();
   // Followed by the network alone, it is asked about on its own once a minute
   // while the view rests, or is off it (all the flights shown), in a small circle.
-  const own = followUnheard() && (resting || !followCentred) && now0 - followAskedAt >= VIEW_FEED_TILED_MS - 500;
-  if (resting && !own) return;
+  const own = followUnheard() && (resting || away || !followCentred)
+    && now0 - followAskedAt >= (away && !resting && followCentred ? VIEW_FEED_SINGLE_MS : VIEW_FEED_TILED_MS) - 500;
+  if ((resting || away) && !own) return;
   const c = own ? followTarget(followHex) : viewCentreLatLon();
   // nm from the middle to the dial's edge; while the followed one is missing, as far as it may have gone
   const half = own ? Math.max(FOLLOW_SMALL_NM, followSearchNm()) : Math.max(RANGE_NM / view.scale, followCentred ? followSearchNm() : 0);
@@ -4700,6 +4706,39 @@ function checkFollowed() {
   if (!followUnheard()) return;
   const looking = followFix.can && networkDrawn() && viewFeedReason !== 'off' && followAge() <= FOLLOW_GIVE_UP_S;
   if (!looking) lostFollowed(`Lost ${followFix.name}`);
+}
+
+// ---- the others put away ----
+// The eye, as in the app (#232, #289): while following, every other aircraft
+// is off the dial, and the choice is kept for the next follow. With nothing
+// followed, all of them are, for a look at the weather; that is not kept, and
+// ends by itself, or the screen would seem to hear nothing. The followed one,
+// My flights, one whose details are open and an emergency stay. Alerts don't change.
+const AIRCRAFT_AWAY_MS = 10 * 60 * 1000;
+const FOLLOW_ONLY_KEY = 'stratoscan.followOnly';
+let followOnly = false, aircraftAway = false;
+try { followOnly = localStorage.getItem(FOLLOW_ONLY_KEY) === '1'; } catch (e) {}
+const othersAway = () => aircraftAway || followOnly && !!followHex;
+const putAway = (a) => othersAway() && a.hex !== followHex && a.hex !== detailPanelHex && !flightByHex.has(a.hex)
+  && !(EMERGENCY_SQUAWKS[String(a.squawk)] && !hiddenOf(a));
+function toggleOthers() {
+  if (othersAway()) followOnly = aircraftAway = false;
+  else if (followHex) followOnly = true; else aircraftAway = true;
+  try { localStorage.setItem(FOLLOW_ONLY_KEY, followOnly ? '1' : '0'); } catch (e) {}
+  showToast(!othersAway() ? 'Aircraft shown' : followHex ? 'Other aircraft hidden' : 'Aircraft hidden', 1800);
+  canvasDirty = true;
+  refreshViewFeed();
+}
+const eyeEl = document.getElementById('eyeBtn');
+eyeEl.addEventListener('pointerup', (e) => { e.stopPropagation(); toggleOthers(); });
+let eyeDrawn = '';
+function syncEye() {
+  if (aircraftAway && performance.now() - lastTouchedAt > AIRCRAFT_AWAY_MS) aircraftAway = false;
+  const words = othersAway() ? 'Show aircraft' : followHex ? 'Hide other aircraft' : 'Hide aircraft';
+  if (words === eyeDrawn) return;
+  eyeDrawn = eyeEl.title = words;
+  eyeEl.setAttribute('aria-label', words);
+  eyeEl.classList.toggle('on', othersAway());
 }
 
 // ---- all of them ----
@@ -7183,6 +7222,7 @@ function updateGhosts(nowMs) {
     // to 70%: at 45% a ghost on a light map was a marker nobody saw (#57)
     t.fade = 1 - 0.3 * Math.min(1, ageS / GHOST_DR_MAX_S);
     if (flightByHex.has(hex) || hex === followHex) continue;   // a phone's flight, or the followed one: drawn as one (drawWatchFlights)
+    if (putAway(t)) continue;
     if (range > RANGE_NM && !viewFeedOn) continue;   // outside the ring: drawn only while the view looks beyond it
 
     ghosts.push(t);
@@ -8543,6 +8583,7 @@ function drawTrails() {
   for (const p of planes.values()) {
     if (p.range > RANGE_NM) continue; // matches drawPlanes' own in-range filter -- no point trailing a blip that isn't drawn
     if (!p.trail || !p.trail.length) continue;
+    if (putAway(p)) continue;
     if (home && flightByHex.has(p.hex)) continue;   // drawWatchFlights draws it, with what came before
     ctx.strokeStyle = p.color || COLORS.text;
     strokeTrail(p.trail, p.bearing, p.range, now, 0.85);
@@ -8788,6 +8829,7 @@ function drawPlanes(dt) {
   const stageRect = stage.getBoundingClientRect();
   const scale = stageRect.width / W;
   const inRange = [];
+  let away = 0;
   const now = performance.now();
 
   // exponential chase toward the latest fix — never fully "arrives," so motion
@@ -8803,6 +8845,7 @@ function drawPlanes(dt) {
     p.range += (p.targetRange - p.range) * alpha;
 
     if (p.range > RANGE_NM && p.hex !== followHex) continue;   // the followed one is drawn wherever it is
+    if (putAway(p)) { away++; p.labelX = undefined; continue; }
     inRange.push(p);
 
     // signal lost this poll (or several) -> hold position and fade rather
@@ -9139,7 +9182,7 @@ function drawPlanes(dt) {
   // remove tag/leader nodes for aircraft no longer tracked or out of range
   for (const [hex, node] of tagNodes) {
     const pl = planes.get(hex);
-    if (!pl || (pl.range > RANGE_NM && pl.hex !== followHex)) {
+    if (!pl || (pl.range > RANGE_NM && pl.hex !== followHex) || putAway(pl)) {
       node.remove();
       tagNodes.delete(hex);
       const line = leaderNodes.get(hex);
@@ -9147,8 +9190,8 @@ function drawPlanes(dt) {
     }
   }
 
-  emptySkyTick(inRange.length + flights.length + (followUnheard() ? 1 : 0));   // a flight on the card is something to show
-  setText(countEl, countEl, countText(countAircraft(inRange, scale, beyondRing), beyondRing));
+  emptySkyTick(inRange.length + away + (aircraftAway ? 1 : 0) + flights.length + (followUnheard() ? 1 : 0));   // a flight on the card is something to show
+  setText(countEl, countEl, othersAway() ? followHex ? 'OTHERS HIDDEN' : 'AIRCRAFT HIDDEN' : countText(countAircraft(inRange, scale, beyondRing), beyondRing));
 }
 
 // The count is of what the dial shows, each aircraft once, whoever tells of
@@ -9275,6 +9318,7 @@ function tick(ts) {
     lastCanvasTs = ts;
     canvasDirty = false;
     checkFollowed();
+    syncEye();
     if (followHex && followCentred) followUpdate();
     ctx.clearRect(0, 0, W, H);
     drawTrails();
@@ -12772,7 +12816,7 @@ function findPlaneAtStagePoint(x, y) {
   // just the first match in Map iteration order
   let best = null, bestDistSq = Infinity;
   for (const p of planes.values()) {
-    if (p.range > RANGE_NM) continue;
+    if (p.range > RANGE_NM || putAway(p)) continue;
     const dx = x - p.anchorX, dy = y - p.anchorY;
     const distSq = dx * dx + dy * dy;
     const hitBlip = distSq <= HIT_RADIUS * HIT_RADIUS;
@@ -12798,7 +12842,7 @@ stage.style.touchAction = 'none';
 // The controls drawn over the map. A press on one is never a drag, and a tap
 // on one never reaches the aircraft picking below, whatever label is drawn
 // under it (the lock and the pill were missing, 2026-11-01).
-const OVERLAY_CONTROLS = '#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #netPill, #mapKey, #flightCard, #flightList, #flightListBackdrop';
+const OVERLAY_CONTROLS = '#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #netPill, #mapKey, #flightCard, #flightList, #flightListBackdrop';
 const VIEW_NOT_A_DRAG = OVERLAY_CONTROLS + ', #detailPanel, #detailBackdrop, #settingsPanel, #settingsBackdrop, #onboard, #kbd, #splash';
 const VIEW_STEP = 1.5;              // one tap of + or -
 function syncFingers() {

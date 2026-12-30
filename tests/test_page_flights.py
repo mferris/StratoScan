@@ -670,6 +670,22 @@ try {
   await reset(); await run(`setViewAt(40, -90, 0.2)`); await nets(NET()); await run(`followAircraft('a000f9')`); await frame(); await drag(540, 700, 80, 0); out.net.dragged = (await look()).follow;
   await radar({ around: null, aircraft: [] }); await run(`planes.clear(); ghostTracks.clear()`); await reset();
 
+  // the eye: the others put away while following, all of them for the weather
+  const eye = async () => { const b = await run(`const r = eyeEl.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`); await tapAt(...b); };
+  const seenNow = () => run(`return { tags: [...document.querySelectorAll('.tag .cs')].map(t => t.textContent).sort(), count: countEl.textContent, title: eyeEl.title, on: eyeEl.classList.contains('on'), marks: flightMarks.length, ghosts: ghosts.length, tap: !!findPlaneAtStagePoint(planes.get('a0000a')?.anchorX, planes.get('a0000a')?.anchorY), clock: emptySkyShown }`);
+  out.eye = {};
+  await show({ aircraft: [heard, other, { ...other, hex: 'a0000b', flight: 'N7700', lat: 35.95, squawk: '7700' }], flights: [], list: null }); await run(`hideDetailPanel(); alertQueue.length = 0;`); await frame(); out.eye.before = await seenNow();
+  await run(`followAircraft('a00001')`); await eye(); out.eye.follow = await seenNow();
+  await run(`showDetailPanel(planes.get('a0000a'))`); await frame(); out.eye.tapped = await seenNow(); await run(`hideDetailPanel()`);
+  await run(`goHome()`); await frame(); out.eye.ended = await seenNow();
+  await run(`followAircraft('a00001')`); await frame(); out.eye.again = await seenNow();
+  await eye(); await run(`goHome()`); await eye(); await run(`emptySinceAt = performance.now() - 60000`); await frame(); await sleep(1200); out.eye.weather = await seenNow();
+  await run(`lastTouchedAt = performance.now() - 601000`); await frame(); out.eye.back = await seenNow();
+  await radar({ around: [NET(), NET({ hex: 'a000fc', lat: 40.4 })], aircraft: [] }); await run(`planes.clear(); setViewAt(40, -90, 0.2); lastTouchedAt = performance.now()`); await nets(NET(), NET({ hex: 'a000fc', lat: 40.4 }));
+  await run(`followAircraft('a000f9')`); await eye(); await settled(); await run(`followAskedAt = -1e9`); const n3 = await n(); await run(`await refreshViewFeed(); await refreshViewFeed();`); await frame();
+  out.eye.net = { ...(await seenNow()), asked: (await n()) - n3, last: (await (await fetch(base + '/test/asked')).json()).filter(a => a[1].startsWith('/network/around')).pop()[1], hud: (await look()).hud };
+  await eye(); await radar({ around: null }); await run(`ghostTracks.clear()`); await reset();
+
   // nothing overlaps, on the panel and on smaller ones, with the longest line
   // of turbulence in every row; `plain`: the card as tall as it is without
   out.boxes = {};
@@ -682,7 +698,7 @@ try {
     await run(`setMapKeyOpen(false)`); await frame();
     out.boxes[s] = await run(`const b = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
       const cut = [...flightCardEl.querySelectorAll('.fc-words > *, .fc-foot button')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
-      return { cut, card: b(flightCardEl), others: Object.fromEntries(['toast', 'gearBtn', 'zoomInBtn', 'zoomOutBtn', 'homeBtn', 'lockBtn', 'rewindBtn', 'mapKeyBtn', 'netPill', 'count', 'loc', 'roughKey'].map(i => [i, b(document.getElementById(i))])),
+      return { cut, card: b(flightCardEl), others: Object.fromEntries(['toast', 'gearBtn', 'zoomInBtn', 'zoomOutBtn', 'homeBtn', 'lockBtn', 'eyeBtn', 'rewindBtn', 'mapKeyBtn', 'netPill', 'count', 'loc', 'roughKey'].map(i => [i, b(document.getElementById(i))])),
         lines: [...flightCardEl.querySelectorAll('.fc-rough')].map(e => [e.textContent, parseFloat(getComputedStyle(e).fontSize), e.offsetHeight]),
         small: Math.min(...[...flightCardEl.querySelectorAll('button')].map(e => e.offsetHeight)) }`);
     Object.assign(out.boxes[s], { plain, keyOpen });
@@ -841,6 +857,14 @@ def judge(o):
     check(len(o["tags"]) == 5 and not any(o["tags"]), "aircraft to the north keep their tags off the card: %s" % o["tags"])
     check(o["plain"]["follow"] == "a00001" and near(o["plain"]["nm"], 20 / 3, 0.01) and o["plainDragged"]["follow"] is None, "any other aircraft: closer in, and a drag lets it go, as before")
     check(o["plainLost"]["toast"] == "Lost XXX101" and o["plainLost"]["follow"] is None, "and losing it says so, as before")
+    ey = o["eye"]
+    check(len(ey["before"]["tags"]) == 3 and ey["before"]["title"] == "Hide aircraft" and ey["before"]["tap"], "(three on the dial)")
+    check(ey["follow"]["tags"] == ["N7700", "XXX101"] and ey["follow"]["count"] == "OTHERS HIDDEN" and ey["follow"]["on"] and not ey["follow"]["tap"], "the eye leaves the followed one and an emergency: %s" % ey["follow"])
+    check(len(ey["tapped"]["tags"]) == 3 and ey["ended"]["tags"] == ey["before"]["tags"] and not ey["ended"]["on"], "one whose details are open shows; the end of the follow brings them back")
+    check(ey["again"]["on"] and ey["again"]["count"] == "OTHERS HIDDEN", "the next follow remembers it")
+    check(ey["weather"]["tags"] == ["N7700"] and ey["weather"]["count"] == "AIRCRAFT HIDDEN" and ey["weather"]["clock"] is False, "with nothing followed all go, and no clock covers the weather: %s" % ey["weather"])
+    check(ey["back"]["tags"] == ey["before"]["tags"], "ten minutes on they are back by themselves")
+    check(ey["net"]["ghosts"] == 0 and ey["net"]["marks"] == 1 and ey["net"]["asked"] == 1 and "half=25" in ey["net"]["last"] and "TOUCH" not in ey["net"]["hud"], "hidden, the others are not asked about: %s" % ey["net"])
     nw = o["news"]
     check(nw["none"]["said"] == [] and not nw["none"]["alert"], "nothing new, nothing said")
     check(nw["off"]["said"] == ["wake flight", "sound took_off", "Delta Air Lines 1 0 1 has taken off."] and nw["off"]["alert"] and "TOOK OFF" in nw["off"]["text"] and "XXX 101" in nw["off"]["text"] and nw["off"]["follow"],

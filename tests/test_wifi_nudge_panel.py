@@ -114,7 +114,7 @@ lift = re.search(r"^  \.stage:has\(> #settingsPanel\.show\) > :is\(([^)]*)\) \{\
 check(bool(lift), "the corner controls have a rule lifting them while Settings shows")
 if lift and None not in z.values():
     lifted = {x.strip() for x in lift.group(1).split(",")}
-    want = {"#gearBtn", "#rewindBtn", "#zoomInBtn", "#zoomOutBtn", "#homeBtn", "#lockBtn", "#netPill"}
+    want = {"#gearBtn", "#rewindBtn", "#zoomInBtn", "#zoomOutBtn", "#homeBtn", "#lockBtn", "#eyeBtn", "#netPill"}
     check(want <= lifted, f"every overlay control is lifted ({sorted(want - lifted)} missing)")
     zl = int(lift.group(2))
     check(z["#settingsPanel"] < zl < z["#nightDim"],

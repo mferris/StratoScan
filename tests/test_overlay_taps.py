@@ -82,7 +82,7 @@ def function(head):
     return code[start:code.index("\n}\n", start) + 3]
 
 
-CONTROLS = ["gearBtn", "rewindBtn", "zoomInBtn", "zoomOutBtn", "homeBtn", "lockBtn", "netPill"]
+CONTROLS = ["gearBtn", "rewindBtn", "zoomInBtn", "zoomOutBtn", "homeBtn", "lockBtn", "eyeBtn", "netPill"]
 
 # Static: every overlay control the markup draws over the map is listed.
 listed = line(r"^const OVERLAY_CONTROLS = .*$")
@@ -106,6 +106,7 @@ src = "\n".join([
     *all_statements("gearBtnEl.addEventListener('pointerup'"),
     *all_statements("document.getElementById('rewindBtn').addEventListener('pointerup'"),
     *all_statements("for (const [id, fn] of [['zoomInBtn'"),
+    *all_statements("eyeEl.addEventListener('pointerup'"),
     *all_statements("stage.addEventListener('pointer"),
 ])
 
@@ -126,14 +127,14 @@ class Element {
 }
 const stage = new Element('stage', null);
 const els = {};
-for (const id of ['gearBtn', 'rewindBtn', 'zoomInBtn', 'zoomOutBtn', 'homeBtn', 'lockBtn', 'netPill', 'netPillText', 'detailPanel', 'settingsPanel'])
+for (const id of ['gearBtn', 'rewindBtn', 'zoomInBtn', 'zoomOutBtn', 'homeBtn', 'lockBtn', 'eyeBtn', 'netPill', 'netPillText', 'detailPanel', 'settingsPanel'])
   els[id] = new Element(id, stage);
 els.netPill.classList.add = () => {}; els.netPill.classList.remove = () => {};
 els.netPillText.parentNode = els.netPill;
 els.netPill.dataset.detail = 'Not connected to any network';
 els.netPillText.textContent = 'NO NETWORK';
 const document = { getElementById: id => els[id] };
-const gearBtnEl = els.gearBtn, detailPanelEl = els.detailPanel, settingsPanelEl = els.settingsPanel;
+const eyeEl = els.eyeBtn, gearBtnEl = els.gearBtn, detailPanelEl = els.detailPanel, settingsPanelEl = els.settingsPanel;
 const W = 1080, CX = 540, CY = 540;
 let ON_DEVICE = true, home = null, followHex = null, viewLocked = false;
 const view = { ox: 0, oy: 0, scale: 1 };
@@ -146,6 +147,7 @@ function findGhostAtStagePoint() { return null; }
 function showDetailPanel(p) { log.push('detail'); detailPanelEl.classList.add('show'); }
 function hideDetailPanel() { detailPanelEl.classList.remove('show'); }
 function showGhostPanel() { log.push('ghost'); }
+function toggleOthers() { log.push('eye'); }
 function showSettingsPanel() { log.push('settings'); settingsSection = null; deviceMsg = ''; settingsPanelEl.classList.add('show'); }
 function hideSettingsPanel() { log.push('settings-closed'); settingsPanelEl.classList.remove('show'); }
 function showRewindPanel() { log.push('rewind'); settingsSection = 'rewind'; settingsPanelEl.classList.add('show'); }
@@ -183,7 +185,7 @@ function tap(target, x = 540, y = 1018, id = 1) {
 const reset = () => { log.length = 0; detailPanelEl.classList.remove('show'); settingsPanelEl.classList.remove('show'); settingsSection = null; };
 (async () => {
   const out = {};
-  for (const id of ['gearBtn', 'rewindBtn', 'zoomInBtn', 'zoomOutBtn', 'homeBtn', 'lockBtn', 'netPill', 'netPillText']) {
+  for (const id of ['gearBtn', 'rewindBtn', 'zoomInBtn', 'zoomOutBtn', 'homeBtn', 'lockBtn', 'eyeBtn', 'netPill', 'netPillText']) {
     reset(); tap(els[id]);
     out[id] = { log: log.filter(x => !x.startsWith('ota')), fingers: viewPointers.size };
   }
@@ -237,6 +239,7 @@ const reset = () => { log.length = 0; detailPanelEl.classList.remove('show'); se
         ("zoomOutBtn", ["zoom"], "zoom out"),
         ("homeBtn", ["home"], "home"),
         ("lockBtn", ["lock"], "the lock"),
+        ("eyeBtn", ["eye"], "the eye"),
     ]:
         check(did(key) == expect, f"a touch on {what} over an aircraft's label does its own job, never the aircraft's details ({did(key)})")
         check((o.get(key) or {}).get("fingers") == 0, f"and leaves no finger held on the map ({what})")
