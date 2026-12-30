@@ -2032,6 +2032,7 @@ SHOWN_BOOK = os.path.join(RUN_DIR, "network-looks.json")
 SHOWN_CREDIT = "Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0"     # until an answer names its own
 SHOWN_STATES = ("airborne", "estimated", "approach", "lost")
 SHOWN_OLD_S = 60                      # what is older than this is not given out
+SHOWN_NEWS_S = 180                    # how long the screen is told that one took off, is on approach or landed
 SHOWN_SILENT_S = 720                  # asked about, and not heard for this long: silent (the app's silentAfterS)
 SHOWN_TRAIL_MOST = 200                # points
 SHOWN_LEG_S = 1800                    # a trail's leg ends after this long unheard, as in the app
@@ -2825,7 +2826,7 @@ class ShownFlights:
             if m.get("hex"):
                 self.learned[day] = m["hex"]
                 self.next_day((m["hex"], day[0]), m, watches)
-                self.flights.setdefault((m["hex"], day[0]), self.fresh(m))
+                self.flights.setdefault((m["hex"], day[0]), dict(self.fresh(m), awaited=day in self.waiting))
                 if self.budget:
                     self.budget.forget(w["id"])
             else:
@@ -2838,7 +2839,8 @@ class ShownFlights:
         found, flights = self.sort(given, rules, now)[0], {}
         for key, watches in found.items():
             f = self.flights.get(key) or next((f for k, f in self.flights.items() if k[0] == key[0] and k not in found
-                                                    and self.same_leg(f, watches)), None) or self.fresh(None)
+                                                    and self.same_leg(f, watches)), None) \
+                or dict(self.fresh(None), awaited=any(self.day(w, rules) in self.waiting for w in watches))
             try:
                 f = self.move(key, f, watches, records, rules, now, missed, listening)
             except Exception:
@@ -2901,7 +2903,24 @@ class ShownFlights:
     @staticmethod
     def fresh(m):
         return {"m": m, "ids": set(), "watch": None, "trail": [], "network": False, "seeded": False, "seed_at": 0,
-                "since": None, "told": False}       # when it was first looked at, and whether anybody has spoken of it since
+                "since": None, "told": False,       # when it was first looked at, and whether anybody has spoken of it since
+                "news": {}}                         # each moment it has reached, and when this found out: None when it is old news
+
+    @staticmethod
+    def news(f, now):
+        """What it has reached, with when that was found out. What it had
+        reached before it was first looked at here is no news, unless it has
+        only just happened; and a phone's rules say how old is too old."""
+        out, first = dict(f["news"]), f["watch"] is None and not f.get("awaited")
+        for x in f["m"].get("fired") or []:
+            word = x["moment"]
+            if word in out or word not in ("took_off", "heard", "approach", "landed"):
+                continue
+            old = SHOWN_NEWS_S if first else WATCH_TOO_OLD_S.get(word, WATCH_TOO_OLD_ELSE_S)
+            # worked out from a later flight of the same aircraft: nobody saw it land
+            guessed = word == "landed" and x.get("certain") is False and x.get("timeEstimated")
+            out[word] = None if guessed or now - x["at"] > old else now
+        return out
 
     def mine(self, w, records, rules):
         """The records that matter to one flight, marked when hidden by
@@ -2931,7 +2950,7 @@ class ShownFlights:
         if not sides:
             self.learned = {d: h for d, h in self.learned.items() if h != hex_}
             return None                 # nothing left to know it by: it is looked for again
-        w = self.one(key, watches, self.newest(sides))
+        w, was = self.one(key, watches, self.newest(sides)), f["watch"]
         mine = self.mine(w, records, rules)
         last = w["matched"].get("last")
         seen = [rules.aircraft_from(r, now, self.table) for r in mine if r["hex"] == hex_]
@@ -2958,6 +2977,7 @@ class ShownFlights:
         m = w["matched"]
         f = dict(f, m={k: m[k] for k in (*WATCH_AIRCRAFT_KEYS, "fired") if k in m}, watch=w, ids={x["id"].lower() for x in watches},
                  since=now if f["since"] is None else f["since"], told=f["told"] or bool(seen) or missed == w["id"])
+        f["news"] = self.news(dict(f, watch=was), now)
         last = m.get("last")
         if last and not last["ground"]:
             f["network"] = f["network"] or not last["antenna"]
@@ -3019,8 +3039,22 @@ class ShownFlights:
             if day in self.shut:
                 continue                # what flies it may not be shown: nothing is said of it, "not found" least of all
             listed[self.called(day)] = (self.listed(day, w, None, True, rules), set(w["ids"]))
+        for key, f in self.flights.items():
+            entry = listed.get(self.called(key))
+            if entry and not self.held_back(f, rules, now):
+                entry[0]["news"] = self.fresh_news(f, now)
         read = self.rough.kept[0]["at"] if any(r["cover"] for r in rows.values()) else None
         return self.credit if network else None, list(rows.values()), read, listed
+
+    @staticmethod
+    def fresh_news(f, now):
+        """[[the moment, whether it is a guess]], in their order."""
+        out = []
+        for x in f["m"].get("fired") or []:
+            at = f["news"].get(x["moment"])
+            if at is not None and 0 <= now - at < SHOWN_NEWS_S:
+                out.append([x["moment"], x.get("certain") is False if x["moment"] == "landed" else x.get("timeEstimated") is True])
+        return out
 
     def called(self, key):
         return hmac.new(self.salt, repr(key).encode(), "sha256").hexdigest()[:24]
@@ -3055,7 +3089,7 @@ class ShownFlights:
                 state = "ground"
         return {"id": self.called(key), "hex": key[0] if row else None,
                 "name": self.spoken_name(w, "Flight" if waiting else key[0].upper(), rules),
-                "state": state, "date": target.get("date"), "landedAt": landed_at,
+                "state": state, "date": target.get("date"), "landedAt": landed_at, "news": [],
                 "from": m.get("origin") if sure else None, "to": m.get("destination") if sure else None}
 
     def held_back(self, f, rules, now):
