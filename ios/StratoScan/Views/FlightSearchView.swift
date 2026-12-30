@@ -374,6 +374,8 @@ struct FlightSearchView: View {
     @State private var askedDays: Set<String> = []
     @State private var both: (first: FlightSearch.Leg, second: FlightSearch.Leg, answer: FlightSearch.Answer)?
     @State private var addFailed: String?
+    /// The result whose add was not saved: said under its button.
+    @State private var failedKey: String?
     /// What "Keep an eye on" came to, said under it.
     @State private var watchSaid: String?
 
@@ -543,7 +545,7 @@ struct FlightSearchView: View {
             Section {
                 Button(FlightScreens.withoutChecking) { addWithoutChecking() }
                     .disabled(list.readOnly)
-                if let addFailed { Text(addFailed).foregroundColor(.red) }
+                if let addFailed, failedKey == nil { Text(addFailed).foregroundColor(.red) }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     if list.readOnly { Text(WatchWords.newerFile) }
@@ -1059,7 +1061,10 @@ struct FlightSearchView: View {
                 Menu {
                     Section(FlightScreens.addAs) {
                         ForEach(Watch.Role.allCases, id: \.self) { role in
-                            Button(WatchWords.role(role)) { add(leg, answer, role, also: nil) }
+                            Button(WatchWords.role(role)) {
+                                add(leg, answer, role, also: nil)
+                                if let addFailed { AccessibilityNotification.Announcement(addFailed).post() }
+                            }
                         }
                     }
                 } label: {
@@ -1069,6 +1074,7 @@ struct FlightSearchView: View {
                 .frame(minHeight: 44)
                 .disabled(list.readOnly)
                 .accessibilityLabel("\(FlightScreens.add), \(FlightScreens.title(leg))")
+                if let addFailed, failedKey == leg.key { Text(addFailed).font(.footnote).foregroundColor(.red) }
             }
         }
         .padding(.bottom, 4)
@@ -1117,6 +1123,7 @@ struct FlightSearchView: View {
     /// One of the two readings the field offered (#219), or an aircraft:
     /// asked as if it were all that was typed.
     private func searchChosen(_ q: FlightSearch.Query) {
+        addFailed = nil
         fieldFocused = false
         switch q {
         case let .number(code, number, airline):
@@ -1357,6 +1364,7 @@ struct FlightSearchView: View {
 
     private func add(_ leg: FlightSearch.Leg, _ answer: FlightSearch.Answer, _ role: Watch.Role, also: FlightSearch.Leg?) {
         addFailed = nil
+        failedKey = also == nil ? leg.key : nil
         switch tracker.searched(leg, answer: answer, role: role, also: also) {
         case .added(let w): added(w.id)
         case .refused: addFailed = WatchWords.cantBeWatched
