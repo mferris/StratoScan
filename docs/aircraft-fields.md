@@ -50,7 +50,7 @@ reads, in the theme in use. They list only what the page draws:
 
 - the altitude bands above, and altitude unknown;
 - `Ring: landing or taking off`, in the airport color;
-- `Dashed ring and trail: seen by the network, not heard by this radar`, only
+- `Half filled, dashed trail: from the public network, not heard by this radar`, only
   while some of the network's aircraft are drawn (Settings, never on the
   public page);
 - `Badge: the airline's colors`, while a tag with a badge is shown;
@@ -64,6 +64,8 @@ reads, in the theme in use. They list only what the page draws:
 While a phone's flights are on the screen a row says how they are drawn: a
 ring and a trail in the follow color, dashed where it is an estimate. The
 radar's screen draws no other predicted paths, and no other hollow marks.
+The network's aircraft are the app's: an arrow half filled in its altitude's
+color, or a half-filled dot when its direction is not known.
 While a band of turbulence is on the dial three rows, in the app's words,
 name its colors: light, moderate, and severe or thunderstorms.
 The page has no metres setting, so heights are in feet. The
