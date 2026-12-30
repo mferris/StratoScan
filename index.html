@@ -3999,6 +3999,39 @@ async function refreshViewFeed() {
 }
 setInterval(refreshViewFeed, VIEW_FEED_MS);
 
+// ---- the others put away ----
+// The eye, as in the app (#232, #289): while following, every other aircraft
+// is off the dial, and the choice is kept for the next follow. With nothing
+// followed, all of them are, for a look at the weather; that is not kept, and
+// ends by itself, or the screen would seem to hear nothing. The followed one,
+// My flights, one whose details are open and an emergency stay. Alerts don't change.
+const AIRCRAFT_AWAY_MS = 10 * 60 * 1000;
+const FOLLOW_ONLY_KEY = 'stratoscan.followOnly';
+let followOnly = false, aircraftAway = false;
+try { followOnly = localStorage.getItem(FOLLOW_ONLY_KEY) === '1'; } catch (e) {}
+const othersAway = () => aircraftAway || followOnly && !!followHex;
+const putAway = (a) => othersAway() && a.hex !== followHex && a.hex !== detailPanelHex && !flightByHex.has(a.hex)
+  && !(EMERGENCY_SQUAWKS[String(a.squawk)] && !hiddenOf(a));
+function toggleOthers() {
+  if (othersAway()) followOnly = aircraftAway = false;
+  else if (followHex) followOnly = true; else aircraftAway = true;
+  try { localStorage.setItem(FOLLOW_ONLY_KEY, followOnly ? '1' : '0'); } catch (e) {}
+  showToast(!othersAway() ? 'Aircraft shown' : followHex ? 'Other aircraft hidden' : 'Aircraft hidden', 1800);
+  canvasDirty = true;
+  refreshViewFeed();
+}
+const eyeEl = document.getElementById('eyeBtn');
+eyeEl.addEventListener('pointerup', (e) => { e.stopPropagation(); toggleOthers(); });
+let eyeDrawn = '';
+function syncEye() {
+  if (aircraftAway && performance.now() - lastTouchedAt > AIRCRAFT_AWAY_MS) aircraftAway = false;
+  const words = othersAway() ? 'Show aircraft' : followHex ? 'Hide other aircraft' : 'Hide aircraft';
+  if (words === eyeDrawn) return;
+  eyeDrawn = eyeEl.title = words;
+  eyeEl.setAttribute('aria-label', words);
+  eyeEl.classList.toggle('on', othersAway());
+}
+
 // ---- A phone's flights (#168) ----------------------------------------------
 // The flights a phone tracks and shows on this radar, as the app has them
 // over its map: a row each, a tap to follow, one view of them all. The radar
@@ -4706,39 +4739,6 @@ function checkFollowed() {
   if (!followUnheard()) return;
   const looking = followFix.can && networkDrawn() && viewFeedReason !== 'off' && followAge() <= FOLLOW_GIVE_UP_S;
   if (!looking) lostFollowed(`Lost ${followFix.name}`);
-}
-
-// ---- the others put away ----
-// The eye, as in the app (#232, #289): while following, every other aircraft
-// is off the dial, and the choice is kept for the next follow. With nothing
-// followed, all of them are, for a look at the weather; that is not kept, and
-// ends by itself, or the screen would seem to hear nothing. The followed one,
-// My flights, one whose details are open and an emergency stay. Alerts don't change.
-const AIRCRAFT_AWAY_MS = 10 * 60 * 1000;
-const FOLLOW_ONLY_KEY = 'stratoscan.followOnly';
-let followOnly = false, aircraftAway = false;
-try { followOnly = localStorage.getItem(FOLLOW_ONLY_KEY) === '1'; } catch (e) {}
-const othersAway = () => aircraftAway || followOnly && !!followHex;
-const putAway = (a) => othersAway() && a.hex !== followHex && a.hex !== detailPanelHex && !flightByHex.has(a.hex)
-  && !(EMERGENCY_SQUAWKS[String(a.squawk)] && !hiddenOf(a));
-function toggleOthers() {
-  if (othersAway()) followOnly = aircraftAway = false;
-  else if (followHex) followOnly = true; else aircraftAway = true;
-  try { localStorage.setItem(FOLLOW_ONLY_KEY, followOnly ? '1' : '0'); } catch (e) {}
-  showToast(!othersAway() ? 'Aircraft shown' : followHex ? 'Other aircraft hidden' : 'Aircraft hidden', 1800);
-  canvasDirty = true;
-  refreshViewFeed();
-}
-const eyeEl = document.getElementById('eyeBtn');
-eyeEl.addEventListener('pointerup', (e) => { e.stopPropagation(); toggleOthers(); });
-let eyeDrawn = '';
-function syncEye() {
-  if (aircraftAway && performance.now() - lastTouchedAt > AIRCRAFT_AWAY_MS) aircraftAway = false;
-  const words = othersAway() ? 'Show aircraft' : followHex ? 'Hide other aircraft' : 'Hide aircraft';
-  if (words === eyeDrawn) return;
-  eyeDrawn = eyeEl.title = words;
-  eyeEl.setAttribute('aria-label', words);
-  eyeEl.classList.toggle('on', othersAway());
 }
 
 // ---- all of them ----

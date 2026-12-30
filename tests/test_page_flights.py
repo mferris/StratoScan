@@ -679,7 +679,7 @@ try {
   await run(`showDetailPanel(planes.get('a0000a'))`); await frame(); out.eye.tapped = await seenNow(); await run(`hideDetailPanel()`);
   await run(`goHome()`); await frame(); out.eye.ended = await seenNow();
   await run(`followAircraft('a00001')`); await frame(); out.eye.again = await seenNow();
-  await eye(); await run(`goHome()`); await eye(); await run(`emptySinceAt = performance.now() - 60000`); await frame(); await sleep(1200); out.eye.weather = await seenNow();
+  await eye(); await run(`goHome()`); await eye(); await run(`emptySinceAt = performance.now() - 60000`); await frame(); await sleep(1200); out.eye.weather = await seenNow(); if (shots) { await run(`document.getElementById('nightDim').style.display = 'none'`); const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/radar-eye.png', Buffer.from(r.result.data, 'base64')); await run(`document.getElementById('nightDim').style.display = ''`); }
   await run(`lastTouchedAt = performance.now() - 601000`); await frame(); out.eye.back = await seenNow();
   await radar({ around: [NET(), NET({ hex: 'a000fc', lat: 40.4 })], aircraft: [] }); await run(`planes.clear(); setViewAt(40, -90, 0.2); lastTouchedAt = performance.now()`); await nets(NET(), NET({ hex: 'a000fc', lat: 40.4 }));
   await run(`followAircraft('a000f9')`); await eye(); await settled(); await run(`followAskedAt = -1e9`); const n3 = await n(); await run(`await refreshViewFeed(); await refreshViewFeed();`); await frame();
