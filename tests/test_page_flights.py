@@ -635,6 +635,7 @@ try {
   await run(`showGhostPanel(ghostTracks.get('a000fa'))`); out.net.hidden = await button(); await run(`followAircraft('a000fa')`); out.net.hiddenFollow = (await look()).follow;
   await run(`showGhostPanel(ghostTracks.get('a000fb'))`); await sleep(200); out.net.unknown = await button();
   await run(`showGhostPanel(ghostTracks.get('a000f9'))`); out.net.offered = await button();
+  await sleep(600);   // its drawing comes in and moves the panel
   const fb = await run(`const r = detailPanelEl.querySelector('.dp-follow').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`);
   await tapAt(...fb); await sleep(300); await frame();
   out.net.followed = { ...(await look()), marks: await run(`return flightMarks.map(m => [m.f.hex, m.f.estimated])`), ghosts: await run(`return ghosts.map(g => g.hex)`) };
