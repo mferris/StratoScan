@@ -2169,8 +2169,14 @@ class RouteBook:
             out.append({"code": code, "city": city[:40] if isinstance(city, str) and city.isprintable() else None, "pos": pos})
         return out if len(out) > 1 else []
 
+    @staticmethod
+    def can():
+        """Whether a route can be asked for: "on"; "off", with health reports
+        off; "norelay" on a radar built without one."""
+        return "on" if hb.relay_on() else "off" if hb.RELAY_URL else "norelay"
+
     def look(self, callsign):
-        """("known", stops), ("none", []), or ("asking" | "failed" | "off", [])."""
+        """("known", stops), ("none", []), or ("asking" | "failed" | "off" | "norelay", [])."""
         now = self.clock()
         with self.lock:
             when, stops, missed = self.kept.get(callsign, (0, None, False))
@@ -2180,8 +2186,8 @@ class RouteBook:
                 return "asking", []
             if missed and 0 <= now - when < SHOWN_ROUTE_AGAIN_S:
                 return "failed", []
-            if not hb.relay_on():
-                return "off", []
+            if self.can() != "on":
+                return self.can(), []
             self.asking = callsign
 
         def work():
@@ -2580,7 +2586,8 @@ class ShownFlights:
             away = self.away_n
         if not abs(now - at) <= SHOWN_OLD_S:
             credit, flights, forecast_at, listed = None, [], None, []
-        return {"v": 1, "now": int(now), "credit": credit, "forecastAt": forecast_at, "flights": flights, "list": listed, "removed": away, "add": self.can_add}
+        return {"v": 1, "now": int(now), "credit": credit, "forecastAt": forecast_at, "flights": flights, "list": listed, "removed": away, "add": self.can_add,
+                "routes": self.routes.can()}
 
     # ---- the aircraft records, each with its position dated by this clock
 

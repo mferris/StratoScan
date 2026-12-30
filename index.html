@@ -4086,6 +4086,7 @@ async function refreshWatchFlights() {
     flightList = readFlightList(d.list);
     flightsRemoved = flightNum(d.removed, 0, 1000) || 0;
     flightCanAdd = d.add === true;
+    flightRoutes = d.routes;
     flightsCredit = flightText(d.credit, 200);
     forecastAt = flightNum(d.forecastAt, 1, 1e11);
     const seen = new Set();
@@ -4278,6 +4279,7 @@ const FLIGHT_LIST_IDLE_MS = 60 * 1000;   // left open, it closes
 const FLIGHT_LIST_STATES = [...FLIGHT_STATES, 'waiting', 'ground', 'elsewhere', 'landed', 'probably_landed'];
 const FLIGHT_LIST_CALM_MS = 600;         // presses this soon after the rows moved were meant for what was there before
 const flightListEl = document.getElementById('flightList'), flightListBackdropEl = document.getElementById('flightListBackdrop');
+let flightRoutes = null;                 // 'off' or 'norelay': why no route can be looked up
 let flightCanAdd = false;                // a radar whose service is older can't
 let flightListDrawn = '', flightListBusy = false, flightListTimer = null, flightListNote = '';
 
@@ -4391,6 +4393,8 @@ const FLIGHT_ADD_WORDS = {
   date: 'That day is too far off.',
   full: 'That is as many as can be added here. Remove one first.',
   route: "Can't get its route now. Try again in a minute.",
+  off: 'To add a flight, this radar needs health reports on. They let it look up the route. Turn on Health reports in Device setup, then try again.',
+  norelay: "This radar isn't set up with a relay, so it can't look up a flight's route. Flights can't be added here.",
   there: 'That flight is on the list already. Remove it first to change its part.',
 };
 async function askFlightAdd(body) {
@@ -4405,6 +4409,7 @@ function showAdding() {
   renderFlightList(true);
 }
 async function typeFlight() {
+  if (!adding && (flightRoutes === 'off' || flightRoutes === 'norelay')) { adding = { blocked: flightRoutes }; showAdding(); return; }   // said before anything is typed
   const before = adding ? adding.number : '';
   typingFlight = true;                   // the keyboard goes when the list does: left alone, or for an alert
   const typed = await openKeyboard('Flight number, such as XX 123', before, { mode: 'upper' });
@@ -4472,11 +4477,16 @@ function addFlightRoute(a) {
   const way = a.stops.map(s => s.city ? `${s.city} (${s.code})` : s.code);
   if (a.stops.length === 2) return `From ${way[0]} to ${way[1]}, from route records, which can be out of date.${only}`;
   if (a.stops.length) return `From route records, which can be out of date.${only}`;
-  if (a.route === 'off') return "Health reports are off, so its route can't be looked up. A flight can't be followed without it.";
+  if (a.route === 'off' || a.route === 'norelay') return FLIGHT_ADD_WORDS[a.route];
   return a.route === 'none' ? "No route on record for this flight, so it can't be followed." : FLIGHT_ADD_WORDS.route;
 }
 function addFlightHtml() {
   const a = adding, dis = a.busy ? ' disabled' : '';
+  const setup = '<button type="button" class="fl-follow" data-act="setup">Open Device setup</button>';
+  if (a.blocked) {
+    return `<h2>Add a flight</h2><div class="fl-rows"><div class="fl-route" role="alert">${esc(FLIGHT_ADD_WORDS[a.blocked])}</div></div><div class="fl-end">`
+      + `<button type="button" data-act="cancel">Back</button>${a.blocked === 'off' ? setup : ''}</div>`;
+  }
   const pick = (act, on, words, label = words) => `<button type="button" data-act="${act}" aria-pressed="${on}" aria-label="${esc(label)}"${dis}>${esc(words)}</button>`;
   const airline = a.choices.find(c => c.callsign === a.callsign)?.airline, route = addFlightRoute(a);
   let html = `<h2>Add a flight</h2><div class="fl-rows"><button type="button" class="fl-number" data-act="number" aria-label="Flight number ${esc(a.number)}. Change it"${dis}>${esc(a.number)}${airline ? `, ${esc(airline)}` : ''}</button>`;
@@ -4493,7 +4503,7 @@ function addFlightHtml() {
   const said = a.note || route;
   const again = a.callsign && a.route === 'failed' ? `<button type="button" class="fl-again" data-act="again"${dis}>Try again</button>` : '';
   return html + (said || a.callsign ? `<div class="fl-route" role="status">${esc(said)}</div>` : '') + again + '</div><div class="fl-end"><button type="button" data-act="cancel">Cancel</button>'
-    + `<button type="button" class="fl-follow" data-act="save"${flightAddReady(a) ? '' : ' disabled'}>Add</button></div>`;
+    + (a.route === 'off' ? setup : `<button type="button" class="fl-follow" data-act="save"${flightAddReady(a) ? '' : ' disabled'}>Add</button>`) + '</div>';
 }
 function flightListAct(act) {
   const [what, which] = act.split(' ');
@@ -4506,6 +4516,7 @@ function flightListAct(act) {
   else if (what === 'add' || what === 'number') typeFlight();
   else if (what === 'cancel') { adding = null; flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2; renderFlightList(true); }
   else if (what === 'save') saveFlight();
+  else if (what === 'setup') { showSettingsPanel(); enterDeviceSetup(false); }
   else if (adding && what === 'airline') chooseCallsign(which);
   else if (adding && what === 'day') { adding.date = which; adding.note = ''; renderFlightList(true); }
   else if (adding && what === 'leg') { adding.leg = Number(which); adding.note = ''; renderFlightList(true); }

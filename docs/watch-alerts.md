@@ -157,8 +157,11 @@ phone's is, with the same limits on what is asked and shown.
 The screen asks `POST /api/watch-add`, answered as `/api/watch-remove` is:
 `{"number": …}` for the callsigns it can mean (`choices`, or a `problem`),
 `{"route": callsign}` for its stops (`route` is `asking`, `known`, `none`,
-`failed` or `off`), then `{"add": {"number", "callsign", "date", "leg"}}`.
-`add` in the answer below says that this radar can.
+`failed`, `off` or `norelay`), then `{"add": {"number", "callsign", "date", "leg"}}`.
+`add` in the answer below says that this radar can, and `routes` whether it can
+look up a route: `on`, `off` (health reports are off) or `norelay`. When it
+can't, the screen says why before anything is typed, and with health reports
+off leads to Device setup.
 
 ### The answer
 

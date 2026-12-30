@@ -167,7 +167,7 @@ class Rig:
 
 # ---- what may be shown ------------------------------------------------------------------
 r = Rig()
-check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0, "add": True}, "nothing watched: an empty answer")
+check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0, "add": True, "routes": "off"}, "nothing watched: an empty answer")
 r = Rig([flight(show=None, **heard(100, antenna=True)), flight(2, show=False, **heard(100, hex="a00002"))])
 r.air = [rec(90), rec(90, hex="a00002")]
 r.tick(n=3)
@@ -176,7 +176,7 @@ r = Rig([flight(**heard(100))])
 check(r.doc is None, "before the first look there is no answer, not an empty one")
 r.air = [rec(90, seen=2)]
 r.tick()
-check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed", "add"} and r.doc["v"] == 1, "the answer holds these fields and no others")
+check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed", "add", "routes"} and r.doc["v"] == 1, "the answer holds these fields and no others")
 f = r.rows[0]
 check((f["hex"], f["name"], f["callsign"], f["state"], f["how"], f["at"]) == ("a00001", "XXX 123", "XXX123", "airborne", "antenna", T0 + 3), "heard by the antenna, and when")
 check((f["altFt"], f["gs"], f["track"], f["from"], f["to"], f["dest"], f["path"]) == (34000, 440, 250, "QQA", "RDU", RDU, True) and 700 < f["etaS"] < 1500, "where it goes, and about when")
@@ -894,6 +894,10 @@ check(add(r) == {"problem": "route"} and say({"route": "XXX123"})["route"] == "n
 ev.hb.relay_on = lambda: False
 r = Rig()
 check(say({"route": "XXX123"})["route"] == "off" and say(new()) == {"problem": "route"} and r.looked == [], "health reports off: nothing is asked")
+check(r.doc["routes"] == "off", "and the screen is told before anyone types")
+relay_url, ev.hb.RELAY_URL = ev.hb.RELAY_URL, ""
+check(r.doc["routes"] == "norelay" == say({"route": "XXX999"})["route"], "a radar with no relay says that instead")
+ev.hb.RELAY_URL = relay_url
 ev.hb.relay_on = lambda: True
 r = Rig()
 r.routes = {"XXX%d" % n: TWO for n in range(100)}

@@ -173,7 +173,7 @@ class Radar(http.server.BaseHTTPRequestHandler):
                 out.append(f)
             top = {} if state["forecast"] is None else {"forecastAt": now - state["forecast"]}      # an older radar leaves these out
             if state["list"] is not None:
-                top.update(list=[dict(x, landedAt=x.get("landedAt") and now - x["landedAt"]) for x in state["list"]], removed=state["removed"], add=state.get("add", True))
+                top.update(list=[dict(x, landedAt=x.get("landedAt") and now - x["landedAt"]) for x in state["list"]], removed=state["removed"], add=state.get("add", True), routes=state.get("routes", "on"))
             return self.reply(200, json.dumps({"v": state["v"], "now": now, "credit": state["credit"], "flights": out, **top}).encode())
         self.reply(404)
 
@@ -355,6 +355,16 @@ try {
   await radar({ full: 1 }); await press('#flightList [data-act="save"]'); await sleep(700); out.add.full = await form(); await radar({ full: 0 });
   await radar({ refuse: 503 }); await press('#flightList [data-act="save"]'); await sleep(700); out.add.refused = await form(); await radar({ refuse: 0 });
   out.add.last = (await adds()).pop();
+  // health reports off, or no relay: said before anything is typed, and the way to turn them on
+  await sleep(400); await press('#flightList [data-act="cancel"]'); await sleep(400);
+  await show({ routes: 'off' }); await press('#flightList [data-act="add"]'); out.add.off = { ...(await form()), kbd: await kbd() }; await shoot('radar-add-off');
+  await size(480); await run(`window.dispatchEvent(new Event('resize'))`); await frame(); out.add.offFits = await run(`return [flightListEl.querySelector('.fl-rows').scrollHeight <= flightListEl.querySelector('.fl-rows').clientHeight, [...flightListEl.querySelectorAll('button')].every(e => e.scrollWidth <= e.clientWidth)]`);
+  await size(1080); await run(`window.dispatchEvent(new Event('resize'))`); await sleep(400);
+  await press('#flightList [data-act="setup"]'); out.add.setup = await run(`return [settingsPanelEl.classList.contains('show'), settingsSection, flightListEl.hidden]`); await run(`hideSettingsPanel()`);
+  await show({ routes: 'norelay' }); await run(`showFlightList()`); await sleep(400); await press('#flightList [data-act="add"]'); out.add.noRelay = { ...(await form()), setup: await run(`return !!flightListEl.querySelector('[data-act="setup"]')`) };
+  await sleep(400); await press('#flightList [data-act="cancel"]'); await sleep(400); await show({ routes: 'on' });
+  await press('#flightList [data-act="add"]'); await type('YY45'); await radar({ noroute: 'off' }); await press('#kbdKeys [data-action="done"]'); await sleep(600); await press('#flightList [data-act="airline ZZZ45"]'); await sleep(500);
+  out.add.offLate = { ...(await form()), setup: await run(`return !!flightListEl.querySelector('[data-act="setup"]')`) };
   // no route: why, over an older word, and asked again with the day kept
   await radar({ noroute: 'none' }); await sleep(400); await press('#flightList [data-act="airline YYY45"]'); await sleep(500); out.add.noRoute = await form();
   await radar({ noroute: 'failed' }); await press('#flightList [data-act="airline ZZZ45"]'); await sleep(500); await press('#flightList [data-act="day ' + out.add.dates[1] + '"]'); out.add.failed = await form();
@@ -703,6 +713,10 @@ def judge(o):
     for s, b in add["boxes"].items():
         check(b["corner"] <= int(s) / 2 + 1 and b["small"] >= 38 and not b["cut"], "the form fits the round glass at %s: %s" % (s, b))
     check("as many as can be added" in add["full"]["text"] and "Couldn't add it. Try again." in add["refused"]["text"] and add["refused"]["save"] and add["back"]["open"], "too many, or no answer: it says so, and can be tried again")
+    check("needs health reports on" in add["off"]["text"] and "Turn on Health reports in Device setup" in add["off"]["text"] and not add["off"]["kbd"] and all(add["offFits"]), "health reports off: said at once, and how to turn them on: %s %s" % (add["off"], add["offFits"]))
+    check(add["setup"] == [True, "device", True], "and the button goes there: %s" % add["setup"])
+    check("isn't set up with a relay" in add["noRelay"]["text"] and not add["noRelay"]["setup"], "no relay at all: another reason, and no button")
+    check("needs health reports on" in add["offLate"]["text"] and add["offLate"]["setup"], "turned off while someone types: said too")
     check("No route on record" in add["noRoute"]["text"] and "Couldn't" not in add["noRoute"]["text"] and not add["noRoute"]["save"], "no route: it says so, over an older word: %s" % add["noRoute"])
     check("Try again in a minute" in add["failed"]["text"] and not add["failed"]["save"] and "Which part" in add["again"]["text"] and "Tomorrow" in add["again"]["on"] and "Tomorrow" in add["retyped"]["on"], "asked again, with the day kept: %s, %s" % (add["again"]["on"], add["retyped"]["on"]))
     check(add["tags"] == [["FROM A PHONE", "FROM A PHONE"], ["MY FLIGHTS", "ADDED HERE"], ["ADDED HERE", "ADDED HERE"]], "whose each is: %s" % add["tags"])
