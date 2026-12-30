@@ -1138,6 +1138,12 @@
     color: var(--mid);
     background: var(--panel-bg-strong);
   }
+  #detailPanel .dp-eyes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  #detailPanel .dp-eyes:empty { display: none; }
+  #detailPanel .dp-eyes .dp-label { flex: 1 0 100%; margin-bottom: -4px; }
+  #detailPanel .dp-eyes button { flex: 1 1 auto; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--follow);
+    background: none; color: var(--follow); font: 600 0.85rem 'Inter', sans-serif; cursor: pointer; }
+  #detailPanel .dp-eyes button[aria-pressed="true"] { background: color-mix(in srgb, var(--follow) 14%, transparent); }
   #detailPanel .dp-follow.on { color: var(--text); background: color-mix(in srgb, var(--mid) 30%, transparent); }
   /* The gear's mirror image, on the east side of the ring. One tap from the
      radar, because "what was that?" is asked the moment something roars past
@@ -1302,6 +1308,9 @@
   /* Quiet-hours time stepper: two round buttons around the time. Big enough
      for a fingertip on the round panel, which is why it is not a native
      <input type=time> -- that pops up a tiny spinner meant for a mouse. */
+  #settingsPanel [data-ngroup] { gap: 14px; }
+  #settingsPanel [data-ngroup] > div:first-child { flex: 1; min-width: 0; }
+  #settingsPanel [data-ngroup] .sp-step-value { width: 4.2em; text-align: center; }
   #settingsPanel .sp-stepper { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
   #settingsPanel .sp-step {
     position: relative;
@@ -1852,7 +1861,7 @@
   <div id="lockBtn" title="Keep this view" aria-label="Keep this view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="closed" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="open" d="M8 11V7a4 4 0 0 1 8 0v1"/></svg></div>
   <div id="mapKey"><button type="button" id="mapKeyBtn" aria-label="Color key" aria-expanded="false" aria-controls="mapKeyCard"><span class="mk-dots" aria-hidden="true"></span>Key</button><div id="mapKeyCard" role="region" aria-labelledby="mapKeyHead" hidden><h2 class="mk-head" id="mapKeyHead">What the colors and marks mean</h2><ul id="mapKeyList"></ul><ul class="mk-note" id="mapKeyKinds" aria-label="Kinds of aircraft"></ul><p class="mk-note">Higher aircraft are drawn bigger.</p></div></div>
   <div id="flightListBackdrop" hidden></div>
-  <div id="flightList" role="dialog" aria-label="My flights" hidden></div>
+  <div id="flightList" role="dialog" aria-label="My flights and aircraft" hidden></div>
   <div id="settingsBackdrop"></div>
   <div id="settingsPanel"></div>
   <div id="splash" aria-hidden="true"><!--brand:logo--><svg class="ss-logo" viewBox="0 0 473 100" role="img" aria-label="StratoScan"><rect width="100" height="100" rx="22" fill="#0a1a3a"/><g transform="translate(10 10) scale(0.8)"><circle cx="50" cy="50" r="36" fill="none" stroke="#274a86" stroke-width="4"/><path d="M50 50 L50 14 A36 36 0 0 1 81.2 32 Z" fill="#5ee7ff" opacity="0.32"/><line x1="50" y1="50" x2="81.2" y2="32" stroke="#5ee7ff" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="50" r="3.4" fill="#5ee7ff"/><circle cx="27" cy="67" r="3.4" fill="#3ddc97"/><circle cx="35" cy="53" r="4.2" fill="#5ee7ff"/><circle cx="46" cy="36" r="5" fill="#ffffff"/></g><g transform="translate(116 71)"><path class="ss-strato" d="M3.3 -6.18V-11.459999999999999H10.139999999999999V-8.28L12.42 -6.0H25.5L27.9 -8.4V-16.14L25.56 -18.48H9.6L3.42 -24.599999999999998V-35.82L9.6 -42.0H28.08L34.26 -35.82V-30.48H27.419999999999998V-33.72L25.08 -36.0H12.6L10.26 -33.72V-26.759999999999998L12.6 -24.48H28.56L34.74 -18.3V-6.3L28.439999999999998 0.0H9.48ZM44.34 -5.9399999999999995V-24.119999999999997H38.940000000000005V-29.88H44.46V-39.6H51.120000000000005V-29.88H60.3V-24.119999999999997H51.120000000000005V-8.1L53.46 -5.76H60.3V0.0H50.28ZM66.0 -29.88H72.3V-24.779999999999998L77.28 -29.88H85.56V-24.06H78.78L72.78 -17.939999999999998V0.0H66.0ZM89.16 -5.34V-12.42L94.5 -17.7H109.91999999999999V-22.14L107.69999999999999 -24.36H98.28L96.06 -22.14V-20.22H89.39999999999999V-23.7L95.52 -29.88H110.46L116.58 -23.7V0.0H110.39999999999999V-4.62L105.6 0.0H94.5ZM104.94 -5.34 109.91999999999999 -10.139999999999999V-12.66H97.74L95.82 -10.799999999999999V-7.14L97.61999999999999 -5.34ZM126.77999999999999 -5.9399999999999995V-24.119999999999997H121.38V-29.88H126.89999999999999V-39.6H133.56V-29.88H142.73999999999998V-24.119999999999997H133.56V-8.1L135.89999999999998 -5.76H142.73999999999998V0.0H132.72ZM147.84 -6.0V-23.88L153.78 -29.88H170.34L176.33999999999997 -23.88V-6.0L170.34 0.0H153.78ZM167.16 -5.7 169.56 -8.1V-21.779999999999998L167.16 -24.18H157.01999999999998L154.62 -21.779999999999998V-8.1L157.01999999999998 -5.7Z"/><path class="ss-scan" d="M182.94 -6.18V-11.459999999999999H189.77999999999997V-8.28L192.05999999999997 -6.0H205.14L207.54 -8.4V-16.14L205.2 -18.48H189.23999999999998L183.05999999999997 -24.599999999999998V-35.82L189.23999999999998 -42.0H207.71999999999997L213.89999999999998 -35.82V-30.48H207.05999999999997V-33.72L204.71999999999997 -36.0H192.23999999999998L189.89999999999998 -33.72V-26.759999999999998L192.23999999999998 -24.48H208.2L214.38 -18.3V-6.3L208.07999999999998 0.0H189.11999999999998ZM220.68 -5.9399999999999995V-23.939999999999998L226.56 -29.88H242.34L248.28 -23.88V-18.96H241.5V-21.72L239.1 -24.06H229.85999999999999L227.46 -21.72V-8.16L229.85999999999999 -5.819999999999999H239.1L241.5 -8.16V-10.92H248.28V-6.0L242.34 0.0H226.56ZM253.38 -5.34V-12.42L258.71999999999997 -17.7H274.14V-22.14L271.92 -24.36H262.5L260.28 -22.14V-20.22H253.62V-23.7L259.74 -29.88H274.68L280.8 -23.7V0.0H274.62V-4.62L269.82 0.0H258.71999999999997ZM269.15999999999997 -5.34 274.14 -10.139999999999999V-12.66H261.96L260.04 -10.799999999999999V-7.14L261.84 -5.34ZM288.29999999999995 -29.88H294.59999999999997V-24.419999999999998L300.06 -29.88H309.53999999999996L315.84 -23.58V0.0H309.06V-21.72L306.71999999999997 -24.06H301.32L295.08 -17.759999999999998V0.0H288.29999999999995Z"/><path class="ss-strato" d="M326.2923782234957 -38.230830945558736H321.96V-42.0H335.08710601719196V-38.230830945558736H330.7114040114613V-26.880000000000003H326.2923782234957ZM336.6900859598854 -42.0H341.02246418338103L344.87828080229224 -34.375014326647566H344.9216045845272L348.82074498567334 -42.0H353.153123209169V-26.880000000000003H348.90739255014324V-35.11151862464183H348.82074498567334L345.78808022922635 -29.436103151862465H344.0118051575931L341.02246418338103 -35.11151862464183H340.93581661891113V-26.880000000000003H336.6900859598854Z"/></g></svg><!--/brand:logo--></div>
@@ -4014,7 +4023,7 @@ let followOnly = false, aircraftAway = false;
 try { followOnly = localStorage.getItem(FOLLOW_ONLY_KEY) === '1'; } catch (e) {}
 const othersAway = () => aircraftAway || followOnly && !!followHex;
 const putAway = (a) => othersAway() && a.hex !== followHex && a.hex !== detailPanelHex && !flightByHex.has(a.hex)
-  && !(EMERGENCY_SQUAWKS[String(a.squawk)] && !hiddenOf(a));
+  && a.eyed !== 'aircraft' && !(EMERGENCY_SQUAWKS[String(a.squawk)] && !hiddenOf(a));
 function toggleOthers() {
   if (othersAway()) { aircraftAway = false; if (followHex) followOnly = false; }   // a look at the weather leaves the follows' choice
   else if (followHex) followOnly = true; else aircraftAway = true;
@@ -4035,6 +4044,177 @@ function syncEye() {
   eyeEl.classList.toggle('on', othersAway());
   if (home) locEl.textContent = formatLoc();   // the network's note goes, or comes back
 }
+
+// ---- Aircraft and types kept an eye on (#290) ----
+// Chosen at this screen, from an aircraft's details or the list, and told when
+// one comes near: once a visit, and a type at most every half hour. They are
+// kept with this screen's settings and go nowhere else. Only aircraft the
+// antenna hears count, and never one that is hidden (LADD, PIA) or on the list
+// under a private person: then the row says no more than "Not heard now", so
+// it doesn't tell which tail is hidden. Until that list is in, none is told.
+const EYES_KEY = 'stratoscan.eyes', EYES_MOST = 20, EYE_NMS = [5, 10, 20, 50];
+const EYE_VISIT_MS = 60 * 60 * 1000;      // away this long, it has come again
+const EYE_TYPE_WAIT_MS = 30 * 60 * 1000;
+const EYE_SAVE_MS = 5 * 60 * 1000;
+const RE_TAIL = /^(?=.*\d|.*-)[A-Z0-9][A-Z0-9-]{2,8}$/, RE_TYPE = /^[A-Z][A-Z0-9]{1,3}$/;
+const plainTail = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+let eyes = [], eyesSavedAt = 0;           // { id, name, hex or tail or type, nm, visits: {hex: ms}, toldAt }
+const eyesHere = () => ON_DEVICE && !PUBLIC_PAGE;
+function readEyes(list) {
+  const seen = new Set(), now = Date.now(), past = (t) => typeof t === 'number' && t <= now + 60000;
+  return (Array.isArray(list) ? list : []).filter(e => e && typeof e.id === 'string' && /^[0-9a-z]{4,20}$/.test(e.id) && !seen.has(e.id) && seen.add(e.id)
+      && typeof e.name === 'string' && e.name.length <= 12 && (/^[0-9a-f]{6}$/.test(e.hex) || RE_TYPE.test(e.type) || /^[A-Z0-9]{2,9}$/.test(e.tail)))
+    .slice(0, EYES_MOST).map(e => ({ id: e.id, name: e.name, ...(e.hex ? { hex: e.hex } : e.type ? { type: e.type } : { tail: e.tail }), nm: EYE_NMS.includes(e.nm) ? e.nm : 10,
+      toldAt: past(e.toldAt) ? e.toldAt : 0, visits: Object.fromEntries(Object.entries(e.visits || {}).filter(([h, t]) => /^[0-9a-f]{6}$/.test(h) && past(t))) }));
+}
+function loadEyes() { try { if (eyesHere()) eyes = readEyes(JSON.parse(localStorage.getItem(EYES_KEY))); } catch (e) {} }   // at the start (init)
+function saveEyes() {
+  const now = Date.now();
+  eyesSavedAt = now;
+  for (const e of eyes) for (const [h, t] of Object.entries(e.visits)) if (Math.abs(now - t) >= EYE_VISIT_MS && eyeSince(e, h) >= EYE_VISIT_MS) { delete e.visits[h]; e.seen?.delete(h); }
+  try { localStorage.setItem(EYES_KEY, JSON.stringify(eyes.map(({ quiet, noted, seen, toldPerf, ...e }) => e))); } catch (e) {}
+}
+// null: not known yet. false: not to be singled out, by anyone.
+function mayBeEyed(pl) {
+  if (hiddenOf(pl)) return false;
+  if (!notableDb || !flagsKnown(pl) || !typeKnown(pl)) return null;
+  return !rarityOf(pl)?.private;
+}
+const quietGroup = (pl) => !!NOTABLE_GROUP_BY_ID.get(rarityOf(pl)?.group)?.silent;    // government: a tail, never as a type, and not spoken
+const eyeFits = (e, pl) => (e.type ? typeCodeOf(pl) === e.type && !quietGroup(pl)
+  : e.hex ? e.hex === pl.hex : e.tail === plainTail(pl.registration) || e.tail === plainTail(pl.cs) || e.tail.toLowerCase() === pl.hex);
+const eyesFor = (pl) => (eyes.length && mayBeEyed(pl) ? eyes.filter(e => eyeFits(e, pl)) : []);
+const inReachOf = (e, pl) => pl.targetRange <= e.nm && !(pl.posAge >= DR_MAX_S);
+// How long ago it was last in reach. This page's own clock counts while it
+// runs: the radar's can be set right in the middle of a visit.
+function eyeSince(e, hex) {
+  if (e.seen?.has(hex)) return performance.now() - e.seen.get(hex);
+  return hex in e.visits ? Math.max(0, Date.now() - e.visits[hex]) : Infinity;
+}
+function eyeSaw(e, hex) {
+  e.visits[hex] = Date.now();
+  (e.seen ||= new Map()).set(hex, performance.now());
+}
+const eyeWaits = (e) => (e.toldPerf !== undefined ? performance.now() - e.toldPerf : Math.abs(Date.now() - e.toldAt)) < EYE_TYPE_WAIT_MS;
+// Just added, or given a longer reach: what is already there is no news.
+function noteThoseHere(e) {
+  // One only noted, on the way past a longer reach, was never told: outside again, it is news when it comes.
+  for (const h of e.noted || []) if (!planes.has(h) || !inReachOf(e, planes.get(h))) { delete e.visits[h]; e.seen?.delete(h); }
+  e.quiet = new Set();
+  e.noted = new Set();
+  for (const pl of planes.values()) {
+    const may = mayBeEyed(pl);
+    if (may) pl.eyed = eyedAs(pl);
+    if (!inReachOf(e, pl)) continue;
+    if (may && eyeFits(e, pl)) { if (eyeSince(e, pl.hex) >= EYE_VISIT_MS) e.noted.add(pl.hex); eyeSaw(e, pl.hex); } else if (may === null || !e.hex && !pl.registration) e.quiet.add(pl.hex);
+  }
+  saveEyes();
+}
+const eyedAs = (pl) => { const on = eyesFor(pl); return on.some(e => !e.type) ? 'aircraft' : on.length ? 'type' : null; };
+function checkEyes(pl) {
+  if (!pl) return;
+  const on = eyesFor(pl), now = Date.now();
+  pl.eyed = on.some(e => !e.type) ? 'aircraft' : on.length ? 'type' : null;
+  let tell = null, came = false;
+  for (const e of on) {
+    if (!inReachOf(e, pl)) continue;
+    const since = eyeSince(e, pl.hex);
+    eyeSaw(e, pl.hex);
+    if (since < EYE_VISIT_MS) continue;
+    came = true;
+    if (e.quiet?.delete(pl.hex) || e.type && eyeWaits(e)) continue;
+    if (!tell || tell.type && !e.type) tell = e;
+  }
+  if (tell) { tell.toldAt = now; tell.toldPerf = performance.now(); }
+  if (came || on.length && now - eyesSavedAt > EYE_SAVE_MS) saveEyes();
+  if (!tell || !alertSettings.eyes || alertAbout(pl.hex)) return;
+  pl.eyeTold = true;                     // its notable alert would say it again
+  wakeScreenForAlert('flight:eye');
+  raiseAlert({ pl, label: `${tell.name} IS NEAR`, glyph: '\u25ce', rank: 1, sound: playRareSound,
+               speech: quietGroup(pl) ? null : () => announcementFor(pl, tell.type ? 'A type you keep an eye on' : 'An aircraft you keep an eye on') });
+}
+function addEye(e) {
+  if (eyes.length >= EYES_MOST) return 'full';
+  if (eyes.some(x => e.type ? x.type === e.type : e.hex ? x.hex === e.hex : x.tail === e.tail)) return 'there';
+  const made = { id: Math.random().toString(36).slice(2, 12).padEnd(8, '0'), nm: 10, toldAt: 0, visits: {}, ...e };
+  eyes.push(made);
+  noteThoseHere(made);
+  canvasDirty = true;
+  return null;
+}
+function dropEyes(which) {
+  eyes = eyes.filter(e => !which(e));
+  for (const pl of planes.values()) if (pl.eyed) pl.eyed = eyedAs(pl);
+  saveEyes();
+  canvasDirty = true;
+}
+const EYE_WORDS = {
+  full: 'The list is full. Remove one first.', there: 'That is on the list already.',
+  aircraft: "That doesn't look like a tail number. Type it as painted, such as N12345.",
+  type: "That doesn't look like a type code. Type its two to four letters and digits, such as A388.",
+};
+// In an aircraft's details: itself, and its type.
+function eyeButtons(p) {
+  if (!eyesHere() || mayBeEyed(p) === false) return '';
+  const type = typeCodeOf(p), mine = eyes.some(e => !e.type && eyeFits(e, p)), all = eyes.some(e => e.type === type);
+  const pick = (kind, on, words) => `<button type="button" data-eye="${kind}" aria-pressed="${on}" aria-label="Keep an eye on: ${esc(words)}">${on ? '\u2713 ' : ''}${esc(words)}</button>`;
+  return '<div class="dp-label">Keep an eye on</div>' + pick('aircraft', mine, 'This aircraft')
+    + (type && RE_TYPE.test(type) && !quietGroup(p) ? pick('type', all, `Every ${type}`) : '');
+}
+function toggleEye(kind, hex) {
+  const p = planes.get(hex);
+  if (!p) return;
+  const type = typeCodeOf(p), mine = kind === 'type' ? (e) => e.type === type : (e) => !e.type && eyeFits(e, p);
+  let said = null;
+  if (eyes.some(mine)) { dropEyes(mine); said = 'No longer keeping an eye on it'; }
+  else if (!mayBeEyed(p)) said = mayBeEyed(p) === null ? 'Not known yet. Try again in a minute.' : null;
+  else said = EYE_WORDS[addEye(kind === 'type' ? { type, name: type } : { hex, name: String(p.registration || p.cs || hex).toUpperCase().slice(0, 12) })] || 'The radar will tell you when it is near';
+  if (said) showToast(said, 3000);
+  const box = detailPanelEl.querySelector('.dp-eyes');
+  if (box) box.innerHTML = eyeButtons(p);
+}
+// In the list, under the flights.
+function eyeLine(e) {
+  if (!notableDb) return 'Not ready: a list this radar needs is not in yet';
+  const near = [...planes.values()].filter(pl => pl.eyed && mayBeEyed(pl) && eyeFits(e, pl)).map(pl => pl.targetRange).sort((a, b) => a - b);
+  return !near.length ? 'Not heard now' : `${e.type && near.length > 1 ? `${near.length} heard, the nearest ` : ''}${near[0].toFixed(0)} nm away`;
+}
+const eyeRows = (dis) => eyes.map(e => {
+  const name = esc(e.type ? `Any ${e.type}` : e.name);
+  return `<div class="fl-row"><div class="fl-top"><b>${name}</b><span>${e.type ? 'Type' : 'Aircraft'}</span></div><div>${esc(eyeLine(e))}</div><div class="fl-acts">`
+    + `<button type="button" class="fl-follow" data-act="reach ${e.id}" aria-label="Tell me within ${e.nm} nautical miles. Change it"${dis}>Within ${e.nm} nm</button>`
+    + `<button type="button" data-act="unwatch ${e.id}" aria-label="Remove ${name}"${dis}>Remove</button></div></div>`;
+}).join('');
+function addEyeHtml(a) {
+  return '<h2>Keep an eye on</h2><div class="fl-rows"><div class="fl-pick wide"><button type="button" data-act="eye aircraft">One aircraft</button><button type="button" data-act="eye type">A type</button></div>'
+    + `<div class="fl-route" role="status">${esc(a.note || 'The radar tells you when one comes near.')}</div></div><div class="fl-end"><button type="button" data-act="cancel">Cancel</button></div>`;
+}
+async function typeEye(kind) {
+  const a = adding;
+  typingFlight = true;                   // as for a flight's number
+  const typed = await openKeyboard(kind === 'type' ? 'Type code, such as A388' : 'Tail number, such as N12345', '', { mode: 'upper' });
+  typingFlight = false;
+  flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS;
+  if (flightListEl.hidden || adding !== a) return;
+  flightListStays();
+  const t = String(typed || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!t) return;
+  const problem = !(kind === 'type' ? RE_TYPE : RE_TAIL).test(t) ? kind : addEye(kind === 'type' ? { type: t, name: t } : { tail: plainTail(t), name: t });
+  if (problem) a.note = EYE_WORDS[problem]; else adding = null;
+  showAdding();
+}
+function drawEyeMark(x, y, followed, kind, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (!followed) {
+    strokeRing(x, y, 16, 4, 0.55 * alpha, COLORS.bg);
+    strokeRing(x, y, 16, 1.5, alpha, COLORS.follow);
+  }
+  drawMarkBadge(x, y, followed, kind === 'type' ? EYE_TYPE_SHAPE : EYE_SHAPE, alpha);
+  ctx.restore();
+}
+const EYE_SHAPE = new Path2D('M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 5.6a6.4 6.4 0 1 1 0 12.8a6.4 6.4 0 0 1 0-12.8zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z');
+const EYE_TYPE_SHAPE = new Path2D('M3 3h12v4h-8v8h-4zM9 9h12v12h-12z');
 
 // ---- A phone's flights (#168) ----------------------------------------------
 // The flights a phone tracks and shows on this radar, as the app has them
@@ -4393,7 +4573,7 @@ function tellFlightNews(list) {
     // Of several at once the last says it, but one seen to take off is not "in range".
     const n = fresh[fresh.length - 1].moment === 'heard' ? fresh[0] : fresh[fresh.length - 1];
     wakeScreenForAlert('flight');
-    raiseAlert({ pl: { hex: `flight ${r.id}` }, minor: n.moment === 'heard', show: () => showFlightNews(r, n), sound: () => playFlightSound(n.moment), speech: () => newsSpoken(r, n) });
+    raiseAlert({ pl: { hex: `flight ${r.id}` }, of: r.hex, minor: n.moment === 'heard', show: () => showFlightNews(r, n), sound: () => playFlightSound(n.moment), speech: () => newsSpoken(r, n) });
   }
 }
 function showFlightNews(r, n) {
@@ -4444,16 +4624,16 @@ function renderFlightList(now = false) {
   // Written again under a finger, the rows would stop scrolling: it waits.
   if (!now && (flightListFinger || performance.now() - flightListScrolledAt < 250)) { flightListLater = setTimeout(renderFlightList, 250); return; }
   const dis = flightListBusy ? ' disabled' : '';
-  const html = adding ? addFlightHtml() : '<h2>My flights</h2><div class="fl-rows">' + (flightList.length ? '' : '<div class="fl-none">No flights on this screen.</div>') + flightListRows().map(r => {
+  const html = adding ? adding.eye ? addEyeHtml(adding) : addFlightHtml() : '<h2>My flights and aircraft</h2><div class="fl-rows">' + (flightList.length || eyes.length ? '' : '<div class="fl-none">No flights or aircraft on this screen.</div>') + flightListRows().map(r => {
     const f = r.hex && flightByHex.get(r.hex), on = !!f && f.hex === followHex, name = esc(r.name);
     const route = [r.from, r.to].filter(Boolean).join(' → '), rough = f ? nextRough(f) : '', more = f ? flightListMore(f) : '';
     return `<div class="fl-row${on ? ' on' : ''}"><div class="fl-top"><b>${name}</b><span>${r.here ? 'Added here' : r.shared ? 'Added here and on a phone' : 'From a phone'}</span></div>${route ? `<div>${esc(route)}</div>` : ''}<div>${esc(f ? flightLine(f) : flightListLine(r))}</div>`
       + `${more ? `<div class="fl-more">${esc(more)}</div>` : ''}${rough ? `<div>${esc(rough)}</div>` : ''}<div class="fl-acts">`
       + (f ? `<button type="button" class="fl-follow" data-act="${on ? 'stop' : 'follow'} ${f.hex}" aria-label="${on ? 'Stop following' : 'Follow'} ${name}"${home ? '' : ' disabled'}>${on ? 'Stop following' : 'Follow'}</button>` : '')
       + `<button type="button" data-act="remove ${r.id}" aria-label="Remove ${name} from ${r.shared ? 'this radar and every phone' : 'this screen'}"${dis}>Remove</button></div></div>`;
-  }).join('') + `</div>${flightListNote ? `<div class="fl-none" role="status">${esc(flightListNote)}</div>` : ''}<div class="fl-end">`
+  }).join('') + eyeRows(dis) + `</div>${flightListNote ? `<div class="fl-none" role="status">${esc(flightListNote)}</div>` : ''}<div class="fl-end">`
     + (flightsRemoved ? `<button type="button" data-act="back"${dis}>Put back ${flightsRemoved} removed</button>` : '')
-    + (flightCanAdd ? `<button type="button" class="fl-follow" data-act="add"${dis}>Add a flight</button>` : '') + '<button type="button" data-act="close">Back to the map</button></div>';
+    + (flightCanAdd ? `<button type="button" class="fl-follow" data-act="add"${dis}>Add a flight</button>` : '') + (eyesHere() ? `<button type="button" class="fl-follow" data-act="addeye"${dis}>Add an aircraft</button>` : '') + '<button type="button" data-act="close">Back to the map</button></div>';
   if (html === flightListDrawn) return;
   const top = !flightListDrawn.startsWith(html.slice(0, 12)) ? 0 : flightListEl.querySelector('.fl-rows')?.scrollTop || 0;
   flightListDrawn = html;
@@ -4637,6 +4817,14 @@ function flightListAct(act) {
   else if (what === 'add' || what === 'number') typeFlight();
   else if (what === 'cancel') { adding = null; flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2; renderFlightList(true); }
   else if (what === 'save') saveFlight();
+  else if (what === 'addeye') { adding = { eye: true, note: eyes.length >= EYES_MOST ? EYE_WORDS.full : '' }; showAdding(); }
+  else if (what === 'eye') typeEye(which);
+  else if (what === 'reach') {
+    const e = eyes.find(x => x.id === which);
+    if (e) { e.nm = EYE_NMS[(EYE_NMS.indexOf(e.nm) + 1) % EYE_NMS.length]; noteThoseHere(e); }
+    renderFlightList(true);
+  }
+  else if (what === 'unwatch') { dropEyes(e => e.id === which); flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS; renderFlightList(true); }
   else if (what === 'setup') { showSettingsPanel(); enterDeviceSetup(false); }
   else if (adding && what === 'airline') chooseCallsign(which);
   else if (adding && what === 'day') { adding.date = which; adding.note = ''; renderFlightList(true); }
@@ -4894,24 +5082,28 @@ function drawFlightRings() {
       strokeRing(x, y, 16, 1.5, 1, COLORS.follow);
     }
     if (f.network) continue;                                                // not one of My flights: no badge
-    const off = (followed ? 28 : 16) * 0.707 * MARK_K;
-    ctx.globalAlpha = 1;
-    ctx.setLineDash([]);
-    ctx.fillStyle = COLORS.bg;
-    ctx.strokeStyle = COLORS.follow;
-    ctx.lineWidth = MARK_K;
-    ctx.beginPath();
-    ctx.arc(x + off, y - off, 7 * MARK_K, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.save();
-    ctx.translate(x + off, y - off);
-    ctx.scale(9 * MARK_K / 24, 9 * MARK_K / 24);
-    ctx.translate(-12, -12);
-    ctx.fillStyle = COLORS.follow;
-    ctx.fill(FLIGHT_SHAPE);
-    ctx.restore();
+    drawMarkBadge(x, y, followed, FLIGHT_SHAPE);
   }
+  ctx.restore();
+}
+// What the ring is for, at its upper right: a flight, or one kept an eye on.
+function drawMarkBadge(x, y, followed, shape, alpha = 1) {
+  const off = (followed ? 28 : 16) * 0.707 * MARK_K;
+  ctx.globalAlpha = alpha;
+  ctx.setLineDash([]);
+  ctx.fillStyle = COLORS.bg;
+  ctx.strokeStyle = COLORS.follow;
+  ctx.lineWidth = MARK_K;
+  ctx.beginPath();
+  ctx.arc(x + off, y - off, 7 * MARK_K, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(x + off, y - off);
+  ctx.scale(9 * MARK_K / 24, 9 * MARK_K / 24);
+  ctx.translate(-12, -12);
+  ctx.fillStyle = COLORS.follow;
+  ctx.fill(shape, 'evenodd');
   ctx.restore();
 }
 // The way on from where it is now. The path was worked out from the place in
@@ -6037,7 +6229,7 @@ const ALERT_SETTINGS_KEY = 'stratoscan_alert_settings_v1';
 // volume is a plain 0..1 multiplier on the master gain; muted is kept separate
 // rather than being volume 0, so silencing it for an evening does not throw
 // away the level someone settled on. soundTheme picks the voice alerts speak in.
-const DEFAULT_ALERT_SETTINGS = { nearby: true, emergency: true, rareAircraft: true, airportPhase: true, networkCompare: true, emptySky: true, voice: false, storms: true, heatmap: false, nightDim: true, alertWake: true, volume: 0.7, muted: false, soundTheme: 'classic', quietHours: false, quietFrom: 1320, quietTo: 420, quietSunset: false, quietLetEmergencies: true , screenMode: 'sleep', quietScreen: 'same', quietSounds: false, quietDarkEmergencies: false, notableNames: true, bootSound: true, flightNews: true};
+const DEFAULT_ALERT_SETTINGS = { nearby: true, emergency: true, rareAircraft: true, airportPhase: true, networkCompare: true, emptySky: true, voice: false, storms: true, heatmap: false, nightDim: true, alertWake: true, volume: 0.7, muted: false, soundTheme: 'classic', quietHours: false, quietFrom: 1320, quietTo: 420, quietSunset: false, quietLetEmergencies: true , screenMode: 'sleep', quietScreen: 'same', quietSounds: false, quietDarkEmergencies: false, notableNames: true, bootSound: true, flightNews: true, eyes: true, notableGroups: {}};
 let alertSettings = { ...DEFAULT_ALERT_SETTINGS };
 try {
   const saved = JSON.parse(localStorage.getItem(ALERT_SETTINGS_KEY));
@@ -6957,7 +7149,7 @@ function raiseAlert(a) {
     // dropped and never raised again while it squawks (2026-10-28).
     const i = alertQueue.findIndex(q => q.pl.hex === a.pl.hex);
     if (i >= 0 && a.minor) return;               // "in range" says less than the takeoff waiting
-    if (i >= 0 && (a.show || a.urgent && !alertQueue[i].urgent)) alertQueue.splice(i, 1);   // and a flight's latest news, its last
+    if (i >= 0 && (a.show || a.urgent && !alertQueue[i].urgent || !alertQueue[i].urgent && (a.rank || 0) > (alertQueue[i].rank || 0))) alertQueue.splice(i, 1);   // and a flight's latest news, its last
     if (!alertQueue.some(q => q.pl.hex === a.pl.hex)) {
       a.queuedAt = performance.now();
       if (a.urgent) alertQueue.unshift(a); else alertQueue.push(a);
@@ -6968,8 +7160,12 @@ function raiseAlert(a) {
   }
   presentAlert(a);
 }
+// Something is being told of this aircraft, or is about to be: one more would talk over it.
+function alertAbout(hex) {
+  return alertPanelUp() && (alertOnScreen.hex === hex || alertOnScreen.of === hex) || alertQueue.some(q => q.pl.hex === hex || q.of === hex);
+}
 function presentAlert(a) {
-  alertOnScreen = { hex: a.pl.hex, shownAt: performance.now() };
+  alertOnScreen = { hex: a.pl.hex, of: a.of, shownAt: performance.now() };
   if (a.show) a.show(); else showDetailPanel(a.pl, true, a.label, a.glyph);
   if (a.sound) a.sound();
   const words = a.speech ? a.speech() : null;
@@ -7049,7 +7245,7 @@ function checkNearbyAlert(pl, range) {
       if (alertSettings.nearby && nearbyAlertDue(pl.hex)) {
         noteNearbyAlert(pl.hex);
         wakeScreenForAlert('nearby');
-        raiseAlert({ pl, label: 'WITHIN 2 MILES', glyph: '\u26a0', sound: playAlertSound,
+        raiseAlert({ pl, label: 'WITHIN 2 MILES', glyph: '\u26a0', rank: 2, sound: playAlertSound,
                      speech: () => announcementFor(pl) });   // worded when shown, so a waiting one is current
       }
     }
@@ -7855,8 +8051,14 @@ function notableGroupOf(kind, category, typeCode) {
 function reasonAlerts(why) {
   if (!why || why.private) return false;
   if (why.group == null) return true;
-  const g = NOTABLE_GROUP_BY_ID.get(why.group);
-  return !!(g && g.on);
+  return groupChoice(why.group).on;
+}
+// What was chosen for a group on this screen, or else the table's own.
+const GROUP_NMS = [10, 20, 30, 50, 100];
+function groupChoice(id) {
+  const g = NOTABLE_GROUP_BY_ID.get(id), c = alertSettings.notableGroups?.[id];
+  if (!g) return { on: false, nm: 30, silent: true };
+  return { on: typeof c?.on === 'boolean' ? c.on : g.on, nm: GROUP_NMS.includes(c?.nm) ? c.nm : g.nm, silent: g.silent === true };
 }
 
 // Returns {kind, label, operator, group, private} for the strongest reason
@@ -7895,6 +8097,7 @@ function rarityOf(pl) {
 // Called once per poll like the other per-aircraft checks, and again when a
 // type lookup resolves -- the type arrives asynchronously, so an aircraft
 // can become recognisably notable a second or two after it first appears.
+const FIRST_HEARD_MS = 6 * 60 * 60 * 1000, firstHeardAt = new Map();   // new here and not told yet -> when
 function checkRareAircraft(pl) {
   if (!pl) return;
   // Nothing is decided until the flags and the type are in: an aircraft must
@@ -7905,16 +8108,22 @@ function checkRareAircraft(pl) {
   const why = rarityOf(pl);
   if (!why) return;
 
+  // Farther off than chosen for its group: it can still come nearer.
+  const group = why.group == null ? { nm: 30, silent: false } : groupChoice(why.group);
+  if (pl.targetRange > group.nm) { pl.rareReason = why; return; }
+
   // Marked before the settings check, like checkNearbyAlert and unlike the
   // emergency one: this is a standing property of the aircraft, not an
   // ongoing condition, so there is nothing to re-alert about later.
   pl.rareAlerted = true;
   pl.rareReason = why;
+  firstHeardAt.delete(pl.hex);
   // The detail panel still says what it is; a private person's aircraft or a
   // group that is switched off just raises nothing, and does not use up the
   // wait between alerts.
   if (!reasonAlerts(why)) return;
   if (!alertSettings.rareAircraft) return;
+  if (pl.eyeTold) return;                // just told, as one that is kept an eye on
   if (performance.now() - lastRareAlertAt < RARE_ALERT_COOLDOWN_MS) return;
   lastRareAlertAt = performance.now();
 
@@ -7926,7 +8135,7 @@ function checkRareAircraft(pl) {
   // listener to guess who.
   const who = why.operator ? `${why.label}, ${why.operator}` : why.label;
   raiseAlert({ pl, label: why.label.toUpperCase(), glyph: '\u2726', sound: playRareSound,
-               speech: () => announcementFor(pl, who),
+               speech: group.silent ? null : () => announcementFor(pl, who),
                after: () => showToast(`\u2726 ${why.label.toUpperCase()}${why.operator ? ' \u00b7 ' + why.operator : ''} \u00b7 ${pl.cs}`, 8000) });
 }
 
@@ -8390,7 +8599,10 @@ function applyUpdate(list) {
     } else {
       // Read before recordSightingOnce below increments it -- rarityOf needs
       // to know whether this receiver had ever seen the aircraft before now.
-      const priorTotal = (sightingCounts.get(n.hex) || {}).total || 0;
+      let priorTotal = (sightingCounts.get(n.hex) || {}).total || 0;
+      // First heard far off, lost and heard again: still never seen here before, today.
+      for (const [h, t] of firstHeardAt) if (now - t > FIRST_HEARD_MS) firstHeardAt.delete(h);
+      if (priorTotal === 0) firstHeardAt.set(n.hex, now); else if (firstHeardAt.has(n.hex)) priorTotal = 0;
       planes.set(n.hex, {
         ...n,
         priorTotal,
@@ -8420,6 +8632,7 @@ function applyUpdate(list) {
         if (pl) {
           pl.typeLabel = info.type; pl.registration = info.reg; pl.typeDesc = info.desc; pl.wtc = info.wtc;
           pl.typeCode = info.typeCode;
+          checkEyes(pl);
           checkRareAircraft(pl); // the type is what makes some aircraft notable, and it arrives late
           classifySighting(pl);  // and it is what tells a helicopter from a jet
         }
@@ -8446,6 +8659,7 @@ function applyUpdate(list) {
     checkNearbyAlert(planes.get(n.hex), n.range);
     checkEmergencySquawk(planes.get(n.hex));
     checkAirportPhaseAlert(planes.get(n.hex));
+    checkEyes(planes.get(n.hex));
     checkRareAircraft(planes.get(n.hex));
   }
 
@@ -8906,6 +9120,7 @@ function drawPlanes(dt) {
       ctx.restore();
     }
     if (followed) drawReticle(x, y, p.opacity);
+    if (p.eyed && !flightByHex.has(p.hex)) drawEyeMark(x, y, followed, p.eyed, p.opacity);   // a flight's own mark says more
 
     let node = tagNodes.get(p.hex);
     if (!node) {
@@ -9402,6 +9617,7 @@ function showDetailPanel(p, isAlert = false, alertLabel = 'WITHIN 2 MILES', aler
       ${PUBLIC_PAGE ? '' : `<div class="dp-field"><div class="dp-label">Within 2 mi</div><div class="dp-value">${esc(String(counts.nearby ?? 0))}</div></div>`}
     </div>
     ${isAlert ? '' : roughHtml(flightByHex.get(p.hex))}
+    ${isAlert ? '' : `<div class="dp-eyes">${eyeButtons(p)}</div>`}
     <div class="dp-icao">ICAO ${esc(p.hex.toUpperCase())}</div>
     ${p.rareReason && p.rareReason.kind === 'notable' ? '<div class="dp-photo-credit" style="position:static;padding-top:6px">Notable list: plane-alert-db (ODbL)</div>' : ''}
   `;
@@ -10124,6 +10340,7 @@ function alertSettingsMeta() { return [
   },
   { group: 'alerts', key: 'airportPhase', label: `${AIRPORT.code} landing/takeoff chime`, sub: `Quiet tone when a plane lands or departs at ${AIRPORT.code}` },
   { group: 'alerts', key: 'flightNews', label: 'Tracked flights', sub: 'Says when one takes off, comes in range, is on approach or lands' },
+  { group: 'alerts', key: 'eyes', label: 'Aircraft you keep an eye on', sub: 'Says when one comes near' },
   { group: 'alerts', key: 'bootSound', label: 'Take-off sound when plugged in', sub: 'Plays once at power-on, not after a restart' },
 
   { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'NOAA\u2019s quality-controlled weather radar: rain and snow only (the Iowa Environmental Mesonet\u2019s while NOAA is down)', available: () => stormsCover(home), unavailableNote: 'Weather radar covers the US' },
@@ -10139,6 +10356,25 @@ function alertSettingsMeta() { return [
   { group: 'alerts', key: 'alertWake', label: 'Alerts wake the screen', sub: 'Nearby, emergency, notable and tracked-flight alerts light the screen for two minutes' },
 ]; }
 
+// Which notable groups alert here, and from how far (#199). A phone has its own.
+const groupRows = () => '<div class="sp-section-title">Which rare aircraft</div>' + NOTABLE_GROUPS.groups.map(g => {
+  const c = groupChoice(g.id), i = GROUP_NMS.indexOf(c.nm), step = (d, sign, words) => `<button class="sp-step" data-group-step="${g.id}" data-dir="${d}" aria-label="${esc(g.label)}: ${words}"${GROUP_NMS[i + d] ? '' : ' disabled'}>${sign}</button>`;
+  return `<div class="sp-row" data-ngroup="${g.id}"><div><div class="sp-label">${esc(g.label)}</div>${g.silent ? '<div class="sp-sub">Never spoken</div>' : ''}</div>`
+    + (c.on ? `<div class="sp-stepper">${step(-1, '−', 'nearer')}<span class="sp-label sp-step-value">${c.nm} nm</span>${step(1, '+', 'farther')}</div>` : '')
+    + `<div class="sp-switch${c.on ? ' on' : ''}"></div></div>`;
+}).join('');
+function chooseGroup(id, change) {
+  const { on, nm } = { ...groupChoice(id), ...change };
+  alertSettings.notableGroups = { ...alertSettings.notableGroups, [id]: { on, nm } };
+  saveAlertSettings();
+  // Those it now takes in were there already: no news.
+  for (const pl of planes.values()) {
+    if (rarityOf(pl)?.group !== id) continue;
+    if (pl.targetRange <= nm) { if (!pl.rareAlerted) pl.rareAlerted = pl.rareHushed = true; }
+    else if (pl.rareHushed) pl.rareAlerted = pl.rareHushed = false;    // hushed on the way past a longer distance
+  }
+  renderSettingsPanel();
+}
 function renderSettingsPanel() {
   if (!settingsSection) return renderSettingsMenu();
   if (settingsSection === 'device') {
@@ -10181,7 +10417,7 @@ function renderSettingsPanel() {
       </div>
     `;
     }).join('')}
-    ${settingsSection !== 'alerts' ? '' : `
+    ${settingsSection !== 'alerts' ? '' : `${alertSettings.rareAircraft ? groupRows() : ''}
     <div class="sp-section-title">Volume</div>
     <div class="sp-row" data-mute="1">
       <div>
@@ -12293,8 +12529,8 @@ function renderSettingsMenu() {
     ${flightList && flightCanAdd ? `
       <div class="sp-menu-row" data-group="flights">
         <div>
-          <div class="sp-label">My flights</div>
-          <div class="sp-sub">Follow a flight, or add one</div>
+          <div class="sp-label">My flights and aircraft</div>
+          <div class="sp-sub">Follow a flight, or keep an eye on an aircraft</div>
         </div>
         <div class="sp-chevron">&#8250;</div>
       </div>` : ''}
@@ -12401,6 +12637,11 @@ detailPanelEl.addEventListener('pointerup', (e) => {
   if (e.target instanceof Element && e.target.closest('.dp-photo-qr')) {
     e.stopPropagation();
     e.target.closest('.dp-photo-qr').classList.toggle('big');
+    return;
+  }
+  if (e.target instanceof Element && e.target.closest('[data-eye]') && detailPanelHex) {
+    e.stopPropagation();
+    toggleEye(e.target.closest('[data-eye]').dataset.eye, detailPanelHex);
     return;
   }
   if (e.target instanceof Element && e.target.closest('.dp-follow') && detailPanelHex) {
@@ -12617,6 +12858,12 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
     renderSettingsPanel();
     return;
   }
+  const groupStep = e.target.closest('[data-group-step]');
+  if (groupStep) {
+    const id = groupStep.dataset.groupStep, nm = GROUP_NMS[GROUP_NMS.indexOf(groupChoice(id).nm) + Number(groupStep.dataset.dir)];
+    if (nm) chooseGroup(id, { nm });
+    return;
+  }
   const quietStep = e.target.closest('[data-quiet-step]');
   if (quietStep) {
     const k = quietStep.dataset.quietStep;
@@ -12671,6 +12918,7 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
   if (!row) return;
   if (!e.target.closest('.sp-switch')) return; // row body is for scrolling
   if (row.classList.contains('disabled')) return;
+  if (row.dataset.ngroup) { chooseGroup(row.dataset.ngroup, { on: !groupChoice(row.dataset.ngroup).on }); return; }
   const key = row.dataset.key;
   alertSettings[key] = !alertSettings[key];
   saveAlertSettings();
@@ -13099,6 +13347,8 @@ async function start() {
   loadApproachPoints(); // non-blocking; heatmap fills in once ready (or once initApproachLayer adds the source, whichever comes second)
   loadSightingCounts(); // non-blocking; counts fill in once ready, same reasoning
   loadFlightStats();    // the standing records, so a first plane cannot look like one
+  loadEyes();
+  setInterval(() => { if (!notableDb) loadNotableDb(); }, 10 * 60 * 1000);   // it comes with the first weekly fetch
   loadNotableDb();      // non-blocking; notable-aircraft labels fill in once ready
   setTimeout(backfillClassifications, BACKFILL_START_DELAY_MS); // fill in history that predates classification
 

@@ -760,6 +760,7 @@ no flight can be added.
 | The locked copy of the flights added at the radar's screen | The relay | Until the radar gives a newer one, or the locked list goes |
 | A flight added at the radar's screen: its number, day and route | Each of those phones, not in backups | Until it is removed anywhere, or as long as a flight of your own |
 | The flights on the radar's screen, and their trails | The radar, in memory (its screen's part can be swapped to the card) | Until up to an hour after the flight lands, you make it private or remove it, or the radar restarts |
+| Aircraft and types kept an eye on at the radar's screen: the registration, address or type, the distance chosen, and when each last came near | The radar's own screen only; not sent anywhere, not shared with phones; anyone at the screen can see them | Until removed there, or a full erase |
 | A flight you removed at the radar's screen: a random number for it, and when that can go. No flight | The radar's card | Until it is put back, your phone stops showing it, or the list it was in would have ended |
 | A flight added at the radar's screen: its number, day and route, and once it has landed, when, and its aircraft. Never where it was | The radar's card | Until it is removed there, an hour after it lands, or ten days after its day at most. A factory reset deletes it |
 | The unlocked list, and alerts waiting to go | The radar, in memory only. Its log has counts, never a flight | No longer than the locked list. Gone when the radar restarts |
