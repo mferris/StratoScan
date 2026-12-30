@@ -52,6 +52,9 @@ alerts use -- and the lookups are made once and cached.
                                   For that screen alone: nobody else is
                                   answered, at home or away. Passed on, never
                                   kept and never logged
+    POST /api/watch-add           the questions of that screen's "Add a
+                                  flight" (events.py, ShownFlights.add_flight).
+                                  From that screen alone
     POST /api/watch-remove        {"id": a row's} takes a flight off that
                                   screen, {"putBack": true} brings all of
                                   them back. From that screen alone
@@ -184,7 +187,8 @@ PUBLIC_MARKER = "X-FR-Public"
 SHOWN_URL = os.environ.get("STRATOSCAN_SHOWN_URL", "http://127.0.0.1:8092/api/watch-positions")
 SHOWN_PATH = "/api/watch-positions"
 REMOVE_PATH = "/api/watch-remove"
-REMOVE_BODY_MAX = 512
+ADD_PATH = "/api/watch-add"
+TELL_BODY_MAX = 512
 SHOWN_READ_MAX = 4 << 20
 SHOWN_GONE_S = 60.0     # the events service away for longer than this: there is nothing to show
 PROXY_USER = os.environ.get("STRATOSCAN_PROXY_USER", "www-data")
@@ -1388,22 +1392,23 @@ class Shown:
 SHOWN = Shown()
 
 
-def remove_shown(body):
-    """Hand on what the screen asked to take off it, or to put back: the
-    events service's status, 503 when it can't be had."""
+def tell_shown(path, body):
+    """Hand on what the screen asked of its list of flights: the events
+    service's (status, answer), 503 when it can't be had."""
+    gone = 503, {"error": "not done"}
     key = heartbeat.load_key(create=False)
     if not key:
-        return 503
-    url = urllib.parse.urljoin(SHOWN_URL, REMOVE_PATH)
-    headers = {"Content-Type": "application/json", **heartbeat.sign_headers(key, "POST", REMOVE_PATH, body)}
+        return gone
+    url = urllib.parse.urljoin(SHOWN_URL, path)
+    headers = {"Content-Type": "application/json", **heartbeat.sign_headers(key, "POST", path, body)}
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers, method="POST"), timeout=3) as r:
-            return r.status
+            return r.status, json.loads(r.read(1 << 16))
     except urllib.error.HTTPError as e:
         e.close()
-        return e.code if e.code in (400, 404) else 503
-    except (OSError, ValueError):
-        return 503
+        return (e.code, {"error": "not done"}) if e.code in (400, 404) else gone
+    except (OSError, ValueError, http.client.HTTPException):
+        return gone
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -1505,10 +1510,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
-        """One thing can be asked for, by the radar's own screen alone. As
+        """Two things can be asked for, by the radar's own screen alone. As
         JSON: a page from elsewhere can't send that without asking first,
         which nothing here allows."""
-        if urllib.parse.urlsplit(self.path).path != REMOVE_PATH:
+        path = urllib.parse.urlsplit(self.path).path
+        if path not in (REMOVE_PATH, ADD_PATH):
             return self._read_only()
         uid = peer_uid(self.client_address, self.connection.getsockname())
         if self.headers.get(PUBLIC_MARKER) is not None \
@@ -1518,10 +1524,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             size = 0
-        if self.headers.get_content_type() != "application/json" or not 0 < size <= REMOVE_BODY_MAX:
+        if self.headers.get_content_type() != "application/json" or not 0 < size <= TELL_BODY_MAX:
             return self._send(400, {"error": "bad request"})
-        status = remove_shown(self.rfile.read(size))
-        self._send(status, {"ok": True} if status == 200 else {"error": "not done"})
+        self._send(*tell_shown(path, self.rfile.read(size)))
 
     def _read_only(self):
         self._send(405, {"error": "read only"})

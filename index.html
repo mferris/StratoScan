@@ -1077,7 +1077,17 @@
   #flightList button:disabled { opacity: 0.5; }
   #flightList .fl-follow { border-color: var(--follow); color: var(--follow); }
   #flightList > .fl-none { flex: none; text-align: center; }
-  #flightList .fl-end { flex: none; display: flex; gap: calc(12 * var(--u)); margin-top: calc(8 * var(--u)); }
+  #flightList .fl-end { flex: none; display: flex; flex-wrap: wrap; gap: calc(12 * var(--u)); margin-top: calc(8 * var(--u)); }
+  #flightList .fl-end button { flex: 1 1 auto; }
+  /* "Add a flight", in the same box */
+  #flightList .fl-ask { margin: calc(12 * var(--u)) 0 calc(6 * var(--u)); color: var(--fl-dim); }
+  #flightList .fl-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(10 * var(--u)); }
+  #flightList .fl-pick.wide { grid-template-columns: 1fr 1fr; }
+  #flightList .fl-pick button { padding: 0 4px; }
+  #flightList .fl-pick button[aria-pressed="true"] { border-color: var(--follow); color: var(--follow); background: color-mix(in srgb, var(--follow) 12%, transparent); }
+  #flightList .fl-number { width: 100%; font-size: max(14px, calc(25 * var(--u))); }
+  #flightList .fl-again { width: 100%; }
+  #flightList .fl-route { min-height: 2.7em; margin-top: calc(12 * var(--u)); }
   /* The bands' colors, while one is on the dial: to the right of the key's
      chip, below the middle and inside the rim. The open key says the same. */
   #roughKey {
@@ -1817,7 +1827,7 @@
   <!-- the compass, above the aircraft labels, which share its band at the
        dial's edge and would otherwise cover its letters (drawCompass) -->
   <canvas id="compassLayer" class="radar-layer" width="1080" height="1080"></canvas>
-  <div id="flightCard" role="group" aria-label="Flights from a phone" hidden></div>
+  <div id="flightCard" role="group" aria-label="My flights" hidden></div>
   <div id="roughKey" role="img" aria-label="Turbulence ahead is a wide band on the path: yellow is light, orange is moderate, red is severe." hidden><b>TURBULENCE AHEAD</b><span><i class="rough r0"></i>Light</span><span><i class="rough r1"></i>Moderate</span><span><i class="rough r2"></i>Severe</span></div>
   <div id="toast"></div>
   <div id="detailBackdrop"></div>
@@ -4075,6 +4085,7 @@ async function refreshWatchFlights() {
     flightsAt = performance.now();
     flightList = readFlightList(d.list);
     flightsRemoved = flightNum(d.removed, 0, 1000) || 0;
+    flightCanAdd = d.add === true;
     flightsCredit = flightText(d.credit, 200);
     forecastAt = flightNum(d.forecastAt, 1, 1e11);
     const seen = new Set();
@@ -4186,6 +4197,12 @@ function togetherWords(n) {
 }
 
 // ---- the card ----
+// Whose they are: a phone's, or added at this screen.
+const flightHere = (hex) => !!flightList?.some(r => r.here && r.hex === hex);
+function flightsFrom(some) {
+  const here = some.filter(f => flightHere(f.hex)).length;
+  return !here ? 'FROM A PHONE' : here === some.length ? 'ADDED HERE' : 'MY FLIGHTS';
+}
 // A few rows at most, in the list's order, the followed one always among
 // them; the rest are in "My flights".
 function flightRows() {
@@ -4207,7 +4224,7 @@ function renderFlightCard() {
   if (!flights.length && more) html = `<div class="fc-foot">${listButton(0)}</div>`;
   if (flights.length) {
     const rows = flightRows(), rest = flights.length - rows.length;
-    html = '<div class="fc-cap">FROM A PHONE</div>' + rows.map(f => {
+    html = `<div class="fc-cap">${flightsFrom(flights)}</div>` + rows.map(f => {
       const on = f.hex === followHex, name = esc(f.name), line = esc(flightLine(f)), rough = esc(nextRough(f));
       return `<div class="fc-row${on ? ' on' : ''}${rough ? ' rougher' : ''}"><button type="button" class="fc-go${f.estimated ? ' est' : ''}" data-act="go ${f.hex}" aria-label="${on ? 'Following ' : ''}${name}, ${line}${rough ? '. ' + rough : ''}">`
         + `${on ? FOLLOW_ICON : FLIGHT_ICON}<span class="fc-words"><b>${name}</b><span>${line}</span>${rough ? `<span class="fc-rough">${rough}</span>` : ''}</span></button>`
@@ -4261,6 +4278,7 @@ const FLIGHT_LIST_IDLE_MS = 60 * 1000;   // left open, it closes
 const FLIGHT_LIST_STATES = [...FLIGHT_STATES, 'waiting', 'ground', 'elsewhere', 'landed', 'probably_landed'];
 const FLIGHT_LIST_CALM_MS = 600;         // presses this soon after the rows moved were meant for what was there before
 const flightListEl = document.getElementById('flightList'), flightListBackdropEl = document.getElementById('flightListBackdrop');
+let flightCanAdd = false;                // a radar whose service is older can't
 let flightListDrawn = '', flightListBusy = false, flightListTimer = null, flightListNote = '';
 
 function readFlightList(list) {
@@ -4270,7 +4288,7 @@ function readFlightList(list) {
     if (!r || typeof r.id !== 'string' || !/^[0-9a-f]{8,64}$/.test(r.id) || seen.has(r.id) || !FLIGHT_LIST_STATES.includes(r.state) || !flightText(r.name, 12)) return [];
     seen.add(r.id);
     return [{ id: r.id, hex: typeof r.hex === 'string' && /^[0-9a-f]{6}$/i.test(r.hex) ? r.hex.toLowerCase() : null, name: flightText(r.name, 12), state: r.state,
-      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), from: flightText(r.from, 4), to: flightText(r.to, 4) }];
+      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), from: flightText(r.from, 4), to: flightText(r.to, 4), here: r.here === true }];
   });
 }
 // The app's sections, in the order that matters here: in the air, to come, over.
@@ -4303,17 +4321,18 @@ function renderFlightList(now = false) {
   // Written again under a finger, the rows would stop scrolling: it waits.
   if (!now && (flightListFinger || performance.now() - flightListScrolledAt < 250)) { flightListLater = setTimeout(renderFlightList, 250); return; }
   const dis = flightListBusy ? ' disabled' : '';
-  const html = '<h2>My flights</h2><div class="fl-rows">' + (flightList.length ? '' : '<div class="fl-none">No flights on this screen.</div>') + flightListRows().map(r => {
+  const html = adding ? addFlightHtml() : '<h2>My flights</h2><div class="fl-rows">' + (flightList.length ? '' : '<div class="fl-none">No flights on this screen.</div>') + flightListRows().map(r => {
     const f = r.hex && flightByHex.get(r.hex), on = !!f && f.hex === followHex, name = esc(r.name);
     const route = [r.from, r.to].filter(Boolean).join(' → '), rough = f ? nextRough(f) : '', more = f ? flightListMore(f) : '';
-    return `<div class="fl-row${on ? ' on' : ''}"><div class="fl-top"><b>${name}</b><span>From a phone</span></div>${route ? `<div>${esc(route)}</div>` : ''}<div>${esc(f ? flightLine(f) : flightListLine(r))}</div>`
+    return `<div class="fl-row${on ? ' on' : ''}"><div class="fl-top"><b>${name}</b><span>${r.here ? 'Added here' : 'From a phone'}</span></div>${route ? `<div>${esc(route)}</div>` : ''}<div>${esc(f ? flightLine(f) : flightListLine(r))}</div>`
       + `${more ? `<div class="fl-more">${esc(more)}</div>` : ''}${rough ? `<div>${esc(rough)}</div>` : ''}<div class="fl-acts">`
       + (f ? `<button type="button" class="fl-follow" data-act="${on ? 'stop' : 'follow'} ${f.hex}" aria-label="${on ? 'Stop following' : 'Follow'} ${name}"${home ? '' : ' disabled'}>${on ? 'Stop following' : 'Follow'}</button>` : '')
       + `<button type="button" data-act="remove ${r.id}" aria-label="Remove ${name} from this screen"${dis}>Remove</button></div></div>`;
   }).join('') + `</div>${flightListNote ? `<div class="fl-none" role="status">${esc(flightListNote)}</div>` : ''}<div class="fl-end">`
-    + (flightsRemoved ? `<button type="button" data-act="back"${dis}>Put back ${flightsRemoved} removed</button>` : '') + '<button type="button" data-act="close">Back to the map</button></div>';
+    + (flightsRemoved ? `<button type="button" data-act="back"${dis}>Put back ${flightsRemoved} removed</button>` : '')
+    + (flightCanAdd ? `<button type="button" class="fl-follow" data-act="add"${dis}>Add a flight</button>` : '') + '<button type="button" data-act="close">Back to the map</button></div>';
   if (html === flightListDrawn) return;
-  const top = flightListEl.querySelector('.fl-rows')?.scrollTop || 0;
+  const top = !flightListDrawn.startsWith(html.slice(0, 12)) ? 0 : flightListEl.querySelector('.fl-rows')?.scrollTop || 0;
   flightListDrawn = html;
   flightListEl.innerHTML = html;
   flightListEl.querySelector('.fl-rows').scrollTop = top;
@@ -4325,6 +4344,7 @@ function showFlightList() {
   hideWifiNudge();
   flightListEl.hidden = flightListBackdropEl.hidden = false;
   flightListDrawn = flightListNote = '';
+  adding = null;
   flightListFinger = false;
   flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2;
   renderFlightList(true);
@@ -4333,7 +4353,9 @@ function showFlightList() {
 }
 function hideFlightList() {
   flightListEl.hidden = flightListBackdropEl.hidden = true;
+  adding = null;
   clearTimeout(flightListTimer);
+  if (typingFlight) { typingFlight = false; closeKeyboard(null); }
 }
 function flightListStays() { clearTimeout(flightListTimer); flightListTimer = setTimeout(hideFlightList, FLIGHT_LIST_IDLE_MS); }
 // Off this screen only: the phone keeps it, and so do its alerts.
@@ -4357,6 +4379,122 @@ async function askFlightList(body) {
     renderFlightList(true);
   }
 }
+// ---- "Add a flight": its number, its day, and which way it goes ----
+const FLIGHT_ADD_URL = '/api/watch-add';
+const FLIGHT_ADD_DAYS = 8;               // from yesterday: one that left then may still be in the air
+let adding = null, typingFlight = false;
+const flightDay = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
+const flightDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const FLIGHT_ADD_WORDS = {
+  invalid: "That doesn't look like a flight number. Type the airline's code and the number, such as XX 123.",
+  unknown_airline: "We don't know that airline's code yet. Type what air traffic control calls the flight (three letters and the number).",
+  date: 'That day is too far off.',
+  full: 'That is as many as can be added here. Remove one first.',
+  route: "Can't get its route now. Try again in a minute.",
+  there: 'That flight is on the list already. Remove it first to change its part.',
+};
+async function askFlightAdd(body) {
+  const res = await fetch(FLIGHT_ADD_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: timeLimit(LOCAL_TIMEOUT_MS) });
+  if (!res.ok) { drain(res); throw new Error('HTTP ' + res.status); }
+  return res.json();
+}
+// The form written again, and presses meant for what was there before not taken.
+function showAdding() {
+  if (!adding) return;
+  flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2;
+  renderFlightList(true);
+}
+async function typeFlight() {
+  const before = adding ? adding.number : '';
+  typingFlight = true;                   // the keyboard goes when the list does: left alone, or for an alert
+  const typed = await openKeyboard('Flight number, such as XX 123', before, { mode: 'upper' });
+  typingFlight = false;
+  flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS;
+  if (flightListEl.hidden) return;
+  flightListStays();
+  if (!typed || !typed.trim()) return;
+  const a = adding = { number: typed.trim().slice(0, 12), choices: [], callsign: null, date: adding?.date || flightDate(flightDay(0)), route: null, stops: [], leg: null, asked: true, note: '', busy: true };
+  showAdding();
+  try {
+    const d = await askFlightAdd({ number: a.number });
+    a.note = FLIGHT_ADD_WORDS[d.problem] || '';
+    a.choices = (Array.isArray(d.choices) ? d.choices : []).filter(c => c && /^[A-Z]{3}[0-9A-Z]{1,5}$/.test(c.callsign)).slice(0, 8)
+      .map(c => ({ callsign: c.callsign, airline: flightText(c.airline, 40) }));
+  } catch (e) { a.note = 'No answer. Type it again.'; }
+  a.busy = false;
+  if (adding !== a) return;
+  if (a.choices.length === 1) chooseCallsign(a.choices[0].callsign); else showAdding();
+}
+async function chooseCallsign(callsign) {
+  const a = adding;
+  if (!a || a.callsign === callsign) return;
+  Object.assign(a, { callsign, route: 'asking', stops: [], leg: null, note: '' });
+  showAdding();
+  let got = null;
+  for (let i = 0; i < 12 && adding === a && a.callsign === callsign; i++) {
+    try { got = await askFlightAdd({ route: callsign }); } catch (e) { got = null; break; }
+    if (got.route !== 'asking') break;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  if (adding !== a || a.callsign !== callsign) return;
+  a.route = got && got.route !== 'asking' ? got.route : 'failed';
+  a.asked = !got || got.asked !== false;
+  a.stops = (got && Array.isArray(got.stops) ? got.stops : []).map(s => ({ code: flightText(s && s.code, 4), city: flightText(s && s.city, 40) }));
+  if (a.stops.length < 2 || a.stops.some(s => !s.code)) a.stops = [];
+  showAdding();
+}
+async function saveFlight() {
+  const a = adding;
+  if (!a || !flightAddReady(a)) return;
+  a.busy = true;
+  a.note = '';
+  renderFlightList(true);
+  try {
+    const d = await askFlightAdd({ add: { number: a.number, callsign: a.callsign, date: a.date, ...(a.leg === null ? {} : { leg: a.leg }) } });
+    if (d.ok !== true) throw d;
+    if (adding === a) adding = null;
+    flightsTurn++;
+    flightsAsking = false;
+    await refreshWatchFlights();
+  } catch (e) {
+    a.note = FLIGHT_ADD_WORDS[e.problem] || "Couldn't add it. Try again.";
+  } finally {
+    a.busy = false;
+    flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS;
+    renderFlightList(true);
+  }
+}
+const flightAddReady = (a) => !!a.callsign && !a.busy && (a.stops.length === 2 || a.stops.length > 2 && a.leg !== null);
+function addFlightRoute(a) {
+  if (!a.callsign) return '';
+  if (a.route === 'asking') return 'Looking up its route.';
+  const only = a.asked ? '' : ' It shows only while this radar hears it.';       // the network isn't asked about it
+  const way = a.stops.map(s => s.city ? `${s.city} (${s.code})` : s.code);
+  if (a.stops.length === 2) return `From ${way[0]} to ${way[1]}, from route records, which can be out of date.${only}`;
+  if (a.stops.length) return `From route records, which can be out of date.${only}`;
+  if (a.route === 'off') return "Health reports are off, so its route can't be looked up. A flight can't be followed without it.";
+  return a.route === 'none' ? "No route on record for this flight, so it can't be followed." : FLIGHT_ADD_WORDS.route;
+}
+function addFlightHtml() {
+  const a = adding, dis = a.busy ? ' disabled' : '';
+  const pick = (act, on, words, label = words) => `<button type="button" data-act="${act}" aria-pressed="${on}" aria-label="${esc(label)}"${dis}>${esc(words)}</button>`;
+  const airline = a.choices.find(c => c.callsign === a.callsign)?.airline, route = addFlightRoute(a);
+  let html = `<h2>Add a flight</h2><div class="fl-rows"><button type="button" class="fl-number" data-act="number" aria-label="Flight number ${esc(a.number)}. Change it"${dis}>${esc(a.number)}${airline ? `, ${esc(airline)}` : ''}</button>`;
+  if (a.choices.length > 1) html += '<div class="fl-ask">Which airline?</div><div class="fl-pick wide">' + a.choices.map(c => pick('airline ' + c.callsign, c.callsign === a.callsign, c.airline || c.callsign)).join('') + '</div>';
+  if (a.callsign) {
+    if (a.stops.length > 2) html += '<div class="fl-ask">Which part of the flight?</div><div class="fl-pick wide">' + a.stops.slice(1).map((s, i) => pick('leg ' + i, a.leg === i, `${a.stops[i].code} → ${s.code}`)).join('') + '</div>';
+    html += '<div class="fl-ask">The day it leaves</div><div class="fl-pick">';
+    for (let n = -1; n < FLIGHT_ADD_DAYS - 1; n++) {
+      const d = flightDay(n), long = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+      html += pick('day ' + flightDate(d), a.date === flightDate(d), ['Yesterday', 'Today', 'Tomorrow'][n + 1] || `${d.toLocaleDateString([], { weekday: 'short' })} ${d.getDate()}`, long);
+    }
+    html += '</div>';
+  }
+  const said = a.note || route;
+  const again = a.callsign && a.route === 'failed' ? `<button type="button" class="fl-again" data-act="again"${dis}>Try again</button>` : '';
+  return html + (said || a.callsign ? `<div class="fl-route" role="status">${esc(said)}</div>` : '') + again + '</div><div class="fl-end"><button type="button" data-act="cancel">Cancel</button>'
+    + `<button type="button" class="fl-follow" data-act="save"${flightAddReady(a) ? '' : ' disabled'}>Add</button></div>`;
+}
 function flightListAct(act) {
   const [what, which] = act.split(' ');
   flightListStays();
@@ -4365,6 +4503,13 @@ function flightListAct(act) {
   else if (what === 'stop') { if (followHex === which) stopFollowing(); renderFlightList(true); }
   else if (what === 'remove') askFlightList({ id: which });
   else if (what === 'back') askFlightList({ putBack: true });
+  else if (what === 'add' || what === 'number') typeFlight();
+  else if (what === 'cancel') { adding = null; flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2; renderFlightList(true); }
+  else if (what === 'save') saveFlight();
+  else if (adding && what === 'airline') chooseCallsign(which);
+  else if (adding && what === 'day') { adding.date = which; adding.note = ''; renderFlightList(true); }
+  else if (adding && what === 'leg') { adding.leg = Number(which); adding.note = ''; renderFlightList(true); }
+  else if (adding && what === 'again') { const c = adding.callsign; adding.callsign = null; chooseCallsign(c); }
   canvasDirty = true;
 }
 // As on the card: a press that began on a button and ends on the same one. A
@@ -4739,7 +4884,7 @@ function showWatchPanel(f) {
   detailPanelEl.innerHTML = `
     <div class="dp-close">&times;</div>
     <div class="dp-follow${on ? ' on' : ''}">${on ? 'FOLLOWING' : 'FOLLOW'}</div>
-    <div class="dp-ghost-tag dp-phone" style="color:var(--follow);border-color:var(--follow)">FROM A PHONE</div>
+    <div class="dp-ghost-tag dp-phone" style="color:var(--follow);border-color:var(--follow)">${flightsFrom([f])}</div>
     <div class="dp-cs" style="color:var(--follow)">${esc(f.name)}</div>
     ${f.callsign && f.callsign.replace(/\s/g, '') !== f.name.replace(/\s/g, '') ? `<div class="dp-type">${esc(f.callsign)}</div>` : ''}
     ${route ? `<div class="dp-route">${esc(route)}</div>` : ''}
@@ -5261,6 +5406,7 @@ function drawKeyboard() {
 
 document.getElementById('kbd').addEventListener('pointerup', (e) => {
   e.stopPropagation();
+  if (typingFlight) flightListStays();
   const k = e.target.closest('.kbd-row div, #kbdBar div');
   if (!k) return;
   const a = k.dataset.action;
@@ -11859,6 +12005,14 @@ function renderSettingsMenu() {
         <div class="sp-chevron">&#8250;</div>
       </div>
     `).join('')}
+    ${flightList && flightCanAdd ? `
+      <div class="sp-menu-row" data-group="flights">
+        <div>
+          <div class="sp-label">My flights</div>
+          <div class="sp-sub">Follow a flight, or add one</div>
+        </div>
+        <div class="sp-chevron">&#8250;</div>
+      </div>` : ''}
       <div class="sp-sub sp-footnote">StratoScan™ and the
       StratoScan logo are trademarks of Michael Ferris. © 2026 Michael Ferris. Open source under the MIT license.
       Visits to this page are counted for its owner: counts only, with no cookies and nothing that identifies you.</div>
@@ -12082,6 +12236,7 @@ settingsPanelEl.addEventListener('pointerup', (e) => {
     return;
   }
   const menuRow = e.target.closest('.sp-menu-row');
+  if (menuRow && menuRow.dataset.group === 'flights') { showFlightList(); return; }   // it closes the settings
   if (menuRow && menuRow.dataset.group === 'stats') {
     settingsSection = 'stats';
     statsView = null;
@@ -12336,7 +12491,7 @@ function mapKeyRows() {
   if (networkDrawn() && ghosts.length > 0) rows.push({ swatch: 'dashed', color: COLORS.ghost, text: 'Dashed ring and trail: seen by the network, not heard by this radar' });
   if (mapKeyBadges) rows.push({ swatch: 'badge', color: MAP_KEY_BADGE_SAMPLE, text: "Badge: the airline's colors" });
   if (followHex) rows.push({ swatch: 'ring', color: COLORS.follow, text: 'Pulsing ring: the aircraft you are following' });
-  if (flights.length) rows.push({ swatch: 'dashed', color: COLORS.follow, text: 'Ring and trail: a flight from a phone; dashed, an estimate' });
+  if (flights.length) rows.push({ swatch: 'dashed', color: COLORS.follow, text: 'Ring and trail: one of My flights; dashed, an estimate' });
   if (roughShown) rows.push({ swatch: 'rough r0', color: COLORS.roughLight, text: 'Wide band: light turbulence ahead, reported by pilots' },
     { swatch: 'rough r1', color: COLORS.roughModerate, text: 'Moderate turbulence ahead, forecast or reported' },
     { swatch: 'rough r2', color: COLORS.roughSevere, text: 'Severe turbulence or thunderstorms ahead' });

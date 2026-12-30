@@ -118,6 +118,26 @@ class Radar(http.server.BaseHTTPRequestHandler):
             on = {r["hex"] for r in state["list"]}
             state["flights"] = [f for f in state["flights"] if f["hex"] in on]
             return self.reply(200)
+        if self.path == "/api/watch-add":
+            asked.append(["add", body.decode(), self.headers.get("Content-Type")])
+            if state["refuse"]:
+                return self.reply(state["refuse"])
+            d = json.loads(body)
+            if "number" in d:
+                n = "".join(d["number"].split())
+                out = {"problem": "invalid"} if n == "NO" else {"choices": [{"callsign": c + n[2:], "airline": a} for c, a in ((("YYY", "Other Air"), ("ZZZ", "Third Air")) if n[:2] == "YY" else (("XXX", "Example <b>Air"),))]}
+            elif "route" in d:
+                n = sum(1 for a in asked if a[1] == body.decode())
+                ends = ["ATL", "RDU"] if d["route"][:3] != "ZZZ" else ["LHR", "JFK", "RDU"]
+                if state.get("noroute"):
+                    return self.reply(200, json.dumps({"route": state["noroute"], "stops": [], "asked": True}).encode())
+                out = {"route": "asking", "stops": [], "asked": True} if n < 2 else {"route": "known", "stops": [{"code": c, "city": None if c == "RDU" else "Town"} for c in ends], "asked": True}
+            elif state.get("full"):
+                out = {"problem": "full"}
+            else:
+                out = {"ok": True}
+                state["list"] = state["list"] + [{"id": "ad" * 12, "hex": None, "name": "XX 123", "state": "waiting", "date": d["add"]["date"], "landedAt": None, "from": "ATL", "to": "RDU", "here": True}]
+            return self.reply(200, json.dumps(out).encode())
         self.reply(204, b"")
 
     def do_GET(self):
@@ -153,7 +173,7 @@ class Radar(http.server.BaseHTTPRequestHandler):
                 out.append(f)
             top = {} if state["forecast"] is None else {"forecastAt": now - state["forecast"]}      # an older radar leaves these out
             if state["list"] is not None:
-                top.update(list=[dict(x, landedAt=x.get("landedAt") and now - x["landedAt"]) for x in state["list"]], removed=state["removed"])
+                top.update(list=[dict(x, landedAt=x.get("landedAt") and now - x["landedAt"]) for x in state["list"]], removed=state["removed"], add=state.get("add", True))
             return self.reply(200, json.dumps({"v": state["v"], "now": now, "credit": state["credit"], "flights": out, **top}).encode())
         self.reply(404)
 
@@ -210,7 +230,7 @@ const FAR = [F('a00001', 'XXX101', 41.98, -87.9), F('a00002', 'XXX102', 33.94, -
 try {
   await send('Runtime.enable'); await send('Page.enable'); await size(1080);
   await open(base + '/?kiosk=1');
-  await run(`localStorage.setItem('stratoscan_theme_v1', 'classic'); document.getElementById('splash')?.remove(); alertSettings.alertWake = false;`);
+  await run(`localStorage.setItem('stratoscan_theme_v1', 'classic'); document.getElementById('splash')?.remove(); alertSettings.alertWake = false; alertSettings.nightDim = false;`);
   await frame();
   out.none = await look();
   out.askedAtStart = (await (await fetch(base + '/test/asked')).json()).some(a => a[1] === '/api/watch-positions');
@@ -287,6 +307,65 @@ try {
   await show({ flights: [], list: [], removed: 0 }); await run(`hideFlightList()`); await frame(); out.list.nothing = await look();
   await run(`emptySkyShown = false; emptySkyEl.classList.remove('show'); emptySinceAt = null;`);
   await show({ flights: flying, list: null }); await run(`showFlightList()`); out.list.older = (await list()).open;
+
+  // "Add a flight", from the settings when there is none yet
+  out.add = {};
+  const adds = async () => (await (await fetch(base + '/test/asked')).json()).filter(a => a[0] === 'add').map(a => JSON.parse(a[1]));
+  const press = async (sel) => { const b = await run(`const e = document.querySelector('${sel}'); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`); if (!b) throw new Error('nothing at ' + sel); await tapAt(...b); };
+  const type = async (text) => {
+    for (const c of text) {
+      if (/[0-9]/.test(c) !== await run(`return kbdState.mode === 'num'`)) await press('#kbdKeys [data-action="mode"]');
+      if (/[A-Z]/.test(c) && await run(`return kbdState.mode === 'lower'`)) for (const n of [1, 2]) await press('#kbdKeys [data-action="shift"]');
+      const at = await run(`const e = [...document.querySelectorAll('#kbdKeys div')].find(d => !d.dataset.action && d.textContent === '${c}' && !d.children.length); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`);
+      await tapAt(...at);
+    }
+  };
+  const form = () => run(`return { title: flightListEl.querySelector('h2')?.textContent, text: flightListEl.innerText, on: [...flightListEl.querySelectorAll('[aria-pressed="true"]')].map(b => b.textContent), picks: [...flightListEl.querySelectorAll('.fl-pick button')].map(b => b.textContent),
+    save: !flightListEl.querySelector('[data-act="save"]')?.disabled, open: !flightListEl.hidden, bold: !!flightListEl.querySelector('.fl-number b') }`);
+  const shoot = async (name) => { if (shots) { await run(`document.getElementById('nightDim').style.display = 'none'`); const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/' + name + '.png', Buffer.from(r.result.data, 'base64')); await run(`document.getElementById('nightDim').style.display = ''`); } };
+  await show({ flights: [], list: [], removed: 0, add: false }); await run(`showSettingsPanel()`); out.add.olderRow = await run(`return !!settingsPanelEl.querySelector('[data-group="flights"]')`); await run(`hideSettingsPanel()`);
+  await show({ add: true }); await run(`showSettingsPanel()`); await frame(); await press('#settingsPanel [data-group="flights"]'); await sleep(450);
+  out.add.empty = await list(); out.add.settings = await run(`return settingsPanelEl.classList.contains('show')`);
+  await press('#flightList [data-act="add"]'); out.add.keys = await run(`return document.getElementById('kbd').classList.contains('show') && kbdState.mode`); await shoot('radar-add-keys');
+  await press('#kbd [data-action="cancel"]'); out.add.cancelled = await form();
+  // Cancel twice; an alert, or nobody there, takes the keyboard away with the list
+  const kbd = () => run(`return document.getElementById('kbd').classList.contains('show')`);
+  await sleep(600); await press('#flightList [data-act="add"]'); await twice(...await at2('#kbd [data-action="cancel"]')); out.add.cancelTwice = (await list()).open;
+  await show({ flights: flying });
+  await press('#flightList [data-act="add"]'); await run(`showFlight('a00001')`); out.add.alert = [await kbd(), (await list()).open]; await run(`hideDetailPanel()`); await show({ flights: [] });
+  await run(`showFlightList()`); await sleep(450); await press('#flightList [data-act="add"]'); await run(`hideFlightList()`); await sleep(100); out.add.idle = [await kbd(), (await list()).open, await run(`return typingFlight`)];
+  await run(`showFlightList()`); await sleep(450);
+  await press('#flightList [data-act="add"]'); await type('NO'); await press('#kbdKeys [data-action="done"]'); await sleep(400); out.add.bad = await form();
+  await press('#flightList [data-act="number"]'); await run(`kbdState.value = ''`); await type('XX123'); await press('#kbdKeys [data-action="done"]'); await sleep(300); out.add.asking = await form();
+  await sleep(1500); await frame(); out.add.known = await form(); await shoot('radar-add-form');
+  await press('#flightList .fl-pick button:nth-child(3)'); out.add.day = await form();
+  out.add.dates = await run(`const p = (n) => { const d = new Date(Date.now() + n * 864e5); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, '0')).join('-'); }; return [0, 1].map(p)`);
+  await press('#flightList [data-act="save"]'); await sleep(700); await frame(); out.add.saved = await list(); await shoot('radar-add-list');
+  out.add.asked = await adds();
+  // two airlines, and a flight of two parts
+  await press('#flightList [data-act="add"]'); await type('YY45'); await press('#kbdKeys [data-action="done"]'); await sleep(400); out.add.which = await form();
+  await press('#flightList .fl-pick button:nth-child(2)'); await sleep(1700); await frame(); out.add.legs = await form();
+  await press('#flightList [data-act="leg 1"]'); out.add.leg = await form(); await shoot('radar-add-legs');
+  out.add.boxes = {};
+  for (const s of [720, 480]) {
+    await size(s); await run(`window.dispatchEvent(new Event('resize'))`); await frame(); if (s === 480) await shoot('radar-add-480');
+    out.add.boxes[s] = await run(`const r = flightListEl.getBoundingClientRect(); return { corner: Math.hypot(r.width, r.height) / 2, small: Math.min(...[...flightListEl.querySelectorAll('button')].map(e => e.offsetHeight)), cut: [...flightListEl.querySelectorAll('button')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent) }`);
+  }
+  await size(1080); await run(`window.dispatchEvent(new Event('resize'))`); await frame();
+  await radar({ full: 1 }); await press('#flightList [data-act="save"]'); await sleep(700); out.add.full = await form(); await radar({ full: 0 });
+  await radar({ refuse: 503 }); await press('#flightList [data-act="save"]'); await sleep(700); out.add.refused = await form(); await radar({ refuse: 0 });
+  out.add.last = (await adds()).pop();
+  // no route: why, over an older word, and asked again with the day kept
+  await radar({ noroute: 'none' }); await sleep(400); await press('#flightList [data-act="airline YYY45"]'); await sleep(500); out.add.noRoute = await form();
+  await radar({ noroute: 'failed' }); await press('#flightList [data-act="airline ZZZ45"]'); await sleep(500); await press('#flightList [data-act="day ' + out.add.dates[1] + '"]'); out.add.failed = await form();
+  await radar({ noroute: null }); await press('#flightList [data-act="again"]'); await sleep(1700); await frame(); out.add.again = await form();
+  await press('#flightList [data-act="number"]'); await press('#kbdKeys [data-action="done"]'); await sleep(600); await press('#flightList [data-act="airline YYY45"]'); await sleep(500); out.add.retyped = await form();
+  await sleep(400); await press('#flightList [data-act="cancel"]'); await sleep(400); out.add.back = await list();
+  await run(`hideFlightList()`);
+  // whose it is, on the card and in its details
+  const tagged = async (rows) => { await show({ flights: flying, list: rows, removed: 0 }); const cap = await run(`return flightCardEl.querySelector('.fc-cap').textContent`); await run(`showFlight('a00001')`); const tag = await run(`return detailPanelEl.querySelector('.dp-phone').textContent`); await run(`hideDetailPanel()`); await frame(); return [cap, tag]; };
+  out.add.tags = [await tagged(whole), await tagged(whole.map(r => ({ ...r, here: r.hex === 'a00001' }))), await tagged(whole.map(r => ({ ...r, here: true })))];
+  await show({ flights: flying, list: null });
   await reset();
 
   // the empty-sky clock and the night
@@ -588,13 +667,13 @@ def judge(o):
     check(said["XXX400"] == "Sat, Jan 10" and said["XXX700"] == "Looking for it" and said["XXX800"] == "On the ground" and said["<b>x</b>"] == "On the ground, not at its destination"
           and re.match(r"Landed \d+:\d\d", said["XXX500"]) and re.fullmatch(r"Probably landed about \d+:\d\d.*\(estimated\)", said["XXX600"]), "how each of the others stands: %s" % said)
     check(all(("Follow" in v) == (k in ("XXX101", "XXX103")) and v[-1] == "Remove" for k, v in lines.items()), "Follow for one in the air, Remove for all")
-    check(li["all"]["end"] == ["Back to the map"] and li["followed"]["follow"] == "a00001" and li["followed"]["centred"] and not li["followed"]["open"], "Follow follows it and closes the list")
+    check(li["all"]["end"] == ["Add a flight", "Back to the map"] and li["followed"]["follow"] == "a00001" and li["followed"]["centred"] and not li["followed"]["open"], "Follow follows it and closes the list")
     check(li["on"]["on"] == 1 and any("Stop following" in x for x in li["on"]["rows"]), "the followed one is marked, and can be let go")
     check(li["sent"] == [["remove", '{"id":"%s"}' % ("a1" * 12), "application/json"]], "Remove tells the radar which, once: %s" % li["sent"])
-    check(len(li["removed"]["rows"]) == 7 and li["removed"]["end"] == ["Put back 1 removed", "Back to the map"], "it is gone, and can be put back: %s" % li["removed"]["end"])
+    check(len(li["removed"]["rows"]) == 7 and li["removed"]["end"] == ["Put back 1 removed", "Add a flight", "Back to the map"], "it is gone, and can be put back: %s" % li["removed"]["end"])
     check(len(li["refused"]["rows"]) == 7 and li["refused"]["note"] == "Couldn't remove it. Try again.", "when it can't be done it says so")
     check(li["gone"]["follow"] is None and len(li["gone"]["list"]["rows"]) == 6 and li["gone"]["list"]["note"] is None and "XXX101" not in str(li["gone"]["card"]), "the followed one removed: let go, and off the card")
-    check(len(li["back"]["rows"]) == 8 and li["back"]["end"] == ["Back to the map"] and not li["closed"]["open"], "Put back brings all of them back")
+    check(len(li["back"]["rows"]) == 8 and li["back"]["end"] == ["Add a flight", "Back to the map"] and not li["closed"]["open"], "Put back brings all of them back")
     check(not (li["under"] or li["settings"] or li["beside"]), "an aircraft's details and the settings take its place; a tap beside it closes it")
     check(li["twiceOpen"] and li["twiceGone"] == 1 and not li["zoomed"], "a quick second tap does not close it, remove the next flight or zoom the map: %s" % [li["twiceOpen"], li["twiceGone"], li["zoomed"]])
     check(li["scrolled"][0] > 20 and li["scrolled"][1] > li["scrolled"][0] + 60 and li["scrolled"][2], "an answer while a finger scrolls does not stop it, and shows after: %s" % li["scrolled"])
@@ -607,6 +686,26 @@ def judge(o):
     check(li["only"]["card"] == [] and li["only"]["foot"] == ["My flights"] and li["only"]["clock"] and min(li["only"]["apart"].values()) > 0, "none in the air: the way to the list alone, clear of the clock: %s" % li["only"]["apart"])
     check([x[0] for x in li["onlyOpen"]["rows"]] == ["XXX400"] and li["empty"]["rows"] == [] and li["empty"]["end"][0] == "Put back 2 removed", "and with all removed, the way back")
     check(li["nothing"]["card"] is None and not li["older"], "nothing at all: no card; an older radar: no list")
+    add = o["add"]
+    check(not add["olderRow"], "an older radar's service: nothing offers to add one")
+    check(add["empty"]["open"] and add["empty"]["rows"] == [] and not add["settings"] and "Add a flight" in add["empty"]["end"], "with no flights, the settings lead to the list: %s" % add["empty"])
+    check(add["keys"] == "caps" and add["cancelled"]["open"] and add["cancelled"]["title"] == "My flights", "the keyboard comes up in capitals, and Cancel is back to the list")
+    check(add["cancelTwice"] and add["idle"] == [False, False, False] and not add["alert"][1] and not add["alert"][0], "Cancel twice leaves the list; the keyboard goes with the list: %s" % [add[k] for k in ("cancelTwice", "idle", "alert")])
+    check("doesn't look like a flight number" in add["bad"]["text"] and not add["bad"]["save"] and add["bad"]["picks"] == [], "what is no flight number says so")
+    check("Looking up its route." in add["asking"]["text"] and not add["asking"]["save"] and add["known"]["save"] and add["asking"]["on"] == ["Today"] and len(add["asking"]["picks"]) == 8 and add["asking"]["picks"][:3] == ["Yesterday", "Today", "Tomorrow"], "then the day, today unless said: %s" % add["asking"])
+    check("From Town (ATL) to RDU, from route records, which can be out of date." in add["known"]["text"] and "Example <b>Air" in add["known"]["text"] and not add["known"]["bold"], "and the route, as text")
+    check(add["day"]["on"] == ["Tomorrow"], "another day")
+    check(add["asked"][-1] == {"add": {"number": "XX123", "callsign": "XXX123", "date": add["dates"][1]}}, "sent as chosen: %s" % add["asked"][-1])
+    check(any("Added here" in " ".join(r) and "XX 123" in " ".join(r) for r in add["saved"]["rows"]), "it is on the list, added here: %s" % add["saved"])
+    check("Which airline?" in add["which"]["text"] and add["which"]["picks"] == ["Other Air", "Third Air"] and not add["which"]["save"], "two airlines: which")
+    check("Which part of the flight?" in add["legs"]["text"] and not add["legs"]["save"] and "LHR → JFK" in add["legs"]["picks"] and add["leg"]["save"], "three stops: which part")
+    check(add["last"] == {"add": {"number": "YY45", "callsign": "ZZZ45", "date": add["dates"][0], "leg": 1}}, "with the part: %s" % add["last"])
+    for s, b in add["boxes"].items():
+        check(b["corner"] <= int(s) / 2 + 1 and b["small"] >= 38 and not b["cut"], "the form fits the round glass at %s: %s" % (s, b))
+    check("as many as can be added" in add["full"]["text"] and "Couldn't add it. Try again." in add["refused"]["text"] and add["refused"]["save"] and add["back"]["open"], "too many, or no answer: it says so, and can be tried again")
+    check("No route on record" in add["noRoute"]["text"] and "Couldn't" not in add["noRoute"]["text"] and not add["noRoute"]["save"], "no route: it says so, over an older word: %s" % add["noRoute"])
+    check("Try again in a minute" in add["failed"]["text"] and not add["failed"]["save"] and "Which part" in add["again"]["text"] and "Tomorrow" in add["again"]["on"] and "Tomorrow" in add["retyped"]["on"], "asked again, with the day kept: %s, %s" % (add["again"]["on"], add["retyped"]["on"]))
+    check(add["tags"] == [["FROM A PHONE", "FROM A PHONE"], ["MY FLIGHTS", "ADDED HERE"], ["ADDED HERE", "ADDED HERE"]], "whose each is: %s" % add["tags"])
     check([r[1] for r in five["card"]] == ["Lands in about 2 h 10 min (estimated)", "Position estimated", "On approach, about 10 min (estimated)"], "in the app's words: %s" % [r[1] for r in five["card"]])
     check(five["home"], "and the view stays home until someone touches it")
     check([r[0] for r in o["paged"]["card"]] == ["XXX101", "XXX102", "XXX104"] and o["paged"]["card"][2][2], "the followed one is always among them: %s" % o["paged"]["card"])
