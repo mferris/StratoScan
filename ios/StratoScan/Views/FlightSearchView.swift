@@ -42,6 +42,9 @@ enum FlightScreens {
     static let oneAtATime = "StratoScan follows one flight at a time. For a trip with a change, add each flight."
     static let searchTheNumber = "Looking for a number someone sent you? Search the number."
     static let already = "Already in your flights"
+    /// The button on a result, and the line over its choices.
+    static let add = "Add flight"
+    static let addAs = "Add this flight as"
     static let changeAndAdd = "Change alerts and add a note"
     static let probablyYours = "Probably yours"
     static let noPaste = "No flight number found in what was pasted."
@@ -371,6 +374,8 @@ struct FlightSearchView: View {
     @State private var askedDays: Set<String> = []
     @State private var both: (first: FlightSearch.Leg, second: FlightSearch.Leg, answer: FlightSearch.Answer)?
     @State private var addFailed: String?
+    /// The result whose add was not saved: said under its button.
+    @State private var failedKey: String?
     /// What "Keep an eye on" came to, said under it.
     @State private var watchSaid: String?
 
@@ -540,7 +545,7 @@ struct FlightSearchView: View {
             Section {
                 Button(FlightScreens.withoutChecking) { addWithoutChecking() }
                     .disabled(list.readOnly)
-                if let addFailed { Text(addFailed).foregroundColor(.red) }
+                if let addFailed, failedKey == nil { Text(addFailed).foregroundColor(.red) }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     if list.readOnly { Text(WatchWords.newerFile) }
@@ -1039,20 +1044,40 @@ struct FlightSearchView: View {
         return FlightScreens.soldAs(last.number)
     }
 
+    /// A result: a tap on it opens its page, and the button under it adds it.
     private func card(_ leg: FlightSearch.Leg, _ answer: FlightSearch.Answer, marks: [String] = []) -> some View {
         let mine = FlightScreens.already(leg, in: list.watches)
-        return Button { detail = Detail(leg: leg, answer: answer) } label: {
-            FlightResultCard(leg: leg, answer: answer, marks: marks + (mine != nil ? [FlightScreens.already] : []))
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens it, to add it")
-        .accessibilityActions {
-            if mine == nil && !list.readOnly {
-                ForEach(Watch.Role.allCases, id: \.self) { role in
-                    Button(WatchWords.role(role)) { add(leg, answer, role, also: nil) }
+        return VStack(alignment: .leading, spacing: 4) {
+            Button { detail = Detail(leg: leg, answer: answer) } label: {
+                FlightResultCard(leg: leg, answer: answer, marks: marks + (mine != nil ? [FlightScreens.already] : []))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens its details")
+            if let mine {
+                Button("Open") { open(mine.id) }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+            } else {
+                Menu {
+                    Section(FlightScreens.addAs) {
+                        ForEach(Watch.Role.allCases, id: \.self) { role in
+                            Button(WatchWords.role(role)) {
+                                add(leg, answer, role, also: nil)
+                                if let addFailed { AccessibilityNotification.Announcement(addFailed).post() }
+                            }
+                        }
+                    }
+                } label: {
+                    Label(FlightScreens.add, systemImage: "plus").frame(maxWidth: .infinity, minHeight: 30)
                 }
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+                .disabled(list.readOnly)
+                .accessibilityLabel("\(FlightScreens.add), \(FlightScreens.title(leg))")
+                if let addFailed, failedKey == leg.key { Text(addFailed).font(.footnote).foregroundColor(.red) }
             }
         }
+        .padding(.bottom, 4)
     }
 
     // ---- asking ----
@@ -1098,6 +1123,7 @@ struct FlightSearchView: View {
     /// One of the two readings the field offered (#219), or an aircraft:
     /// asked as if it were all that was typed.
     private func searchChosen(_ q: FlightSearch.Query) {
+        addFailed = nil
         fieldFocused = false
         switch q {
         case let .number(code, number, airline):
@@ -1338,6 +1364,7 @@ struct FlightSearchView: View {
 
     private func add(_ leg: FlightSearch.Leg, _ answer: FlightSearch.Answer, _ role: Watch.Role, also: FlightSearch.Leg?) {
         addFailed = nil
+        failedKey = also == nil ? leg.key : nil
         switch tracker.searched(leg, answer: answer, role: role, also: also) {
         case .added(let w): added(w.id)
         case .refused: addFailed = WatchWords.cantBeWatched
@@ -1474,6 +1501,8 @@ private struct FlightResultDetail: View {
                             .disabled(list.readOnly)
                     }
                 }
+            } header: {
+                if mine == nil { Text(FlightScreens.addAs) }
             } footer: {
                 if mine == nil {
                     VStack(alignment: .leading, spacing: 6) {
