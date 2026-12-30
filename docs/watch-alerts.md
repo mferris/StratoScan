@@ -124,7 +124,9 @@ it, and the radar stops asking the network about it. The phones' lists and
 their alerts stay as they are, and the phones aren't told. **Put back** brings
 back all that were removed. So does switching a flight off and on again in the
 app. Another phone that adds the flight later shows it again. An aircraft the
-antenna hears is still on the map, as any other is.
+antenna hears is still on the map, as any other is. A flight added at this
+screen (below) is the exception: Remove ends it for good, on every phone that
+got it too, also when a phone shows it as well.
 
 A flight flown by an aircraft that may not be shown is not listed at all, not
 even as one not found.
@@ -140,10 +142,11 @@ were removed here. The screen removes one with
 **Add a flight** puts one on this radar's screen without a phone: its number,
 typed on the screen, the day it leaves, and which airline or part of the
 flight where that isn't clear. It works on any radar, with watch alerts off
-and no phone paired. The radar keeps it to itself: it isn't sent to a phone
-and gives no alert. Its row says "Added here", a phone's "From a phone"
+and no phone paired. The accepted phones get it too (below). It gives no alert
+unless one of them asks for one. Its row says "Added here", a phone's "From a phone"
 (`here` in the list). Removed, it is gone, with nothing to put back. A flight
-that a phone shows too is one row, the phone's. Twenty can be added.
+that a phone shows too is one row, "Added here and on a phone" (`shared` says
+that Remove ends one added here). Twenty can be added.
 
 The route comes from the relay's route records (`POST /v1/routes`, with the
 callsign alone), so it needs health reports on. A flight with no route on
@@ -162,6 +165,29 @@ The screen asks `POST /api/watch-add`, answered as `/api/watch-remove` is:
 look up a route: `on`, `off` (health reports are off) or `norelay`. When it
 can't, the screen says why before anything is typed, and with health reports
 off leads to Device setup.
+
+### Flights added here, on the phones
+
+A flight added at the screen is the radar's, one for all (#212). The radar
+seals all of them to each phone whose list it holds and says `gone`, even an
+empty one: an app that doesn't say it can't show them (`AddedFlights`). That
+is `POST /v1/unit/shown`, 5 to 20 seconds after a change, one phone at a time.
+The seal is in `deploy/watchbox.py`: number, callsign, day and route, always
+6,144 bytes. Never the aircraft or where it is, and never a phone's own flight.
+The relay keeps the last one beside the phone's list, and the app asks for it
+when it is opened, and every minute while My flights is on screen.
+
+- **On the phone** it says "Added on" the radar's name, and asks for no alert.
+  One turned on there goes in that phone's list as any other, with `own`: the
+  radar's id for the flight.
+- **Removed on a phone**, its id goes in that list's `gone`. The radar drops
+  the flight, and with it every phone's alerts for it.
+- **Removed at the radar**, or over, the alerts stop at once and the phones
+  drop it when they next ask.
+- The person's own flight of the same callsign and day stands for it on that
+  phone, and takes over the alerts asked for.
+- A relay without this answers 404: nothing is given for an hour, and the
+  lists and alerts go on.
 
 ### The answer
 

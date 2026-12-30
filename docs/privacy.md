@@ -266,7 +266,8 @@ it gives the StratoScan relay:
   iOS doesn't give apps the name you gave the phone itself;
 - only where the relay's maintainer allows it: a locked copy of the flights
   your radar shows and, with watch alerts turned on for when the app is
-  closed, of the flights and aircraft you watch, which the relay can't read
+  closed, of the flights and aircraft you watch, which the relay can't read.
+  On such a phone it is kept even when it is empty
   ([below](#your-flights-on-your-radars-screen)).
 
 It collects nothing else: no contacts, usage analytics or advertising
@@ -631,7 +632,9 @@ the flight or meeting it.
   can tell you.
 - **Remove, on the radar's screen,** takes a flight off that screen only, and
   anyone at the radar can do it, or put it back. Your phone keeps the flight
-  and its alerts, and isn't told.
+  and its alerts, and isn't told. A flight added at the radar's own screen is
+  different: removed, it goes for good, from the phones too
+  ([below](#watch-alerts-with-the-app-closed)).
 - **One radar.** It is the first one you paired, until you choose another in
   Settings; pointing the map elsewhere doesn't move your flights. (On a phone
   that already had several when the app first got this, it is the one the map
@@ -645,7 +648,9 @@ the flight or meeting it.
 - **When it is sent.** When you change something; once when a flight that is
   shown is found (again if its aircraft changes), and once when it takes off, if the app is open then; when
   the app leaves the screen, if something else changed; and when you open the
-  app and the last one is 12 hours old. So the relay sees a new list at about
+  app and the last one is 12 hours old. A phone that is allowed this keeps a
+  locked list at the relay even when it is empty and alerts are off, so that
+  flights added at the radar can reach it. So the relay sees a new list at about
   the time a flight is found or takes off, another clue to which one it is.
 - With a flight to show and a radar paired, an app that hasn't been allowed
   this yet asks the relay whether it may, at most every 12 hours while it
@@ -728,8 +733,21 @@ flight's way. This too needs health reports on.
   itself while it is open, and sends nothing to do so.
 
 **Flights added at the radar's own screen.** On any radar, anyone at its
-screen can add a flight there ("Add a flight"). It stays on that radar: no
-phone gets it and it gives no alert. With health reports on, the radar asks
+screen can add a flight there ("Add a flight"). The radar gives it to each phone
+that is allowed the above and has it as its main radar: number, callsign, day
+and route, locked so that only that phone can read them. It never gives them
+a flight from another phone's list. The phone shows it in My flights as "Added on" that
+radar, with no alert until you turn one on, on that phone. Anyone who removes
+it, at the radar or on one of those phones, removes it from the radar and all
+of them. Any other radar keeps such a flight to itself.
+
+The relay carries the locked copy and keeps the last one beside that phone's
+list. It is always the same size, however many flights there are. The relay sees
+when a copy is made, and that is soon after the radar asks for the route, so
+it can probably work out which flight was added. While My flights is open, the
+app asks the relay once a minute whether there is a newer copy.
+
+With health reports on, the radar asks
 our relay for the flight's route by its callsign, and then about areas along
 the way, as it does for a phone's flights. With them off it asks nothing, and
 no flight can be added.
@@ -738,7 +756,9 @@ no flight can be added.
 
 | What | Where | How long |
 |---|---|---|
-| The locked list | The relay | Until you turn this off with no flight shown on the radar, or unpair it, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
+| The locked list | The relay | Until you unpair the radar or choose another, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
+| The locked copy of the flights added at the radar's screen | The relay | Until the radar gives a newer one, or the locked list goes |
+| A flight added at the radar's screen: its number, day and route | Each of those phones, not in backups | Until it is removed anywhere, or as long as a flight of your own |
 | The flights on the radar's screen, and their trails | The radar, in memory (its screen's part can be swapped to the card) | Until up to an hour after the flight lands, you make it private or remove it, or the radar restarts |
 | A flight you removed at the radar's screen: a random number for it, and when that can go. No flight | The radar's card | Until it is put back, your phone stops showing it, or the list it was in would have ended |
 | A flight added at the radar's screen: its number, day and route, and once it has landed, when, and its aircraft. Never where it was | The radar's card | Until it is removed there, an hour after it lands, or ten days after its day at most. A factory reset deletes it |
@@ -750,7 +770,7 @@ no flight can be added.
 | A code for each alert that means nothing by itself, and its time, to stop repeats | The relay | 24 hours, then deleted within the hour |
 | Alerts your phone has opened | Your phone's keychain, not in backups | About a day, once the app has added them to your list; otherwise 7 days. They go the next time the app or an alert runs |
 | The keys that open alerts | Your phone's keychain, not in backups | While this is on, and about a day after. They go the next time the app runs |
-| Which radar that is and what was last sent, as codes that name no flight | Your phone, not in backups | Until you delete the app |
+| Which radar that is, what was last sent, and which of the radar's flights the phone has had or removed, as codes that name no flight | Your phone, not in backups | Until you delete the app |
 
 A flight leaves the radar's copy once it has landed and the app has updated
 the list, which it does when you use it.
@@ -759,18 +779,17 @@ Deleted on the relay means gone from its database. Cloudflare also keeps that
 database's history for up to 30 days ([The relay](#the-relay)). A list or an
 alert in it is still locked.
 
-**How to stop it.** Turn off the switch in the app, or unpair the radar. The
+**How to stop it.** Turn off the switch in the app: a new list goes, which asks
+for no alerts and holds only the flights the radar's screen shows, or nothing.
+Alerts already waiting at the relay run out within a day. To end all of it, unpair the radar. The
 relay deletes the list and the locked alerts, and the radar forgets the list
-within a few minutes, as soon as it next reaches the relay. While the radar
-shows any of your flights, turning off the switch sends a new list instead,
-which holds those flights alone and asks for no alerts; make them private or
-unpair the radar to end that too. If your phone has
+within a few minutes, as soon as it next reaches the relay. If your phone has
 no signal, the app keeps trying whenever iOS lets it run, until it's done or
 the list has run out by itself. Turning off all alerts, or notifications for
 StratoScan in iOS, stops the alerts the same way, the next time the app runs. If you unpair at
 the radar and your phone has another radar, the list goes at once, and the
 locked alerts when the app next runs or after 24 hours. If you delete the
-app without turning this off first, the relay's list runs out within 7 days,
+app without unpairing first, the relay's list runs out within 7 days,
 and iOS may keep the opened alerts and keys in the phone's keychain; the app
 deletes them if you install it again.
 
@@ -826,7 +845,8 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 | A phone's push address and alert choices, and the push addresses of its Live Activities | Until it is no longer paired with any radar (a Live Activity's, until it ends) |
 | A phone's location, if it shares one with its radar for approach alerts: sealed so only that radar can read it | At most 7 days, replaced each time the phone moves |
 | A record of each alert a radar sent, which can hold what the alert said. It is only counted; alerts go out as they arrive | At most 48 hours (500 per radar) |
-| Only with flights shown on a radar, or watch alerts on for a closed app: a phone's list of flights and aircraft, sealed so only its one radar can read it; which radar that is, when the list was written and when the radar collected it | Until neither is on any more or that radar is unpaired, or 7 days from its last update, then deleted within the hour |
+| Only for a phone the maintainer allows: its list of flights and aircraft, even an empty one, sealed so only its one radar can read it; which radar that is, when the list was written and when the radar collected it | Until that radar is unpaired or another is chosen, or 7 days from its last update, then deleted within the hour |
+| Only for such a phone: the flights added at its radar's own screen, sealed so only that phone can read them | Until the radar gives a newer copy, or that list goes |
 | Only with those on: each alert, sealed so only that phone can read it | Until the app is opened and confirms it, or 24 hours, then deleted within the hour |
 | Only with those on: a code for each alert that means nothing by itself, and when it was sent, so none is sent twice | 24 hours, then deleted within the hour |
 | Health reports (only while on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days. The latest report, and when the radar first and last reported, stay while it is paired with a phone, in a fleet or named by the maintainer |
@@ -872,7 +892,8 @@ Most of it is on your own radar and phone, and you can delete it there.
 
 - **Unpairing** (in the app or on the radar) deletes from the relay at once:
   the pairing and the name the phone gave, its locked location for that radar,
-  and its locked watch list for that radar. When it was the phone's last
+  and its locked watch list for that radar, with the locked copy of the flights
+  added there. When it was the phone's last
   radar, its push address, alert choices, countdowns and locked alerts go too.
   Unpairing every phone at the radar also deletes the relay's record of that
   radar's alerts.

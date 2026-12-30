@@ -127,7 +127,7 @@ enum WatchAlertList {
                                                             nm: w.place.nm.flatMap { $0.isFinite ? min(max($0, 1), nearMostNm) : nil })
         return .init(id: w.id, created: w.created, expires: flight ? WatchRules.expiresAt(w) : nil, target: target, place: place,
                      moments: alerts ? w.moments.filter { ($0 == .near) != flight }.map(\.rawValue) : [], secret: w.secret,
-                     matched: w.matched.map(matched), schedule: flight ? schedule(w) : nil, show: shows ? true : nil)
+                     matched: w.matched.map(matched), schedule: flight ? schedule(w) : nil, show: shows ? true : nil, own: flight ? w.fromRadar?.id : nil)
     }
 
     /// What is known of a shown flight's aircraft: nothing, which it is, or
@@ -207,6 +207,82 @@ enum WatchAlertList {
     }
 }
 
+/// The flights added at the radar's own screen, brought into this phone's
+/// list (#212).
+enum RadarFlights {
+    struct Outcome: Equatable {
+        var add: [Watch] = []
+        var drop: Set<UUID> = []
+        /// The radar's ids: those this phone has taken in, now or before, and
+        /// those the person took off here. Only of flights the radar still has.
+        var had: [UUID] = []
+        var gone: [UUID] = []
+        var stood: [Stood] = []
+        /// What the person had asked of the radar's flight, for their own that
+        /// now stands for it.
+        var tell: [UUID: [Watch.Moment]] = [:]
+    }
+
+    /// The person's own flight stands for the radar's. When the app itself
+    /// lets it go, it was over, and the radar's is not news; when the person
+    /// does (`own` is nil then), the radar's comes in, asked what it was.
+    struct Stood: Codable, Equatable {
+        var id: UUID
+        var own: UUID?
+        var moments: [Watch.Moment] = []
+    }
+
+    /// `shown` is all the radar has now. One this phone had and dropped by
+    /// itself doesn't come back. The person's own flight of the same callsign
+    /// and day stands for the radar's. Nothing when no secret could be made.
+    static func reconcile(_ shown: [WatchAlertBox.Shown.Flight], watches: [Watch], had: [UUID], gone: [UUID], stood: [Stood] = [], unit: String, now: Int,
+                          secret: (Int) -> Data?) -> Outcome? {
+        var out = Outcome()
+        let here = watches.filter { $0.fromRadar?.unit == unit }
+        var keep: Set<UUID> = []
+        for f in shown {
+            if gone.contains(f.id) { out.gone.append(f.id); continue }
+            let mine = here.first { $0.fromRadar?.id == f.id }, was = stood.first { $0.id == f.id }
+            if let own = watches.first(where: { isSame($0, f) }) {
+                out.stood.append(.init(id: f.id, own: own.id, moments: mine?.moments ?? was?.moments ?? []))
+                if let asked = mine?.moments, !asked.isEmpty { out.tell[own.id] = asked }
+                continue
+            }
+            out.had.append(f.id)
+            if let mine {
+                keep.insert(mine.id)
+            } else if let own = was?.own, !watches.contains(where: { $0.id == own }) {
+                continue        // it was over
+            } else if was != nil || !had.contains(f.id) {
+                guard var new = watch(f, unit: unit, now: now, secret: secret) else { return nil }
+                new.moments = was?.moments ?? []
+                if !WatchRules.isExpired(new, now: now) { out.add.append(new) }
+            }
+        }
+        out.drop = Set(here.map(\.id)).subtracting(keep)
+        return out
+    }
+
+    /// The person's own flight, and the same one.
+    private static func isSame(_ w: Watch, _ f: WatchAlertBox.Shown.Flight) -> Bool {
+        w.fromRadar == nil && w.target.kind == .flight && w.target.dateIs != .arrival && w.target.date == f.date
+            && w.target.callsign.map(WatchMatch.normalCallsign) == WatchMatch.normalCallsign(f.callsign)
+    }
+
+    /// It tells of nothing until the person turns that on, and isn't sent
+    /// back to be shown on the screen it came from.
+    private static func watch(_ f: WatchAlertBox.Shown.Flight, unit: String, now: Int, secret: (Int) -> Data?) -> Watch? {
+        var w = WatchRules.make(target: .init(kind: .flight, number: f.number, date: f.date, callsign: WatchMatch.normalCallsign(f.callsign)),
+                                place: .init(kind: .open), moments: [], showOnRadar: false, now: now, secret: secret)
+        var m = Watch.Matched(origin: f.from.code, destination: f.to.code)
+        m.originPos = f.from.pos
+        m.destinationPos = f.to.pos
+        w?.matched = m
+        w?.fromRadar = .init(unit: unit, id: f.id)
+        return w
+    }
+}
+
 /// What the app says of all this: one short plain line each.
 enum WatchAlertWords {
     static let title = "Flights and aircraft, app closed"
@@ -241,6 +317,13 @@ enum WatchAlertWords {
     static let showNote = "Anyone near your radar can see it there."
     static let showNeeds = "Your radar needs its callsign and where it flies to, or its aircraft."
     static let showTooMany = "Not shown: your radar takes \(WatchAlertList.most) at most."
+
+    // added at the radar's screen (#212)
+    static func addedOn(_ radar: String?) -> String { "Added on \(radar ?? "the radar")" }
+    static let addedNote = "Off until you turn them on. This phone only."
+    static func removeTitle(_ flight: String) -> String { "Remove \(flight) everywhere?" }
+    static func removeNote(_ radar: String?) -> String { "It goes from \(radar ?? "the radar") and every phone paired with it." }
+    static let removeYes = "Remove everywhere"
 
     static let empty = "Nothing yet. Add a flight you are taking or meeting, to be told when it takes off, is on approach and lands."
 

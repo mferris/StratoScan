@@ -592,7 +592,7 @@ t = ev.thinned(long)
 check(len(t) == 200 and t[0] == long[0] and t[-1] == long[-1] and max(b[3] - a[3] for a, b in zip(t, t[1:])) <= 90, "at most 200 points, with no gap made that would be drawn as one")
 
 # ---- the whole list, and what is taken off it at the screen ------------------------------------------------
-LISTED = {"here", "id", "hex", "name", "state", "date", "landedAt", "from", "to"}
+LISTED = {"here", "shared", "id", "hex", "name", "state", "date", "landedAt", "from", "to"}
 
 
 def states(r):
@@ -865,7 +865,7 @@ check(row(r, name)["here"] is True and [f["hex"] for f in r.rows] == ["a00001"],
 
 r.held = {}
 r.lists([flight(7)]).tick()
-check(len(r.doc["list"]) == 1 and r.doc["list"][0]["here"] is False, "a phone shows the same one: one row, the phone's")
+check(len(r.doc["list"]) == 1 and r.doc["list"][0]["here"] is False and r.doc["list"][0]["shared"] is True, "a phone shows the same one: one row, the phone's")
 r.lists().tick()
 check(r.doc["list"][0]["here"] is True, "the phone lets it go: added here again")
 check(r.s.remove(r.doc["list"][0]["id"]) and r.doc["list"] == [] and r.doc["removed"] == 0 and not os.path.exists(ev.SHOWN_OWN), "removed: gone for good, with nothing to put back")

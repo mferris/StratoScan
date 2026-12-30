@@ -139,9 +139,9 @@ sheet = block(view, "private struct WatchesSheet")
 check(".disabled(list.readOnly)" in sheet and "if list.readOnly { Text(WatchWords.newerFile) }" in sheet
       and '"These were saved by a newer StratoScan."' in words,
       "a newer build's list cannot be added to, and says why")
-check('.swipeActions(edge: .trailing)' in sheet and 'Button("Delete", role: .destructive) { delete(w.id) }' in sheet
+check('.swipeActions(edge: .trailing)' in sheet and 'Button("Delete", role: .destructive) { delete(w) }' in sheet
       and "if !list.readOnly {" in block(sheet, ".swipeActions(edge: .trailing)"), "a row is deleted with a swipe, where the list can be written")
-check("list.remove(id)" in block(sheet, "private func delete(") and "list.watches.contains { $0.id == id }" in block(sheet, "private func delete(")
+check("failed = !alerts.takeOff(w, from: list) ? (" in block(sheet, "private func delete(")
       and "if let failed {" in sheet, "and a delete that was not saved is said, not shown as done")
 
 # ---- a row ---------------------------------------------------------------------
@@ -221,9 +221,20 @@ check('Button("Look again") {' in page
       "a flight's page has Look again, Not this aircraft, and what the trail shows")
 check("viewModel.followHex == nil, !viewModel.isDemo" in block(page, "private func centreMap(")
       and "viewModel.goTo(" in page, "the map behind a flight's page goes to its origin, leaving a follow alone")
-check(page.count(".disabled(list.readOnly)") == 3 and 'Button("Delete", role: .destructive) { remove(w.id) }' in page
-      and 'Button("Stop keeping an eye on this", role: .destructive) { remove(w.id) }' in page
-      and "failed = notSaved" in block(page, "private func remove(") and "if let failed { Text(failed)" in page,
+# a flight added at the radar (#212): the radar's own, so it is asked first and can't be edited here
+check('Button("Delete") { endToast(); asking = w }.tint(.red)' in sheet and "if w.fromRadar == nil { confirmDelete = true } else { asking = w }" in page
+      and ".modifier(RemoveEverywhere(asking: $asking) { delete($0) })" in sheet and ".modifier(RemoveEverywhere(asking: $asking) { remove($0) })" in page
+      and "Button(WatchAlertWords.removeYes, role: .destructive) { remove(w) }" in block(view, "private struct RemoveEverywhere"),
+      "one added at the radar goes only after the person is told it goes everywhere, from the list and from its page")
+check("w.target.kind == .flight, w.fromRadar == nil, !list.readOnly" in page and "if w.fromRadar == nil { WatchShownSection(" in page
+      and "if w.fromRadar != nil { Text(WatchAlertWords.addedNote) }" in page and sheet.count("alerts.addedOn(w)") == 2 and "alerts.addedOn(w)" in page,
+      "it has no Edit and no \"Show on\", and says where it was added, spoken too")
+check("applicationState != .background { await alerts.look(unit: nil) }" in sheet and "if back { Task { await askRadar() } }" in sheet
+      and re.search(r"\n        \}\s*\n        \.task \{\n            while !Task\.isCancelled \{\n                await askRadar\(\)", view) and "WatchListReporter.lookEveryS" in sheet and "$0.id == id || ($0.fromRadar == nil && !before" in sheet,
+      "the radar's flights are asked for only while the list is on screen, and Undo never takes one of them")
+check(page.count(".disabled(list.readOnly)") == 3 and 'Button("Delete", role: .destructive) { remove(w) }' in page
+      and 'Button("Stop keeping an eye on this", role: .destructive) { remove(w) }' in page
+      and "if !alerts.takeOff(w, from: list) {" in block(page, "private func remove(") and "failed = notSaved" in block(page, "private func remove(") and "if let failed { Text(failed)" in page,
       "Delete, Not this aircraft and Stop are off for a newer build's list, and one that was not saved says so and stays")
 # A flight's page: "Tell me when it" is the form's own switches, each saved
 # as it is turned (#226).

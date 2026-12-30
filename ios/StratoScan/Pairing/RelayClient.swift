@@ -111,9 +111,12 @@ struct RelayClient {
 
     /// Whether this phone may have watch alerts, what the relay holds of its
     /// list, and the sealed alerts not collected yet. `ack`: the alerts this
-    /// phone has opened, which the relay then deletes.
-    func watchStatus(unit: String, ack: [String]) async throws -> WatchListReporter.Held {
+    /// phone has opened, which the relay then deletes. `shown`: the last
+    /// version this phone read of the flights added at the radar's screen; a
+    /// newer one comes with the answer.
+    func watchStatus(unit: String, ack: [String], shown: Int? = nil) async throws -> WatchListReporter.Held {
         struct Reply: Decodable {
+            struct Shown: Decodable { let rev: Int; let blob: String }
             struct Missed: Decodable { let key: String; let at: Int; let blob: String }
             let allowed: Bool?
             let have: Bool?
@@ -121,12 +124,15 @@ struct RelayClient {
             let rev: Int?
             let collected: Int?
             let missed: [Missed]?
+            let shown: Shown?
         }
         var body: [String: Any] = ["unit": unit]
         if !ack.isEmpty { body["ack"] = ack }
+        if let shown { body["shown"] = shown }
         let r = try JSONDecoder().decode(Reply.self, from: try await send("POST", "/v1/phone/watches/status", body))
         return .init(status: 200, allowed: r.allowed ?? false, have: r.have ?? false, unit: r.unit, rev: r.rev, collected: r.collected,
-                     missed: (r.missed ?? []).map { .init(key: $0.key, at: $0.at, blob: $0.blob) })
+                     missed: (r.missed ?? []).map { .init(key: $0.key, at: $0.at, blob: $0.blob) },
+                     shown: r.shown.map { .init(rev: $0.rev, blob: $0.blob) })
     }
 
     func testPush() async throws {

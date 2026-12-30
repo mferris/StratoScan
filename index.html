@@ -4290,7 +4290,7 @@ function readFlightList(list) {
     if (!r || typeof r.id !== 'string' || !/^[0-9a-f]{8,64}$/.test(r.id) || seen.has(r.id) || !FLIGHT_LIST_STATES.includes(r.state) || !flightText(r.name, 12)) return [];
     seen.add(r.id);
     return [{ id: r.id, hex: typeof r.hex === 'string' && /^[0-9a-f]{6}$/i.test(r.hex) ? r.hex.toLowerCase() : null, name: flightText(r.name, 12), state: r.state,
-      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), from: flightText(r.from, 4), to: flightText(r.to, 4), here: r.here === true }];
+      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), from: flightText(r.from, 4), to: flightText(r.to, 4), here: r.here === true, shared: r.shared === true }];
   });
 }
 // The app's sections, in the order that matters here: in the air, to come, over.
@@ -4326,10 +4326,10 @@ function renderFlightList(now = false) {
   const html = adding ? addFlightHtml() : '<h2>My flights</h2><div class="fl-rows">' + (flightList.length ? '' : '<div class="fl-none">No flights on this screen.</div>') + flightListRows().map(r => {
     const f = r.hex && flightByHex.get(r.hex), on = !!f && f.hex === followHex, name = esc(r.name);
     const route = [r.from, r.to].filter(Boolean).join(' → '), rough = f ? nextRough(f) : '', more = f ? flightListMore(f) : '';
-    return `<div class="fl-row${on ? ' on' : ''}"><div class="fl-top"><b>${name}</b><span>${r.here ? 'Added here' : 'From a phone'}</span></div>${route ? `<div>${esc(route)}</div>` : ''}<div>${esc(f ? flightLine(f) : flightListLine(r))}</div>`
+    return `<div class="fl-row${on ? ' on' : ''}"><div class="fl-top"><b>${name}</b><span>${r.here ? 'Added here' : r.shared ? 'Added here and on a phone' : 'From a phone'}</span></div>${route ? `<div>${esc(route)}</div>` : ''}<div>${esc(f ? flightLine(f) : flightListLine(r))}</div>`
       + `${more ? `<div class="fl-more">${esc(more)}</div>` : ''}${rough ? `<div>${esc(rough)}</div>` : ''}<div class="fl-acts">`
       + (f ? `<button type="button" class="fl-follow" data-act="${on ? 'stop' : 'follow'} ${f.hex}" aria-label="${on ? 'Stop following' : 'Follow'} ${name}"${home ? '' : ' disabled'}>${on ? 'Stop following' : 'Follow'}</button>` : '')
-      + `<button type="button" data-act="remove ${r.id}" aria-label="Remove ${name} from this screen"${dis}>Remove</button></div></div>`;
+      + `<button type="button" data-act="remove ${r.id}" aria-label="Remove ${name} from ${r.shared ? 'this radar and every phone' : 'this screen'}"${dis}>Remove</button></div></div>`;
   }).join('') + `</div>${flightListNote ? `<div class="fl-none" role="status">${esc(flightListNote)}</div>` : ''}<div class="fl-end">`
     + (flightsRemoved ? `<button type="button" data-act="back"${dis}>Put back ${flightsRemoved} removed</button>` : '')
     + (flightCanAdd ? `<button type="button" class="fl-follow" data-act="add"${dis}>Add a flight</button>` : '') + '<button type="button" data-act="close">Back to the map</button></div>';

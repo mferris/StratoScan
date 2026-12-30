@@ -257,7 +257,12 @@ CREATE TABLE IF NOT EXISTS phone_watches (
   rev        INTEGER NOT NULL,           -- always rises; an alert must name the current one
   expires    INTEGER NOT NULL,
   updated    INTEGER NOT NULL,
-  collected  INTEGER                     -- when the radar first fetched this version
+  collected  INTEGER,                    -- when the radar first fetched this version
+  -- The flights added at the radar's own screen (#212), sealed by it to this
+  -- phone: always one size. An older database gets both columns from
+  -- migrations/2026-12-29-radar-flights.sql.
+  shown      TEXT,
+  shown_rev  INTEGER                     -- always rises while the row lasts
 );
 CREATE INDEX IF NOT EXISTS phone_watches_unit ON phone_watches (unit);
 -- Alerts sent, so a moment is sent once: an opaque key, and the alert,

@@ -208,11 +208,46 @@ for i, f in enumerate(bad):
     except ValueError:
         check(True, "")
 
+# ---- the flights added at the radar's screen (#212) ------------------------------------------------
+SH = fx["shown"]
+FLIGHTS = json.loads(SH["plain"])["flights"]
+AT = json.loads(SH["plain"])["at"]
+check(wb.shown_plain(AT, FLIGHTS) == wb.shown_plain(AT, FLIGHTS[::-1]) == SH["plain"].encode().ljust(6144), "they are written as the fixture has them, in one order, padded to 6,144 bytes")
+eph, nonce = X25519PrivateKey.from_private_bytes(un(SH["ephemeral_private"])), un(SH["nonce"])
+check(wb._seal_shown(UNIT, TO, PHONE, wb.shown_plain(AT, FLIGHTS), eph, nonce) == SH["blob"] and hashlib.sha256(SH["blob"].encode()).hexdigest() == SH["sha256"], "and sealed to the fixture's bytes")
+
+
+def shown_opens(blob, unit=UNIT, phone=PHONE, auth=PH["auth"], info=b"stratoscan-radar-flights-v1"):
+    raw, me = un(blob), pub(alert_key)
+    k = HKDF(algorithm=hashes.SHA256(), length=32, salt=un(auth), info=info + raw[1:33] + me).derive(alert_key.exchange(X25519PublicKey.from_public_bytes(raw[1:33])))
+    try:
+        return json.loads(ChaCha20Poly1305(k).decrypt(raw[33:45], raw[45:], (unit + "\n" + phone).encode()))
+    except Exception:
+        return None
+
+
+one, two = wb.seal_shown(UNIT, TO, PHONE, AT, FLIGHTS), wb.seal_shown(UNIT, TO, PHONE, AT, [])
+check(shown_opens(one) == json.loads(SH["plain"]) and shown_opens(two) == {"v": 1, "at": AT, "flights": []} and len(one) == len(two) == wb.SHOWN_CHARS == 8274, "the phone opens them; none and some are one size")
+check(shown_opens(one, unit=PHONE) is None and shown_opens(one, phone=UNIT) is None and shown_opens(one, auth=b64(bytes(32))) is None
+      and shown_opens(one, info=b"stratoscan-watch-alert-v1") is None, "with no other radar, phone or auth, nor as an alert")
+extra = [dict(FLIGHTS[0], hex="a00001", state="airborne", secret="notsecret", to=dict(FLIGHTS[0]["to"], city="Town"))]
+check(json.loads(wb.shown_plain(AT, extra))["flights"] == FLIGHTS[:1], "only the known fields go in it")
+most = [{"id": "00000000-0000-4000-8000-%012d" % i, "number": '"' * 12, "callsign": '"' * 12, "date": "2026-01-10", **{k: {"code": '"' * 12, "pos": [-89.99994, -179.99994]} for k in ("from", "to")}} for i in range(21)]
+check(len(wb.shown_plain(wb.TIME_MAX * 1000, most[:20])) == 6144, "twenty at their longest fit")
+wrong = [most, [FLIGHTS[0], FLIGHTS[0]], [dict(FLIGHTS[0], id="1")], [dict(FLIGHTS[0], number="")], [dict(FLIGHTS[0], callsign="X" * 13)], [dict(FLIGHTS[0], callsign="X\n")], [dict(FLIGHTS[0], date="10 Jan")],
+         [dict(FLIGHTS[0], to=None)], [dict(FLIGHTS[0], to={"code": "QQA", "pos": [91, 0]})], [dict(FLIGHTS[0], to={"code": "QQA", "pos": [float("nan"), 0]})], [dict(FLIGHTS[0], to={"code": "QQA", "pos": [True, 0]})]]
+for i, rows in enumerate(wrong):
+    try:
+        wb.shown_plain(AT, rows)
+        check(False, "what the phone would refuse is not sealed (%d)" % i)
+    except ValueError:
+        check(True, "")
+
 # ---- the file itself -----------------------------------------------------------------------------
 src = (D / "watchbox.py").read_text()
 code = "\n".join(line.split("#")[0] for line in src.split('"""', 2)[2].splitlines())
 imports = set(re.findall(r"^\s*(?:import|from) (\w+)", code, re.M))
-check(imports == {"base64", "json", "os", "re", "cryptography"} and re.findall(r"\bos\.\w+", code) == ["os.urandom"], "watchbox.py imports only what it works with: %s" % sorted(imports))
+check(imports == {"base64", "json", "os", "re", "cryptography"} and set(re.findall(r"\bos\.\w+", code)) == {"os.urandom"}, "watchbox.py imports only what it works with: %s" % sorted(imports))
 check(not re.search(r"\bprint\(|\blogging\b|\bopen\(|sys\.|time\.", code), "it prints, logs and opens nothing, and reads no clock")
 ota, inst = (D / "ota.py").read_text(), (D / "install-setup-server.sh").read_text()
 allowed = ota[ota.index("DEPLOY_ALLOWED = {"):ota.index("# Deliberately NOT installable")]

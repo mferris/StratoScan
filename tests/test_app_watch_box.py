@@ -66,8 +66,11 @@ check(re.findall(r"^\s*(?:var|let|struct) (\w+)(?:: (\w+))?", times, re.M) == [(
 check(not re.search(r"\b(note|schedule(?!: Schedule\?)\w*|lookup|fromSearch|showOnRadar|lat|lon|name|role|unit)\b", lists.replace(lists[lists.index("struct Heard"):lists.index("struct Fired")], "")),
       "what a list can hold has no note, nothing more of the schedule, no saved place and no name")
 check(re.findall(r"static let (\w+) = (?:Data\()?\"(stratoscan[^\"]*)\"", src)
-      == [("listInfo", wb.LIST_INFO.decode()), ("alertInfo", wb.ALERT_INFO.decode()), ("listSigContext", wb.LIST_SIG_CONTEXT.replace("\n", "\\n"))],
-      "its three texts are the radar's")
+      == [("listInfo", wb.LIST_INFO.decode()), ("alertInfo", wb.ALERT_INFO.decode()), ("listSigContext", wb.LIST_SIG_CONTEXT.replace("\n", "\\n")),
+          ("shownInfo", wb.SHOWN_INFO.decode())],
+      "its four texts are the radar's")
+check(tuple(int(re.search(r"static let %s = ([\d_]+)" % n, src).group(1)) for n in ("shownSize", "shownChars", "shownMost")) == (wb.SHOWN_SIZE, wb.SHOWN_CHARS, wb.SHOWN_MOST),
+      "and so are the sizes of what was added at its screen")
 proj = (IOS / "StratoScan.xcodeproj/project.pbxproj").read_text()
 for target in ("StratoScanApp.swift", "NotificationService.swift", "StratoScanWidget.swift"):
     part = next((p for p in re.findall(r"isa = PBXSourcesBuildPhase;.*?\);", proj, re.S) if "/* %s in Sources */" % target in p), "")
@@ -258,6 +261,36 @@ for c in part("alerts")["cases"] as! [[String: Any]] {
     say((opens(sealed(json)) != nil) == (c["opens"] as! Bool), "\(c["opens"] as! Bool ? "taken" : "refused") as it is: \(c["name"]!)")
 }
 
+// ---- the flights added at the radar's screen (#212) ----
+let added = Data(text("shown", "plain").utf8), row = "{\"id\":\"00000000-0000-4000-8000-000000000002\",\"number\":\"XX456\",\"callsign\":\"XXX456\",\"date\":\"2026-01-10\",\"from\":{\"code\":\"RDU\",\"pos\":[35.8776,-78.7875]},\"to\":{\"code\":\"QQA\",\"pos\":[33.5,-84.5]}}"
+func pad(_ d: Data, _ size: Int = Box.shownSize) -> Data { d + Data(repeating: 0x20, count: max(0, size - d.count)) }
+func shownBlob(_ d: Data, info: Data = Box.shownInfo, about: String = unit + "\n" + phone, fixed: Bool = false) -> String {
+    fixed ? try! Box.seal(d, to: alertPub, salt: keys.auth, info: info, about: about, ephemeral: .init(rawRepresentation: bytes("shown", "ephemeral_private")), nonce: .init(data: bytes("shown", "nonce")))
+          : try! Box.seal(d, to: alertPub, salt: keys.auth, info: info, about: about)
+}
+func readShown(_ b: String, unit u: String = unit, phone p: String = phone) -> Box.Shown? { Box.openShown(b, unit: u, phone: p, with: keys) }
+let news = readShown(text("shown", "blob"))
+say(shownBlob(pad(added), fixed: true) == text("shown", "blob") && hash(text("shown", "blob")) == text("shown", "sha256"), "the radar's flights are sealed to the fixture's bytes")
+say(news?.at == 1_768_068_000_123 && news?.flights.map(\.number) == ["XX456", "YYY7"] && news?.flights[1].to == .init(code: "KRDU", pos: [35.8776, -78.7875])
+    && news?.flights[0].date == "2026-01-10", "and the fixture's opens")
+say(readShown(text("shown", "blob"), unit: phone) == nil && readShown(text("shown", "blob"), phone: unit) == nil && readShown(text("alert", "blob")) == nil && opens(text("shown", "blob")) == nil
+    && readShown(shownBlob(pad(added), info: Box.alertInfo)) == nil, "not another radar's, not another phone's, and never one message for another")
+say(readShown(shownBlob(pad(added, 6_143))) == nil && readShown(shownBlob(pad(added, 6_145))) == nil && readShown(String(text("shown", "blob").dropLast()) + "!") == nil, "of one length only")
+func holds(_ rows: String, v: Int = 1, at: String = "1768068000123", more: String = "") -> Bool { readShown(shownBlob(pad(Data("{\"v\":\(v),\"at\":\(at),\"flights\":[\(rows)]\(more)}".utf8)))) != nil }
+say(holds("") && holds(row) && holds(row, more: ",\"later\":1") && holds(row.replacingOccurrences(of: "{\"id\"", with: "{\"new\":[],\"id\"")), "none is an answer too, and a field from a later radar is passed over")
+say(!holds(row, v: 2) && !holds(row, at: "0") && !holds(row + "," + row), "not another version, no time, or one flight twice")
+for (a, b) in [("XX456\"", "\""), ("XX456\"", "XX45612345678\""), ("XXX456", "XXX\u{e9}456"), ("\"RDU\"", "\"R\\nU\""), ("2026-01-10", "2026-02-30"), ("2026-01-10", "2026-1-10"), ("35.8776", "90.1"),
+               ("-84.5", "-180.1"), ("[33.5,-84.5]", "[33.5]"), ("\"date\":\"2026-01-10\",", "")] {
+    say(row.contains(a) && !holds(row.replacingOccurrences(of: a, with: b)), "all of it refused for \(b.isEmpty ? "a field left out" : b.debugDescription)")
+}
+func many(_ n: Int) -> String { (0..<n).map { row.replacingOccurrences(of: "000000000002", with: String(format: "%012d", $0 + 100)) }.joined(separator: ",") }
+say(holds(many(20)) && !holds(many(21)), "twenty at most")
+say(readShown(extra["shown"] as? String ?? "") != nil || extra["shown"] is NSNull, "the fullest deploy/watchbox.py can seal opens here")
+let follows = Box.List(at: 1, alert: keys.to, watches: [], gone: []), coder = JSONEncoder()
+var tied = flight(); tied.own = id
+say(String(data: try! coder.encode(follows), encoding: .utf8)!.contains("\"gone\":[]") && !String(data: try! coder.encode(Box.List(at: 1, alert: keys.to, watches: [flight()])), encoding: .utf8)!.contains("own")
+    && String(data: try! coder.encode(tied), encoding: .utf8)!.contains("\"own\":\"\(id.uuidString)\""), "a list says which were taken off, even when none was, and what a watch follows")
+
 // ---- alerts the radar's own code sealed ----
 for p in extra["alerts"] as! [[String: Any]] {
     let got = opens(p["blob"] as! String, key: p["key"] as! String)
@@ -273,8 +306,11 @@ except ImportError:
 if not swiftc or platform.system() != "Darwin":
     print("skip the compiled checks: no swiftc here (they run on the Mac that builds the app)")
 else:
-    unit, phone, alerts = fx["radar"]["unit"], fx["phone"], []
+    unit, phone, alerts, full = fx["radar"]["unit"], fx["phone"], [], None
     if X25519PrivateKey:
+        full = wb.seal_shown(unit, {"pub": phone["alert_pub"], "auth": phone["auth"]}, phone["id"], 99_999_999_999_000, [
+            {"id": "00000000-0000-4000-8000-%012d" % i, "number": '"' * 12, "callsign": "\\" * 12, "date": "2026-01-10",
+             "from": {"code": '"' * 12, "pos": [-89.1234, -179.1234]}, "to": {"code": '"' * 12, "pos": [-89.1234, -179.1234]}} for i in range(20)])
         base = {"id": "00000000-0000-4000-8000-000000000001", "at": 1768075200, "sent": 1768075204, "name": "XX123", "hex": "a00001"}
         more = {"took_off": {"timeEstimated": True}, "approach": {"etaS": 900, "origin": "", "home": True}, "landed": {"certain": False, "over": True, "reg": "N12345", "callsign": "XXX123"}}
         for i, m in enumerate(wb.MOMENTS):
@@ -289,7 +325,7 @@ else:
                            "blob": wb.seal_alert(unit, {"pub": phone["alert_pub"], "auth": phone["auth"]}, key, c["alert"])})
     work = pathlib.Path(tempfile.mkdtemp())
     (work / "main.swift").write_text(MAIN)
-    (work / "extra.json").write_text(json.dumps({"lengths": list(wb.LIST_CHARS), "alerts": alerts,
+    (work / "extra.json").write_text(json.dumps({"lengths": list(wb.LIST_CHARS), "alerts": alerts, "shown": full,
                                                  "location": json.loads((ROOT / "tests/fixtures/phone-location.json").read_text())["blob"]}))
     built = subprocess.run([swiftc, "-D", "DEBUG", str(IOS / "Shared/LocationBox.swift"), str(BOX), str(work / "main.swift"), "-o", str(work / "run")], capture_output=True, text=True)
     check(built.returncode == 0, "it compiles for the Mac with LocationBox.swift alone" + ("" if built.returncode == 0 else ": " + built.stderr[-3000:]))

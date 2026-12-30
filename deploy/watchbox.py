@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The two sealed messages of watch alerts (#158), the radar's side.
+"""The sealed messages between a phone and its radar (#158), the radar's side.
 
 A phone leaves its watch list on the relay for one radar, and that radar
 answers with an alert when a watched aircraft reaches a moment. The relay
@@ -21,6 +21,11 @@ the same bytes.
   P                 JSON and spaces to a          JSON and spaces to 512 bytes
                     multiple of 2,048 bytes,
                     at most 16,384
+
+A third goes the alert's way (#212): the flights added at the radar's own
+screen, for the phone to show. It is sealed as an alert is, with the info
+stratoscan-radar-flights-v1, the radar's id, "\\n" and the phone's id as
+associated data, and P always 6,144 bytes: none and twenty look the same.
 
 The list is signed with the phone's identity key, the one whose public half is
 its id: anyone can seal to a radar, only the phone can sign for itself. The
@@ -44,10 +49,13 @@ import re
 FORMAT = b"\x01"
 LIST_INFO = b"stratoscan-watch-list-v1"
 ALERT_INFO = b"stratoscan-watch-alert-v1"
+SHOWN_INFO = b"stratoscan-radar-flights-v1"
 LIST_SIG_CONTEXT = "stratoscan-watch-list-sig-v1\n"
 LIST_BLOCK = 2048
 LIST_MAX = 16384
 ALERT_SIZE = 512
+SHOWN_SIZE = 6144
+SHOWN_MOST = 20
 SIG_LEN = 64
 OVERHEAD = 1 + 32 + 12 + 16
 NAME_MAX = 12
@@ -64,6 +72,7 @@ def _chars(size):
 # The only lengths a list's blob can have, and an alert's.
 LIST_CHARS = tuple(_chars(OVERHEAD + SIG_LEN + n) for n in range(LIST_BLOCK, LIST_MAX + 1, LIST_BLOCK))
 ALERT_CHARS = _chars(OVERHEAD + ALERT_SIZE)
+SHOWN_CHARS = _chars(OVERHEAD + SHOWN_SIZE)
 
 MOMENTS = ("took_off", "heard", "near", "approach", "landed", "test")
 # What an alert may hold, in the order it is written. Never any wording.
@@ -203,10 +212,52 @@ def seal_alert(unit, to, key, alert):
 def _seal_alert(unit, to, key, plain, ephemeral, nonce):
     """seal_alert with the ephemeral key and nonce given: for it, and for the
     test's vector. Never reuse either."""
+    unb64(key, 16)
+    return _seal(to, ALERT_INFO, plain, unit + "\n" + key, ephemeral, nonce)
+
+
+def _seal(to, info, plain, tied_to, ephemeral, nonce):
     if not isinstance(to, dict):
         raise ValueError("nobody to seal it to")
     pub, auth = unb64(to.get("pub"), 32), unb64(to.get("auth"), 32)
-    unb64(key, 16)
     eph = _raw_public(ephemeral)
-    sealed = _cipher(ephemeral, pub, auth, ALERT_INFO + eph + pub).encrypt(nonce, plain, (unit + "\n" + key).encode())
-    return b64(FORMAT + eph + nonce + sealed)
+    return b64(FORMAT + eph + nonce + _cipher(ephemeral, pub, auth, info + eph + pub).encrypt(nonce, plain, tied_to.encode()))
+
+
+def _end(v):
+    """An end of a flight: its airport's code and place."""
+    if not isinstance(v, dict) or not _short(v.get("code")) or not isinstance(v.get("pos"), (list, tuple)) or len(v["pos"]) != 2 \
+            or not all(type(x) in (int, float) and abs(x) <= most for x, most in zip(v["pos"], (90, 180))):
+        raise ValueError("no such airport")
+    return {"code": v["code"], "pos": [round(x, 4) for x in v["pos"]]}
+
+
+def shown_plain(at, flights):
+    """The flights added at the radar's screen as they are sealed: these
+    fields alone, padded with spaces to SHOWN_SIZE. `at` is in milliseconds,
+    and always later than the last. The phone refuses all of it when one part is wrong
+    (WatchAlertBox.Shown.isSound), so ValueError here."""
+    if not _whole(at, 1, TIME_MAX * 1000) or len(flights) > SHOWN_MOST or len({f["id"].lower() for f in flights}) != len(flights):
+        raise ValueError("a time or a list that is not one")
+    rows = []
+    for f in sorted(flights, key=lambda f: f["id"].lower()):
+        if not re.match(r"[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\Z", f["id"]) or not _short(f["number"]) or not _short(f["callsign"]) \
+                or not re.match(r"\d{4}-\d\d-\d\d\Z", f["date"], re.ASCII):
+            raise ValueError("a flight that is not one")
+        rows.append({"id": f["id"].lower(), **{k: f[k] for k in ("number", "callsign", "date")}, "from": _end(f["from"]), "to": _end(f["to"])})
+    text = json.dumps({"v": 1, "at": at, "flights": rows}, separators=(",", ":"), allow_nan=False).encode("ascii")
+    if len(text) > SHOWN_SIZE:                 # within those limits it always fits
+        raise ValueError("too long")
+    return text.ljust(SHOWN_SIZE)
+
+
+def seal_shown(unit, to, phone, at, flights):
+    """The blob of those flights for `phone`, whose list held `to`."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    return _seal_shown(unit, to, phone, shown_plain(at, flights), X25519PrivateKey.generate(), os.urandom(12))
+
+
+def _seal_shown(unit, to, phone, plain, ephemeral, nonce):
+    """As _seal_alert: for the call above and the test's vector."""
+    unb64(phone, 32)
+    return _seal(to, SHOWN_INFO, plain, unit + "\n" + phone, ephemeral, nonce)

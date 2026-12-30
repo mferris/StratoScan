@@ -289,14 +289,15 @@ enum FlightScreens {
     /// The watch that already is this result: the same number, the leg's
     /// departure day for a watch whose day is the day it leaves (its arrival
     /// day for one whose day is the day it arrives), and, when the watch has
-    /// an origin, the same origin.
+    /// an origin, the same origin. One added at the radar doesn't count: it
+    /// has no airline times, and gives way to the person's own.
     static func already(_ leg: FlightSearch.Leg, in watches: [Watch]) -> Watch? {
         let byNumber = leg.number != nil
         guard let number = (leg.number ?? leg.callsign).map(clean), !number.isEmpty else { return nil }
         let dep = departureDay(leg), arr = arrivalDay(leg)
         return watches.first { w in
             let theirs = clean((byNumber ? w.target.number : w.target.callsign) ?? "")
-            guard w.target.kind == .flight, let date = w.target.date, theirs == number else { return false }
+            guard w.target.kind == .flight, w.fromRadar == nil, let date = w.target.date, theirs == number else { return false }
             let day = (w.target.dateIs ?? .departure) == .arrival ? arr : dep
             guard date == day else { return false }
             guard let origin = w.matched?.origin, !origin.isEmpty else { return true }

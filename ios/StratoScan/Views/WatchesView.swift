@@ -1047,6 +1047,8 @@ private struct WatchesSheet: View {
     /// Rows that offer "Undo add" until the sheet is next opened.
     @State private var undoable: Set<UUID> = []
     @State private var highlighted: UUID?
+    /// The radar's flight that is about to be taken off everywhere.
+    @State private var asking: Watch?
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
@@ -1189,8 +1191,21 @@ private struct WatchesSheet: View {
             // whether this phone may look up flight times (at most every 10 minutes)
             .task { await viewModel.flightClient.refreshStatus() }
             // whether the radar has collected the list (#159)
-            .task { if alerts.offered, alerts.saved.running { await alerts.look(unit: nil) } }
+            // and what was added or removed at its screen (#212)
+            .onChange(of: path.isEmpty) { _, back in if back { Task { await askRadar() } } }
+            .modifier(RemoveEverywhere(asking: $asking) { delete($0) })
         }
+        // on the stack, so that it goes on while a flight's page is open
+        .task {
+            while !Task.isCancelled {
+                await askRadar()
+                try? await Task.sleep(for: .seconds(WatchListReporter.lookEveryS))
+            }
+        }
+    }
+
+    private func askRadar() async {
+        if alerts.offered, alerts.saved.running, UIApplication.shared.applicationState != .background { await alerts.look(unit: nil) }
     }
 
     /// The search, with what to search for first; titled "Find an aircraft"
@@ -1230,7 +1245,7 @@ private struct WatchesSheet: View {
     private func took(_ id: UUID) {
         // new since "Add a flight" was opened, and made just now
         let now = WatchList.now()
-        let ids = list.watches.filter { $0.id == id || (!before.contains($0.id) && $0.created >= now - 120) }.map(\.id)
+        let ids = list.watches.filter { $0.id == id || ($0.fromRadar == nil && !before.contains($0.id) && $0.created >= now - 120) }.map(\.id)
         let new = ids.contains(id) ? ids : ids + [id]
         path.removeAll()
         highlighted = id
@@ -1247,6 +1262,7 @@ private struct WatchesSheet: View {
         let still = ids.contains { id in list.watches.contains { $0.id == id } }
         failed = still ? (list.readOnly ? WatchWords.newerFile : WatchWords.notSaved) : nil
         undoable.subtract(ids)
+        Task { await askRadar() }       // the radar's own, which it stood for
         toast = nil
         highlighted = nil
     }
@@ -1308,10 +1324,9 @@ private struct WatchesSheet: View {
     }
 
     /// Delete a row. Nothing is shown as gone that was not.
-    private func delete(_ id: UUID) {
+    private func delete(_ w: Watch) {
         endToast()
-        list.remove(id)
-        failed = list.watches.contains { $0.id == id } ? (list.readOnly ? WatchWords.newerFile : WatchWords.notSaved) : nil
+        failed = !alerts.takeOff(w, from: list) ? (list.readOnly ? WatchWords.newerFile : WatchWords.notSaved) : nil
     }
 
     private func row(_ w: Watch) -> some View {
@@ -1327,6 +1342,7 @@ private struct WatchesSheet: View {
                     Text(WatchWords.line(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now))
                         .font(.subheadline).foregroundColor(.secondary)
                         .multilineTextAlignment(.leading)
+                    if let added = alerts.addedOn(w) { Text(added).font(.subheadline).foregroundColor(.secondary) }
                     if let rough = turbulence.next(w.id, now: now) {
                         Text(rough).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.leading)
                     }
@@ -1334,7 +1350,7 @@ private struct WatchesSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([WatchWords.spoken(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now),
+                .accessibilityLabel([WatchWords.spoken(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now), alerts.addedOn(w),
                                      turbulence.next(w.id, now: now, spoken: true)].compactMap { $0 }.joined(separator: " "))
             }
         }
@@ -1342,7 +1358,12 @@ private struct WatchesSheet: View {
         .accessibilityHint(hint(w))
         .swipeActions(edge: .trailing) {
             if !list.readOnly {
-                Button("Delete", role: .destructive) { delete(w.id) }
+                if w.fromRadar == nil {
+                    Button("Delete", role: .destructive) { delete(w) }
+                } else {
+                    // not "destructive": the row stays until the answer
+                    Button("Delete") { endToast(); asking = w }.tint(.red)
+                }
                 if undoable.contains(w.id) { Button("Undo add") { undo([w.id]) } }
             }
         }
@@ -1354,6 +1375,23 @@ private struct WatchesSheet: View {
     private func hint(_ w: Watch) -> String {
         if case .doubtful = tracker.status[w.id] { return "Asks which aircraft is your flight" }
         return shows(w) ? "Follows it on the map and shows its details" : "Opens its page"
+    }
+}
+
+/// Asked before a flight added at the radar is taken off: it goes from the
+/// radar and every phone (#212).
+private struct RemoveEverywhere: ViewModifier {
+    @Binding var asking: Watch?
+    let remove: (Watch) -> Void
+
+    func body(content: Content) -> some View {
+        content.alert(asking.map { WatchAlertWords.removeTitle(WatchWords.name($0)) } ?? "",
+                      isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { w in
+            Button(WatchAlertWords.removeYes, role: .destructive) { remove(w) }
+            Button("Cancel", role: .cancel) {}
+        } message: { w in
+            Text(WatchAlertWords.removeNote(WatchListReporter.shared.radarName(of: w)))
+        }
     }
 }
 
@@ -1371,6 +1409,8 @@ private struct WatchPage: View {
     @EnvironmentObject private var list: WatchList
     @EnvironmentObject private var tracker: WatchTracker
     @State private var confirmDelete = false
+    /// Set when it is the radar's flight that is about to be taken off.
+    @State private var asking: Watch?
     /// What the last tap on this page came to, when that needs saying.
     @State private var failed: String?
     @State private var lookedNote: String?
@@ -1421,9 +1461,8 @@ private struct WatchPage: View {
     }
 
     /// Remove it and go back. Nothing is shown as gone that was not.
-    private func remove(_ id: UUID) {
-        list.remove(id)
-        if list.watches.contains(where: { $0.id == id }) {
+    private func remove(_ w: Watch) {
+        if !alerts.takeOff(w, from: list) {
             failed = notSaved
         } else if !path.isEmpty {
             path.removeLast()
@@ -1441,7 +1480,7 @@ private struct WatchPage: View {
         .navigationTitle(watch.map(WatchWords.name) ?? WatchWords.listTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let w = watch, w.target.kind == .flight, !list.readOnly {
+            if let w = watch, w.target.kind == .flight, w.fromRadar == nil, !list.readOnly {
                 ToolbarItem(placement: .primaryAction) { Button("Edit") { path.append(.edit(w.id)) } }
             }
         }
@@ -1502,7 +1541,7 @@ private struct WatchPage: View {
             }
             if w.target.kind == .flight { flight(w) } else { aircraft(w) }
             Section {
-                Button("Delete", role: .destructive) { confirmDelete = true }
+                Button("Delete", role: .destructive) { if w.fromRadar == nil { confirmDelete = true } else { asking = w } }
                     .disabled(list.readOnly)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1517,9 +1556,10 @@ private struct WatchPage: View {
             tracker.sawCallsignNews(w.id)
         }
         .confirmationDialog("Delete \(WatchWords.name(w))?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { remove(w.id) }
+            Button("Delete", role: .destructive) { remove(w) }
             Button("Cancel", role: .cancel) {}
         }
+        .modifier(RemoveEverywhere(asking: $asking) { remove($0) })
     }
 
     /// The airline's times, above the route (the design's 3.9). The lookup
@@ -1612,6 +1652,7 @@ private struct WatchPage: View {
             LabeledContent("Date", value: WatchWords.dayShown(w.target.date) + ", " + WatchWords.dateIs(w.target.dateIs ?? .departure))
             if let role = w.role { LabeledContent("Why", value: WatchWords.role(role)) }
             if let note = w.note, !note.isEmpty { LabeledContent("Note (stays on this phone)", value: note) }
+            if let added = alerts.addedOn(w) { Text(added).foregroundColor(.secondary) }
         }
         // The same switches as Edit, each saved as it is turned: off for a
         // newer build's list and for a flight that is over.
@@ -1632,12 +1673,14 @@ private struct WatchPage: View {
             Text("Tell me when it")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
+                if w.fromRadar != nil { Text(WatchAlertWords.addedNote) }
                 if !alerts.covering { Text(WatchWords.onScreenOnly) }
                 if let switchFailed { Text(switchFailed).foregroundColor(.red) }
             }
         }
         WatchClosedSection(watch: w, locked: locked, turn: { turnClosed(on: $0) })
-        WatchShownSection(watch: w, locked: locked, turn: { turnShown(on: $0) })
+        // the radar's own is on its screen whatever is said here
+        if w.fromRadar == nil { WatchShownSection(watch: w, locked: locked, turn: { turnShown(on: $0) }) }
         Section {
             // only where it can do something: for a flight not found yet,
             // with the network or its route to ask
@@ -1670,7 +1713,7 @@ private struct WatchPage: View {
         WatchClosedSection(watch: w, locked: list.readOnly, turn: { turnClosed(on: $0) })
         if w.target.kind == .aircraft {
             Section {
-                Button("Stop keeping an eye on this", role: .destructive) { remove(w.id) }
+                Button("Stop keeping an eye on this", role: .destructive) { remove(w) }
                     .disabled(list.readOnly)
             }
         }

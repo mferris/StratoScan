@@ -51,9 +51,9 @@ extension WatchListReporter.World {
                     return .init(status: no.status, reason: no.reason)
                 } catch { return .init() }
             },
-            held: { unit, ack in
+            held: { unit, ack, shown in
                 do {
-                    return try await relay.watchStatus(unit: unit, ack: ack)
+                    return try await relay.watchStatus(unit: unit, ack: ack, shown: shown)
                 } catch let no as RelayClient.Failure {
                     return .init(status: no.status)
                 } catch { return .init() }

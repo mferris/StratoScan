@@ -13,7 +13,7 @@ import * as apns from '../src/apns.js';
 import {
   WATCH_BLOB_LENGTHS, WATCH_BODY_MAX, WATCH_TTL_S, WATCH_MIN_GAP_S, WATCH_ALERT_BLOB, WATCH_ALERTS_PER_HOUR,
   WATCH_ALERTS_PER_HOUR_YOUNG, WATCH_SENT_KEEP_S, WATCH_MISSED_MAX, WATCH_PUSH_TTL_S,
-  YOUNG_PAIRING_S, PUSHES_PER_HOUR_HARD, MAX_BODY, MAX_PHONES_PER_UNIT,
+  SHOWN_BLOB, YOUNG_PAIRING_S, PUSHES_PER_HOUR_HARD, MAX_BODY, MAX_PHONES_PER_UNIT,
 } from '../src/limits.js';
 import { NEW_KEY_BUDGET } from '../src/budget.js';
 import { sha256Hex, signedMessage } from '../src/auth.js';
@@ -22,6 +22,7 @@ import { makeD1 } from './d1-sqlite.js';
 const path = rel => fileURLToPath(new URL(rel, import.meta.url));
 const SCHEMA = path('../schema.sql');
 const MIGRATION = path('../migrations/2026-12-23-watch-alerts.sql');
+const MIGRATION2 = path('../migrations/2026-12-29-radar-flights.sql');
 const BASE = 'https://relay.example';
 const b64url = bytes => Buffer.from(bytes).toString('base64url');
 const TABLES = ['phone_watches', 'watch_sent'];
@@ -163,7 +164,7 @@ test('a list is stored for seven days, for the radar it names and no other', asy
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, { ok: true, rev: clock * 1000, expires: clock + WATCH_TTL_S }, 'the request names no expiry of its own');
   assert.deepEqual(rows(e, 'phone_watches'), [{ phone: phone.id, unit: unit.id, blob, rev: r.body.rev,
-    expires: r.body.expires, updated: clock, collected: null }]);
+    expires: r.body.expires, updated: clock, collected: null, shown: null, shown_rev: null }]);
   assert.deepEqual((await fetchLists(e, other)).body, { watches: [] });
   assert.equal(rows(e, 'phone_watches')[0].collected, null, 'another radar\'s poll collects nothing');
   assert.deepEqual((await fetchLists(e, unit)).body, { watches: [{ phone: phone.id, rev: r.body.rev, expires: r.body.expires, blob }] });
@@ -875,6 +876,102 @@ test('a pairing the cleanup itself forgets takes its list in the same run', asyn
   assert.equal(count(e, 'phone_watches'), 0);
 });
 
+// ---- the flights added at the radar's screen (#212) ---------------------------------------------
+
+const shownBlob = () => listBlob(SHOWN_BLOB);
+const give = (e, unit, phone, blob = shownBlob()) => call(e, unit, 'POST', '/v1/unit/shown', { phone: phone.id, blob });
+const ask = (e, phone, unit, shown = 0, ack = []) => call(e, phone, 'POST', '/v1/phone/watches/status', { unit: unit.id, ack, shown });
+
+test('a radar leaves its flights for a phone whose list it holds; the phone gets each version once, and nobody is pushed', async () => {
+  const { e, apple, unit, phone } = await world();
+  await write(e, phone, unit);
+  await fetchLists(e, unit);
+  const [before] = rows(e, 'phone_watches');
+  const blob = shownBlob();
+  const r = await give(e, unit, phone, blob);
+  assert.equal(r.status, 200);
+  assert.deepEqual(rows(e, 'phone_watches'), [{ ...before, shown: blob, shown_rev: r.body.rev }], 'the list and its number stay');
+  const writes = count(e, 'replay_guard');
+  assert.deepEqual((await ask(e, phone, unit)).body.shown, { rev: r.body.rev, blob });
+  assert.equal('shown' in (await ask(e, phone, unit, r.body.rev)).body, false, 'had already');
+  assert.equal('shown' in (await status(e, phone, unit)).body, false, 'an older app is told as before');
+  assert.equal(count(e, 'replay_guard'), writes, 'asking writes nothing');
+  const again = await give(e, unit, phone);
+  assert.ok(again.body.rev > r.body.rev);
+  assert.equal((await ask(e, phone, unit, r.body.rev)).body.shown.rev, again.body.rev);
+  await write(e, phone, unit);
+  assert.equal((await ask(e, phone, unit)).body.shown.rev, again.body.rev, 'a newer list keeps them');
+  assert.equal(apple.sent.length, 0);
+});
+
+test('its flights: refused when off, malformed, not paired or with no live list, for this radar and phone alone', async () => {
+  for (const WATCH_ALERTS of [undefined, 'on']) {
+    const { e, unit, phone } = await world({ WATCH_ALERTS });
+    assert.deepEqual(await give(e, unit, phone), { status: 404, body: { reason: 'off' } });
+  }
+  const { e, unit, phone } = await world();
+  const other = await newKey(), friend = await newKey();
+  pair(e, unit, friend, { mine: false });
+  assert.deepEqual(await give(e, unit, phone), { status: 403, body: { reason: 'no_list' } });
+  await write(e, phone, unit);
+  assert.deepEqual(await give(e, other, phone), { status: 403, body: { reason: 'not_paired' } });
+  pair(e, other, phone);
+  assert.deepEqual(await give(e, other, phone), { status: 403, body: { reason: 'no_list' } }, 'the list is another radar\'s');
+  assert.deepEqual(await give(e, unit, friend), { status: 403, body: { reason: 'no_list' } });
+  for (const bad of [null, '', shownBlob().slice(1), shownBlob() + 'A', '*'.repeat(SHOWN_BLOB)]) assert.equal((await give(e, unit, phone, bad)).status, 400);
+  assert.equal((await call(e, unit, 'POST', '/v1/unit/shown', 'x'.repeat(9300))).status, 413);
+  for (const bad of [-1, 1.5, '0', null]) assert.equal((await ask(e, phone, unit, bad)).status, 400);
+  assert.equal(rows(e, 'phone_watches')[0].shown, null);
+  await give(e, unit, phone);
+  assert.equal('shown' in (await ask(e, phone, other)).body, false, 'asked for another radar, nothing');
+  e.DB.raw.prepare('DELETE FROM owner_phones').run();
+  assert.equal('shown' in (await ask(e, phone, unit)).body, false, 'nor once the phone is not allowed');
+  assert.equal((await give(e, unit, phone)).status, 403);
+  clock += WATCH_TTL_S;
+  e.WATCH_ALERTS = 'all';
+  assert.equal('shown' in (await ask(e, phone, unit)).body, false, 'nor past the list\'s end');
+  assert.equal((await give(e, unit, phone)).status, 403);
+});
+
+test('a used request to give them can\'t be repeated, and an unpairing meanwhile leaves nothing', async () => {
+  const { e, unit, phone } = await world();
+  await write(e, phone, unit);
+  clock += 1;
+  const req = await request(unit, 'POST', '/v1/unit/shown', { phone: phone.id, blob: shownBlob() });
+  assert.equal((await worker.fetch(req.clone(), e)).status, 200);
+  const newer = shownBlob();
+  await give(e, unit, phone, newer);
+  assert.equal((await worker.fetch(req, e)).status, 409);
+  assert.equal(rows(e, 'phone_watches')[0].shown, newer);
+});
+
+test('whatever ends a list ends them: withdrawing, another radar, unpairing and the cleanup', async () => {
+  for (const end of [
+    (e, unit, phone) => withdraw(e, phone),
+    (e, unit, phone) => call(e, unit, 'POST', '/v1/unit/unpair', { phone: phone.id }),
+    async e => { clock += WATCH_TTL_S + 60; await cleanup(e.DB, clock); },
+    async (e, unit, phone) => { const other = await newKey(); pair(e, other, phone); clock += 10; assert.equal((await write(e, phone, other)).status, 200); },
+  ]) {
+    const { e, unit, phone } = await world();
+    await write(e, phone, unit);
+    await give(e, unit, phone);
+    assert.ok(rows(e, 'phone_watches')[0].shown);
+    await end(e, unit, phone);
+    assert.equal(rows(e, 'phone_watches').filter(r => r.shown).length, 0);
+  }
+});
+
+test('before its migration that part alone is off: lists, status and alerts work', async () => {
+  const { e, unit, phone } = await world();
+  for (const c of ['shown', 'shown_rev']) e.DB.raw.exec(`ALTER TABLE phone_watches DROP COLUMN ${c}`);
+  const { body } = await write(e, phone, unit);
+  assert.deepEqual(await give(e, unit, phone), { status: 404, body: { reason: 'off' } });
+  const r = await ask(e, phone, unit);
+  assert.deepEqual([r.status, r.body.have, 'shown' in r.body], [200, true, false]);
+  assert.equal((await fetchLists(e, unit)).body.watches.length, 1);
+  assert.equal((await alert(e, unit, phone, body.rev)).body.sent, true);
+});
+
 // ---- before the migration --------------------------------------------------------------------
 
 const OLD = e => { for (const t of TABLES) e.DB.raw.exec(`DROP TABLE ${t}`); };
@@ -933,6 +1030,12 @@ test('the migration makes the same tables as the schema, and can be run twice', 
   const sql = readFileSync(MIGRATION, 'utf8');
   db.exec(sql);
   db.exec(sql);
+  const later = readFileSync(MIGRATION2, 'utf8');
+  db.exec("INSERT INTO phone_watches VALUES ('p', 'u', 'b', 5, 6, 7, NULL)");
+  db.exec(later);
+  assert.deepEqual({ ...db.prepare('SELECT * FROM phone_watches').get() }, { phone: 'p', unit: 'u', blob: 'b', rev: 5, expires: 6, updated: 7, collected: null, shown: null, shown_rev: null });
+  assert.throws(() => db.exec(later), /duplicate column/, 'a second run changes nothing');
+  assert.ok(later.split('\n').filter(l => l.trim() && !l.startsWith('--')).every(l => /^ALTER TABLE .*;$/.test(l)), 'each statement on one line');
   const fresh = new DatabaseSync(':memory:');
   fresh.exec(readFileSync(SCHEMA, 'utf8'));
   const cols = (d, t) => d.prepare(`PRAGMA table_info(${t})`).all().map(c => `${c.name} ${c.type} ${c.notnull} ${c.pk}`);

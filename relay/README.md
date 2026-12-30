@@ -260,7 +260,9 @@ for it. The relay can't tell which those are, or that there are any. The relay p
 - `phone_watches`: one sealed list per phone, good for **7 days** from the
   last write, whatever is in it, then deleted within the hour. The relay is never told when a watch ends. Lists
   are padded to one of eight sizes. It also holds which radar the list is
-  for, when it was written and when the radar collected it.
+  for, when it was written and when the radar collected it. Beside it lies
+  the last sealed copy of the flights added at that radar's own screen
+  (`shown`, `shown_rev`; #212), of one size, gone when the list is.
 - `watch_sent`: for each alert an opaque key, so that one moment is sent
   once, and the sealed alert until the phone says it has it. After **24
   hours** neither is handed out or used, and an hourly cleanup
@@ -284,9 +286,10 @@ of this is logged.
 |---|---|---|
 | `POST /v1/phone/watches` | `{unit, blob}` | `{ok, rev, expires}`. At most every 5 s |
 | `POST /v1/phone/watches` | `{blob: null}` | `{ok, cleared}`. Withdraws the list and the waiting alerts, and keeps the keys. Works with the switch off and with no pairing |
-| `POST /v1/phone/watches/status` | `{unit, ack: [keys]}`, at most 20 | `{allowed, have, unit, rev, expires, collected, missed: [{key, at, blob}]}`: clears the acknowledged alerts, then gives the newest 10 left |
+| `POST /v1/phone/watches/status` | `{unit, ack: [keys], shown?}`, at most 20 keys | `{allowed, have, unit, rev, expires, collected, missed: [{key, at, blob}], shown?: {rev, blob}}`: clears the acknowledged alerts, then gives the newest 10 left. With the last `shown` version the phone read (0 for none), a newer one too |
 | `GET /v1/unit/watches` | | `{watches: [{phone, rev, expires, blob}]}` |
 | `POST /v1/unit/watch-alert` | `{phone, rev, key, blob}` | below |
+| `POST /v1/unit/shown` | `{phone, blob}`, 8,274 characters | `{ok, rev}`; 404 `off`, 400, 403 `not_paired`, or 403 `no_list`. Pushes nothing |
 
 An alert is answered, in this order:
 
@@ -311,10 +314,12 @@ Unpairing from either side deletes the list, and the phone's alerts once it
 has no radar left. The daily cleanup deletes what has expired. Its part runs
 in a batch of its own, so tables that aren't there yet stop nothing else.
 
-**Turning it on:** run `migrations/2026-12-23-watch-alerts.sql`, deploy, then
+**Turning it on:** run `migrations/2026-12-23-watch-alerts.sql` and
+`migrations/2026-12-29-radar-flights.sql`, deploy, then
 set `WATCH_ALERTS = "owner"` and deploy again. Without the tables, every
 well-formed request is answered as if the switch were off, whoever sends it
-(a malformed one is still a 400). **Turning it off:** remove the setting
+(a malformed one is still a 400). Without the second file's columns only the
+flights added at a radar stay off the phones. **Turning it off:** remove the setting
 and deploy.
 
 ## Fleets
@@ -497,6 +502,7 @@ npx wrangler secret put APNS_KEY < AuthKey_XXXX.p8  # the APNs auth key from dev
 # npx wrangler secret put ADB_API_KEY
 # optional, for watch alerts ("Watch alerts", above; the setting is WATCH_ALERTS in wrangler.toml [vars]):
 # npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-23-watch-alerts.sql
+# npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-29-radar-flights.sql
 npm run deploy                                      # serves the custom domain in wrangler.toml (and https://stratoscan-relay.<you>.workers.dev)
 ```
 

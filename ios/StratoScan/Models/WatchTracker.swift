@@ -886,6 +886,14 @@ final class WatchTracker: ObservableObject {
         return true
     }
 
+    /// The flights added at the radar's screen, for WatchListReporter. False
+    /// when it was not saved, or there is no list yet.
+    func adopt(add: [Watch], drop: Set<UUID>, tell: [UUID: [Watch.Moment]] = [:]) -> Bool {
+        guard list?.adopt(add: add, drop: drop, tell: tell) == true else { return false }
+        if !tell.isEmpty { sync() }     // the next list goes by the copies here
+        return true
+    }
+
     private func remove(_ id: UUID) {
         list?.remove(id, by: .itself)
         // gone from the list: said once. (A list that cannot be written
@@ -2005,7 +2013,8 @@ final class WatchTracker: ObservableObject {
         if case .enabled(_, _, let days) = model.flightClient.status { daysAhead = days }
         var best: (w: Watch, last: Int)?
         for id in order {
-            guard let w = live[id], w.target.kind == .flight, !isOver(w), Self.question(w) != nil else { continue }
+            // one added at the radar has only what the radar gave
+            guard let w = live[id], w.target.kind == .flight, w.fromRadar == nil, !isOver(w), Self.question(w) != nil else { continue }
             let asked = asksToday(id, now: now)
             if asked.count >= FlightSearch.refreshesADay { continue }
             if let last = asked.last, now - last < Self.scheduleAskGapS { continue }
