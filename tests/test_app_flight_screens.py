@@ -242,8 +242,8 @@ check("open: open, failed: $addFailed)" in search and "@Binding var failed: Stri
       and ".onAppear { failed = nil }" in detail and "if let failed { AccessibilityNotification.Announcement(failed).post() }" in block(detail, "private func tried(")
       and ".onChange(of: failed)" not in detail,
       "an add not saved from the full-size card says so there, in red, and is read out")
-check(".accessibilityActions {" in block(search, "private func card(") and "add(leg, answer, role, also: nil)" in block(search, "private func card("),
-      "the roles are VoiceOver actions on each card")
+check("Label(FlightScreens.add, systemImage: \"plus\")" in block(search, "private func card(") and "add(leg, answer, role, also: nil)" in block(search, "private func card("),
+      "each result has its own Add button, which asks who the flight is for")
 
 # ---- nothing came back (3.7) -----------------------------------------------------------
 LINES = [
