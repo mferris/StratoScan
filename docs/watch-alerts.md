@@ -36,10 +36,12 @@ sudo python3 /opt/stratoscan/events.py watch-alerts off        # or: off <phone 
 | `/run/stratoscan-events/watches.json` (0600, in memory) | the open lists, what the radar has worked out, and alerts waiting | the phone's list goes or ends, or the radar restarts |
 | `/run/stratoscan-events/network-looks.json` (0600, in memory) | how many questions the network was asked today for the screen, and when the last was. No flight | the radar restarts |
 | `/var/lib/stratoscan-events/screen-removed.json` (0600) | what was removed at the radar's screen: the random ids of those entries and when each can go. No flight | they are put back, the phone stops showing them, or the list ends |
+| `/var/lib/stratoscan-events/screen-flights.json` (0600) | the flights added at the radar's screen: number, day and route, and once one has landed, how it ended and its aircraft. Never a position | removed there, an hour after it lands, or three and a half days after its day if it is never found (ten at most) |
 | `/var/lib/stratoscan-events/seen.json` (0600) | per phone, when its last list was made and whether it is over. No flight | 7 days after that list was made |
 
 The service locks its memory, and the copy in `/run`, so that neither is swapped
-to the card. If it can't, it accepts no list and says so in the journal.
+to the card. If it can't, it accepts no list and says so in the journal; a
+flight added at the screen still shows.
 That promise is the events service's. A flight shown on the radar's screen
 (below) also passes through the core feed and the screen's browser, which are
 not locked, so on a radar that swaps to its card it could end up there.
@@ -134,6 +136,32 @@ made anew at each start of the service), `hex` (only when it is in `flights`),
 were removed here. The screen removes one with
 `POST /api/watch-remove` and `{"id": …}`, and puts all back with
 `{"putBack": true}`. Both answer this radar's own screen alone, as below.
+
+**Add a flight** puts one on this radar's screen without a phone: its number,
+typed on the screen, the day it leaves, and which airline or part of the
+flight where that isn't clear. It works on any radar, with watch alerts off
+and no phone paired. The radar keeps it to itself: it isn't sent to a phone
+and gives no alert. Its row says "Added here", a phone's "From a phone"
+(`here` in the list). Removed, it is gone, with nothing to put back. A flight
+that a phone shows too is one row, the phone's. Twenty can be added.
+
+The route comes from the relay's route records (`POST /v1/routes`, with the
+callsign alone), so it needs health reports on. A flight with no route on
+record can't be added: the watch rules find none without one. The airline's
+times are never asked for here. So one that leaves within an hour of midnight
+is taken for this one when it left on its day by the sun at its origin; where
+the clock differs from that, a flight just after midnight can be missed. One
+whose aircraft may not be shown is dropped. While the flight is on the list it is followed as a
+phone's is, with the same limits on what is asked and shown.
+
+The screen asks `POST /api/watch-add`, answered as `/api/watch-remove` is:
+`{"number": …}` for the callsigns it can mean (`choices`, or a `problem`),
+`{"route": callsign}` for its stops (`route` is `asking`, `known`, `none`,
+`failed`, `off` or `norelay`), then `{"add": {"number", "callsign", "date", "leg"}}`.
+`add` in the answer below says that this radar can, and `routes` whether it can
+look up a route: `on`, `off` (health reports are off) or `norelay`. When it
+can't, the screen says why before anything is typed, and with health reports
+off leads to Device setup.
 
 ### The answer
 

@@ -727,6 +727,13 @@ flight's way. This too needs health reports on.
   can see the phone. Only you start it. The app keeps it up to date by
   itself while it is open, and sends nothing to do so.
 
+**Flights added at the radar's own screen.** On any radar, anyone at its
+screen can add a flight there ("Add a flight"). It stays on that radar: no
+phone gets it and it gives no alert. With health reports on, the radar asks
+our relay for the flight's route by its callsign, and then about areas along
+the way, as it does for a phone's flights. With them off it asks nothing, and
+no flight can be added.
+
 **How long things are kept**
 
 | What | Where | How long |
@@ -734,6 +741,7 @@ flight's way. This too needs health reports on.
 | The locked list | The relay | Until you turn this off with no flight shown on the radar, or unpair it, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
 | The flights on the radar's screen, and their trails | The radar, in memory (its screen's part can be swapped to the card) | Until up to an hour after the flight lands, you make it private or remove it, or the radar restarts |
 | A flight you removed at the radar's screen: a random number for it, and when that can go. No flight | The radar's card | Until it is put back, your phone stops showing it, or the list it was in would have ended |
+| A flight added at the radar's screen: its number, day and route, and once it has landed, when, and its aircraft. Never where it was | The radar's card | Until it is removed there, an hour after it lands, or ten days after its day at most. A factory reset deletes it |
 | The unlocked list, and alerts waiting to go | The radar, in memory only. Its log has counts, never a flight | No longer than the locked list. Gone when the radar restarts |
 | The ids of the phones it accepts | The radar's card | Until this is turned off on the radar, or the radar is reset. Turning it off in the app, or unpairing, doesn't remove them |
 | A flight's scheduled or expected times, in the unlocked list | The radar, in memory only | Until six days after the relay got them, or the list goes |

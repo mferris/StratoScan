@@ -381,9 +381,9 @@ mapKeyBadges = false;
 followHex = 'a12345';
 out.following = k.mapKeyRows().filter(r => r.text.includes('following'));
 flights = [{ hex: 'a00001' }];
-out.fromPhone = k.mapKeyRows().filter(r => r.text.includes('from a phone'));
+out.fromPhone = k.mapKeyRows().filter(r => r.text.includes('Ring and trail: one of My'));
 flights = [];
-out.noPhone = k.mapKeyRows().filter(r => r.text.includes('from a phone'));
+out.noPhone = k.mapKeyRows().filter(r => r.text.includes('Ring and trail: one of My'));
 out.calm = k.mapKeyRows().filter(r => r.text.toLowerCase().includes('turbulence')).length;
 Object.assign(COLORS, { roughLight: '#ffe14d', roughModerate: '#ff7a1a', roughSevere: '#d0021b' });
 roughShown = true;
@@ -539,7 +539,7 @@ console.log(JSON.stringify(out));
           "room again: the card is back, open")
     check(out["squeezedClosed"]["squeezed"] is False and out["squeezedClosed"]["hidden"] is True,
           "a folded key is not marked as folded back for room")
-    check(len(out["fromPhone"]) == 1 and "estimate" in out["fromPhone"][0]["text"] and not out["noPhone"], "a phone's flights have a row only while there are some: %s" % out["fromPhone"])
+    check(len(out["fromPhone"]) == 1 and "estimate" in out["fromPhone"][0]["text"] and not out["noPhone"], "My flights have a row only while there are some: %s" % out["fromPhone"])
     check(out["calm"] == 0 and [(r["swatch"], r["color"]) for r in out["rough"]] == [("rough r0", "#ffe14d"), ("rough r1", "#ff7a1a"), ("rough r2", "#d0021b")]
           and all("urbulence" in r["text"] for r in out["rough"]), "turbulence has three rows, only while a band is on the dial: %s" % out["rough"])
     check("following" in out["followingList"] and "following" not in out["notFollowingList"],

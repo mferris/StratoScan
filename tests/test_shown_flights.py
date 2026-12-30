@@ -96,14 +96,19 @@ def rec(nm, hex="a00001", flight="XXX123", source="antenna", seen=0, **more):
             ("seenPos" if source == "antenna" else "seen_pos"): seen, "dbFlags": 0, **more}
 
 
+stop = lambda code, pos, city="Town": {"code": code, "city": city, "pos": pos}
+TWO = [stop("QQA", FAR), stop("RDU", RDU)]
+
+
 class Rig:
     def __init__(self, *lists, net=False):
-        for path in (ev.SHOWN_BOOK, ev.SHOWN_AWAY):
+        for path in (ev.SHOWN_BOOK, ev.SHOWN_AWAY, ev.SHOWN_OWN):
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
         self.now, self.air, self.flags = float(T0), [], "installed"
         self.asked, self.answer, self.sky = [], None, []
         self.trails, self.net, self.listed = None, net, {}
+        self.routes, self.looked = {"XXX123": TWO}, []
         self.start()
         self.lists(*lists)
 
@@ -113,6 +118,7 @@ class Rig:
         self.s = ev.ShownFlights(det, self.feed, clock=lambda: self.now, unit_key=lambda: None, ask=self.around,
                                  trails=lambda prefix: self.trails)
         self.s.network_on = lambda: self.net
+        self.s.routes.ask, self.s.routes.spawn = self.route, lambda work: work()
         self.s.rough.ask = lambda rules: (None, None)       # tests/test_radar_turbulence.py's
 
     def lists(self, *lists):
@@ -129,6 +135,10 @@ class Rig:
     def lists_again(self):
         self.s.give(self.held)
         return self
+
+    def route(self, callsign):
+        self.looked.append(callsign)
+        return self.routes.get(callsign)
 
     def feed(self):
         return {"heardAt": self.now, "flags": self.flags, "aircraft": copy.deepcopy(self.air)}
@@ -157,7 +167,7 @@ class Rig:
 
 # ---- what may be shown ------------------------------------------------------------------
 r = Rig()
-check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0}, "nothing watched: an empty answer")
+check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0, "add": True, "routes": "off"}, "nothing watched: an empty answer")
 r = Rig([flight(show=None, **heard(100, antenna=True)), flight(2, show=False, **heard(100, hex="a00002"))])
 r.air = [rec(90), rec(90, hex="a00002")]
 r.tick(n=3)
@@ -166,7 +176,7 @@ r = Rig([flight(**heard(100))])
 check(r.doc is None, "before the first look there is no answer, not an empty one")
 r.air = [rec(90, seen=2)]
 r.tick()
-check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed"} and r.doc["v"] == 1, "the answer holds these fields and no others")
+check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed", "add", "routes"} and r.doc["v"] == 1, "the answer holds these fields and no others")
 f = r.rows[0]
 check((f["hex"], f["name"], f["callsign"], f["state"], f["how"], f["at"]) == ("a00001", "XXX 123", "XXX123", "airborne", "antenna", T0 + 3), "heard by the antenna, and when")
 check((f["altFt"], f["gs"], f["track"], f["from"], f["to"], f["dest"], f["path"]) == (34000, 440, 250, "QQA", "RDU", RDU, True) and 700 < f["etaS"] < 1500, "where it goes, and about when")
@@ -582,7 +592,7 @@ t = ev.thinned(long)
 check(len(t) == 200 and t[0] == long[0] and t[-1] == long[-1] and max(b[3] - a[3] for a, b in zip(t, t[1:])) <= 90, "at most 200 points, with no gap made that would be drawn as one")
 
 # ---- the whole list, and what is taken off it at the screen ------------------------------------------------
-LISTED = {"id", "hex", "name", "state", "date", "landedAt", "from", "to"}
+LISTED = {"here", "id", "hex", "name", "state", "date", "landedAt", "from", "to"}
 
 
 def states(r):
@@ -783,6 +793,11 @@ with contextlib.redirect_stdout(LOG), contextlib.redirect_stderr(LOG):
           and post(door + cf.REMOVE_PATH, {**take, "putBack": True}, **own) == 400, "nor what makes no sense")
     check(post(door + "/api/aircraft", take, **own) == 405 and post(door + cf.SHOWN_PATH, take, **own) == 405, "and nothing else there can be written to")
     check(r.doc["removed"] == 0, "(nothing was removed by any of these)")
+    ask = {"number": "XXX 7"}
+    check(post(base + ev.SHOWN_ADD_PATH, ask, **signed(ask)) == 404 and post(base + ev.SHOWN_ADD_PATH, ask) == 404 and post(door + cf.ADD_PATH, ask, **{**own, "X-Forwarded-For": "127.0.0.1, 192.168.1.23"}) == 404
+          and post(door + cf.ADD_PATH, ask, **{**own, cf.PUBLIC_MARKER: "1"}) == 404 and post(door + cf.ADD_PATH, {"what": 1}, **own) == 400, "nobody else adds one either, nor with another request's signature")
+    with urllib.request.urlopen(urllib.request.Request(door + cf.ADD_PATH, data=json.dumps(ask).encode(), headers=own, method="POST"), timeout=5) as a:
+        check(json.load(a) == {"choices": [{"callsign": "XXX7", "airline": None}]}, "the radar's own screen gets its answer")
     check(post(door + cf.REMOVE_PATH, take, **own) == 200 and r.doc["removed"] == 1 and list(states(r)) == ["XXX 200"], "the radar's own screen does")
     check(post(door + cf.REMOVE_PATH, take, **own) == 404 and post(door + cf.REMOVE_PATH, {"putBack": True}, **own) == 200 and r.doc["removed"] == 0, "and puts it back")
     srv.shutdown()
@@ -793,20 +808,222 @@ with contextlib.redirect_stdout(LOG), contextlib.redirect_stderr(LOG):
 table = os.path.join(tmp, "tcp")
 real = importlib.util.module_from_spec(importlib.util.spec_from_file_location("core2", D / "core-feed.py"))
 real.__spec__.loader.exec_module(real)
-row = "   0: %s %s 01 00000000:00000000 00:00000000 00000000    33        0 1 1 0\n"
+tcp = "   0: %s %s 01 00000000:00000000 00:00000000 00000000    33        0 1 1 0\n"
 for a, b in ((("127.0.0.1", 5000), ("127.0.0.1", 8088)), (("::ffff:127.0.0.1", 5000), ("::ffff:127.0.0.1", 8088))):
-    pathlib.Path(table).write_text("header\n" + row % (real._proc_addr(*b), real._proc_addr(*a)) + row % (real._proc_addr(*a), real._proc_addr(*b)))
+    pathlib.Path(table).write_text("header\n" + tcp % (real._proc_addr(*b), real._proc_addr(*a)) + tcp % (real._proc_addr(*a), real._proc_addr(*b)))
     check(real.peer_uid(("127.0.0.1", 5000), ("127.0.0.1", 8088), [table]) == 33, "the kernel's list says whose the far end is")
 check(real.peer_uid(("127.0.0.1", 5001), ("127.0.0.1", 8088), [table]) is None and real.peer_uid(("127.0.0.1", 5000), ("127.0.0.1", 8088), [none]) is None,
       "and when it does not, nobody is guessed")
+
+# ---- Add a flight -------------------------------------------------------------------------------------------------
+ev.AIRLINES = {"XXX": {"iata": "XX", "name": "Example Air"}, "YYY": {"iata": "YY", "name": "Other Air"}, "ZZZ": {"iata": "YY", "name": "Third Air"}, "FDX": {"iata": "FX", "name": "Cargo"}}
+ev.hb.relay_on, relay_was = lambda: True, ev.hb.relay_on
+def add(r, number="XX 123", callsign="XXX123", **kw):
+    """As the form does: the route, then the flight."""
+    r.s.add_flight({"route": callsign})
+    return r.s.add_flight(new(number, callsign, **kw))
+
+
+DAY = "2026-01-10"
+new = lambda number="XX 123", callsign="XXX123", date=DAY, **kw: {"add": {"number": number, "callsign": callsign, "date": date, **kw}}
+r = Rig()
+say = lambda d: r.s.add_flight(d)
+check(say({"number": "xx 123"}) == {"choices": [{"callsign": "XXX123", "airline": "Example Air"}]}, "a flight number, and whose it is")
+check([c["callsign"] for c in say({"number": "YY0045"})["choices"]] == ["YYY45", "ZZZ45"], "two airlines with one code: the person says which")
+check(say({"number": "QQQ12"})["choices"] == [{"callsign": "QQQ12", "airline": None}], "a callsign of an airline that isn't known is taken as it is")
+check(say({"number": "QX12"}) == {"problem": "unknown_airline"} and say({"number": "hello"}) == {"problem": "invalid"}, "what can't be read says why")
+check(say({"number": "FX12"}) == {"problem": "unknown_airline"}, "cargo airlines are left out, as in the app")
+r.s.routes.look("XXX123")
+for bad in (None, [], {}, {"number": 5}, {"number": "x" * 13}, {"route": "xxx123"}, {"route": 5}, {"number": "XX1", "route": "XXX1"}, {"add": None}, {"add": {}}, {"else": 1},
+            new(callsign="YYY123"), new(callsign="XXX124"), new(callsign="QQQ123"), new(leg=-1), new(leg=1), new(leg=True), new(leg="0"), new(extra=1), new(number="hello"), new(number=5)):
+    check(say(bad) is None, "refused: %r" % (bad,))
+check(r.doc["list"] == [] and not os.path.exists(ev.SHOWN_OWN), "(and none of these added anything)")
+r = Rig()
+check(say(new()) == {"problem": "route"} and say(new()) == {"ok": True} and r.s.remove(r.doc["list"][0]["id"]), "not before its route is known")
+check(say(new(date="2026-01-01")) == {"problem": "date"} == say(new(date="2026-02-01")) == say(new(date="2026-13-01")) == say(new(date="soon")), "a day too far off, or none at all")
+
+r = Rig()
+r.routes = {"XXX123": TWO}
+check(say({"route": "XXX123"}) == {"route": "asking", "stops": [], "asked": True} and say({"route": "XXX123"}) == {"route": "known", "stops": [{"code": "QQA", "city": "Town"}, {"code": "RDU", "city": "Town"}], "asked": True},
+      "the route is asked for, then known; the places stay here")
+check(r.looked == ["XXX123"], "asked for once")
+check(say(new()) == {"ok": True} and set(r.doc["list"][0]) == LISTED and r.doc["list"][0]["here"] is True and states(r) == {"XX 123": "waiting"},
+      "added: on the list at once, with no phone paired: %s" % r.doc["list"])
+name = next(iter(states(r)))
+check((row(r, name)["from"], row(r, name)["to"]) == ("QQA", "RDU"), "with its route")
+check(say(new()) == {"ok": True} and len(r.doc["list"]) == 1, "the same one twice is one flight")
+r.tick()
+check(len(r.doc["list"]) == 1 and row(r, name)["here"] is True, "and after a look")
+r.air = [rec(90)]
+r.tick(n=3)
+check([f["hex"] for f in r.rows] == ["a00001"] and r.rows[0]["to"] == "RDU" and row(r, name)["here"] is True, "heard: on the map as any other")
+kept = open(ev.SHOWN_OWN).read()
+check("a00001" not in kept and '"last"' not in kept and "lat" not in kept and oct(os.stat(ev.SHOWN_OWN).st_mode & 0o777) == "0o600", "storage has the flight, not its aircraft or where it was: %s" % kept)
+r.start()
+r.lists_again().tick()
+check(row(r, name)["here"] is True and [f["hex"] for f in r.rows] == ["a00001"], "there after a restart")
+
+r.held = {}
+r.lists([flight(7)]).tick()
+check(len(r.doc["list"]) == 1 and r.doc["list"][0]["here"] is False, "a phone shows the same one: one row, the phone's")
+r.lists().tick()
+check(r.doc["list"][0]["here"] is True, "the phone lets it go: added here again")
+check(r.s.remove(r.doc["list"][0]["id"]) and r.doc["list"] == [] and r.doc["removed"] == 0 and not os.path.exists(ev.SHOWN_OWN), "removed: gone for good, with nothing to put back")
+r.tick()
+check(r.doc["list"] == [] and r.rows == [], "and it stays gone")
+
+r = Rig()
+r.routes = {"XXX123": [stop("QQA", FAR), stop("QQB", [40.0, -40.0]), stop("RDU", RDU)]}
+say({"route": "XXX123"})
+check(len(say({"route": "XXX123"})["stops"]) == 3 and say(new(leg=2)) is None and say(new(leg=1)) == {"ok": True}, "a route of three stops: which part")
+check((r.doc["list"][0]["from"], r.doc["list"][0]["to"]) == ("QQB", "RDU"), "and that part it is")
+r = Rig()
+r.routes = {"XXX123": [stop("QQA", FAR), stop("QQB", [40.0, -40.0]), stop("RDU", RDU)]}
+say({"route": "XXX123"})
+check(say(new()) is None and say(new(leg=0)) == {"ok": True} and say(new(leg=1)) == {"problem": "there"} and say(new(leg=0)) == {"ok": True} and len(r.doc["list"]) == 1, "unsaid, it is not guessed; another part of one that is there says so")
+
+r = Rig()
+r.routes = {}
+for _ in range(200):
+    r.now += 60
+    got = add(r)
+check(got == {"problem": "route"} and r.doc["list"] == [] and 90 < len(r.looked) <= 200, "no answer about its route: not added, and asked at most once a minute: %d in 200 minutes" % len(r.looked))
+r = Rig()
+r.routes = {"XXX123": []}
+check(add(r) == {"problem": "route"} and say({"route": "XXX123"})["route"] == "none", "nor one with no route on record")
+ev.hb.relay_on = lambda: False
+r = Rig()
+check(say({"route": "XXX123"})["route"] == "off" and say(new()) == {"problem": "route"} and r.looked == [], "health reports off: nothing is asked")
+check(r.doc["routes"] == "off", "and the screen is told before anyone types")
+relay_url, ev.hb.RELAY_URL = ev.hb.RELAY_URL, ""
+check(r.doc["routes"] == "norelay" == say({"route": "XXX999"})["route"], "a radar with no relay says that instead")
+ev.hb.RELAY_URL = relay_url
+ev.hb.relay_on = lambda: True
+r = Rig()
+r.routes = {"XXX%d" % n: TWO for n in range(100)}
+check(all(add(r, "XX %d" % n, "XXX%d" % n) == {"ok": True} for n in range(1, ev.SHOWN_OWN_MOST + 1)) and add(r, "XX 99", "XXX99") == {"problem": "full"}, "so many and no more")
+
+r = Rig()
+add(r)
+r.tick(3600, 24 * 4)
+check(r.doc["list"] == [] and not r.s.own and not os.path.exists(ev.SHOWN_OWN), "never heard: gone some days after its day")
+r = Rig()
+add(r)
+r.air = [rec(3, alt=900, vrate=-700)]
+r.tick(n=2)
+r.air = [rec(0.5, alt="ground", gs=20)]
+r.tick(n=8)
+landed = states(r)
+r.air = []
+r.tick(60, 5)
+r.start()
+r.lists_again().tick()
+check(list(landed.values()) == ["landed"] and list(states(r).values()) == ["landed"], "landed, and still so after a restart: %s, %s" % (landed, states(r)))
+r.tick(60, 62)
+check(r.doc["list"] == [] and not os.path.exists(ev.SHOWN_OWN), "gone an hour after")
+
+r = Rig()
+add(r)
+r.air = [rec(90)]
+r.tick(n=2)
+os.unlink(ev.SHOWN_OWN)
+r.tick()
+check(r.doc["list"] == [] and r.rows == [] and not r.s.own and not os.path.exists(ev.SHOWN_OWN), "erased while it runs: gone, and not written again")
+add(r)
+ev.forget_watches()
+check(not os.path.exists(ev.SHOWN_OWN), "a factory reset takes the file")
+
+r = Rig()
+add(r)
+r.air = [rec(90, dbFlags=8)]
+r.tick(n=3)
+check(r.doc["list"] == [] and not r.s.own and not os.path.exists(ev.SHOWN_OWN), "and it isn't kept")
+add(r)
+r.tick()
+check(r.doc["list"] == [] and not r.s.own, "nor added again meanwhile")
+check(r.rows == [] and "a00001" not in json.dumps(r.doc), "a hidden aircraft is no more shown for having been added here: %s" % r.doc)
+for junk in ("", "[", "{}", "[5]", '[{"id": "x"}]', json.dumps([{"id": "00000000-0000-4000-8000-000000000001", "created": T0, "target": {"kind": "aircraft", "hex": "a00001"}}]), "[" * 5000):
+    pathlib.Path(ev.SHOWN_OWN).write_text(junk)
+    r.start()
+    r.lists_again().tick()
+    check(r.doc["list"] == [], "a spoilt file is no flight: %r" % junk[:30])
+
+# its aircraft leaves as another flight, and another one flies it
+for when in (None, 1800):              # by day, and just after midnight, where another rule picks it
+    r = Rig()
+    add(r)
+    r.now = float(T0 if when is None else rules.day_start("2026-01-10") + 240 + when)
+    gate = rec(0, flight="XXX123", alt="ground", gs=0)
+    gate.update(lat=FAR[0], lon=FAR[1])
+    r.air = [gate]
+    r.tick(n=3)
+    r.air = [dict(gate, flight="XXX999", alt=9000, gs=300, lat=FAR[0], lon=FAR[1] - 0.5)]
+    r.tick(n=5)
+    r.air = [rec(600, flight="XXX999"), dict(gate, hex="a00002", alt=9000, gs=300, track=280, vrate=1800, lon=FAR[1] - 0.3)]
+    r.tick(n=5)
+    check([f["hex"] for f in r.rows] == ["a00002"], "another aircraft flies it after all: found: %s" % states(r))
+
+# lost low, "probably landed", and started again before its aircraft's next flight
+r = Rig()
+add(r)
+r.air = [rec(4, alt=1200, vrate=-700, gs=140)]
+r.tick(n=3)
+r.air = []
+r.tick(60, 20)
+was = states(r)
+r.start()
+r.lists_again()
+r.air = [rec(20, flight="XXX500")]
+r.tick(n=5)
+check(list(was.values()) == ["probably_landed"] == list(states(r).values()) and r.rows == [], "its aircraft's next flight is not it: %s, %s" % (was, states(r)))
+
+# near midnight by the sun at its origin: longitude -1 is four minutes after
+for minute, ok, what in ((23 * 60 + 25, True, "late on the day"), (30, True, "early on the day"), (-25, False, "late the day before"), (24 * 60 + 30, False, "early the day after")):
+    r = Rig()
+    add(r, date="2026-01-11")
+    r.now = float(rules.day_start("2026-01-11") + 240 + minute * 60)
+    up = rec(0, alt=9000, gs=300, track=280, vrate=1800)
+    up.update(lat=FAR[0], lon=FAR[1] - 0.3)
+    r.air = [up]
+    r.tick(n=4)
+    check((r.rows != []) is ok, "one that leaves %s: %s" % (what, states(r)))
+
+# nothing of one added here is swapped to the card, with no phone at all
+Rig()                                   # its files cleared
+engine, locks = ev.WatchEngine(ev.Detector(), None), []
+stay, ev.stay_in_memory, engine.shown.start = ev.stay_in_memory, lambda: locks.append(1) or True, lambda: None
+engine.keep(False)
+before = len(locks)
+engine.shown.own = {"x": {"id": "x", "until": T0}}
+engine.keep(False)
+engine.keep(False)
+check(before == 0 and locks == [1] and engine.locked, "the service is kept out of swap for it, once")
+ev.stay_in_memory = stay
+
+# what the relay says of a route
+B, asked_relay = ev.RouteBook, []
+def relay(status, doc):
+    ev.hb.relay_fetch = lambda *a, **kw: (asked_relay.append(a), (status, doc if isinstance(doc, bytes) else json.dumps(doc).encode()))[1]
+    try:
+        return B.from_relay("XXX123")
+    except ValueError:
+        return "bad"
+was = ev.hb.relay_fetch
+s1, s2 = {"iata": "QQA", "icao": "QQQA", "city": "Town", "lat": 51, "lon": -1}, {"iata": None, "icao": "KRDU", "city": 5, "lat": "x", "lon": None}
+check(relay(200, {"routes": {"XXX123": {"stops": [s1, s2]}}}) == [] and relay(200, {"routes": {"XXX123": {"stops": [s1, {**s2, "lat": 35, "lon": -78}]}}}) == [stop("QQA", [51, -1]), {"code": "KRDU", "city": None, "pos": [35, -78]}], "its stops, each read; one with no place is no use")
+check(json.loads(asked_relay[0][2]) == {"callsigns": ["XXX123"]} and asked_relay[0][:2] == ("POST", "/v1/routes"), "the callsign is all that is asked with")
+check(relay(200, {"routes": {"XXX123": None}}) == [] and relay(200, {"routes": {}}) is None and relay(503, {}) is None and relay(200, {"routes": {"XXX123": {"stops": [{**s1, "iata": "<b>", "icao": 5}, s1]}}}) == []
+      and relay(200, b"{") == "bad", "no route, no answer, and nonsense")
+ev.hb.relay_fetch, ev.hb.relay_on = was, relay_was
+ev.AIRLINES = {"XXX": {}, "YYY": {}}
 
 # ---- the thread, and the log ----------------------------------------------------------------------------------
 src = (D / "events.py").read_text()
 part = src[src.index("# ---- the watched flights on the radar's own screen (#168)"):src.index("\ndef write_status(")]
 check('SOURCE_CREDIT = "%s"' % ev.SHOWN_CREDIT in (D / "network-compare.py").read_text(), "the credit is the one network-compare begins with")
 import re
-check("print(" not in part and re.findall(r"/v1/[\w/-]+", part) == ["/v1/net/turbulence"] and ".queue" not in part,
-      "it logs nothing, asks the relay itself for the forecast alone, and touches no alert")
+check("print(" not in part and re.findall(r"/v1/[\w/-]+", part) == ["/v1/net/turbulence", "/v1/routes", "/v1/routes"] and ".queue" not in part,
+      "it logs nothing, asks the relay itself for the forecast and for routes alone, and touches no alert")
 check(LOG.getvalue() == "", "and nothing was logged here")
 r = Rig([flight(**heard(100))]).tick()
 ev.POLL_S, r.s.clock = 0.05, lambda: r.now
