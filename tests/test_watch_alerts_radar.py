@@ -114,6 +114,11 @@ class Phone:
         return json.loads(plain)
 
 
+    def flights(self, sent, unit=UNIT):
+        raw, me = box.unb64(sent["blob"]), box._raw_public(self.priv)
+        return json.loads(box._cipher(self.priv, raw[1:33], self.auth, box.SHOWN_INFO + raw[1:33] + me).decrypt(raw[33:45], raw[45:], (unit + "\n" + self.id).encode()))
+
+
 def uid(n):
     return "00000000-0000-4000-8000-%012d" % n
 
@@ -148,13 +153,14 @@ class Rig:
 
     def __init__(self, *phones, fresh=True, on=None):
         if fresh:
-            for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN):
+            for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN, ev.SHOWN_OWN):
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(f)
         if phones:
             ev.set_watch_phones([p.id for p in phones])
         self.now, self.rows, self.air, self.flags = float(T0), [], [], "installed"
         self.calls, self.sent, self.answers = [], [], []
+        self.given, self.takes = [], []         # the flights added here, as posted, and the answers to that
         self.fetch = None                       # an answer to every fetch, in place of the rows
         self.beat = True                        # the receiver writes its list
         self.others = [rec("a000ff", "ZZZ999", at_nm(90))]       # and hears somebody else
@@ -172,6 +178,10 @@ class Rig:
         self.calls.append((method, path))
         if path == "/v1/unit/watches":
             return self.fetch if self.fetch is not None else (200, {"watches": copy.deepcopy(self.rows)})
+        if path == "/v1/unit/shown":
+            assert method == "POST" and set(payload) == {"phone", "blob"} and len(payload["blob"]) == 8274
+            self.given.append(payload)
+            return self.takes.pop(0) if self.takes else (200, {"ok": True, "rev": 1})
         assert (method, path) == ("POST", "/v1/unit/watch-alert") and set(payload) == {"phone", "rev", "key", "blob"}
         assert len(payload["blob"]) == 764 and len(payload["key"]) == 22
         self.sent.append(payload)
@@ -523,8 +533,8 @@ again.rows = r.rows
 again.tick()
 check("schedule" in again.watch(p) and again.held(p)["rev"] == r.held(p)["rev"], "after an update the times come from the relay's copy of the same list")
 old = json.loads(pathlib.Path(ev.WATCH_COPY).read_text())
-check(old["v"] == 3, "(the copy says which version wrote it)")
-old["v"] = 2
+check(old["v"] == 4, "(the copy says which version wrote it)")
+old["v"] = 3
 third = Rig(p, fresh=False)
 pathlib.Path(ev.WATCH_COPY).write_text(json.dumps(old))
 shows = p.list(dict(flight(moments=("took_off",), origin="RDU", destination="QQA", originPos=RDU, destinationPos=QQA), target=late, show=True))
@@ -1107,6 +1117,94 @@ ev.time.monotonic = lambda: tick.__setitem__(0, tick[0] + 5) or tick[0]
 ev.urllib.request.urlopen = lambda req, timeout: Drip()
 check(ev.watch_call("GET", "/v1/unit/watches") == (None, None) and tick[0] < 100, "an answer that comes a byte at a time is given up on")
 ev.time.monotonic, ev.urllib.request.urlopen, ev._unit_key = real_mono, real_open, real_key
+
+# ---- the flights added at the screen, on the phones (#212) ---------------------------------------------------------------------
+def added(n, callsign="XXX123", **matched):
+    return {"id": uid(n), "created": T0 - 100, "until": T0 + 600000, "target": {"kind": "flight", "number": "XX123", "date": "2026-01-10", "dateIs": "departure", "callsign": callsign},
+            "matched": {"origin": "QQA", "destination": "RDU", "originPos": QQA, "destinationPos": RDU, **matched}}
+
+
+def own(r, *flights):
+    with r.e.shown.lock:
+        r.e.shown.own = {w["id"]: w for w in flights}
+        r.e.shown.offer()
+    return r
+
+
+a, b = Phone(), Phone()
+r = own(Rig(a, b), added(51, state="airborne", hex="a00001", last={"lat": 1, "lon": 2, "at": T0, "ground": False, "antenna": True}))
+r.hold(a.row(a.list(gone=[])), b.row(b.list()))
+check(not r.given, "a change waits a little, so that several go as one")
+r.tick(20)
+want = {"id": uid(51), "number": "XX123", "callsign": "XXX123", "date": "2026-01-10", "from": {"code": "QQA", "pos": QQA}, "to": {"code": "RDU", "pos": RDU}}
+check([g["phone"] for g in r.given] == [a.id] and a.flights(r.given[0])["flights"] == [want], "the phone whose app knows of them is given them, and nothing of where the aircraft is; an older app is sent nothing")
+r.tick(60, 5)
+check(len(r.given) == 1, "once")
+own(r, added(51, state="landed", landedAt=T0), added(52, "XXX456")).tick(20, 3)
+first, second = a.flights(r.given[0]), a.flights(r.given[-1])
+check(len(r.given) == 2 and [f["id"] for f in second["flights"]] == [uid(51), uid(52)] and second["at"] > first["at"], "again when one is added, and not for how one stands")
+own(r, added(53, routeUnconfirmed=True)).e.shown.own[uid(53)]["matched"].pop("originPos")
+r.tick(20, 3)
+check(a.flights(r.given[-1])["flights"] == [] and len(r.given) == 3, "none left is told too; one without a whole route is never sent")
+r.start()
+own(r, added(51)).tick(5)
+r.tick(20)
+check(len(r.given) == 4, "after a restart it is sent once more")
+
+# taken off on a phone
+r.hold(a.row(a.list(gone=[uid(51).upper()], at=T0 + 1)), b.row(b.list(at=T0 + 1)))
+check(not r.e.shown.own and not os.path.exists(ev.SHOWN_OWN), "taken off on one phone, it ends on the radar")
+r.tick(20, 2)
+check(a.flights(r.given[-1])["flights"] == [], "and on every phone")
+n = len(r.given)
+r.tick(5, 3)
+check(len(r.given) == n, "the same word again does nothing more")
+
+# an alert asked for on a phone
+r = own(Rig(a), added(51))
+tied = dict(flight(moments=("approach", "landed")), own=uid(51))
+r.hold(a.row(a.list(tied, flight(2, "YYY456"), gone=[], at=T0)))
+check(r.watch(a) is not None and "show" not in r.watch(a), "a phone can ask to be told of it")
+r.answers = [(None, None)] * 50
+fly(r, (30, 6000, 250, -900))
+check(len(r.held(a)["queue"]) == 1, "(an alert is waiting)")
+r.e.shown.end({uid(51)})
+r.tick()
+check(r.watch(a) is None and not r.held(a)["queue"] and r.watch(a, 2) is not None, "ended at the radar, it is told no more, the waiting alert neither; the others go on")
+
+# what goes wrong here is no list's business
+for answer, wait, what in ((404, {}), 3700, "switched off, or an older relay: asked again in an hour"), ((403, {"reason": "no_list"}), 125, "no list there"), ((None, None), 10, "no answer"), ((503, {}), 10, "a busy relay"):
+    r = own(Rig(a), added(51))
+    r.takes = [answer]
+    r.hold(a.row(a.list(flight(2, "YYY456"), gone=[])))
+    r.tick(20)
+    check(len(r.given) == 1 and r.watch(a, 2) is not None, "%s: the list stays" % what)
+    r.tick(5 if wait > 10 else 1)
+    check(len(r.given) == 1, "%s: not at once" % what)
+    r.e.lists.held[a.id]["until"] = T0 + 604800
+    r.tick(wait)
+    check(len(r.given) == 2, "%s: later it is sent" % what)
+# the relay may have kept the one whose answer was lost
+r = own(Rig(a))
+r.hold(a.row(a.list(gone=[])))
+r.tick(20, 3)
+n = len(r.given)
+r.takes = [(None, None)]
+own(r, added(51)).tick(20, 2)
+check(n == 1 and len(r.given) == 2, "(none; then one is added, and no answer comes)")
+own(r).tick(20, 6)
+check(len(r.given) == 3, "removed before it was sent again: that is still said, once")
+r = own(Rig(a), added(51))
+r.takes = [(400, {})]
+r.hold(a.row(a.list(gone=[])))
+r.tick(20, 6)
+check(len(r.given) == 1, "refused as malformed: not sent again")
+r.sender.queue.append({"kind": "emergency"})
+r.sender.next_try = 0
+own(r, added(51), added(52, "XXX456")).tick(20, 3)
+check(len(r.given) == 1, "an ordinary alert goes first")
+check(ev.clean_list({**a.list(), "gone": [uid(1)] * 41}) is None and ev.clean_list({**a.list(), "gone": ["x"]}) is None and "gone" not in ev.clean_list(a.list())
+      and ev.clean_list(a.list(gone=[]))["gone"] == [] and "own" not in ev.clean_list(a.list(dict(tail(), own=uid(1))))["watches"][0], "what a list may say of them")
 
 # ---- a factory reset -------------------------------------------------------------------------------------------------------
 r = Rig(p)

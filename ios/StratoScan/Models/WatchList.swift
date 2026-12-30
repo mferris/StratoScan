@@ -123,6 +123,20 @@ final class WatchList: ObservableObject {
         return save(next, by: .itself)
     }
 
+    /// The flights added at the radar's screen, as it now has them (#212):
+    /// new ones in and ended ones out, in one write, and what was asked of
+    /// one asked of the person's own in its place (`tell`). False when it was
+    /// not saved: the list is then as it was.
+    func adopt(add: [Watch], drop: Set<UUID>, tell: [UUID: [Watch.Moment]] = [:]) -> Bool {
+        let next = watches.filter { !drop.contains($0.id) }.map { watch -> Watch in
+            var w = watch
+            w.moments += (tell[w.id] ?? []).filter { !w.moments.contains($0) }
+            return w
+        } + add
+        guard next != watches else { return !readOnly }
+        return save(next, by: .itself)
+    }
+
     /// Remove a watch, and its secret with it.
     func remove(_ id: UUID, by: By = .person) {
         guard watches.contains(where: { $0.id == id }) else { return }
@@ -164,7 +178,7 @@ final class WatchList: ObservableObject {
         guard !readOnly, !defaults.bool(forKey: Self.shownOnceKey) else { return }
         let next = watches.map { watch -> Watch in
             var w = watch
-            if w.target.kind == .flight { w.showOnRadar = true }
+            if w.target.kind == .flight, w.fromRadar == nil { w.showOnRadar = true }
             return w
         }
         if next == watches, showing == nil { return defaults.set(true, forKey: Self.shownOnceKey) }

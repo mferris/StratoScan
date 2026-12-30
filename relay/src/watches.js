@@ -4,6 +4,7 @@
 // POST /v1/phone/watches/status   signed by a phone; what is held for it, and the sealed alerts it may have missed
 // GET  /v1/unit/watches           signed by a radar; the sealed lists its phones left for it
 // POST /v1/unit/watch-alert       signed by a radar; one sealed alert for one phone
+// POST /v1/unit/shown             signed by a radar; the flights added at its own screen, sealed to one phone (#212)
 //
 // The phone signs its list and seals it to one radar; the radar seals each
 // alert to the phone. The relay can open neither. It sees which phone and
@@ -22,6 +23,11 @@
 // tables (the migration not run yet) counts as off too, whoever asks; only a
 // malformed request is told so first.
 //
+// The flights a radar seals to a phone lie in that phone's own row, so
+// whatever deletes the list deletes them. They are always one size, wake
+// nobody, and are handed out when the phone asks and hasn't had them. Without
+// their two columns (2026-12-29-radar-flights.sql) that part alone is off.
+//
 // Nothing here is ever logged.
 import { b64urlDecode } from './auth.js';
 import { ownersPhone, ownersPhoneSql } from './owners.js';
@@ -29,7 +35,7 @@ import * as apns from './apns.js';
 import {
   WATCH_BLOB_LENGTHS, WATCH_BODY_MAX, WATCH_TTL_S, WATCH_MIN_GAP_S, WATCH_ALERT_BLOB,
   WATCH_ALERTS_PER_HOUR, WATCH_ALERTS_PER_HOUR_YOUNG, WATCH_SENT_KEEP_S, WATCH_MISSED_MAX, WATCH_ACK_MAX,
-  YOUNG_PAIRING_S, PUSHES_PER_HOUR_HARD,
+  YOUNG_PAIRING_S, PUSHES_PER_HOUR_HARD, SHOWN_BLOB, SHOWN_BODY_MAX,
 } from './limits.js';
 
 // The hourly trigger, exactly as in wrangler.example.toml's [triggers].
@@ -43,6 +49,9 @@ const B64URL = /^[A-Za-z0-9_-]+$/;
 // away is CPU the free plan doesn't have to spare.
 const isList = v => typeof v === 'string' && WATCH_BLOB_LENGTHS.includes(v.length) && B64URL.test(v);
 const isAlert = v => typeof v === 'string' && v.length === WATCH_ALERT_BLOB && B64URL.test(v);
+
+const isShown = v => typeof v === 'string' && v.length === SHOWN_BLOB && B64URL.test(v);
+const noShown = e => /no such column: (?:\w+\.)?shown(?:_rev)?\b/.test(String((e && e.message) || e));
 
 const noTables = e => /no such table: (?:main\.)?(?:phone_watches|watch_sent)\b/.test(String((e && e.message) || e));
 
@@ -85,7 +94,7 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
 
   async function phoneWatches(request, env) {
     const db = env.DB;
-    let tooSoon = false;
+    let tooSoon = false, moved = false;
     const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) => {
       if (p.blob === null) {
         // Needs no switch, no pairing and no gap. With nothing held and
@@ -109,13 +118,15 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
       if (!isList(p.blob)) return bad('blob expected');
       const is = await db.prepare(
         `SELECT EXISTS (SELECT 1 FROM pairings WHERE unit = ?1 AND phone = ?2) AS paired,
-                (SELECT updated FROM phone_watches WHERE phone = ?2) AS updated`
+                (SELECT updated FROM phone_watches WHERE phone = ?2) AS updated,
+                EXISTS (SELECT 1 FROM phone_watches WHERE phone = ?2 AND unit <> ?1) AS moved`
       ).bind(p.unit, a.unit).first();
       if (!is.paired) return json(403, { error: 'not paired with that unit', reason: 'not_paired' });
       if (!(await allowed(env, a.unit))) return json(403, { error: 'not available for this phone', reason: 'not_allowed' });
       // Used up too, though refused: repeated once the gap is over, it would
       // put this older list back over a newer one.
       tooSoon = is.updated !== null && nowS() - is.updated < WATCH_MIN_GAP_S;
+      moved = !!is.moved;
       return null;
     }, phoneBudget, WATCH_BODY_MAX);
     if (error) return error;
@@ -132,6 +143,8 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
     // `rev` always rises. The pairing is looked at again in the same
     // statement: an unpairing since the check must not leave a list behind.
     const now = nowS();
+    // What the last radar sealed to this phone goes with that radar's list.
+    if (moved) await db.prepare('DELETE FROM phone_watches WHERE phone = ? AND unit <> ?').bind(auth.unit, payload.unit).run();
     const row = await db.prepare(
       `INSERT INTO phone_watches (phone, unit, blob, rev, expires, updated, collected)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, NULL WHERE EXISTS (SELECT 1 FROM pairings WHERE unit = ?2 AND phone = ?1)
@@ -143,7 +156,21 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
     return json(200, { ok: true, rev: row.rev, expires: row.expires });
   }
 
-  async function statusOf(env, phone, may) {
+  // The radar's flights, when `had` is not the last version. Their columns
+  // missing is nothing to give, and no reason to fail the rest.
+  async function shownSince(db, phone, unit, had, now) {
+    try {
+      const row = await db.prepare(
+        'SELECT shown_rev AS rev, shown AS blob FROM phone_watches WHERE phone = ? AND unit = ? AND expires > ? AND shown_rev > ? AND shown IS NOT NULL'
+      ).bind(phone, unit, now, had).first();
+      return row ? { shown: { rev: row.rev, blob: row.blob } } : {};
+    } catch (e) {
+      if (!noShown(e)) throw e;
+      return {};
+    }
+  }
+
+  async function statusOf(env, phone, may, unit, had) {
     const db = env.DB, now = nowS();
     const row = await db.prepare('SELECT unit, rev, expires, collected FROM phone_watches WHERE phone = ? AND expires > ?')
       .bind(phone, now).first();
@@ -154,6 +181,7 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
     return json(200, {
       allowed: may, have: !!row, unit: row ? row.unit : null, rev: row ? row.rev : null,
       expires: row ? row.expires : null, collected: row ? row.collected : null, missed: results || [],
+      ...(may && had !== undefined ? await shownSince(db, phone, unit, had, now) : {}),
     });
   }
 
@@ -162,8 +190,9 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
     const db = env.DB;
     let may = false, acks = [];
     const holes = () => acks.map(() => '?').join(', ');
-    const { auth, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) => {
+    const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) => {
       if (!isId(p.unit)) return bad('name a unit');
+      if (p.shown !== undefined && !(Number.isSafeInteger(p.shown) && p.shown >= 0)) return bad('shown: the last rev');
       const list = p.ack === undefined ? [] : p.ack;
       if (!Array.isArray(list) || list.length > WATCH_ACK_MAX || !list.every(isKey)) return bad(`ack: at most ${WATCH_ACK_MAX} keys`);
       acks = [...new Set(list)];
@@ -173,7 +202,7 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
       const work = await db.prepare(
         `SELECT 1 AS x FROM watch_sent WHERE phone = ? AND (at < ?${acks.length ? ` OR (blob IS NOT NULL AND key IN (${holes()}))` : ''}) LIMIT 1`
       ).bind(a.unit, nowS() - WATCH_SENT_KEEP_S, ...acks).first();
-      return work ? null : statusOf(env, a.unit, may);
+      return work ? null : statusOf(env, a.unit, may, p.unit, p.shown);
     }, phoneBudget);
     if (error) return error;
     await db.batch([
@@ -181,7 +210,7 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
       ...(acks.length ? [db.prepare(`UPDATE watch_sent SET blob = NULL WHERE phone = ? AND blob IS NOT NULL AND key IN (${holes()})`)
         .bind(auth.unit, ...acks)] : []),
     ]);
-    return statusOf(env, auth.unit, may);
+    return statusOf(env, auth.unit, may, payload.unit, payload.shown);
   }
 
   async function unitWatches(request, env) {
@@ -204,6 +233,32 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
       ).bind(now, r.phone, auth.unit, r.rev)));
     }
     return json(200, { watches: rows.map(({ phone, rev, expires, blob }) => ({ phone, rev, expires, blob })) });
+  }
+
+  // What was added at the radar's own screen, for a phone whose list it holds.
+  // Stored in that list's row, over the last one. It is not a new version of
+  // the list, and nobody is pushed.
+  async function unitShown(request, env) {
+    if (!mode(env)) return off();
+    const db = env.DB;
+    const { auth, payload, error } = await signedJson(request, 'X-FR-Unit', env, async (p, a) => {
+      if (!isId(p.phone) || !isShown(p.blob)) return bad('expected phone and blob');
+      const is = await db.prepare(
+        `SELECT EXISTS (SELECT 1 FROM pairings WHERE unit = ?1 AND phone = ?2) AS paired,
+                (SELECT COALESCE(shown_rev, 0) FROM phone_watches WHERE phone = ?2 AND unit = ?1 AND expires > ?3) AS held`
+      ).bind(a.unit, p.phone, nowS()).first();
+      if (!is.paired) return json(403, { reason: 'not_paired' });
+      return is.held === null || !(await allowed(env, p.phone)) ? json(403, { reason: 'no_list' }) : null;
+    }, unitBudget, SHOWN_BODY_MAX);
+    if (error) return error;
+    // The pairing and the list once more, in the statement that writes.
+    const row = await db.prepare(
+      `UPDATE phone_watches SET shown = ?3, shown_rev = MAX(COALESCE(shown_rev, 0) + 1, ?4)
+        WHERE phone = ?1 AND unit = ?2 AND expires > ?5
+          AND EXISTS (SELECT 1 FROM pairings WHERE phone = ?1 AND unit = ?2)
+       RETURNING shown_rev AS rev`
+    ).bind(payload.phone, auth.unit, payload.blob, Date.now(), nowS()).first();
+    return row ? json(200, { ok: true, rev: row.rev }) : json(403, { reason: 'no_list' });
   }
 
   // Why an alert can't go out now (its answer), or null and what is needed to
@@ -319,6 +374,7 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
     'POST /v1/phone/watches/status': phoneStatus,
     'GET /v1/unit/watches': unitWatches,
     'POST /v1/unit/watch-alert': unitAlert,
+    'POST /v1/unit/shown': unitShown,
   };
 
   return {
@@ -328,7 +384,7 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
       try {
         return await f(request, env, ctx);
       } catch (e) {
-        if (noTables(e)) return off();
+        if (noTables(e) || noShown(e)) return off();
         throw e;
       }
     },

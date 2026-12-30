@@ -266,6 +266,8 @@ export const WATCH_SENT_KEEP_S = 86400;      // an alert's opaque key, and its s
                                              // and deleted by the hourly cleanup
 export const WATCH_MISSED_MAX = 10;          // sealed alerts in one answer, newest first
 export const WATCH_ACK_MAX = 20;
+export const SHOWN_BLOB = 8274;              // the flights added at a radar's screen, sealed to one phone (#212): one size
+export const SHOWN_BODY_MAX = 9216;          // POST /v1/unit/shown only
 export const WATCH_PUSH_TTL_S = 6 * 3600;    // how long Apple keeps trying
 
 export function cleanKinds(v) {

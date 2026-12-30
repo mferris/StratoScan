@@ -63,6 +63,16 @@ struct Watch: Codable, Identifiable, Equatable {
     /// by the rules and never sent: a watch switched off asks the radar for
     /// no alert, and is left out of its list unless its screen shows it.
     var alertsClosed: Bool? = nil
+    /// Flights only: added at the screen of that radar, not on this phone
+    /// (#212). The radar's own flight: it goes when the radar's does, and
+    /// taking it off here takes it off everywhere (RadarFlights).
+    var fromRadar: FromRadar? = nil
+
+    struct FromRadar: Codable, Equatable {
+        var unit: String
+        /// The radar's own id for it.
+        var id: UUID
+    }
 
     struct Target: Codable, Equatable {
         enum Kind: String, Codable, CaseIterable { case flight, aircraft, type, group }

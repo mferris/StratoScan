@@ -21,6 +21,7 @@
 // POST /v1/phone/watches/status  what is held for it, and alerts it may have missed
 // GET  /v1/unit/watches          signed by a unit; the sealed lists left for it
 // POST /v1/unit/watch-alert      signed by a unit; one sealed alert for one phone
+// POST /v1/unit/shown            signed by a unit; the flights added at its own screen, sealed to one phone (#212)
 // POST /v1/routes      signed by any unit or phone; callsigns in, routes out (#118; routes.js)
 // GET  /v1/net/aircraft   signed by any unit or phone; the network's aircraft near a rounded place (aircraft.js)
 // GET  /v1/net/find       signed by any unit or phone; one aircraft by registration or address, anywhere (aircraft.js)

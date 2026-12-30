@@ -237,6 +237,8 @@ nonisolated(unsafe) var nonisolatedNow = 0.0
 nonisolated(unsafe) var onTheWay = 0
 /// The radar is told where the phone is.
 nonisolated(unsafe) var shares = false
+/// The radar the map reads, once the test says so.
+nonisolated(unsafe) var mainUnit: String?
 @MainActor func settle() async {
     var quiet = 0
     while quiet < 3 {
@@ -286,12 +288,13 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
             watches: { WatchFile(directory: work).load() },
             store: store,
             sleep: { await Clock.sleep($0) },
-            random: { _ in 4 })
+            random: { _ in 4 },
+            mainRadar: { mainUnit })
         let (vetted, boxKey, put, held) = (world.vetted, world.boxKey, world.put, world.held)
         world.vetted = { u in await counted { await vetted(u) } }
         world.boxKey = { u in await counted { await boxKey(u) } }
         world.put = { l in await counted { await put(l) } }
-        world.held = { u, a in await counted { await held(u, a) } }
+        world.held = { u, a, s in await counted { await held(u, a, s) } }
         reporter = WatchListReporter(directory: work, world: world)
         list.changed.sink { [weak self] by in MainActor.assumeIsolated { self?.reporter.listChanged(by) } }.store(in: &bag)
         tracker.attach(list: list, model: model)
@@ -305,7 +308,7 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
         for w in list.watches {
             watches[w.target.number ?? w.target.reg ?? "?"] = [
                 "id": w.id.uuidString, "state": w.matched?.state?.rawValue ?? "", "hex": w.matched?.hex ?? "", "line": reporter.line(w) ?? "",
-                "fired": (w.matched?.fired ?? []).map(\.moment.rawValue)] as [String: Any]
+                "fired": (w.matched?.fired ?? []).map(\.moment.rawValue), "added": reporter.addedOn(w) ?? ""] as [String: Any]
         }
         return ["offered": reporter.offered, "on": reporter.saved.on, "running": reporter.saved.running, "owes": reporter.owes,
                 "withdrawal": reporter.saved.withdrawal != nil, "test": "\(reporter.testState)", "notVetted": reporter.notVetted,
@@ -341,6 +344,7 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
             let live = Set(((try? await relay.units()) ?? []).map(\.unit))
             ApproachReporter.shared.paired.formIntersection(live)
             reporter.choicesChanged()
+        case "main": mainUnit = s("unit"); reporter.choicesChanged()
         case "look": await reporter.look(unit: s("unit"))
         case "turn": reporter.turn(on: c["on"] as! Bool, unit: c["unit"] as? String)
         case "test": reporter.testAgain()
@@ -371,6 +375,12 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
                 reporter.choicesChanged()       // PairingStore.setShareLocation
                 return true
             }
+        case "moments":             // the "Tell me when it" switches
+            var w = list.watches.first { $0.target.number == s("number") }!
+            w.moments = (c["moments"] as! [String]).map { Watch.Moment(rawValue: $0)! }
+            return ["ok": tracker.edited(w)]
+        case "take off":            // Remove everywhere
+            return ["ok": reporter.takeOff(list.watches.first { $0.target.number == s("number") }!, from: list)]
         case "remove":
             for w in list.watches where (c["numbers"] as! [String]).contains(w.target.number ?? "") { list.remove(w.id) }
         case "edit":
@@ -432,7 +442,7 @@ def build():
     return r.returncode == 0, r.stderr
 
 
-relay = app = None
+relay = app = second = None
 LOG = io.StringIO()
 try:
     ok, errors = build()
@@ -442,7 +452,7 @@ try:
     relay = subprocess.Popen([node, "--input-type=module", "-e", SERVER], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                              env=dict(os.environ, RELAY_ROOT=(ROOT / "relay").as_uri(), TEST_CLOCK=str(CLOCK)))
     # Nothing here may hang a test run: the two programs go after two minutes.
-    watchdog = threading.Timer(120, lambda: [p.kill() for p in (relay, app) if p])
+    watchdog = threading.Timer(120, lambda: [p.kill() for p in (relay, app, second) if p])
     watchdog.daemon = True
     watchdog.start()
     port = relay.stdout.readline().strip()
@@ -450,7 +460,7 @@ try:
     URL = "http://127.0.0.1:" + port
 
     # ---- the radar --------------------------------------------------------------------------
-    for d in ("relay-state", "events-state", "db-test", "phone"):
+    for d in ("relay-state", "events-state", "db-test", "phone", "phone2"):
         (tmp / d).mkdir()
     for name in ("icao_aircraft_types2", "A"):
         (tmp / "db-test" / (name + ".js")).write_bytes(gzip.compress(b"{}"))
@@ -508,18 +518,22 @@ try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read())
 
-    app = subprocess.Popen([str(tmp / "swift/app"), str(ROOT / "shared/notable-groups.json"), str(tmp / "phone"), str(CLOCK), "-AppleLocale", "en_US"],
-                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                           env=dict(os.environ, STRATOSCAN_RELAY=URL, TZ="UTC"))
+    def a_phone(folder):
+        return subprocess.Popen([str(tmp / "swift/app"), str(ROOT / "shared/notable-groups.json"), str(tmp / folder), str(CLOCK), "-AppleLocale", "en_US"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                env=dict(os.environ, STRATOSCAN_RELAY=URL, TZ="UTC"))
 
-    def phone(do, **kw):
-        app.stdin.write(json.dumps(dict(kw, do=do)) + "\n")
-        app.stdin.flush()
-        for line in app.stdout:
+    app = a_phone("phone")
+
+    def phone(do, by=None, **kw):
+        on = by or app
+        on.stdin.write(json.dumps(dict(kw, do=do)) + "\n")
+        on.stdin.flush()
+        for line in on.stdout:
             if line.startswith("{"):
                 return json.loads(line)
             LOG.write(line)                 # the app's own log, looked through at the end with the radar's
-        raise RuntimeError("the app's program ended: " + app.stderr.read()[-1500:])
+        raise RuntimeError("the app's program ended: " + on.stderr.read()[-1500:])
 
     seen_pushes = 0
     everything = []                         # all Apple was ever given
@@ -666,7 +680,7 @@ try:
         return set().union(*[{k} | names(v) for k, v in x.items()]) if isinstance(x, dict) else set().union(*map(names, x)) if isinstance(x, list) else set()
     MAY = set("v at until alert pub auth test key watches id created expires target kind number date dateIs callsign hex reg place nm moments secret "
               "matched origin destination originPos destinationPos routeUnconfirmed confirmed rejected state firstMatchedAt lastSeenAt landedAt last "
-              "lat lon altFt ground gs track vrate antenna airborneAt awaySince elsewhere over nearAt visit fired moment certain timeEstimated etaS schedule from to sched show".split())
+              "lat lon altFt ground gs track vrate antenna airborneAt awaySince elsewhere over nearAt visit fired moment certain timeEstimated etaS schedule from to sched show gone own".split())
     check(raw is not None and len(raw["watches"]) == 7 and names(raw) <= MAY and "Aunt" not in json.dumps(raw) and "meeting" not in json.dumps(raw),
           "the note, and whether the person is meeting the flight, are not in the list the radar opens" + ("" if raw is None else ": %s" % sorted(names(raw) - MAY)))
 
@@ -856,9 +870,19 @@ try:
     tick(n=30)
     check(alert(rev=tables()["phone_watches"][0]["rev"])[0] == 200 and any(r["blob"] for r in tables()["watch_sent"]), "(an alert the phone has not collected)")
     s = phone("turn", on=False)
+    s = phone("pass", s=10.0)
+    tick(n=30)
+    check(not s["on"] and not s["owes"] and len(tables()["phone_watches"]) == 1 and engine.lists.held[PHONE]["watches"] == [] and engine.lists.held[PHONE]["gone"] == [],
+          "turned off with nothing shown: the radar has an empty list, so that its own flights can come to this phone")
+    phone("turn", on=True, unit=UNIT)
+    phone("pass", s=10.0)
+    door(sql=[["DELETE FROM owner_phones", []]])
+    phone("look", unit=UNIT)
+    s = phone("turn", on=False)
+    door(sql=[["INSERT INTO owner_phones (phone, added) VALUES (?, ?)", [PHONE, T0]]])
     t = tables()
     new_pushes()
-    check(not s["on"] and not s["withdrawal"] and not t["phone_watches"] and all(r["blob"] is None for r in t["watch_sent"]), "turned off: the relay has no list and no alert")
+    check(not s["on"] and not s["withdrawal"] and not t["phone_watches"] and all(r["blob"] is None for r in t["watch_sent"]), "turned off on a phone no longer allowed: the relay has no list and no alert")
     planes.clear()
     off = int(now()) + 100
     planes["a00008"] = flying("XXX128", off)
@@ -913,6 +937,80 @@ try:
         t = tables()
         return not t["phone_watches"] and not t["watch_sent"] and not any(PHONE in json.dumps(t[n]) for n in ("pairings", "phones"))
     check(covered(), "(on once more)")
+
+    # ---- a flight added at the radar's screen, on two phones (#212) ----------------------------------------------
+    second = a_phone("phone2")
+    TWO = phone("id", by=second)["id"]
+    s = phone("pair", by=second, unit=UNIT, secret=pairing.start()["link"].split("&s=")[1])
+    pairing.status()
+    with contextlib.redirect_stdout(LOG):
+        ev.main(["events.py", "watch-alerts", "on", TWO])
+    door(sql=[["INSERT INTO owner_phones (phone, added) VALUES (?, ?)", [TWO, T0]], ["UPDATE phones SET token = ? WHERE id = ?", ["cd" * 32, TWO]],
+              ["UPDATE pairings SET created = created - 200000", []]])
+    phone("flight", number="XX131", callsign="XXX131", **{"from": QQB, "to": RDU})
+    phone("pass", s=10.0)
+    phone("main", by=second, unit=UNIT)
+    check(phone("look", by=second, unit=UNIT)["offered"], "(a second phone, paired and allowed, with no flight of its own and alerts off)")
+    set_clock(max(now(), engine.lists.next_poll))
+    tick(n=30)
+    new_pushes()
+    check(set(engine.lists.held) == {PHONE, TWO} and engine.lists.held[TWO]["watches"] == [], "the radar has a list from each")
+
+    class Routes:
+        def look(self, callsign):
+            return "known", [{"code": "QQB", "city": "", "pos": QQB}, {"code": "RDU", "city": "", "pos": RDU}]
+    engine.shown.routes = Routes()
+    planes.clear()
+    off = int(now()) + 400
+    planes["a0000b"] = flying("XXX130", off)
+    day = time.strftime("%Y-%m-%d", time.gmtime(off))
+    check(engine.shown.add_own({"number": "XXX130", "callsign": "XXX130", "date": day}, rules) == {"ok": True}, "a flight is added at the radar's screen")
+    tick(n=12)
+
+    def both(**kw):
+        return phone("look", unit=UNIT), phone("look", by=second, unit=UNIT)
+    a, b = both()
+    check(all(x["watches"].get("XXX130", {}).get("added") == "Added on the radar" for x in (a, b)) and "XX131" in a["watches"] and "XX131" not in b["watches"],
+          "it is on both phones, and the first phone's own flight is on that one alone")
+    sealed = [r["shown"] for r in tables()["phone_watches"]]
+    check(len(set(sealed)) == 2 and all(len(x) == 8274 for x in sealed) and not new_pushes() and not DETAIL.search(bare(tables())),
+          "the relay has it twice, each sealed to its phone, can read neither, and Apple is told nothing")
+    check(phone("moments", number="XXX130", moments=["took_off", "landed"])["ok"], "the first phone asks to be told of it")
+    phone("pass", s=10.0)
+    tick(n=26)
+    held = {p: [w.get("own") for w in d["watches"] if w["target"].get("number") == "XXX130"] for p, d in engine.lists.held.items()}
+    check(held[TWO] == [] and len(held[PHONE]) == 1 and held[PHONE][0], "its list says so, and follows the radar's flight")
+    while now() < off + 60:
+        tick(10)
+    got = new_pushes()
+    check([(x["name"], x["moment"]) for x, _ in got] == [("XXX130", "took_off")], "it takes off: that phone is told, once, and the other is not")
+    check(phone("take off", by=second, number="XXX130")["ok"] and "XXX130" not in phone("pass", by=second, s=10.0)["watches"], "the second phone removes it everywhere")
+    tick(n=26)
+    check(not engine.shown.own and not any(w["target"].get("number") == "XXX130" for w in engine.lists.held[PHONE]["watches"]), "the radar has it no more, and tells no phone of it")
+    a, b = both()
+    check("XXX130" not in a["watches"] and "XXX130" not in b["watches"] and "XX131" in a["watches"], "nor has either phone; the first one's own flight is untouched")
+    while now() < planes["a0000b"].down + 60:
+        tick(10)
+    a, b = both()
+    check(not new_pushes() and "XXX130" not in a["watches"] and "XXX130" not in b["watches"], "it lands, and nobody is told")
+    # and one removed at the radar
+    engine.shown.add_own({"number": "XXX132", "callsign": "XXX132", "date": time.strftime("%Y-%m-%d", time.gmtime(now()))}, rules)
+    tick(n=12)
+    a, b = both()
+    check("XXX132" in a["watches"] and "XXX132" in b["watches"], "another is added")
+    engine.shown.end(set(engine.shown.own))
+    tick(n=12)
+    a, b = both()
+    check("XXX132" not in a["watches"] and "XXX132" not in b["watches"] and not new_pushes(), "removed at the radar, it goes from both phones, silently")
+    s = phone("unpair", by=second, unit=UNIT)
+    check([r["phone"] for r in tables()["phone_watches"]] == [PHONE], "(the second phone unpairs: its list and the radar's flights for it are gone)")
+    pairing.status()
+    planes.clear()
+    phone("remove", numbers=["XX131"])
+    phone("pass", s=10.0)
+    tick(n=30)
+    new_pushes()
+
     s = phone("unpair", unit=UNIT)
     check(s["status"] == 200 and gone(), "unpaired in the app: the relay has no list, no alert and no key of that phone")
     check(not s["on"] and not s["withdrawal"] and not any(k.startswith("stratoscan.watch-alert ") for k in s["keys"]), "the switch is off and its keys are deleted")
@@ -933,7 +1031,7 @@ try:
     check("a step failed" not in LOG.getvalue() and "could not be sealed" not in LOG.getvalue() and not DETAIL.search(LOG.getvalue()), "no step of the radar's failed on the way")
 finally:
     time.time = real_time
-    for p in (app, relay):
+    for p in (app, second, relay):
         if p:
             p.kill()
             p.wait()

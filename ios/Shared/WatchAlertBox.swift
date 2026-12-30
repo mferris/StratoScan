@@ -33,6 +33,12 @@ enum WatchAlertBox {
     /// 512 bytes and the seal, in base64url.
     static let alertChars = 764
     static let authBytes = 32
+    /// The flights added at the radar's own screen, always this long.
+    static let shownInfo = Data("stratoscan-radar-flights-v1".utf8)
+    static let shownSize = 6_144
+    static let shownChars = 8_274
+    static let shownMost = 20
+    static let goneMost = 40
 
     enum Failure: Error, Equatable { case tooLong, tooMany, cannotSeal }
 
@@ -47,13 +53,17 @@ enum WatchAlertBox {
         var alert: To
         var test: Test?
         var watches: [Entry]
+        /// Flights added at the radar's screen that the person took off
+        /// here (#212). Even when empty it tells the radar that this app
+        /// shows such flights.
+        var gone: [UUID]?
 
-        init(at: Int, alert: To, test: Test? = nil, watches: [Entry]) {
+        init(at: Int, alert: To, test: Test? = nil, watches: [Entry], gone: [UUID]? = nil) {
             self.at = at; until = at + WatchAlertBox.listLifeS
-            self.alert = alert; self.test = test; self.watches = watches
+            self.alert = alert; self.test = test; self.watches = watches; self.gone = gone
         }
 
-        private enum CodingKeys: String, CodingKey { case v, at, until, alert, test, watches }
+        private enum CodingKeys: String, CodingKey { case v, at, until, alert, test, watches, gone }
 
         /// Who an alert is sealed to.
         struct To: Encodable, Equatable {
@@ -84,6 +94,9 @@ enum WatchAlertBox {
             /// Flights only: true when the radar's screen may show it (#168).
             /// Never sent as false: a radar takes a missing one for no.
             var show: Bool? = nil
+            /// Flights only: the one added at the radar's screen that this
+            /// follows. It ends when that one does.
+            var own: UUID? = nil
         }
 
         /// The airline's departure and arrival, so the radar knows which
@@ -236,7 +249,7 @@ enum WatchAlertBox {
             guard v == 1, times.contains(at), times.contains(sent),
                   etaS.map({ (0...172_800).contains($0) }) ?? true,
                   nm.map({ (0...20_000).contains($0) && place == .radar }) ?? true,
-                  [name, origin, destination, reg, callsign].allSatisfy({ $0.map(Self.isPlain) ?? true }) else { return false }
+                  [name, origin, destination, reg, callsign].allSatisfy({ $0.map(isPlain) ?? true }) else { return false }
             if moment == .test { return true }
             guard id != nil, name != nil, let kind, (moment == .near) == (kind == .aircraft),
                   moment != .near || place != nil,
@@ -244,11 +257,11 @@ enum WatchAlertBox {
                   hex.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
             return true
         }
+    }
 
-        /// Short, and nothing in it but plain printed characters.
-        private static func isPlain(_ s: String) -> Bool {
-            (1...12).contains(s.utf8.count) && s.utf8.allSatisfy { (32...126).contains($0) }
-        }
+    /// Short, and nothing in it but plain printed characters.
+    private static func isPlain(_ s: String) -> Bool {
+        (1...12).contains(s.utf8.count) && s.utf8.allSatisfy { (32...126).contains($0) }
     }
 
     /// This phone's key pair for alerts and the secret that goes with it,
@@ -274,6 +287,58 @@ enum WatchAlertBox {
               let plain = open(blob, with: keys.priv, salt: keys.auth, info: alertInfo, about: unit + "\n" + key),
               plain.count == alertSize, let alert = try? JSONDecoder().decode(Alert.self, from: plain), alert.isSound else { return nil }
         return alert
+    }
+
+    // ---- the flights added at the radar's screen, radar to phone (#212) ------
+
+    /// All of them, each time. Another field, from a later radar, is passed
+    /// over.
+    struct Shown: Decodable, Equatable {
+        struct Flight: Decodable, Equatable {
+            let id: UUID
+            let number: String
+            let callsign: String
+            /// The day it leaves.
+            let date: String
+            let from: End
+            let to: End
+        }
+        struct End: Decodable, Equatable {
+            let code: String
+            /// [lat, lon].
+            let pos: [Double]
+        }
+        let v: Int
+        /// When it was sealed, in milliseconds.
+        let at: Int
+        let flights: [Flight]
+
+        /// The radar keeps to the same rules (watchbox.shown_plain).
+        fileprivate var isSound: Bool {
+            guard v == 1, (1...99_999_999_999_000).contains(at), flights.count <= shownMost,
+                  Set(flights.map(\.id)).count == flights.count else { return false }
+            return flights.allSatisfy { f in
+                [f.number, f.callsign, f.from.code, f.to.code].allSatisfy(isPlain) && isDay(f.date)
+                    && [f.from.pos, f.to.pos].allSatisfy { $0.count == 2 && (-90...90).contains($0[0]) && (-180...180).contains($0[1]) }
+            }
+        }
+    }
+
+    /// Those flights from the radar `unit`, sealed to this `phone`; nothing
+    /// when any part of it is not what a radar sends.
+    static func openShown(_ blob: String, unit: String, phone: String, with keys: Keys) -> Shown? {
+        guard blob.utf8.count == shownChars,
+              let plain = open(blob, with: keys.priv, salt: keys.auth, info: shownInfo, about: unit + "\n" + phone),
+              plain.count == shownSize, let shown = try? JSONDecoder().decode(Shown.self, from: plain), shown.isSound else { return nil }
+        return shown
+    }
+
+    /// "2026-01-10", and a day there is.
+    private static func isDay(_ s: String) -> Bool {
+        let b = [UInt8](s.utf8)
+        guard b.count == 10, b[4] == 45, b[7] == 45, b.enumerated().allSatisfy({ $0 == 4 || $0 == 7 || (48...57).contains($1) }),
+              let y = Int(s.prefix(4)), let m = Int(s.dropFirst(5).prefix(2)), let d = Int(s.suffix(2)) else { return false }
+        return DateComponents(calendar: Calendar(identifier: .gregorian), year: y, month: m, day: d).isValidDate
     }
 
     // ---- its age ------------------------------------------------------------
