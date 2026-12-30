@@ -563,6 +563,9 @@
     border-color: var(--bad);
     animation: alertGlow 1.4s ease-in-out infinite;
   }
+  /* A tracked flight's news: in its own color, and still. */
+  #detailPanel.alert:has(.dp-news) { border-color: var(--follow); animation: none; }
+  #detailPanel .dp-alert-tag.dp-news { color: var(--follow); }
   @keyframes alertGlow {
     0%, 100% { box-shadow: 0 10px 40px rgba(0,0,0,0.6), 0 0 0 1px color-mix(in srgb, var(--bad) 25%, transparent); }
     50% { box-shadow: 0 10px 40px rgba(0,0,0,0.6), 0 0 16px 2px color-mix(in srgb, var(--bad) 55%, transparent); }
@@ -4105,6 +4108,7 @@ async function refreshWatchFlights() {
     forecastAt = flightNum(d.forecastAt, 1, 1e11);
     const seen = new Set();
     setFlights(d.flights.map(a => readFlight(a, d.now, flightsAt)).filter(f => f && !seen.has(f.hex) && seen.add(f.hex)));
+    tellFlightNews(flightList);
   } catch (e) {
     if ((flights.length || flightList) && performance.now() - flightsAt > FLIGHTS_KEEP_MS) { flightList = null; flightsRemoved = 0; setFlights([]); }
   } finally {
@@ -4299,6 +4303,10 @@ let flightRoutes = null;                 // 'off' or 'norelay': why no route can
 let flightCanAdd = false;                // a radar whose service is older can't
 let flightListDrawn = '', flightListBusy = false, flightListTimer = null, flightListNote = '';
 
+// What the radar has just found out of one: [moment, whether it is a guess].
+function readNews(list) {
+  return (Array.isArray(list) ? list.slice(0, 4) : []).filter(x => Array.isArray(x) && NEWS_LABELS[x[0]]).map(x => ({ moment: x[0], guess: x[1] === true }));
+}
 function readFlightList(list) {
   if (!Array.isArray(list)) return null;
   const seen = new Set();
@@ -4306,8 +4314,66 @@ function readFlightList(list) {
     if (!r || typeof r.id !== 'string' || !/^[0-9a-f]{8,64}$/.test(r.id) || seen.has(r.id) || !FLIGHT_LIST_STATES.includes(r.state) || !flightText(r.name, 12)) return [];
     seen.add(r.id);
     return [{ id: r.id, hex: typeof r.hex === 'string' && /^[0-9a-f]{6}$/i.test(r.hex) ? r.hex.toLowerCase() : null, name: flightText(r.name, 12), state: r.state,
-      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), from: flightText(r.from, 4), to: flightText(r.to, 4), here: r.here === true, shared: r.shared === true }];
+      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), news: readNews(r.news), from: flightText(r.from, 4), to: flightText(r.to, 4), here: r.here === true, shared: r.shared === true }];
   });
+}
+// ---- What a tracked flight does, told (#168, #203) ----
+// The radar says when one takes off, is picked up here, is on approach or has
+// landed (deploy/events.py, from the rules the phone's alerts use); each is
+// told once, in the alerts' own queue, with the app's words.
+const NEWS_LABELS = { took_off: 'TOOK OFF', heard: 'IN RANGE', approach: 'ON APPROACH', landed: 'LANDED' };
+const NEWS_TOLD_KEY = 'stratoscan.flightNewsTold';
+let newsTold = [];                       // across a reload, not a restart: the radar repeats each for three minutes
+try { const kept = JSON.parse(sessionStorage.getItem(NEWS_TOLD_KEY)); if (Array.isArray(kept)) newsTold = kept.filter(x => typeof x === 'string').slice(-120); } catch (e) {}
+function newsLabel(n) { return n.moment === 'landed' && n.guess ? 'PROBABLY LANDED' : NEWS_LABELS[n.moment]; }
+function newsLine(r, n) {
+  if (n.moment === 'took_off') return (n.guess ? 'Has taken off' : 'Took off') + (r.from ? ` from ${r.from}` : '');
+  if (n.moment === 'heard') return 'This radar hears it now';
+  if (n.moment === 'approach') return 'On approach' + (r.to ? ` to ${r.to}` : '');
+  return n.guess ? flightListLine({ ...r, state: 'probably_landed' }) : 'Landed' + (r.to ? ` at ${r.to}` : '');
+}
+// Out loud the airline by name and the number a digit at a time, and no airport codes.
+function newsSpoken(r, n) {
+  const f = r.hex && flightByHex.get(r.hex), cs = ((f && f.callsign) || r.name).replace(/\s/g, '');
+  const known = spokenName({ hasCallsign: true, cs }), name = known === 'Aircraft' ? r.name.replace(/\s/g, '').split('').join(' ') : known;
+  const eta = f && n.moment === 'approach' ? flightEta(f) : null;
+  if (n.moment === 'took_off') return `${name} has taken off.`;
+  if (n.moment === 'heard') return `This radar hears ${name} now.`;
+  if (n.moment === 'approach') return `${name} is on approach.` + (eta === null || eta < 60 ? '' : ` It lands in about ${Math.round(eta / 60)} minute${Math.round(eta / 60) === 1 ? '' : 's'}.`);
+  return n.guess ? `${name} has probably landed.` : `${name} has landed.`;
+}
+function tellFlightNews(list) {
+  for (const r of list || []) {
+    // by its row and by its name: another phone's word can change the name, and a restart of the service the row's id
+    const keys = (n) => [`${r.id}|${n.moment}`, `${r.name}|${r.date}|${n.moment}`];
+    const fresh = r.news.filter(n => !keys(n).some(k => newsTold.includes(k)));
+    if (!fresh.length) continue;
+    newsTold = [...newsTold, ...fresh.flatMap(keys)].slice(-120);
+    try { sessionStorage.setItem(NEWS_TOLD_KEY, JSON.stringify(newsTold.filter(k => /^[0-9a-f]+\|\w+$/.test(k)))); } catch (e) { /* the rows' random ids, never a flight; at worst told again after a reload */ }
+    if (!alertSettings.flightNews) continue;
+    // Of several at once the last says it, but one seen to take off is not "in range".
+    const n = fresh[fresh.length - 1].moment === 'heard' ? fresh[0] : fresh[fresh.length - 1];
+    wakeScreenForAlert('flight');
+    raiseAlert({ pl: { hex: `flight ${r.id}` }, minor: n.moment === 'heard', show: () => showFlightNews(r, n), sound: () => playFlightSound(n.moment), speech: () => newsSpoken(r, n) });
+  }
+}
+function showFlightNews(r, n) {
+  const f = r.hex && flightByHex.get(r.hex);
+  const tag = `<div class="dp-alert-tag dp-news">${esc(newsLabel(n))}</div>`;
+  if (f) showWatchPanel(f, tag);
+  else {                                 // landed, it is off the map
+    hideSettingsPanel();
+    hideWifiNudge();
+    detailPanelHex = null;
+    const route = [r.from, r.to].filter(Boolean).join(' → ');
+    detailPanelEl.innerHTML = `<div class="dp-close">&times;</div>${tag}<div class="dp-cs" style="color:var(--follow)">${esc(r.name)}</div>
+      ${route ? `<div class="dp-route">${esc(route)}</div>` : ''}<div class="dp-type">${esc(newsLine(r, n))}</div>`;
+    detailPanelEl.classList.add('show');
+    detailBackdropEl.classList.add('show');
+    clearTimeout(detailDismissTimer);
+    detailDismissTimer = setTimeout(hideDetailPanel, 18000);
+  }
+  detailPanelEl.classList.add('alert');
 }
 // The app's sections, in the order that matters here: in the air, to come, over.
 const flightSection = (r) => (r.hex && flightByHex.has(r.hex) ? 0 : ['landed', 'probably_landed', 'elsewhere'].includes(r.state) ? 2 : 1);
@@ -5003,7 +5069,7 @@ function showFlight(hex) {
 }
 // A flight this radar does not hear: only what the answer said of it. No
 // photo, owner or type, which would name it to whoever is asked for them.
-function showWatchPanel(f) {
+function showWatchPanel(f, news = '') {
   hideSettingsPanel();
   hideWifiNudge();
   detailPanelHex = f.hex;
@@ -5014,7 +5080,7 @@ function showWatchPanel(f) {
   detailPanelEl.innerHTML = `
     <div class="dp-close">&times;</div>
     <div class="dp-follow${on ? ' on' : ''}">${on ? 'FOLLOWING' : 'FOLLOW'}</div>
-    <div class="dp-ghost-tag dp-phone" style="color:var(--follow);border-color:var(--follow)">${flightsFrom([f])}</div>
+    ${news}<div class="dp-ghost-tag dp-phone"${news ? ' hidden' : ''} style="color:var(--follow);border-color:var(--follow)">${flightsFrom([f])}</div>
     <div class="dp-cs" style="color:var(--follow)">${esc(f.name)}</div>
     ${f.callsign && f.callsign.replace(/\s/g, '') !== f.name.replace(/\s/g, '') ? `<div class="dp-type">${esc(f.callsign)}</div>` : ''}
     ${route ? `<div class="dp-route">${esc(route)}</div>` : ''}
@@ -5929,7 +5995,7 @@ const ALERT_SETTINGS_KEY = 'stratoscan_alert_settings_v1';
 // volume is a plain 0..1 multiplier on the master gain; muted is kept separate
 // rather than being volume 0, so silencing it for an evening does not throw
 // away the level someone settled on. soundTheme picks the voice alerts speak in.
-const DEFAULT_ALERT_SETTINGS = { nearby: true, emergency: true, rareAircraft: true, airportPhase: true, networkCompare: true, emptySky: true, voice: false, storms: true, heatmap: false, nightDim: true, alertWake: true, volume: 0.7, muted: false, soundTheme: 'classic', quietHours: false, quietFrom: 1320, quietTo: 420, quietSunset: false, quietLetEmergencies: true , screenMode: 'sleep', quietScreen: 'same', quietSounds: false, quietDarkEmergencies: false, notableNames: true, bootSound: true};
+const DEFAULT_ALERT_SETTINGS = { nearby: true, emergency: true, rareAircraft: true, airportPhase: true, networkCompare: true, emptySky: true, voice: false, storms: true, heatmap: false, nightDim: true, alertWake: true, volume: 0.7, muted: false, soundTheme: 'classic', quietHours: false, quietFrom: 1320, quietTo: 420, quietSunset: false, quietLetEmergencies: true , screenMode: 'sleep', quietScreen: 'same', quietSounds: false, quietDarkEmergencies: false, notableNames: true, bootSound: true, flightNews: true};
 let alertSettings = { ...DEFAULT_ALERT_SETTINGS };
 try {
   const saved = JSON.parse(localStorage.getItem(ALERT_SETTINGS_KEY));
@@ -6514,6 +6580,7 @@ const SOUND_THEMES = {
     ]),
     airportPhase: (phase) =>
       playTones(phase === 'landing' ? [[720, 0, 0.16, 0.14]] : [[1040, 0, 0.16, 0.14]]),
+    flight: () => playTones([[660, 0, 0.16, 0.22], [880, 0.17, 0.16, 0.22], [1320, 0.34, 0.3, 0.2]]),
   },
   kitten: {
     label: 'Kitten',
@@ -6809,6 +6876,14 @@ function playAirportPhaseSound(phase) {
   soundTheme().airportPhase(phase);
 }
 
+// A tracked flight's news: three notes going up. A theme with recordings has
+// none of its own for it, and plays its take-off or landing one.
+function playFlightSound(moment) {
+  markSoundBusy(3000);
+  const t = soundTheme();
+  if (t.flight) t.flight(); else t.airportPhase(moment === 'approach' || moment === 'landed' ? 'landing' : 'takeoff');
+}
+
 // Called once per poll (real GPS-derived range, not the eased per-frame
 // value) for each tracked aircraft -- mirrors updateApproachTracking's same
 // reasoning for why this belongs on the poll, not the render loop.
@@ -6829,7 +6904,8 @@ let nextAlertTimer = null;
 function alertPanelUp() {
   return !!alertOnScreen && detailPanelEl.classList.contains('show') && detailPanelEl.classList.contains('alert');
 }
-// a: { pl, label, glyph, sound(), speech(), speechDelay, after(), urgent }
+// a: { pl, label, glyph, sound(), speech(), speechDelay, after(), urgent, show() }
+// show(): a panel of its own, for a tracked flight, which no antenna need hear.
 function raiseAlert(a) {
   // the take-off sound's hold (#81) queues it too, to be shown when the hold ends
   if (bootHoldOn() || (alertPanelUp() && alertOnScreen.hex !== a.pl.hex)) {
@@ -6838,7 +6914,8 @@ function raiseAlert(a) {
     // come for an emergency aircraft in the ring, and the emergency would be
     // dropped and never raised again while it squawks (2026-10-28).
     const i = alertQueue.findIndex(q => q.pl.hex === a.pl.hex);
-    if (i >= 0 && a.urgent && !alertQueue[i].urgent) alertQueue.splice(i, 1);
+    if (i >= 0 && a.minor) return;               // "in range" says less than the takeoff waiting
+    if (i >= 0 && (a.show || a.urgent && !alertQueue[i].urgent)) alertQueue.splice(i, 1);   // and a flight's latest news, its last
     if (!alertQueue.some(q => q.pl.hex === a.pl.hex)) {
       a.queuedAt = performance.now();
       if (a.urgent) alertQueue.unshift(a); else alertQueue.push(a);
@@ -6851,7 +6928,7 @@ function raiseAlert(a) {
 }
 function presentAlert(a) {
   alertOnScreen = { hex: a.pl.hex, shownAt: performance.now() };
-  showDetailPanel(a.pl, true, a.label, a.glyph);
+  if (a.show) a.show(); else showDetailPanel(a.pl, true, a.label, a.glyph);
   if (a.sound) a.sound();
   const words = a.speech ? a.speech() : null;
   if (words) speak(words, a.speechDelay);
@@ -6871,7 +6948,7 @@ function showNextAlert() {
   if (!alertQuiet()) { nextAlertTimer = setTimeout(showNextAlert, 400); return; }   // the last one's words first
   while (alertQueue.length) {
     const a = alertQueue.shift();
-    if (performance.now() - a.queuedAt > ALERT_QUEUE_MAX_AGE_MS || !planes.has(a.pl.hex)) continue;
+    if (performance.now() - a.queuedAt > ALERT_QUEUE_MAX_AGE_MS || !a.show && !planes.has(a.pl.hex)) continue;
     presentAlert(a);
     return;
   }
@@ -9980,6 +10057,7 @@ function alertSettingsMeta() { return [
       : `Military and unusual types. First-time visitors once it knows local traffic (${sightingCounts.size}/${RARE_FIRST_MIN_CATALOGUE})`,
   },
   { group: 'alerts', key: 'airportPhase', label: `${AIRPORT.code} landing/takeoff chime`, sub: `Quiet tone when a plane lands or departs at ${AIRPORT.code}` },
+  { group: 'alerts', key: 'flightNews', label: 'Tracked flights', sub: 'Says when one takes off, comes in range, is on approach or lands' },
   { group: 'alerts', key: 'bootSound', label: 'Take-off sound when plugged in', sub: 'Plays once at power-on, not after a restart' },
 
   { group: 'overlays', key: 'storms', label: 'Storm radar overlay', sub: 'NOAA\u2019s quality-controlled weather radar: rain and snow only (the Iowa Environmental Mesonet\u2019s while NOAA is down)', available: () => stormsCover(home), unavailableNote: 'Weather radar covers the US' },
@@ -9992,7 +10070,7 @@ function alertSettingsMeta() { return [
   { group: 'display', key: 'emptySky', label: 'Clock & weather when quiet', sub: 'Shows the time, the weather and today’s count when nothing is in range' },
   { group: 'alerts', key: 'notableNames', label: 'Name well-known people', sub: 'Says whose aircraft it is. Never on the public page' },
   { group: 'alerts', key: 'voice', label: 'Spoken announcements', sub: 'Speaks flight, type, altitude and distance after the chime' },
-  { group: 'alerts', key: 'alertWake', label: 'Alerts wake the screen', sub: 'Nearby, emergency and notable alerts light the screen for two minutes' },
+  { group: 'alerts', key: 'alertWake', label: 'Alerts wake the screen', sub: 'Nearby, emergency, notable and tracked-flight alerts light the screen for two minutes' },
 ]; }
 
 function renderSettingsPanel() {

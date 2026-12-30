@@ -40,7 +40,7 @@ hide = html[html.index("function hideDetailPanel() {"):]
 hide = hide[:hide.index("\n}\n") + 3]
 hold = html[html.index("// ---- The take-off sound plays alone"):html.index("// ---- The chime, then the take-off")]
 
-check(html.count("raiseAlert({") == 3, "nearby, notable and emergency alerts all go through the queue")
+check(html.count("raiseAlert({") == 4, "nearby, notable, emergency and tracked-flight alerts all go through the queue")
 check("showDetailPanel(pl, true" not in html, "nothing opens an alert panel around it")
 check("speech: () => announcementFor(pl)" in html, "an alert is worded when it is shown, so a waiting one is current")
 check("urgent: true" in html.split("function checkEmergencySquawk")[1][:1500], "an emergency is marked urgent")
