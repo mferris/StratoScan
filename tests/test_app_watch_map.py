@@ -128,7 +128,7 @@ check(not any("route" in t.lower() for t in texts), 'no words on the map call it
 
 # ---- the mark (#161) ------------------------------------------------------------------------
 check("let color = pal.follow" in mark and "watchRingPt" in mark, "a ring round the blip in the follow color")
-check("private var watchRingPt: CGFloat { 13 * uiScale }" in radar and "let r = 16 * uiScale" in body(radar, "private func drawBlip("),
+check("private var watchRingPt: CGFloat { 16 * uiScale }" in radar and "let r = (isFollowed(p) ? 16 : 19) * uiScale" in body(radar, "private func drawBlip("),
       "inside the tapped ring, so the two do not clash")
 check("let ringR = followed ? followRingPt(pulse: 1) : watchRingPt" in mark and "if !followed {" in mark,
       "the followed one has its rings already: only the badge is added, on the outer one")
@@ -154,7 +154,7 @@ check("if isEstimate(p) {" in body(radar, "private func drawBlip(") and "dash: [
 lc = body(radar, "private func labelContent(")
 check('[LabelLine(text: "ESTIMATED", font: fontLine, color: pal.follow)]' in lc and "] + estimated)" in lc and "lines += estimated" in lc,
       'its tag ends "ESTIMATED", short or full')
-check("ctx.stroke(tri, with: .color(color.opacity(0.7)), style: StrokeStyle(lineWidth: 1.4, dash: [2, 2]))" in mark,
+check("ctx.stroke(mark.path, with: .color(color.opacity(0.7)), style: StrokeStyle(lineWidth: 1.4, dash: [2, 2]))" in mark,
       "a mark's own blip is hollow too when it is an estimate")
 
 # ---- in none of the app's stores ---------------------------------------------------------------

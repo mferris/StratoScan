@@ -233,7 +233,7 @@ check("isFollowed(p) ? followRingPt(pulse: 1) + 3 : labelGap" in radar and "let 
       and "-gapOf(p) - p.labelW : gapOf(p)" in dp, "its tag sits clear of its rings")
 check("isFollowed(p)" in body(radar, "private func drawLabel(") and "pal.follow" in body(radar, "private func drawLabel("),
       "its tag outlined in the follow color")
-check("let r = 16 * uiScale" in body(radar, "private func drawBlip(") and "let inner = 20 * s" in fm,
+check("let r = (isFollowed(p) ? 16 : 19) * uiScale" in body(radar, "private func drawBlip(") and "let inner = 20 * s" in fm,
       "tapped as well, the tapped ring sits inside its mark and doesn't clash")
 check("if searching {" in fm and "dash: [4, 4]" in fm and "dash: [2, 5]" in fm,
       "an estimate stays dashed and faint")

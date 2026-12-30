@@ -56,6 +56,9 @@ enum AirlineTable {
     ]
 
     static let privateLabel = "Private Aircraft"
+    /// A company's callsign (three letters and a number), but not one in
+    /// byICAO: a charter, a small airline, an air ambulance, a flying school.
+    static let otherLabel = "Other operator"
     static let privateColor = Color(hex: "#44494e")
     static let militaryColor = Color(hex: "#4b5a3c")
 

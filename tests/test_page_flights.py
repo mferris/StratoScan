@@ -508,7 +508,15 @@ try {
   await run(`const g = (h) => ghostTracks.get(h); g('a000c1').track = 45; g('a000c2').track = undefined; g('a000c3').track = 200; g('a000c3').alt = 3000; mapKeyOpen = true;`); await frame(); await frame();
   out.arrows = await run(`const mid = (g) => { const { x, y } = ghostXY(g); return ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data[3]; };
     return { drawn: ghosts.map(g => g.hex).sort(), middle: ghosts.map(mid), kinds: [...glowSprites.keys()].filter(k => k.startsWith('n|')).map(k => k.split('|')[1]).sort(), key: mapKeyListEl.innerText }`);
-  await shoot('radar-network-arrows'); await run(`mapKeyOpen = false`); await show({ aircraft: [] }); await run(`planes.clear()`);
+  await shoot('radar-network-arrows');
+  // every kind's mark, heard and from the network
+  const KINDS = [['B738', 'DAL101'], ['B77W', 'UAL12'], ['C56X', 'EJA12'], ['C172', 'N12345'], ['DH8D', 'TST22'], ['EC35', 'N12346'], ['F16', 'N12347'], [null, 'DAL102'], [null, 'N12348']];
+  await run(`mapKeyOpen = false; ghostTracks.clear(); planes.clear()`);
+  await show({ flights: [], aircraft: KINDS.map(([, flight], i) => ({ ...heard, hex: 'a001' + (10 + i), flight, lat: 35.8776 + (i < 5 ? 0.13 : 0.03), lon: -78.7875 + ((i % 5) - 2) * 0.13, alt_baro: 20000, track: 20, dbFlags: 0, type: { code: KINDS[i][0] } })) }); await frame();
+  await net(true, JSON.stringify(KINDS.map((k, i) => ['a002' + (10 + i), 35.8776 - (i < 5 ? 0.08 : 0.18), -78.7875 + ((i % 5) - 2) * 0.13, false])));
+  await run(`const K = ${JSON.stringify(KINDS)}; K.forEach(([t, cs], i) => { Object.assign(ghostTracks.get('a002' + (10 + i)), { typeCode: t, flight: cs, track: 20 }); })`); await frame(); await frame();
+  out.marks = await run(`return { heard: [...Array(9).keys()].map(i => { const p = planes.get('a001' + (10 + i)); return markKind(p, p.hex, p.airlineIcao); }), net: [...Array(9).keys()].map(i => { const g = ghostTracks.get('a002' + (10 + i)); return markKind(g, g.hex, callsignIcao(g.flight)); }), labels: [...Array(9).keys()].map(i => planes.get('a001' + (10 + i)).airlineLabel), sprites: [...glowSprites.keys()].filter(k => /^[bn]\\|/.test(k)).map(k => k.split('|').slice(0, 2).join('|')) }`);
+  await shoot('radar-marks'); await show({ aircraft: [] }); await run(`planes.clear(); ghostTracks.clear()`);
   out.count = {};
   await net(false);
   const mine = [F('a00001', 'XXX101', 36.0, -78.6, { how: 'antenna' }), F('a00002', 'XXX102', 35.9, -78.7), F('a00003', 'XXX103', 51.2, -35)];
@@ -1022,8 +1030,14 @@ def judge(o):
     check(near(c[0], 8, 0.6) and near(c[1], 0, 0.6), "a fix is moved on from when it was heard, an estimate from now: %s nm" % [round(x, 1) for x in c])
     check(o["away"]["card"] and o["awayLong"]["card"] is None and o["newer"]["card"] is None, "a radar that stops answering: kept a minute, then none; a newer answer is not guessed at")
     check([r[0] for r in o["checked"]["card"]] == ["<b>x</b>"], "names are text, and entries that make no sense or come twice are left out: %s" % o["checked"]["card"])
+    mk = o["marks"]
+    kinds = ["airliner_narrow", "airliner_wide", "business_jet", "single_piston", "turboprop", "helicopter", "military_jet", "airliner_narrow", "unknown"]
+    check(mk["heard"] == kinds and mk["net"] == kinds and {a + "|" + k for a in "bn" for k in kinds} <= set(mk["sprites"]),
+          "each kind has its own mark, heard here or not; an airline's flight of no known type is an airliner: %s" % mk)
+    check(mk["labels"][2] == "NetJets" and mk["labels"][4] == "Other operator" and mk["labels"][8] == "Private Aircraft",
+          "a company's callsign that is not a known airline's is another operator, a tail number private: %s" % mk["labels"])
     ar = o["arrows"]
-    check(ar["drawn"] == ["a000c1", "a000c2", "a000c3"] and set(ar["kinds"]) == {"false", "true"} and all(60 < a < 220 for a in ar["middle"]) and "Half filled, dashed trail" in ar["key"],
+    check(ar["drawn"] == ["a000c1", "a000c2", "a000c3"] and {"dot", "unknown"} <= set(ar["kinds"]) and all(60 < a < 220 for a in ar["middle"]) and "Half filled, dashed trail" in ar["key"],
           "the network's aircraft are half-filled arrows, a dot with no direction: %s" % [ar["drawn"], ar["kinds"], ar["middle"]])
     check(o["ghosts"] == ["a000f1"], "a flight is not drawn again as the network's")
     check(o["idle"]["asked"] == 0 and "TOUCH FOR OTHERS" in o["idle"]["hud"], "five minutes with no touch while following: the network is not asked, and the screen says so")

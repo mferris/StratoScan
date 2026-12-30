@@ -58,7 +58,8 @@ struct NormalizedAircraft {
         // says who is flying, whatever the crew typed.
         let military = AirlineTable.militaryOperator(hex: a.hex)
         var airlineIcao: String? = nil
-        if military == nil, let range3 = cs.range(of: #"^[A-Z]{3}\d"#, options: .regularExpression) {
+        // an address shown for want of a callsign (ABC123) is not one
+        if military == nil, cs != a.hex.uppercased(), let range3 = cs.range(of: #"^[A-Z]{3}\d"#, options: .regularExpression) {
             airlineIcao = String(cs[cs.startIndex..<range3.upperBound].dropLast())
         }
         let airline = airlineIcao.flatMap { AirlineTable.byICAO[$0] }

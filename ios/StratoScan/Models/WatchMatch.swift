@@ -1565,6 +1565,8 @@ struct WatchMark: Identifiable, Equatable {
     /// (the #150 review, F5). Only such a flight is followed through gaps:
     /// any other is followed as any aircraft, while it is on the map.
     var scheduled: Bool
+    /// Drawn as an airliner on the map; an estimate is the plain arrow.
+    var airliner: Bool { scheduled && !estimated }
 
     init(id: UUID, kind: Watch.Target.Kind, hex: String? = nil, name: String, tag: String,
          state: Watch.State, position: [Double]? = nil, track: Double? = nil, estimated: Bool = false,

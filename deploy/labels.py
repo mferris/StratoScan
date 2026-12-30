@@ -8,8 +8,8 @@ phone and an alert. Moved here from events.py, where they were copied from
 index.html; tests/test_labels.py keeps them identical to the page's own
 copies until the page reads the feed instead (roadmap 1.9).
 
-  operator(hex, flight)  who is flying it: military / airline / private /
-                         unknown ("Identifying..."), with a label and a color
+  operator(hex, flight)  who is flying it: military / airline / other
+                         company / private / unknown ("Identifying..."), with a label and a color
   TypeDb                 registration, type and privacy flags from tar1090's
                          aircraft database
   NotableDb              plane-alert-db's notable list (notable-db.py keeps it)
@@ -617,12 +617,15 @@ class NotablePeople:
 #      -- the block can't be changed by typing a different callsign;
 #   2. a callsign that is three letters then a digit, for a known airline, is
 #      that airline;
-#   3. any other real callsign is a private aircraft;
-#   4. no real callsign yet: unknown, shown as "Identifying...".
+#   3. three letters then a digit, but no airline we know, is another
+#      company's flight: a charter, a small airline, an air ambulance;
+#   4. any other real callsign is a private aircraft;
+#   5. no real callsign yet: unknown, shown as "Identifying...".
 # A "real" callsign has at least one letter: transponders configured with a
 # placeholder send "00000000", which is not an identity.
 
 PRIVATE_LABEL, PRIVATE_COLOR = "Private Aircraft", "#44494e"
+OTHER_LABEL = "Other operator"
 ACQUIRING_LABEL, ACQUIRING_COLOR = "Identifying\u2026", "#33393e"
 MILITARY_COLOR = "#4b5a3c"
 _AIRLINE_CS = re.compile(r"^([A-Z]{3})\d")
@@ -645,7 +648,7 @@ def real_callsign(flight):
 
 
 def operator(hex_, flight):
-    """{"kind": military|airline|private|unknown, "label", "icao", "color"}."""
+    """{"kind": military|airline|other|private|unknown, "label", "icao", "color"}."""
     mil = military_operator(hex_)
     if mil:
         return {"kind": "military", "label": mil, "icao": None, "color": MILITARY_COLOR}
@@ -656,4 +659,6 @@ def operator(hex_, flight):
     airline = AIRLINES.get(m.group(1)) if m else None
     if airline:
         return {"kind": "airline", "label": airline["name"], "icao": m.group(1), "color": airline["color"]}
+    if m:
+        return {"kind": "other", "label": OTHER_LABEL, "icao": None, "color": PRIVATE_COLOR}
     return {"kind": "private", "label": PRIVATE_LABEL, "icao": None, "color": PRIVATE_COLOR}

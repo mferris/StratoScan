@@ -44,11 +44,16 @@ end = html.index("// <<< aircraft-art")
 art = html[start:end]
 names = ["aircraftKind", "pictureSubject", "kindOfAircraft", "withArticle", "typePhotoOf",
          "outlineSvg", "showDrawing", "creditHtml", "showTypePhoto", "esc", "typeCodeOf",
-         "licenceHref", "licenceText", "licenceHtml", "networkTypeCode"]
+         "markKind", "licenceHref", "licenceText", "licenceHtml", "networkTypeCode"]
 funcs = {n: function(n) for n in names}
+check(html.count("netTypeCode: networkTypeCode(a.type ?? a.t)") == 2, "a network aircraft's type is kept, near the radar or where the map is panned to")
 m = re.search(r"^const LICENCE_HOSTS = \[.*?\];\n", html, re.M | re.S)
 check(bool(m), "the page lists the hosts a licence link may go to")
 licence_hosts = m.group(0) if m else ""
+for want in (r"^const TYPE_KIND = .*\n", r"^const callsignIcao = .*\n"):
+    m = re.search(want, html, re.M)
+    check(bool(m), "the page has %s" % want)
+    licence_hosts += m.group(0) if m else ""
 check(all(funcs.values()), "the page has every picture function: %s" % [n for n, f in funcs.items() if not f])
 check("PLACEHOLDER_PHOTO_SVG" not in html and "M21 16v-2l-8-5V3.5" not in html,
       "the one generic Material Icons glyph is gone: every outline is the project's own")
@@ -66,6 +71,8 @@ else:
 const cases = JSON.parse(process.argv[process.argv.length - 1]);
 const out = { kinds: [] };
 for (const c of cases) out.kinds.push(aircraftKind(c.in));
+const AIRLINES = { DAL: {}, EJA: {} };
+out.marks = () => [[{ category: 'A2' }, 'DAL'], [{}, 'DAL'], [{ category: 'A2' }, 'EJA'], [{ category: 'A2', typeCode: 'C56X' }, 'DAL'], [{ category: 'A2' }, null], [{ typeDesc: 'L2T' }, 'DAL'], [{ typeCode: 'V22', typeDesc: 'R2T' }, null], [{}, 'TST']].map(([p, a]) => markKind(p, 'a00009', a));
 
 // The panel's stand-ins: one photo frame, the maps of aircraft, the flags.
 let IS_KIOSK = false, ON_DEVICE = false, networkPublic = false, detailPanelHex = null;
@@ -104,6 +111,7 @@ function show(hex, flags) {
 }
 const types = AIRCRAFT_ART.typePhotos.types;
 const code = Object.keys(types).find(c => !types[c].family);
+out.marks = out.marks();
 planes.set('a12345', { hex: 'a12345', typeCode: code, typeLabel: 'Some type label', typeDesc: 'L1P', wtc: 'L', category: 'A1' });
 planes.set('a00002', { hex: 'a00002', typeCode: 'ZZZZ', typeLabel: 'Gulfstream G650', typeDesc: 'L2J', wtc: 'M', category: 'A2' });
 planes.set('a00003', { hex: 'a00003', typeCode: null, typeLabel: null, typeDesc: null, wtc: null, category: null });
@@ -233,7 +241,9 @@ console.log(JSON.stringify(out));
               and "Drawing of an aircraft of unknown kind. No photo" in o["nothing"],
               "nothing known at all: the unknown outline, captioned with its kind")
         check("Drawing of a military jet." in o["fighter"], "a jet from a military address block draws as a military jet")
-        check(o["staleKept"], "a picture failing after the panel moved on changes nothing")
+        check(o["marks"] == ["airliner_narrow", "airliner_narrow", "business_jet", "business_jet", "business_jet", "turboprop", "helicopter", "unknown"],
+          "the map's marks, the app's rule: an airline's flight of no known type is an airliner, a charter's is not: %s" % o["marks"])
+    check(o["staleKept"], "a picture failing after the panel moved on changes nothing")
 
 print("page aircraft picture checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

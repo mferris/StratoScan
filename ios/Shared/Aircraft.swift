@@ -371,9 +371,9 @@ func aircraftKind(desc: String?, wtc: String?, category: String?, typeCode: Stri
     return .unknown
 }
 
-/// The outlines and the type photos, one table for the radar's screen and
-/// the app: shared/aircraft-outlines.json and shared/type-photos.json,
-/// copied by scripts/aircraft-art.py into Assets.xcassets/AircraftArt.dataset.
+/// The outlines, the marks on the map and the type photos, one table for the
+/// radar's screen and the app: shared/aircraft-outlines.json,
+/// shared/aircraft-marks.json and shared/type-photos.json, copied by scripts/aircraft-art.py into Assets.xcassets/AircraftArt.dataset.
 /// Never edit the copy.
 struct AircraftArt: Decodable {
     struct Outline: Decodable { let label: String; let path: String }
@@ -433,19 +433,45 @@ struct AircraftArt: Decodable {
         }
     }
 
+    /// The marks on the map: how big each kind is drawn, the kind of each
+    /// common type code, and the companies in the airline table whose
+    /// business jets are not airliners.
+    struct Marks: Decodable {
+        let sizes: [String: Double]
+        let charter: [String]
+        /// Type code to kind.
+        let kinds: [String: AircraftKind]
+        static let empty = Marks()
+        private init() { sizes = [:]; charter = []; kinds = [:] }
+        private enum CodingKeys: String, CodingKey { case sizes, charter, types }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            sizes = try c.decode([String: Double].self, forKey: .sizes)
+            charter = try c.decode([String].self, forKey: .charter)
+            var all: [String: AircraftKind] = [:]
+            for (kind, codes) in try c.decode([String: String].self, forKey: .types) {
+                guard let k = AircraftKind(rawValue: kind) else { continue }
+                for code in codes.split(separator: " ") { all[String(code)] = k }
+            }
+            kinds = all
+        }
+    }
+
     let outlines: [String: Outline]
     let typePhotos: TypePhotos
+    let marks: Marks
 
     static let empty = AircraftArt(outlines: [:], typePhotos: TypePhotos(types: [:]))
 
-    init(outlines: [String: Outline], typePhotos: TypePhotos) {
-        self.outlines = outlines; self.typePhotos = typePhotos
+    init(outlines: [String: Outline], typePhotos: TypePhotos, marks: Marks = .empty) {
+        self.outlines = outlines; self.typePhotos = typePhotos; self.marks = marks
     }
-    private enum CodingKeys: String, CodingKey { case outlines, typePhotos }
+    private enum CodingKeys: String, CodingKey { case outlines, typePhotos, marks }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         outlines = try c.decode([String: Outline].self, forKey: .outlines)
         typePhotos = (try? c.decodeIfPresent(TypePhotos.self, forKey: .typePhotos)) ?? TypePhotos(types: [:])
+        marks = (try? c.decodeIfPresent(Marks.self, forKey: .marks)) ?? .empty
     }
 
     /// The table from its JSON; nil when it does not parse.
@@ -470,6 +496,16 @@ struct AircraftArt: Decodable {
               let page = URL(string: e.page), page.scheme == "https", page.host == "commons.wikimedia.org",
               !e.artist.isEmpty, !e.licence.isEmpty else { return nil }
         return e
+    }
+
+    /// The kind drawn on the map, the radar's rule (markKind in index.html).
+    /// An airline's own flight is an airliner when nothing says more than "a
+    /// jet, not a big one", or nothing at all: a regional jet and a business
+    /// jet look the same to the rule. Not the charter companies' flights.
+    func markKind(_ kind: AircraftKind, typeCode: String?, airline: String?) -> AircraftKind {
+        guard let airline, !marks.charter.contains(airline), kind == .businessJet || kind == .unknown,
+              typeCode.flatMap({ marks.kinds[$0] }) == nil else { return kind }
+        return .airlinerNarrow
     }
 
     func outline(_ kind: AircraftKind) -> Outline? { outlines[kind.rawValue] ?? outlines[AircraftKind.unknown.rawValue] }

@@ -3,16 +3,23 @@
 
 When there is no photo of the aircraft itself, the radar's screen and the
 app show a picture of its type (marked as the type, with its licence and
-credit), and failing that a drawn outline of its kind. Both read the same
-two files, which are the ones people edit:
+credit), and failing that a drawn outline of its kind. The same outlines, made
+small, are its mark on the map. Both read the same three files, which are the
+ones people edit:
 
     shared/aircraft-outlines.json   {kind: {label, path}}: one drawn outline
                                     per kind, an SVG path on a 64 x 64 box
     shared/type-photos.json         the type pictures, by ICAO type code,
                                     with their credit and licence
+    shared/aircraft-marks.json      the marks on the map: `sizes`, how big each
+                                    kind is drawn; `types`, the kind of the
+                                    common ICAO type codes, for an aircraft
+                                    whose type is all that is known (Doc 8643);
+                                    `charter`, the companies in the airline
+                                    table whose business jets are not airliners
 
 This script writes them, unchanged, into one object, AIRCRAFT_ART =
-{outlines, typePhotos}, in two places:
+{outlines, marks, typePhotos}, in two places:
 
     page     index.html, between the lines that start
                  // >>> aircraft-art
@@ -47,6 +54,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUTLINES = ROOT / "shared" / "aircraft-outlines.json"
 PHOTOS = ROOT / "shared" / "type-photos.json"
+MARKS = ROOT / "shared" / "aircraft-marks.json"
 PAGE = ROOT / "index.html"
 DATASET = ROOT / "ios" / "StratoScan" / "App" / "Assets.xcassets" / "AircraftArt.dataset"
 APP_TABLE = DATASET / "aircraft-art.json"
@@ -72,7 +80,7 @@ def _read(path):
 
 
 def load():
-    """{outlines, typePhotos}, checked for what would make a copy wrong whatever reads it."""
+    """{outlines, marks, typePhotos}, checked for what would make a copy wrong whatever reads it."""
     outlines = _read(OUTLINES)
     if not isinstance(outlines, dict) or tuple(outlines) != KINDS:
         raise Refused("%s: the kinds must be %s, in that order" % (OUTLINES.relative_to(ROOT), ", ".join(KINDS)))
@@ -80,6 +88,18 @@ def load():
         if not (isinstance(o, dict) and isinstance(o.get("label"), str) and o["label"]
                 and isinstance(o.get("path"), str) and PATH_OK.match(o["path"])):
             raise Refused("%s: %s needs a label and a path of M L Q C Z only" % (OUTLINES.relative_to(ROOT), k))
+    marks = _read(MARKS)
+    sizes, types, charter = (marks.get(k) if isinstance(marks, dict) else None for k in ("sizes", "types", "charter"))
+    if not (isinstance(sizes, dict) and tuple(sizes) == KINDS[:-1]
+            and all(type(v) is int and 16 <= v <= 30 for v in sizes.values())):
+        raise Refused("%s: sizes needs every kind but unknown, 16 to 30" % MARKS.relative_to(ROOT))
+    if not (isinstance(types, dict) and set(types) <= set(KINDS[:-1]) and all(isinstance(v, str) for v in types.values())):
+        raise Refused("%s: types is {kind: type codes with spaces between}" % MARKS.relative_to(ROOT))
+    codes = [c for v in types.values() for c in v.split()]
+    if len(set(codes)) != len(codes) or not all(re.fullmatch(r"[A-Z0-9]{2,4}", c) for c in codes):
+        raise Refused("%s: types needs ICAO type codes, each once" % MARKS.relative_to(ROOT))
+    if not (isinstance(charter, list) and all(isinstance(c, str) and re.fullmatch(r"[A-Z]{3}", c) for c in charter)):
+        raise Refused("%s: charter is a list of ICAO airline codes" % MARKS.relative_to(ROOT))
     note = None
     if PHOTOS.exists():
         photos = _read(PHOTOS)
@@ -88,7 +108,7 @@ def load():
     else:
         photos = {}
         note = "%s is not there yet: typePhotos is empty" % PHOTOS.relative_to(ROOT)
-    return {"outlines": outlines, "typePhotos": photos}, note
+    return {"outlines": outlines, "marks": marks, "typePhotos": photos}, note
 
 
 def _line(value):
@@ -201,7 +221,7 @@ def main(argv=None):
                 extra = " --only " + copy if only else ""
                 print("%s: out of date: %s. Run python3 scripts/aircraft-art.py%s" % (copy, names, extra))
             else:
-                print("%s: matches shared/aircraft-outlines.json and shared/type-photos.json" % copy)
+                print("%s: matches shared/aircraft-outlines.json, shared/aircraft-marks.json and shared/type-photos.json" % copy)
             continue
         for p in old:
             p.parent.mkdir(parents=True, exist_ok=True)

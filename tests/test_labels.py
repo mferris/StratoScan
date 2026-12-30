@@ -47,9 +47,9 @@ check(list(labels.MILITARY_HEX_RANGES) == page_mil, "military blocks match the p
 check(list(labels.MILITARY_HEX_RANGES) == swift_mil, "military blocks match the iPhone app's")
 
 # the operator rules, on the cases that have gone wrong before
-cases = [("ae74e8", "ZEUS41", "military"), ("000001", "ZEUS44", "private"), ("a1b2c3", "DAL2164", "airline"),
+cases = [("ae74e8", "ZEUS41", "military"), ("000001", "ZEUS44", "private"), ("a00003", "N123AB", "private"), ("a1b2c3", "DAL2164", "airline"),
          ("a3d4e5", "N30521", "private"), ("a3711a", "", "unknown"), ("a00001", "00000000", "unknown"),
-         ("adf7c8", "RCH123", "military"), ("a00002", "XYZ123", "private")]
+         ("adf7c8", "RCH123", "military"), ("a00002", "XYZ123", "other")]
 for hex_, cs, want in cases:
     got = labels.operator(hex_, cs)["kind"]
     check(got == want, f"operator({hex_}, {cs!r}) is {want} (got {got})")

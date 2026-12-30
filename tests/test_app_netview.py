@@ -623,6 +623,7 @@ UserDefaults.standard.removeObject(forKey: "stratoscan.networkSource")
     motion = work / "motion"
     motion.mkdir()
     (motion / "main.swift").write_text("""import SwiftUI
+extension AircraftArt { static let shared: AircraftArt = .empty }
 /// The radar screen's own limit, all the aircraft's motion needs of it.
 enum RadarView { static let drMaxS: Double = 10 }
 func report(_ east: Double, seen: Double, source: String = "") -> NormalizedAircraft {
