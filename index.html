@@ -668,7 +668,7 @@
   #detailPanel .dp-photo svg {
     display: block;
     width: 100%;
-    max-height: 220px;
+    height: 220px;
   }
   /* A photo is shown whole, never cropped to the frame (type photos since
      #216, planespotters.net's since 2026-12-28): the picture is someone
@@ -678,7 +678,11 @@
     object-fit: contain;
     background: #0a0d0f;
   }
-  #detailPanel .dp-photo img.dp-type-photo { height: 220px; }
+  /* The picture's place is kept from the moment the panel opens, and every
+     picture is the same height: the panel is centered, so one that grew when
+     the picture came moved its buttons away from under a finger. */
+  #detailPanel .dp-photo { background: #0a0d0f; }
+  #detailPanel .dp-photo-wait { height: 220px; }
   /* Over the photo, so its colors are fixed rather than the theme's: the
      daylight themes' dark text on this always-dark box was unreadable.
      Lower left, above the credit strip: the kiosk's QR code sits at the
@@ -7293,7 +7297,7 @@ function showGhostPanel(g, looked = false) {
     <div class="dp-close">&times;</div>
     ${can ? `<div class="dp-follow${on ? ' on' : ''}">${on ? 'FOLLOWING' : 'FOLLOW'}</div>` : ''}
     <div class="dp-ghost-tag">\u25cc FROM THE NETWORK \u00b7 ${esc(String(src).toUpperCase())}</div>
-    <div class="dp-photo" style="display:none"></div>
+    ${PHOTO_WAIT}
     <div class="dp-cs" style="color:${COLORS.ghost}">${esc(title)}</div>
     <div class="dp-badge" style="background:${badgeColor}">${esc(airlineLabel)}</div>
     <div class="dp-type">${esc(subtitle)}</div>
@@ -9269,7 +9273,7 @@ function showDetailPanel(p, isAlert = false, alertLabel = 'WITHIN 2 MILES', aler
     <div class="dp-close">&times;</div>
     <div class="dp-follow${followHex === p.hex ? ' on' : ''}">${followHex === p.hex ? 'FOLLOWING' : 'FOLLOW'}</div>
     ${isAlert ? `<div class="dp-alert-tag">${alertGlyph} ${esc(alertLabel)}</div>` : ''}
-    <div class="dp-photo" style="display:none"></div>
+    ${PHOTO_WAIT}
     <div class="dp-cs" style="color:${p.color}">${esc(p.cs)}</div>
     <div class="dp-badge" style="background:${p.badgeColor}">${esc(p.airlineLabel)}</div>
     <div class="dp-type">${esc(subtitle)}</div>
@@ -9798,7 +9802,6 @@ function showDrawing(photoEl, hex) {
   const name = `Drawing of ${withArticle(label.charAt(0).toLowerCase() + label.slice(1))}. No photo of this aircraft or its type.`;
   photoEl.innerHTML = outlineSvg(kind, name)
     + `<div class="dp-photo-credit">${esc(`${(pl && pl.typeLabel) || label} · drawing (no photo)`)}</div>`;
-  photoEl.style.display = 'block';
 }
 
 // A credit line: a real link in a normal browser, plain text on the kiosk,
@@ -9854,7 +9857,6 @@ function showTypePhoto(hex, photoEl) {
     ${qr}
     <div class="dp-photo-credit">${creditHtml(credit, tp.page)} · ${licenceHtml(tp)} · Wikimedia Commons${qr ? '<span class="dp-scan">SCAN FOR THE PHOTO</span>' : ''}</div>
   `;
-  photoEl.style.display = 'block';
   const img = photoEl.querySelector('img.dp-type-photo');
   img.addEventListener('error', () => {
     if (detailPanelHex !== hex || !photoEl.contains(img)) return;   // the panel has moved on
@@ -9902,6 +9904,9 @@ async function fetchPhoto(hex) {
   return data;
 }
 
+// The picture's place, while it is looked for: as tall as what will be there.
+const PHOTO_WAIT = '<div class="dp-photo"><div class="dp-photo-wait"></div><div class="dp-photo-credit">Looking for a photo</div></div>';
+
 async function loadDetailPhoto(hex) {
   const photoEl = detailPanelEl.querySelector('.dp-photo');
   if (!photoEl) return;
@@ -9919,7 +9924,6 @@ async function loadDetailPhoto(hex) {
       : `${img}
          ${data.qr ? `<img class="dp-photo-qr" alt="Scan to open this photo on planespotters.net" src="data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(data.qr)))}">` : ''}
          <div class="dp-photo-credit">${esc(credit)}${data.qr ? '<span class="dp-scan">SCAN FOR THE PHOTO</span>' : ''}</div>`;
-    photoEl.style.display = 'block';
   } catch (e) {
     if (detailPanelHex !== hex || !detailPanelEl.classList.contains('show')) return;
     showTypePhoto(hex, photoEl);
