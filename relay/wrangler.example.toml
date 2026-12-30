@@ -22,7 +22,8 @@ database_id = "00000000-0000-0000-0000-000000000000"
 # keys silent for 30 days. Any time of day works; once a day is enough.
 [triggers]
 # The second, hourly, deletes only sealed watch lists and alerts past their time
-# (#156, src/watches.js); it must stay exactly this.
+# (#156, src/watches.js); it must stay exactly this. Both also look for radars
+# gone quiet, with QUIET_ALERTS on (below).
 crons = ["17 4 * * *", "47 * * * *"]
 
 # Request rate limits (SR-04), counted by Cloudflare in each data center.
@@ -65,6 +66,12 @@ APNS_TOPIC = "com.example.stratoscan"
 # phone: do not use it yet, a radar can't check for itself who paired with it.
 # Removing the line stops the alerts at once.
 # WATCH_ALERTS = "owner"
+
+# Tell your own phones (marked "Mine" at /fleet) when a radar you named there
+# stops sending health reports, and when it is back (src/quiet.js, README
+# "Quiet radars"). Off unless set to exactly this. Run
+# migrations/2026-12-30-quiet-radars.sql first.
+# QUIET_ALERTS = "owner"
 
 # Secrets are never stored here. Set them with:
 #   npx wrangler secret put FLEET_TOKEN

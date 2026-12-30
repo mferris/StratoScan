@@ -322,6 +322,26 @@ well-formed request is answered as if the switch were off, whoever sends it
 flights added at a radar stay off the phones. **Turning it off:** remove the setting
 and deploy.
 
+## Quiet radars
+
+The fleet page marks a radar "silent" after 13 hours without a health report
+(two missed). With `QUIET_ALERTS = "owner"` under `[vars]`, the relay also
+says so (`src/quiet.js`): a push to the maintainer's own phones (marked
+"Mine" at `/fleet`) when a radar goes quiet, and one when it is back.
+
+- Off unless set to exactly `"owner"`. No other phone can be sent these,
+  whichever radar it is paired with.
+- Only radars with a name on `/fleet` count.
+- Checked on every scheduled run, so within an hour of the 13. Each is said
+  once; several at once are one push. A push Apple didn't take is tried again
+  the next hour.
+- Quiet doesn't say why: the radar may be off, offline, or have health
+  reports switched off.
+- A phone with all alerts off in the app gets none. The app needs no change.
+- It stores which radars it has said are quiet (`quiet_units`), until they
+  are back. Run `migrations/2026-12-30-quiet-radars.sql` once, first.
+- It can't report its own absence: with the relay down, nothing is sent.
+
 ## Fleets
 
 A fleet is a group of radars with its own administrators (roadmap 1.13): for example, the radars one person looks after, or a club's radars.
@@ -500,6 +520,8 @@ npx wrangler secret put APNS_KEY < AuthKey_XXXX.p8  # the APNs auth key from dev
 # optional, for flight times (your own AeroDataBox key; docs/flight-lookups.md):
 # npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-19-flight-lookups.sql
 # npx wrangler secret put ADB_API_KEY
+# optional, for alerts about quiet radars ("Quiet radars", above; the setting is QUIET_ALERTS in wrangler.toml [vars]):
+# npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-30-quiet-radars.sql
 # optional, for watch alerts ("Watch alerts", above; the setting is WATCH_ALERTS in wrangler.toml [vars]):
 # npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-23-watch-alerts.sql
 # npx wrangler d1 execute stratoscan-relay --remote --file=migrations/2026-12-29-radar-flights.sql

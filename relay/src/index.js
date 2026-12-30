@@ -64,6 +64,7 @@ import { aircraftRoutes } from './aircraft.js';
 import { turbulenceRoutes } from './turbulence.js';
 import { tailnetRoutes } from './tailnet.js';
 import { flightRoutes } from './flights.js';
+import { quietAlerts } from './quiet.js';
 import { watchRoutes, forgetUnpairedWatches, cleanupWatches, WATCH_CRON } from './watches.js';
 
 const nowS = () => Math.floor(Date.now() / 1000);
@@ -1004,6 +1005,7 @@ const aircraft = aircraftRoutes({ json, readBody, nowS });
 const turbulence = turbulenceRoutes({ json, readBody, nowS });
 const tailnet = tailnetRoutes({ json, signedJson, nowS, maintainer, needAuth, esc, ago });
 const flights = flightRoutes({ json, signedJson, nowS, esc, ago });
+const quietCheck = quietAlerts({ pushTo, savePhone, ago });
 const watches = watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phoneBudget, unitBudget });
 
 // Every response, whatever made it (security and privacy audit, 2026-10-12):
@@ -1040,7 +1042,10 @@ export default {
     // The hourly one does only the sealed watch lists and alerts (#156), so
     // they go within the hour of their time; any other trigger does it all.
     const hourly = controller && controller.cron === WATCH_CRON;
-    const done = (hourly ? cleanupWatches : cleanup)(env.DB, nowS());
+    // Every run also looks for radars gone quiet (quiet.js). Side by side:
+    // neither waits for the other, and a failure in one leaves the other done.
+    const done = Promise.allSettled([(hourly ? cleanupWatches : cleanup)(env.DB, nowS()), quietCheck(env, nowS())])
+      .then(all => { for (const r of all) if (r.status === 'rejected') throw r.reason; });
     if (ctx && ctx.waitUntil) ctx.waitUntil(done);
     await done;
   },
