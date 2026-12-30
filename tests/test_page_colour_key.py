@@ -10,7 +10,7 @@ and only what it draws now:
   the theme's own colors, with the heights written out exactly;
 - an unknown altitude (gray), which the page draws apart from the ground;
 - the ring round an aircraft landing or taking off;
-- the network's dashed rings and trails, only while some are drawn (never on
+- the network's half-filled marks and dashed trails, only while some are drawn (never on
   the public page);
 - the airline badge, while a tag with one is shown;
 - the three colors of turbulence ahead, while a band is on the dial;
@@ -152,9 +152,7 @@ card = between("  #mapKeyCard {", "  #mapKeyCard[hidden]")
 check(re.search(r"max-width: min\(250px, \d+vmin\);", card) is not None and "clamp(" in card,
       "the open card is sized by the stage (100vmin), and its words with it")
 check("text-dim" not in keycss, "the chip's label, the heading and the note are in the text color, not the dim one")
-check(re.search(r'html\[data-theme="radar"\] #mapKeyList \.mk-sw\.dashed \{ border-color: color-mix\(in srgb, var\(--ghost\), var\(--text\) \d+%\)', keycss) is not None
-      and re.search(r"^\s+--ghost:", keycss, re.M) is None,
-      "the Retro Radar's network swatch is lightened on the card only; the theme's own color is left")
+check("mk-sw.arrow {" in keycss and "stroke: var(--text)" in keycss and "--ghost" not in keycss, "the network's swatch is its arrow, in the text color")
 check("#mapKeyList .mk-sw.dot { box-shadow:" in keycss, "every dot is ringed, so a dim one (altitude unknown) shows")
 check(re.search(r"\.mk-sw\.(ring|dashed) \{ border: 2\.5px", keycss) is not None, "rings and dashes thick enough to read")
 small = between("  @media (max-width: 760px), (max-height: 760px) {", "  /* Out of the way, not lifted over them")
@@ -377,7 +375,7 @@ out.homeNoNetwork = texts();
 alertSettings.networkCompare = true;
 out.homeNetworkNoGhosts = texts();             // on, but none of the network's aircraft drawn
 ghosts = [{ hex: 'abc123' }];
-out.homeNetwork = k.mapKeyRows().filter(r => r.swatch === 'dashed');
+out.homeNetwork = k.mapKeyRows().filter(r => r.swatch === 'arrow');
 networkPublic = true;                          // the public page: never the network's aircraft
 out.publicRows = texts();
 networkPublic = false; alertSettings.networkCompare = false; ghosts = [];
@@ -531,9 +529,8 @@ console.log(JSON.stringify(out));
     check(not any("badge" in t.lower() for t in out["noBadges"]) and len(out["badges"]) == 1
           and out["badges"][0]["text"] == "Badge: the airline's colors", "a badge row only while a tag with a badge is shown")
     hn = out["homeNetwork"]
-    check(len(hn) == 1 and hn[0]["color"] == themes["daylight"]["ghost"]
-          and hn[0]["text"] == "Dashed ring and trail: seen by the network, not heard by this radar",
-          "while they are drawn, a row for the network's dashed rings, in their color")
+    check(len(hn) == 1 and hn[0]["text"] == "Half filled, dashed trail: from the public network, not heard by this radar",
+          "while they are drawn, a row for the network's half-filled marks, in the app's words")
     check(not any("network" in t.lower() for t in out["publicRows"]), "never a network row on the public page")
     fo = out["following"]
     check(len(fo) == 1 and fo[0]["color"] == themes["daylight"]["follow"] and fo[0]["swatch"] == "ring",

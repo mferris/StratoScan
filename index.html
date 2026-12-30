@@ -949,14 +949,12 @@
   #mapKeyList .mk-sw.dot { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 45%, transparent); }
   #mapKeyList .mk-sw.ring { border: 2.5px solid; }
   #mapKeyList .mk-sw.dashed { border: 2.5px dashed; }
+  #mapKeyList .mk-sw.arrow { height: 15px; border-radius: 0; overflow: visible; fill: color-mix(in srgb, var(--text) 45%, transparent); stroke: var(--text); stroke-width: 1.5; }
   #mapKeyList .mk-sw.badge { width: 18px; height: 10px; border-radius: 2px; }
   .rough, #mapKeyList .mk-sw.rough { border-radius: 99px; border: 1.5px solid var(--rough-edge); box-sizing: border-box; }
   #mapKeyList .mk-sw.rough { width: 18px; margin: 0; }
   .rough.r0, #mapKeyList .r0 { height: 7px; } .rough.r1, #mapKeyList .r1 { height: 10px; } .rough.r2, #mapKeyList .r2 { height: 14px; }
   #mapKeyList .mk-sw:not(.badge, .rough) { margin: 0 3px; }   /* the words line up after the wider badge */
-  /* The Retro Radar's network green is meant to be dim on the map; on the
-     card's swatch it is lightened, the map keeps its own. */
-  html[data-theme="radar"] #mapKeyList .mk-sw.dashed { border-color: color-mix(in srgb, var(--ghost), var(--text) 55%) !important; }
   /* A stage under 760px (the 480px panel, a phone): above the chip the open
      card would reach the middle of the radar, so it opens beside the chip,
      to its right, below the middle, and says less. */
@@ -5021,7 +5019,8 @@ function drawWatchFlights() {
     const followed = f.hex === followHex, guess = f.estimated && !p, drawn = planeDrawn(p);
     if (!drawn) {
       const color = altColor(p ? p.alt : f.alt), q = quantizeScale(blipScale(p ? p.alt : f.alt) * (followed ? 1.4 : 1));
-      const mark = glowSprite(`f|${guess}|${color}|${q}`, 15 * q, 10, c => {
+      // seen by the network only: the network's half-filled mark
+      const known = typeof f.track === 'number', mark = !p && !guess ? networkMark(color, q, known) : glowSprite(`f|${guess}|${color}|${q}`, 15 * q, 10, c => {
         c.scale(q, q);
         c.fillStyle = c.strokeStyle = c.shadowColor = color;
         c.shadowBlur = 10;
@@ -7242,16 +7241,16 @@ function drawGhostTrails() {
   ctx.save();
   ctx.lineWidth = 2.4;
   ctx.setLineDash([6, 4]);
-  ctx.strokeStyle = COLORS.ghost;
   const now = performance.now();
   for (const g of ghosts) {
     if (!g.trail || !g.trail.length) continue;
+    ctx.strokeStyle = altColor(g.alt ?? null);
     strokeTrail(g.trail, g.bearing, g.range, now, 0.8 * (g.fade ?? 1));
   }
   ctx.restore();
 }
 
-// Hollow, dimmed, no trail, no label. The visual grammar has to make it
+// Half filled, a dashed trail, no label. The visual grammar has to make it
 // obvious at a glance that these are not this receiver's own contacts --
 // they are somebody else's, relayed. Drawn UNDER the real blips so a ghost
 // can never obscure an aircraft this antenna actually heard.
@@ -7274,71 +7273,57 @@ function drawGhosts() {
   ghostK = W / stage.getBoundingClientRect().width;
   ctx.save();
   if (ghosts.length >= GHOST_DENSE_FROM) {
-    // A continent's worth: a 4 px square each, one path, one fill. The glow
-    // sprites below would be thousands of draws a frame on the Pi.
-    ctx.fillStyle = COLORS.ghost;
+    // A continent's worth: a 4 px square each, one path and one fill for each
+    // altitude color. The marks below would be thousands of draws a frame on the Pi.
     ctx.globalAlpha = 0.9;
-    ctx.beginPath();
+    const paths = new Map();
     for (const g of ghosts) {
       const { x, y } = ghostXY(g);
       g.onDial = onDial(x, y);
       if (x < -4 || y < -4 || x > W + 4 || y > H + 4) continue;
-      ctx.rect(x - 2, y - 2, 4, 4);
+      const color = altColor(g.alt ?? null);
+      if (!paths.has(color)) paths.set(color, new Path2D());
+      paths.get(color).rect(x - 2, y - 2, 4, 4);
     }
-    ctx.fill();
+    for (const [color, path] of paths) { ctx.fillStyle = color; ctx.fill(path); }
     ctx.restore();
     return;
   }
-  // The first version of this drew 6px rings at 0.42 alpha in
-  // COLORS.textDim -- a key refreshCanvasColors never sets, so it silently
-  // fell through to the muted COLORS.ground and was invisible on the light
-  // theme. A marker nobody can see is the same as no feature. It is still
-  // hollow and dashed, which is what keeps it distinguishable from a real
-  // contact; being faint was never what did that.
-  // Heavier than it was (3px, a 3.5px core): on the panel, on the light
-  // theme's map, the ring read as a map symbol or not at all (#57).
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = COLORS.ghost;
-  const ghostColor = COLORS.ghost;
   for (const g of ghosts) {
     const { x, y } = ghostXY(g);
     g.onDial = onDial(x, y);
     if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;   // off the dial
-    const bs = blipScale(g.alt === 'ground' ? 'ground' : g.alt);
-    const r = view.scale < 0.3 ? 4 : Math.round(14 * bs * 2) / 2;   // a dot when the dial shows a continent
+    // smaller when the dial shows a continent, as the app's are
+    const q = quantizeScale(blipScale(g.alt) * (view.scale < 0.3 ? 0.5 : 1)), known = typeof g.track === 'number';
+    const mark = networkMark(altColor(g.alt ?? null), q, known);
+    ctx.save();
     ctx.globalAlpha = g.fade ?? 1;
-    // A dashed ring with a glow, the same trick the real blips use. A thin
-    // outline is legible in a screenshot and easy to lose on the actual
-    // panel, which is the only place that matters.
-    const ring = glowSprite(`g2|${ghostColor}|${r}`, r + 3, 10, c => {
-      c.lineWidth = 4;
-      c.setLineDash([6, 4]);
-      c.strokeStyle = ghostColor;
-      c.shadowColor = ghostColor;
-      c.shadowBlur = 10;
-      c.beginPath();
-      c.arc(0, 0, r, 0, Math.PI * 2);
-      c.stroke();
-    });
-    ctx.drawImage(ring, x - ring.half, y - ring.half);
-    // a filled core, so it reads as an object rather than an empty annulus
-    ctx.globalAlpha = 0.85 * (g.fade ?? 1);
-    ctx.fillStyle = COLORS.ghost;
-    ctx.beginPath();
-    ctx.arc(x, y, 5, 0, Math.PI * 2);
-    ctx.fill();
-    // a stalk pointing the way it is heading, so a ghost reads as an
-    // aircraft rather than as a map annotation
-    ctx.globalAlpha = g.fade ?? 1;
-    if (typeof g.track === 'number' && r > 4) {
-      const a = (g.track - 90) * Math.PI / 180;
-      ctx.beginPath();
-      ctx.moveTo(x + r * Math.cos(a), y + r * Math.sin(a));
-      ctx.lineTo(x + (r + 10) * Math.cos(a), y + (r + 10) * Math.sin(a));
-      ctx.stroke();
-    }
+    ctx.translate(x, y);
+    if (known) ctx.rotate(g.track * Math.PI / 180);
+    ctx.drawImage(mark, -mark.half, -mark.half);
+    ctx.restore();
   }
   ctx.restore();
+}
+
+// An aircraft the network reports and this antenna doesn't hear: the app's
+// mark (RadarView.drawBlip), an arrow the way it flies, half filled in its
+// altitude's color, with a solid outline and a glow. A dot, half filled the
+// same way, when nobody says which way it flies.
+function networkMark(color, q, known) {
+  return glowSprite(`n|${known}|${color}|${q}`, 15 * q, 10, c => {
+    c.scale(q, q);
+    c.fillStyle = c.strokeStyle = c.shadowColor = color;
+    if (known) kitePath(c, 1);
+    else { c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); }
+    c.globalAlpha = 0.45;
+    c.fill();
+    c.globalAlpha = 1;
+    c.lineWidth = 2;
+    c.lineJoin = 'round';
+    c.shadowBlur = 10;
+    c.stroke();
+  });
 }
 
 // Ghosts are tappable, but they always LOSE to a real contact: the stage
@@ -7346,7 +7331,7 @@ function drawGhosts() {
 // An aircraft this antenna actually heard must never be shadowed by a
 // relayed marker sitting on top of it.
 function findGhostAtStagePoint(x, y) {
-  const HIT_RADIUS = 26;                       // CSS px; the ring itself is now 13*scale
+  const HIT_RADIUS = 26;                       // CSS px
   const scale = stage.getBoundingClientRect().width / W;   // hoisted: reading
   ghostK = 1 / scale;
   // this inside the loop forces a layout per ghost on every tap
@@ -12753,7 +12738,7 @@ let mapKeyCardSqueezed = false;
 function mapKeyRows() {
   const rows = ALT_BANDS.concat([ALT_UNKNOWN]).map(b => ({ swatch: 'dot', color: COLORS[b.color], text: b.label }));
   rows.push({ swatch: 'ring', color: COLORS.airportHighlight, text: 'Ring: landing or taking off' });
-  if (networkDrawn() && ghosts.length > 0) rows.push({ swatch: 'dashed', color: COLORS.ghost, text: 'Dashed ring and trail: seen by the network, not heard by this radar' });
+  if (networkDrawn() && ghosts.length > 0) rows.push({ swatch: 'arrow', color: 'var(--text)', text: 'Half filled, dashed trail: from the public network, not heard by this radar' });
   if (mapKeyBadges) rows.push({ swatch: 'badge', color: MAP_KEY_BADGE_SAMPLE, text: "Badge: the airline's colors" });
   if (followHex) rows.push({ swatch: 'ring', color: COLORS.follow, text: 'Pulsing ring: the aircraft you are following' });
   if (flights.length) rows.push({ swatch: 'dashed', color: COLORS.follow, text: 'Ring and trail: one of My flights; dashed, an estimate' });
@@ -12771,7 +12756,8 @@ function renderMapKey(rows) {
   mapKeyBtnEl.querySelector('.mk-dots').innerHTML = rows.slice(0, ALT_BANDS.length)
     .map(r => `<span style="background:${r.color}"></span>`).join('');
   mapKeyCardEl.hidden = !mapKeyOpen;
-  mapKeyListEl.innerHTML = rows.map(r => `<li><span class="mk-sw ${r.swatch}" style="${r.swatch === 'dashed' || r.swatch === 'ring' ? 'border-color' : 'background'}:${r.color}"></span>${r.text}</li>`).join('');
+  const arrow = '<svg class="mk-sw arrow" viewBox="-7 -10 14 18" aria-hidden="true"><path d="M0 -9L6 7L0 3L-6 7Z"/></svg>';
+  mapKeyListEl.innerHTML = rows.map(r => `<li>${r.swatch === 'arrow' ? arrow : `<span class="mk-sw ${r.swatch}" style="${r.swatch === 'dashed' || r.swatch === 'ring' ? 'border-color' : 'background'}:${r.color}"></span>`}${r.text}</li>`).join('');
 }
 
 function syncMapKey() {

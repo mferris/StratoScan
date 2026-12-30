@@ -502,6 +502,13 @@ try {
   const count = async () => { await frame(); return run(`if (window.uat) planes.get('a0000a').band = '978'; drawWatchFlights(); drawPlanes(0); return [countEl.textContent, /NO LOCAL DATA HERE/.test(locEl.textContent)]`); };
   const other = { ...heard, hex: 'a0000a', flight: 'N12345', lat: 35.8, lon: -78.9 };
   const net = (on, list = '[]') => run(`alertSettings.networkCompare = ${on}; ghostTracks.clear(); viewFeedAsking = true; viewFeedOn = ${on} && viewLooksBeyondRing(); for (const [hex, lat, lon, fromView] of ${list}) ghostTracks.set(hex, { hex, alt: 30000, gs: 0, track: 0, fixLat: lat, fixLon: lon, fixAt: performance.now(), lastSeenAt: performance.now(), trail: [], fromView, bearing: 0, range: 0 }); locEl.textContent = formatLoc();`);
+  // the network's aircraft: the app's half-filled arrow, or a dot with no direction
+  await reset(); await show({ flights: [], aircraft: [{ ...heard, hex: 'a0000b', flight: 'N12346', lat: 35.93, lon: -78.7875, dbFlags: 0 }] });
+  await net(true, `[['a000c1', 35.8776, -78.90, false], ['a000c2', 35.8776, -78.68, false], ['a000c3', 35.80, -78.7875, false]]`);
+  await run(`const g = (h) => ghostTracks.get(h); g('a000c1').track = 45; g('a000c2').track = undefined; g('a000c3').track = 200; g('a000c3').alt = 3000; mapKeyOpen = true;`); await frame(); await frame();
+  out.arrows = await run(`const mid = (g) => { const { x, y } = ghostXY(g); return ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data[3]; };
+    return { drawn: ghosts.map(g => g.hex).sort(), middle: ghosts.map(mid), kinds: [...glowSprites.keys()].filter(k => k.startsWith('n|')).map(k => k.split('|')[1]).sort(), key: mapKeyListEl.innerText }`);
+  await shoot('radar-network-arrows'); await run(`mapKeyOpen = false`); await show({ aircraft: [] }); await run(`planes.clear()`);
   out.count = {};
   await net(false);
   const mine = [F('a00001', 'XXX101', 36.0, -78.6, { how: 'antenna' }), F('a00002', 'XXX102', 35.9, -78.7), F('a00003', 'XXX103', 51.2, -35)];
@@ -932,6 +939,9 @@ def judge(o):
     check(near(c[0], 8, 0.6) and near(c[1], 0, 0.6), "a fix is moved on from when it was heard, an estimate from now: %s nm" % [round(x, 1) for x in c])
     check(o["away"]["card"] and o["awayLong"]["card"] is None and o["newer"]["card"] is None, "a radar that stops answering: kept a minute, then none; a newer answer is not guessed at")
     check([r[0] for r in o["checked"]["card"]] == ["<b>x</b>"], "names are text, and entries that make no sense or come twice are left out: %s" % o["checked"]["card"])
+    ar = o["arrows"]
+    check(ar["drawn"] == ["a000c1", "a000c2", "a000c3"] and set(ar["kinds"]) == {"false", "true"} and all(60 < a < 220 for a in ar["middle"]) and "Half filled, dashed trail" in ar["key"],
+          "the network's aircraft are half-filled arrows, a dot with no direction: %s" % [ar["drawn"], ar["kinds"], ar["middle"]])
     check(o["ghosts"] == ["a000f1"], "a flight is not drawn again as the network's")
     check(o["idle"]["asked"] == 0 and "TOUCH FOR OTHERS" in o["idle"]["hud"], "five minutes with no touch while following: the network is not asked, and the screen says so")
     check(o["idleOver"]["asked"] >= 1 and "TOUCH FOR OTHERS" not in o["idleOver"]["hud"], "a touch starts it again")
