@@ -2386,7 +2386,7 @@ function setView(ox, oy, scale) {
   view.scale = sc;
   if (typeof redrawStaticLayers === 'function') redrawStaticLayers();
   syncMapToView();
-  if (viewLooksBeyondRing() !== viewFeedOn) refreshViewFeed();   // the network round the view, or not
+  if ((viewLooksBeyondRing() || followUnheard()) !== viewFeedOn) refreshViewFeed();   // the network round the view, or not
   if (home) locEl.textContent = formatLoc();   // the HUD's range and the no-data note
   document.getElementById('homeBtn').classList.toggle('show', !viewIsHome());
   const lockEl = document.getElementById('lockBtn');
@@ -3887,6 +3887,7 @@ let viewFeedCount = 0;
 let viewFeedCovered = 0;               // how far round the middle the last answer reached, nm
 let viewFeedLast = { at: -1e9, key: '' };
 let viewFeedNote = '';                   // why the network isn't answering, for the HUD
+let viewFeedReason = '';                 // the radar's own word for that
 let viewFeedAsking = false;              // one request at a time, however the view moves (#86)
 // A follow or a view of all the flights stays up for hours, and would go on
 // asking for everyone else's aircraft round it, out of the day's allowance.
@@ -3909,48 +3910,57 @@ function viewFeedWhy(reason) {
   return reason === 'off' ? (ON_DEVICE ? 'HEALTH REPORTS OFF: SEE SETTINGS' : 'HEALTH REPORTS OFF: SEE THE SETUP PAGE') : reason === 'busy' ? 'NETWORK BUSY' : 'NETWORK AWAY';
 }
 async function refreshViewFeed() {
-  const on = networkDrawn() && viewLooksBeyondRing();
+  const on = networkDrawn() && (viewLooksBeyondRing() || followUnheard());
   if (!on) {
     if (viewFeedOn) { for (const [hex, t] of ghostTracks) if (t.fromView) ghostTracks.delete(hex); }
     viewFeedPaused = false;
-    viewFeedOn = false; viewFeedCount = 0; viewFeedCovered = 0; viewFeedLast = { at: -1e9, key: '' }; viewFeedNote = '';
+    viewFeedOn = false; viewFeedCount = 0; viewFeedCovered = 0; viewFeedLast = { at: -1e9, key: '' }; viewFeedNote = viewFeedReason = '';
     return;
   }
   viewFeedOn = true;
   const resting = (!!followHex || showingTogether()) && performance.now() - lastTouchedAt > VIEW_FEED_IDLE_MS;
   if (resting !== viewFeedPaused) { viewFeedPaused = resting; locEl.textContent = formatLoc(); }
-  if (resting) return;
-  const c = viewCentreLatLon();
-  const half = RANGE_NM / view.scale;                       // nm from the middle to the dial's edge
+  const now0 = performance.now();
+  // Followed by the network alone, it is asked about on its own once a minute
+  // while the view rests, or is off it (all the flights shown), in a small circle.
+  const own = followUnheard() && (resting || !followCentred) && now0 - followAskedAt >= VIEW_FEED_TILED_MS - 500;
+  if (resting && !own) return;
+  const c = own ? followTarget(followHex) : viewCentreLatLon();
+  // nm from the middle to the dial's edge; while the followed one is missing, as far as it may have gone
+  const half = own ? Math.max(FOLLOW_SMALL_NM, followSearchNm()) : Math.max(RANGE_NM / view.scale, followCentred ? followSearchNm() : 0);
   const tiled = half > VIEW_FEED_SINGLE_UP_TO_NM;
   // A wide view is several discs, so it is asked for less often, and only
   // once the middle has moved a way (a quarter of a disc) or the time is up.
   const key = tiled ? `${Math.round(c.lat * 2)}|${Math.round(c.lon * 2)}|${Math.round(half / 100)}` : `${c.lat.toFixed(2)}|${c.lon.toFixed(2)}|${Math.round(half)}`;
-  const now0 = performance.now();
   const every = tiled ? VIEW_FEED_TILED_MS : VIEW_FEED_SINGLE_MS;
-  if (key === viewFeedLast.key && now0 - viewFeedLast.at < every - 500) return;
+  if (!own && key === viewFeedLast.key && now0 - viewFeedLast.at < every - 500) return;
   if (viewFeedAsking) return;
-  const soon = { at: now0 - every + VIEW_FEED_MS, key };    // asked again in a few seconds
-  viewFeedLast = { at: now0, key };
+  const again = () => {                                     // asked again in a few seconds
+    if (own) followAskedAt = now0 - VIEW_FEED_TILED_MS + VIEW_FEED_MS; else viewFeedLast = { at: now0 - every + VIEW_FEED_MS, key };
+  };
+  if (own) followAskedAt = now0; else viewFeedLast = { at: now0, key };
   viewFeedAsking = true;
   try {
     const res = await fetch(`${VIEW_FEED_URL}?lat=${c.lat.toFixed(3)}&lon=${c.lon.toFixed(3)}&half=${Math.round(half)}`,
                             { cache: 'no-store', signal: timeLimit(LOCAL_SLOW_TIMEOUT_MS) });
     if (!res.ok) {                    // asked too soon, or the network is away: keep what we have
-      viewFeedLast = soon;
-      viewFeedNote = viewFeedWhy((await res.json().catch(() => ({}))).reason);
+      again();
+      viewFeedReason = (await res.json().catch(() => ({}))).reason || '';
+      viewFeedNote = viewFeedWhy(viewFeedReason);
       return;
     }
     const d = await res.json();
-    viewFeedNote = viewFeedWhy(d.reason);
-    viewFeedCovered = typeof d.covered === 'number' ? d.covered : 0;
+    viewFeedReason = d.reason || '';
+    viewFeedNote = viewFeedWhy(viewFeedReason);
+    if (!own) viewFeedCovered = typeof d.covered === 'number' ? d.covered : 0;
     // The unit answers at once with the discs it has and fetches the rest
     // behind; while any is pending, ask again in a few seconds.
-    if (d.pending > 0 || d.reason) viewFeedLast = soon;
+    if (d.pending > 0 || d.reason) again();
     const now = performance.now();
     let n = 0;
     for (const a of (d.ac || [])) {
       if (typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
+      noteFollowSeen(a, now);
       const mine = planes.get(a.hex);
       if (mine && (mine.range <= RANGE_NM || a.hex === followHex) || flightByHex.has(a.hex)) continue;   // drawn as itself
       const prev = ghostTracks.get(a.hex);
@@ -3970,9 +3980,9 @@ async function refreshViewFeed() {
       });
       n++;
     }
-    viewFeedCount = n;
+    if (!own) viewFeedCount = n;
   } catch (e) {
-    viewFeedLast = soon;              // keep what we have
+    again();                          // keep what we have
   } finally {
     viewFeedAsking = false;
     if (home) locEl.textContent = formatLoc();   // how far it reaches, or why it did not answer
@@ -4133,7 +4143,9 @@ function flightPlace(f, now = performance.now()) {
 function followTarget(hex) {
   const p = hex && planes.get(hex), f = hex && flightByHex.get(hex);
   if (p && home) return { ...planePlace(p), name: f ? f.name : p.cs };
-  return f ? { ...flightPlace(f), name: f.name } : null;
+  if (f) return { ...flightPlace(f), name: f.name };
+  const n = hex && hex === followHex && followedByNetwork();
+  return n ? { ...flightPlace(n), name: n.name } : null;
 }
 
 // ---- the words, as in the app (WatchWords.chip) ----
@@ -4563,6 +4575,67 @@ function dragOffFollow() {
   if (flightByHex.has(followHex)) followCentred = false; else followHex = null;
 }
 
+// ---- one the antenna doesn't hear ----
+// Any aircraft the network sees can be followed, and one heard here goes on
+// being followed past the antenna's reach, as in the app (#147). Its last fix
+// is moved on at its speed, and the network is asked round it. Missing, it is
+// looked for where it should be, then let go. It is not one of the flights:
+// it has no row, and nothing about it is kept.
+const FOLLOW_GRACE_S = 90;               // no newer fix for this long: missing, its place an estimate
+const FOLLOW_GIVE_UP_S = 30 * 60;        // the app's followSearchMaxS
+const FOLLOW_SMALL_NM = 25;              // the circle asked about once nobody has touched the screen for a while
+const FOLLOW_SEARCH_MAX_NM = 100;
+const FOLLOW_TRAIL_MAX = 600;
+let followAskedAt = -1e9;                // when it was last asked about on its own
+let followFix = null;                    // { hex, name, callsign, lat, lon, alt, gs, track, at, trail, plane, can }
+const followUnheard = () => !!followHex && !planes.has(followHex) && !flightByHex.has(followHex) && !!followFix && followFix.hex === followHex;
+const followAge = () => (performance.now() - followFix.at) / 1000;
+const followMissing = () => followUnheard() && followAge() > FOLLOW_GRACE_S;
+// How wide to look: as far as it may have gone since its last fix, and some more.
+function followSearchNm() {
+  if (!followMissing()) return 0;
+  return Math.min(FOLLOW_SEARCH_MAX_NM, (followFix.gs || 0) * followAge() / 3600 * 1.25 + 20);
+}
+// Not one in LADD or PIA, nor one nobody has cleared: the network's flags are read as the radar's are.
+const canFollowUnheard = (a) => networkDrawn() && flagsKnown(a) && !hiddenOf(a);
+// The network's word on the followed one, from either of its answers.
+function noteFollowSeen(a, now) {
+  if (!a || a.hex !== followHex || planes.has(a.hex) || flightByHex.has(a.hex)) return;
+  if (hiddenOf(a)) { lostFollowed('This one can\u2019t be followed'); followFix = null; return; }
+  const prev = followFix && followFix.hex === a.hex ? followFix : null, at = now - (a.seen_pos || 0) * 1000;
+  if (prev && at <= prev.at + 500) return;                  // the same fix again, or an older one
+  const trail = prev ? followTrail(prev) : [], callsign = realCallsign(a.flight) || (prev && prev.callsign);
+  trail.push({ ...mercPoint(a.lat, a.lon), t: at });
+  if (trail.length > FOLLOW_TRAIL_MAX) trail.shift();
+  followFix = { hex: a.hex, callsign, name: callsign || a.reg || (prev && prev.name) || a.hex.toUpperCase(), lat: a.lat, lon: a.lon, alt: a.alt ?? null,
+    gs: typeof a.gs === 'number' ? a.gs : null, track: typeof a.track === 'number' ? a.track : null, at, trail, plane: null, can: true };
+}
+// While the antenna hears it, where it is, in case the antenna loses it.
+function noteFollowHeard() {
+  const p = followHex && home && !flightByHex.has(followHex) && planes.get(followHex);
+  if (p) followFix = { hex: p.hex, callsign: p.cs, name: p.cs, ...planePlace(p), alt: p.alt, gs: p.speed, track: p.realHdg ?? null, at: Math.min(performance.now(), p.lastSeen), trail: [], plane: p, can: canFollowUnheard(p) };
+}
+function followTrail(fix) {
+  if (fix.plane) { fix.trail = flightTrail({ trail: [] }, fix.plane).slice(-FOLLOW_TRAIL_MAX); fix.plane = null; }
+  return fix.trail;
+}
+// As one of the flights, for what draws them.
+function followedByNetwork() {
+  if (!followUnheard()) return null;
+  const f = followFix, estimated = followMissing();
+  return { hex: f.hex, name: f.name, callsign: f.callsign, state: 'airborne', how: estimated ? 'estimated' : 'network', estimated, lat: f.lat, lon: f.lon,
+    atPerf: f.at, alt: f.alt, gs: f.gs, track: f.track, path: null, dest: null, trail: followTrail(f), network: true };
+}
+// Lost by the antenna: whether the network can take it from here.
+const canLookFor = (p) => !!followFix && followFix.hex === p.hex && viewFeedReason !== 'off' && canFollowUnheard(p);
+// Before each picture: an end to looking, when nothing can find it.
+function checkFollowed() {
+  noteFollowHeard();
+  if (!followUnheard()) return;
+  const looking = followFix.can && networkDrawn() && viewFeedReason !== 'off' && followAge() <= FOLLOW_GIVE_UP_S;
+  if (!looking) lostFollowed(`Lost ${followFix.name}`);
+}
+
 // ---- all of them ----
 // The part of the dial with nothing over it, canvas px: under the card,
 // between the buttons, above the key's chip (their CSS px, on any stage).
@@ -4661,26 +4734,75 @@ function strokeGeoLine(points, dash) {
   });
   end();
 }
-// The reticle round the followed aircraft, pulsing, so it can't be missed in
-// the middle of a zoomed picture.
-function drawReticle(x, y, opacity) {
-  const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 250);
+// The rings are the app's (RadarView.drawFollowMark and drawWatchMark), its
+// points at MARK_K canvas px each. The followed aircraft has two, the outer one
+// pulsing gently, with ticks between them; one of My flights has one. Either is
+// dashed and still while its place is an estimate.
+const MARK_K = 1.5;
+const stillMarks = window.matchMedia('(prefers-reduced-motion: reduce)');
+function strokeRing(x, y, r, width, alpha, color, dash = []) {
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = width * MARK_K;
+  ctx.strokeStyle = color;
+  ctx.setLineDash(dash.map(d => d * MARK_K));
+  ctx.beginPath();
+  ctx.arc(x, y, r * MARK_K, 0, Math.PI * 2);
+  ctx.stroke();
+}
+function drawReticle(x, y, opacity, guess = false) {
+  const pulse = guess || stillMarks.matches ? 0 : (Math.sin(performance.now() / 1600 * 2 * Math.PI) + 1) / 2;
   ctx.save();
-  ctx.globalAlpha = opacity * pulse;
-  ctx.translate(x, y);
-  ctx.strokeStyle = COLORS.follow;
-  ctx.shadowColor = COLORS.follow;
-  ctx.shadowBlur = 10;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, 24, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  for (const a of [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]) {
-    ctx.moveTo(30 * Math.cos(a), 30 * Math.sin(a));
-    ctx.lineTo(42 * Math.cos(a), 42 * Math.sin(a));
+  if (guess) {
+    strokeRing(x, y, 20, 1.5, 0.7 * opacity, COLORS.follow, [4, 4]);
+    strokeRing(x, y, 25, 1, 0.4 * opacity, COLORS.follow, [2, 5]);
+  } else {
+    strokeRing(x, y, 20, 4.5, 0.55 * opacity, COLORS.bg);        // a halo, for any map
+    strokeRing(x, y, 20, 2, opacity, COLORS.follow);
+    strokeRing(x, y, 25 + 3 * pulse, 1.3, (0.85 - 0.5 * pulse) * opacity, COLORS.follow);
+    ctx.globalAlpha = opacity;
+    ctx.lineWidth = 2 * MARK_K;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const a of [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]) {
+      ctx.moveTo(x + 21 * MARK_K * Math.cos(a), y + 21 * MARK_K * Math.sin(a));
+      ctx.lineTo(x + 27 * MARK_K * Math.cos(a), y + 27 * MARK_K * Math.sin(a));
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
+  ctx.restore();
+}
+// Over the aircraft, so that a blip's nose is not over its badge.
+const FLIGHT_SHAPE = new Path2D('M12 2c.9 0 1.5 1.2 1.5 3v4.2l8 4.8v2l-8-2.4v4.6l2.5 1.9V22l-4-1.2L8 22v-1.9l2.5-1.9v-4.6l-8 2.4v-2l8-4.8V5c0-1.8.6-3 1.5-3z');
+function drawFlightRings() {
+  ctx.save();
+  for (const { f, p, x, y, shown } of flightMarks) {
+    if (!shown) continue;
+    const followed = f.hex === followHex, guess = f.estimated && !p;
+    if (followed) { if (!planeDrawn(p)) drawReticle(x, y, 1, guess); }      // drawPlanes drew it round one heard here
+    else if (guess) strokeRing(x, y, 13, 1.5, 0.7, COLORS.follow, [3, 3]);
+    else {
+      strokeRing(x, y, 13, 4, 0.55, COLORS.bg);
+      strokeRing(x, y, 13, 1.5, 1, COLORS.follow);
+    }
+    if (f.network) continue;                                                // not one of My flights: no badge
+    const off = (followed ? 28 : 13) * 0.707 * MARK_K;
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
+    ctx.fillStyle = COLORS.bg;
+    ctx.strokeStyle = COLORS.follow;
+    ctx.lineWidth = MARK_K;
+    ctx.beginPath();
+    ctx.arc(x + off, y - off, 7 * MARK_K, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(x + off, y - off);
+    ctx.scale(9 * MARK_K / 24, 9 * MARK_K / 24);
+    ctx.translate(-12, -12);
+    ctx.fillStyle = COLORS.follow;
+    ctx.fill(FLIGHT_SHAPE);
+    ctx.restore();
+  }
   ctx.restore();
 }
 // The way on from where it is now. The path was worked out from the place in
@@ -4745,7 +4867,8 @@ function syncRoughKey(on) {
 // drawPlanes draws those of them that are near, tag and all.
 function drawWatchFlights() {
   flightMarks = [];
-  if (!flights.length || !home) { syncRoughKey(false); return; }
+  const alone = home && followedByNetwork(), marked = alone ? [...flights, alone] : flights;
+  if (!marked.length || !home) { syncRoughKey(false); return; }
   const now = performance.now(), k = W / stage.getBoundingClientRect().width;
   const foot = flightCardEl.offsetHeight ? { x: flightCardEl.offsetLeft * k - flightCardEl.offsetWidth * k / 2, y: flightCardEl.offsetTop * k, w: flightCardEl.offsetWidth * k, h: flightCardEl.offsetHeight * k } : null;
   const inDial = (x, y, r) => Math.hypot(x - CX, y - CY) < r;
@@ -4753,7 +4876,7 @@ function drawWatchFlights() {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.strokeStyle = COLORS.follow;
-  for (const f of flights) {
+  for (const f of marked) {
     const heard = planes.get(f.hex), at = followTarget(f.hex), here = mercPoint(at.lat, at.lon);
     const m = { f, p: heard, ...geoXY(at.lat, at.lon), box: null };
     flightMarks.push(m);
@@ -4804,16 +4927,6 @@ function drawWatchFlights() {
       ctx.rotate((p ? p.hdg : f.track ?? 0) * Math.PI / 180);
       ctx.drawImage(mark, -mark.half, -mark.half);
       ctx.restore();
-      if (followed) drawReticle(x, y, 1);
-    }
-    if (!followed) {
-      ctx.globalAlpha = guess ? 0.7 : 0.95;
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash(guess ? [5, 5] : []);
-      ctx.beginPath();
-      ctx.arc(x, y, 19, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
     }
   }
   // The names, off each other, the card, the buttons and the dial's edge.
@@ -4832,7 +4945,7 @@ function drawWatchFlights() {
     let w = ctx.measureText(f.name).width;
     ctx.font = '500 14px Inter, sans-serif';
     w = Math.max(w, ctx.measureText(under).width) + 20;
-    const h = under ? 46 : 30, off = followed ? 40 : 22;
+    const h = under ? 46 : 30, off = followed ? 46 : 28;
     const spots = [[x + off, y + 8], [x + off, y - h - 8], [x - off - w, y + 8], [x - off - w, y - h - 8], [x - w / 2, y + off + 4], [x - w / 2, y - off - h - 4]];
     const clear = ([bx, by]) => [[bx, by], [bx + w, by], [bx, by + h], [bx + w, by + h]].every(([px, py]) => inDial(px, py, W / 2 - 8))
       && !taken.some(t => bx < t.x + t.w && bx + w > t.x && by < t.y + t.h && by + h > t.y);
@@ -4872,7 +4985,7 @@ function findFlightAtStagePoint(x, y) {
   const k = W / stage.getBoundingClientRect().width, cx = x * k, cy = y * k;
   let best = null, bestD = Infinity;
   for (const m of flightMarks) {
-    if (!m.shown || !flightByHex.has(m.f.hex)) continue;
+    if (!m.shown || !flightByHex.has(m.f.hex) && !m.f.network) continue;
     const d = Math.hypot(cx - m.x, cy - m.y), b = m.box;
     if ((d <= 26 * k || b && cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) && d < bestD) { bestD = d; best = m.f; }
   }
@@ -4881,6 +4994,8 @@ function findFlightAtStagePoint(x, y) {
 function showFlight(hex) {
   const p = planes.get(hex), f = flightByHex.get(hex);
   if (p) showDetailPanel(p); else if (f) showWatchPanel(f);
+  else if (ghostTracks.has(hex)) showGhostPanel(ghostTracks.get(hex));
+  else if (followUnheard()) showToast(`Looking for ${followFix.name}`, 2200);
 }
 // A flight this radar does not hear: only what the answer said of it. No
 // photo, owner or type, which would name it to whoever is asked for them.
@@ -4929,7 +5044,7 @@ function viewRangeText() {
   const t = (nm >= 5 ? nm.toFixed(0) : nm.toFixed(1)) + 'NM';
   const fingers = viewFingers >= 2 ? ` · ${viewFingers} FINGERS` : '';
   const followed = followCentred && followTarget(followHex);
-  if (followed) return t + ' · FOLLOWING ' + followed.name + (viewFeedPaused ? ' · TOUCH FOR OTHERS' : '') + fingers;
+  if (followed) return t + (followMissing() ? ' · LOOKING FOR ' : ' · FOLLOWING ') + followed.name + (viewFeedPaused ? ' · TOUCH FOR OTHERS' : '') + fingers;
   const parts = [t];
   if (viewFeedPaused) parts.push('TOUCH FOR OTHERS');
   else if (viewFeedOn) parts.push(viewFeedNote || (viewFeedCovered && viewFeedCovered < nm ? `NETWORK TO ${viewFeedCovered}NM` : 'NETWORK VIEW'));
@@ -6881,6 +6996,7 @@ async function refreshNetworkCompare() {
     const now = performance.now();
     for (const a of (d.ac || [])) {
       if (typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
+      noteFollowSeen(a, now);
       const prev = ghostTracks.get(a.hex);
       // identity is what makes a trail possible: carry it across the poll.
       // A point only when the network reports a NEW position -- the same
@@ -6989,7 +7105,7 @@ function updateGhosts(nowMs) {
     // confidence fades as the extrapolation runs out of road -- but only
     // to 70%: at 45% a ghost on a light map was a marker nobody saw (#57)
     t.fade = 1 - 0.3 * Math.min(1, ageS / GHOST_DR_MAX_S);
-    if (flightByHex.has(hex)) continue;              // a phone's flight: drawn as one (drawWatchFlights)
+    if (flightByHex.has(hex) || hex === followHex) continue;   // a phone's flight, or the followed one: drawn as one (drawWatchFlights)
     if (range > RANGE_NM && !viewFeedOn) continue;   // outside the ring: drawn only while the view looks beyond it
 
     ghosts.push(t);
@@ -7126,7 +7242,7 @@ function findGhostAtStagePoint(x, y) {
 // to it -- sighting counts, signal, "within 2mi" -- would be a lie or a zero
 // that reads like one. What is shown instead is what the network knows, and
 // an explicit statement of where it came from.
-function showGhostPanel(g) {
+function showGhostPanel(g, looked = false) {
   hideSettingsPanel();
   hideWifiNudge();     // not over the panel (#141, 2026-12-13)
   detailPanelHex = g.hex;
@@ -7167,8 +7283,15 @@ function showGhostPanel(g) {
   // "not hearing it at this moment" -- both are worth showing.
   const counts = sightingCounts.get(g.hex) || { total: 0, nearby: 0 };
   const rare = rarityOf({ hex: g.hex, typeCode: g.typeCode || g.type, priorTotal: counts.total, dbFlags: g.dbFlags });
+  // Whether it may be followed is in the aircraft database, if the network didn't say.
+  if (!looked && !flagsKnown(g)) lookupType(g.hex).then(info => {
+    if (!g.typeLabel) g.typeLabel = info.type;
+    if (detailPanelHex === g.hex && detailPanelEl.classList.contains('show') && !flightByHex.has(g.hex) && !planes.has(g.hex)) showGhostPanel(g, true);
+  });
+  const on = followHex === g.hex, can = on || canFollowUnheard(g);
   detailPanelEl.innerHTML = `
     <div class="dp-close">&times;</div>
+    ${can ? `<div class="dp-follow${on ? ' on' : ''}">${on ? 'FOLLOWING' : 'FOLLOW'}</div>` : ''}
     <div class="dp-ghost-tag">\u25cc FROM THE NETWORK \u00b7 ${esc(String(src).toUpperCase())}</div>
     <div class="dp-photo" style="display:none"></div>
     <div class="dp-cs" style="color:${COLORS.ghost}">${esc(title)}</div>
@@ -7176,7 +7299,7 @@ function showGhostPanel(g) {
     <div class="dp-type">${esc(subtitle)}</div>
     ${isPrivate ? `<div class="dp-owner" style="display:none"></div>` : ''}
     ${routeTxt ? `<div class="dp-route${route.plausible ? '' : ' implausible'}">${esc(routeTxt)}</div>` : ''}
-    <div class="dp-ghost-note">Your antenna is not receiving this aircraft. Everything below is what ${esc(src)} reports. ${creditHtml(networkCredit, networkCreditUrl())}.</div>
+    <div class="dp-ghost-note">Your antenna is not receiving this aircraft. Everything below is what ${esc(src)} reports. ${hiddenOf(g) ? 'Its owner asked not to be tracked, so it can\u2019t be followed. ' : ''}${creditHtml(networkCredit, networkCreditUrl())}.</div>
     <div class="dp-grid">
       <div class="dp-field"><div class="dp-label">Altitude</div><div class="dp-value">${esc(alt)}</div></div>
       <div class="dp-field"><div class="dp-label">Speed</div><div class="dp-value">${esc(spd)}</div></div>
@@ -8224,7 +8347,8 @@ function applyUpdate(list) {
     const pl = planes.get(hex);
     if (now - pl.lastSeen > COAST_TOTAL_MS) {
       confirmApproachOnDrop(pl); // catches signal loss right at touchdown, before readsb ever reports 'ground'
-      if (followHex === hex && !flightByHex.has(hex)) lostFollowed(`Lost ${pl.cs}`);   // a phone's flight goes on without the antenna
+      // a phone's flight goes on without the antenna, and any other while the network can look for it
+      if (followHex === hex && !flightByHex.has(hex) && !canLookFor(pl)) lostFollowed(`Lost ${pl.cs}`);
       planes.delete(hex);
     }
   }
@@ -8946,7 +9070,7 @@ function drawPlanes(dt) {
     }
   }
 
-  emptySkyTick(inRange.length + flights.length);   // a flight on the card is something to show
+  emptySkyTick(inRange.length + flights.length + (followUnheard() ? 1 : 0));   // a flight on the card is something to show
   setText(countEl, countEl, countText(countAircraft(inRange, scale, beyondRing), beyondRing));
 }
 
@@ -9073,6 +9197,7 @@ function tick(ts) {
     const cdt = Math.min(0.25, Math.max(0, canvasSince / 1000));
     lastCanvasTs = ts;
     canvasDirty = false;
+    checkFollowed();
     if (followHex && followCentred) followUpdate();
     ctx.clearRect(0, 0, W, H);
     drawTrails();
@@ -9082,6 +9207,7 @@ function tick(ts) {
     drawGhosts();          // under drawPlanes: a ghost must never hide a real contact
     drawWatchFlights();
     drawPlanes(cdt);
+    drawFlightRings();
     updateStatus();
   }
 
@@ -12604,7 +12730,8 @@ function syncFingers() {
 // Lock and follow (2026-10-08): a zoomed view that stays,
 // on an area or on one aircraft. The lock holds the view where it is; FOLLOW
 // on an aircraft's detail panel keeps it in the middle of the dial, zoomed
-// in (3× unless already closer), until it is lost -- then the zoom stays,
+// in (3× unless already closer), until it is lost by the antenna and by the
+// network (followUnheard) -- then the zoom stays,
 // locked, with the radar back in the middle -- or until home. A drag while
 // following lets go of the aircraft but keeps the lock; one of a phone's
 // flights stays followed, off the middle (dragOffFollow).
@@ -12615,12 +12742,28 @@ function setLocked(on) {
 }
 function goHome() { followHex = null; viewLocked = false; setView(0, 0, 1); }
 function followAircraft(hex) {
-  if (!planes.has(hex)) { followFlight(hex); return; }   // only a phone's flight can be followed unheard
+  if (!planes.has(hex)) {
+    if (flightByHex.has(hex)) followFlight(hex); else followNetwork(ghostTracks.get(hex));
+    return;
+  }
   followHex = hex;
   followCentred = true;
   viewLocked = true;
   if (view.scale < 2) view.scale = 3;
   followUpdate(true);
+}
+// One the network sees: at the zoom it was found at, or as one heard here from home.
+function followNetwork(g) {
+  if (!g || !home || !canFollowUnheard(g)) return;
+  const zoom = viewIsHome() ? 3 : view.scale;
+  together = null;
+  followHex = g.hex;
+  followFix = null;
+  followCentred = true;
+  viewLocked = true;
+  noteFollowSeen({ ...g, lat: g.fixLat, lon: g.fixLon, seen_pos: g.seenPos }, g.fixAt);
+  const at = followTarget(g.hex);
+  if (at) setViewAt(at.lat, at.lon, zoom);
 }
 // Told to stop: the view stays where the aircraft was, as in the app, and
 // comes home by itself or with the button.

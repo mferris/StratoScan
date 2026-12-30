@@ -194,7 +194,7 @@ page = (ROOT / "index.html").read_text()
 check("let networkPublic = PUBLIC_PAGE;" in page and "if (d.public) networkPublic = true;" in page,
       "the page knows it is public from its address, or from the radar's answer")
 check("function networkDrawn() { return networkOn() && !networkPublic; }" in page
-      and page.count("!networkDrawn() ||") == 3 and "const on = networkDrawn() && viewLooksBeyondRing();" in page,
+      and page.count("!networkDrawn() ||") == 3 and "const on = networkDrawn() && (viewLooksBeyondRing() || followUnheard());" in page,
       "there it draws no network aircraft and asks for none round the view")
 check("...(networkPublic ? [] : [{\n    group: 'overlays', key: 'networkCompare'" in page, "does not offer the switch")
 check("networkError = networkPublic ? null : (d.error || null);" in page

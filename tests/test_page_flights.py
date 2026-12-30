@@ -157,6 +157,8 @@ class Radar(http.server.BaseHTTPRequestHandler):
         if path == "/api/aircraft":
             return self.reply(200, json.dumps({"now": now, "aircraft": state["aircraft"]}).encode())
         if path == "/network/around":
+            if state.get("around") is not None:
+                return self.reply(200, json.dumps(dict({"ac": state["around"], "covered": 200, "pending": 0}, **state.get("aroundMore", {}))).encode())
             return self.reply(200, json.dumps({"ac": [{"hex": "a000f1", "lat": 40.0, "lon": -90.0, "alt": 30000, "gs": 400, "track": 90, "seen_pos": 1},
                                                       {"hex": "a00001", "lat": 38.0, "lon": -84.0, "alt": 30000, "gs": 400, "track": 90, "seen_pos": 1}],
                                                "covered": 500, "pending": 0}).encode())
@@ -601,6 +603,52 @@ try {
   await run(`hideDetailPanel(); goHome(); setView(0, 0, 0.2);`); await settled(); await run(idle); const n1 = await n(); await run(`await refreshViewFeed();`); out.idlePlain = (await n()) - n1;
   await reset();
 
+  // any aircraft the network sees can be followed, and one heard here past the antenna
+  const NET = (more = {}) => ({ hex: 'a000f9', flight: 'XXX909', lat: 40, lon: -90, alt: 30000, gs: 420, track: 90, seen_pos: 1, dbFlags: 0, ...more });
+  const nets = async (...ac) => { await radar({ around: ac }); await settled(); await run(`viewFeedLast = { at: -1e9, key: '' }; await refreshViewFeed();`); await frame(); };
+  const button = () => run(`return { follow: detailPanelEl.querySelector('.dp-follow')?.textContent ?? null, text: detailPanelEl.innerText }`);
+  const age = (s) => run(`followFix.at -= ${s} * 1000; for (const g of ghostTracks.values()) { g.fixAt -= ${s} * 1000; g.lastSeenAt -= ${s} * 1000; }`);
+  out.net = {};
+  await show({ flights: [], aircraft: [] }); await radar({ around: [] }); await run(`setViewAt(40, -90, 0.2); lastTouchedAt = performance.now();`);
+  await nets(NET(), NET({ hex: 'a000fa', flight: 'XXX910', lat: 40.5, dbFlags: 8 }), NET({ hex: 'a000fb', flight: 'XXX911', lat: 39.5, dbFlags: undefined }));
+  await run(`showGhostPanel(ghostTracks.get('a000fa'))`); out.net.hidden = await button(); await run(`followAircraft('a000fa')`); out.net.hiddenFollow = (await look()).follow;
+  await run(`showGhostPanel(ghostTracks.get('a000fb'))`); await sleep(200); out.net.unknown = await button();
+  await run(`showGhostPanel(ghostTracks.get('a000f9'))`); out.net.offered = await button();
+  const fb = await run(`const r = detailPanelEl.querySelector('.dp-follow').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`);
+  await tapAt(...fb); await sleep(300); await frame();
+  out.net.followed = { ...(await look()), marks: await run(`return flightMarks.map(m => [m.f.hex, m.f.estimated])`), ghosts: await run(`return ghosts.map(g => g.hex)`) };
+  await nets(NET({ lat: 40.2, lon: -89 })); out.net.moved = await look(); out.net.trail = await run(`return followFix.trail.length`);
+  if (shots) { const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/radar-follow-network.png', Buffer.from(r.result.data, 'base64')); }
+  await run(`followAircraft('a000f9'); showFlight('a000f9')`); out.net.panel = await button(); await run(`hideDetailPanel()`);
+  // nobody touches the screen: it alone is still asked about, in a small circle, once a minute
+  await run(idle + ` followAskedAt = -1e9; emptySinceAt = null;`); const n2 = await n(); await run(`await refreshViewFeed(); await refreshViewFeed();`);
+  out.net.resting = { asked: (await n()) - n2, half: (await (await fetch(base + '/test/asked')).json()).filter(a => a[1].startsWith('/network/around')).pop()[1] };
+  await run(`noteTouch()`); await settled();
+  // the sky is not empty while one is followed
+  await run(`emptySinceAt = performance.now() - 60000;`); await frame(); await sleep(1300); out.net.clock = await run(`return emptySkyShown`);
+  // all the flights shown, far from it: it is asked about still, round itself
+  await radar({ around: [NET({ lat: 40.25, lon: -88.8 })] }); await show({ flights: [F('a00002', 'XXX102', 20, 30), F('a00003', 'XXX103', 25, 40)] });
+  await run(`showTogether(); followAskedAt = -1e9; followFix.at -= 5000;`); await settled(); await run(`followAskedAt = -1e9; await refreshViewFeed();`);
+  out.net.aside = { ...(await look()), at: await run(`return followFix.lat`), asked: (await (await fetch(base + '/test/asked')).json()).filter(a => a[1].startsWith('/network/around')).pop()[1] };
+  await run(`endTogether()`); await show({ flights: [] }); await settled();
+  // the network misses it: looked for where it should be, further out, then found, then given up
+  await nets(); await age(200); await frame(); out.net.missing = { ...(await look()), guess: await run(`return flightMarks[0].f.estimated`), wide: await run(`return followSearchNm()`) };
+  await nets(NET({ lat: 40.3, lon: -88.5 })); out.net.found = await look();
+  await nets(); await age(1900); await frame(); out.net.gaveUp = await look();
+  // the antenna loses one: the network takes it from there; hidden, or with the network off, it is lost as before
+  const lose = async (more, before = '') => { await reset(); await show({ aircraft: [{ ...heard, dbFlags: 0, ...more }], flights: [] }); await run(`followAircraft('a00001')`); await frame(); await run(before);
+    await radar({ aircraft: [] }); await run(`planes.get('a00001').lastSeen -= 60000; if (followFix) followFix.at -= 60000; applyUpdate([])`); const at = await look(); await frame(); return [at.toast, at.follow, (await look()).follow]; };
+  await radar({ around: [NET({ hex: 'a00001', flight: 'XXX101', lat: 36.1, lon: -78.5 })] });
+  out.net.handed = await lose({}); await nets(NET({ hex: 'a00001', flight: 'XXX101', lat: 36.1, lon: -78.5 })); out.net.handedOn = await look();
+  await show({ aircraft: [{ ...heard, dbFlags: 0 }] }); out.net.back = await run(`return [followHex, planes.has('a00001'), followUnheard(), ghosts.some(g => g.hex === 'a00001')]`);
+  await drag(540, 700, 80, 0); out.net.heardDrag = (await look()).follow; await radar({ aircraft: [] }); await run(`planes.clear()`);
+  out.net.lostHidden = await lose({ dbFlags: 8 });
+  out.net.lostOff = await lose({}, `alertSettings.networkCompare = false`); await run(`alertSettings.networkCompare = true`);
+  await lose({}); await radar({ aroundMore: { reason: 'off' } }); await nets(); out.net.reportsOff = await look(); await radar({ aroundMore: {}, around: null });
+  // a drag lets one go, as any other
+  await reset(); await run(`setViewAt(40, -90, 0.2)`); await nets(NET()); await run(`followAircraft('a000f9')`); await frame(); await drag(540, 700, 80, 0); out.net.dragged = (await look()).follow;
+  await radar({ around: null, aircraft: [] }); await run(`planes.clear(); ghostTracks.clear()`); await reset();
+
   // nothing overlaps, on the panel and on smaller ones, with the longest line
   // of turbulence in every row; `plain`: the card as tall as it is without
   out.boxes = {};
@@ -772,6 +820,29 @@ def judge(o):
     check(len(o["tags"]) == 5 and not any(o["tags"]), "aircraft to the north keep their tags off the card: %s" % o["tags"])
     check(o["plain"]["follow"] == "a00001" and near(o["plain"]["nm"], 20 / 3, 0.01) and o["plainDragged"]["follow"] is None, "any other aircraft: closer in, and a drag lets it go, as before")
     check(o["plainLost"]["toast"] == "Lost XXX101" and o["plainLost"]["follow"] is None, "and losing it says so, as before")
+    nt = o["net"]
+    check(nt["hidden"]["follow"] is None and "asked not to be tracked" in nt["hidden"]["text"] and nt["hiddenFollow"] is None, "a hidden aircraft can't be followed, and the details say why")
+    check(nt["unknown"]["follow"] is None and "asked not to be tracked" not in nt["unknown"]["text"], "nor one nobody has cleared, which is said to be nothing else")
+    fo, mv = nt["followed"], nt["moved"]
+    check(nt["offered"]["follow"] == "FOLLOW" and fo["follow"] == "a000f9" and fo["returns"] is False and "FOLLOWING XXX909" in fo["hud"]
+          and abs(fo["lat"] - 40) < 0.05 and abs(fo["lon"] + 90) < 0.1, "one only the network sees is followed from its details: %s" % fo)
+    check(fo["marks"] == [["a000f9", False]] and "a000f9" not in fo["ghosts"] and fo["card"] is None, "drawn once, with the rings, and no row of its own")
+    check(abs(mv["lat"] - 40.2) < 0.05 and abs(mv["lon"] + 89) < 0.1 and nt["trail"] == 2, "the view goes on with it, and its trail grows: %s" % mv)
+    check(nt["panel"]["follow"] == "FOLLOWING", "its details end the follow")
+    check(nt["resting"]["asked"] == 1 and "half=25" in nt["resting"]["half"], "with nobody there it alone is asked about, once a minute: %s" % nt["resting"])
+    check("LOOKING FOR XXX909" in nt["missing"]["hud"] and nt["missing"]["guess"] and 40 < nt["missing"]["wide"] <= 100 and nt["missing"]["follow"] == "a000f9",
+          "missing, it is looked for where it should be: %s" % nt["missing"])
+    check("FOLLOWING XXX909" in nt["found"]["hud"] and abs(nt["found"]["lat"] - 40.3) < 0.05, "and found again")
+    check(nt["gaveUp"]["follow"] is None and nt["gaveUp"]["toast"] == "Lost XXX909", "after half an hour it is let go, and says so")
+    check(nt["handed"] == ["", "a00001", "a00001"] and "FOLLOWING XXX101" in nt["handedOn"]["hud"] and abs(nt["handedOn"]["lat"] - 36.1) < 0.05, "one the antenna loses is followed on by the network: %s" % [nt["handed"], nt["handedOn"]])
+    check(nt["back"] == ["a00001", True, False, False] and nt["heardDrag"] is None, "and by the antenna again when it is heard, drawn once")
+    check(nt["clock"] is False, "the clock for an empty sky does not cover it")
+    ad = nt["aside"]
+    check(ad["all"] and ad["follow"] == "a000f9" and "lat=40.2" in ad["asked"] and "half=25" in ad["asked"] and abs(ad["at"] - 40.25) < 0.01,
+          "with all the flights shown it is still asked about, round itself: %s" % ad)
+    check(nt["lostHidden"] == ["Lost XXX101", None, None] and nt["lostOff"] == ["Lost XXX101", None, None] and nt["reportsOff"]["follow"] is None,
+          "hidden, with the network off or with health reports off, it is lost as before: %s" % [nt["lostHidden"], nt["lostOff"], nt["reportsOff"]["follow"]])
+    check(nt["dragged"] is None, "a drag lets it go")
     lu = o["lostUnseen"]
     check(lu["was"]["all"] and lu["now"]["all"] and lu["now"]["follow"] is None and lu["now"]["toast"] == "Lost XXX101"
           and near(lu["now"]["lon"], lu["was"]["lon"], 1e-9), "losing one off the middle says so and leaves the view of all the flights alone: %s" % lu["now"]["hud"])
