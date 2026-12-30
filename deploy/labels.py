@@ -387,8 +387,9 @@ def rare_reason(hex_, type_code, notable, people=None, db_flags=0, first=False):
 def reason_alerts(reason):
     """Whether a rare_reason is one to alert on: not private, and in no group
     or in a group that is on. Government and state transport is off, so it and
-    the private categories never alert; nothing turns a group on or off yet.
-    When people can choose their groups, this is the one line that changes."""
+    the private categories never alert. The radar's own screen has its own
+    switch and distance for each group (settings, Alerts); this is the
+    default they start from."""
     if not reason or reason.get("private"):
         return False
     group = reason.get("group")

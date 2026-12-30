@@ -277,9 +277,9 @@ try {
   await size(480); await run(`window.dispatchEvent(new Event('resize')); flightListEl.querySelector('.fl-rows').scrollTop = 0`); await sleep(400);
   const touch = (type, ...p) => send('Input.dispatchTouchEvent', { type, touchPoints: p.length ? [{ x: p[0], y: p[1] }] : [] });
   const topOf = () => run(`return flightListEl.querySelector('.fl-rows').scrollTop`);
-  await touch('touchStart', 240, 330); for (let i = 1; i <= 6; i++) await touch('touchMove', 240, 330 - 10 * i); const half = await topOf();
+  await touch('touchStart', 240, 280); for (let i = 1; i <= 6; i++) await touch('touchMove', 240, 280 - 10 * i); const half = await topOf();
   await radar({ flights: [{ ...flying[0], altFt: 21000 }, flying[1]] }); await run(`await refreshWatchFlights()`);
-  for (let i = 7; i <= 18; i++) await touch('touchMove', 240, 330 - 10 * i); const whole2 = await topOf(); await touch('touchEnd'); await sleep(900);
+  for (let i = 7; i <= 18; i++) await touch('touchMove', 240, 280 - 10 * i); const whole2 = await topOf(); await touch('touchEnd'); await sleep(900);
   out.list.scrolled = [half, whole2, await run(`return /21,000 ft/.test(flightListEl.innerText)`)];
   await size(1080); await run(`window.dispatchEvent(new Event('resize'))`); await pick('close');
   // an alert opens over it, the settings too, and a tap beside it closes it
@@ -671,6 +671,70 @@ try {
   await reset(); await run(`setViewAt(40, -90, 0.2)`); await nets(NET()); await run(`followAircraft('a000f9')`); await frame(); await drag(540, 700, 80, 0); out.net.dragged = (await look()).follow;
   await radar({ around: null, aircraft: [] }); await run(`planes.clear(); ghostTracks.clear()`); await reset();
 
+  {
+  // kept an eye on: an aircraft from its details, a type from the list
+  out.watch = {};
+  const W = async (...ac) => { await radar({ aircraft: ac }); await run(`await fetchAircraft()`); await frame(); };
+  const plane = (hex, reg, type, nmNorth, more = {}) => ({ hex, flight: reg, r: reg, t: type, lat: 35.8776 + nmNorth / 60, lon: -78.7875, gs: 200, track: 90, alt: 9000, seen: 0, seenPos: 0, dbFlags: 0, ...more });
+  const known = (...rows) => run(`for (const [h, r, t] of ${JSON.stringify(rows)}) { const p = planes.get(h); p.registration = r; p.typeCode = t; checkEyes(p); }`);
+  const watching = () => run(`return { said: window.said.splice(0).filter(x => !/^wake nearby|sound/.test(x)), up: alertPanelUp(), tag: detailPanelEl.querySelector('.dp-alert-tag')?.textContent ?? null, eyed: [...planes.values()].filter(p => p.eyed).map(p => [p.hex, p.eyed]), stored: JSON.parse(localStorage.getItem(EYES_KEY) || '[]').map(e => [e.name, e.nm, e.quiet === undefined]) }`);
+  const quiet = () => run(`hideDetailPanel(); alertQueue.length = 0; window.said.length = 0; soundBusyUntil = 0`);
+  await show({ flights: [], list: [], aircraft: [] });
+  await run(`planes.clear(); notableDb = { a000b3: ['Oligarch', '', '', ''], a000b4: ['Governments', '', '', ''] }; hexTypeCache.clear(); alertSettings.rareAircraft = alertSettings.nearby = false; eyes = []; saveEyes(); for (const h of ['a000b1','a000b2','a000b3','a000b4','a000b5','a000b6']) hexTypeCache.set(h, { type: 'Airbus' });`);
+  await W(plane('a000b1', 'N12345', 'C172', 15)); await known(['a000b1', 'N12345', 'C172']); await quiet();
+  await run(`showDetailPanel(planes.get('a000b1'))`); await sleep(500);
+  const eb = (k) => run(`const b = detailPanelEl.querySelector('[data-eye=${k}]'); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, text: b.textContent, on: b.getAttribute('aria-pressed') }`);
+  out.watch.offered = [await eb('aircraft'), await eb('type')];
+  if (shots) { await run(`document.getElementById('nightDim').style.display = 'none'`); const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/radar-watch-details.png', Buffer.from(r.result.data, 'base64')); }
+  const b1 = await eb('aircraft'); await tapAt(b1.x, b1.y); out.watch.pressed = await eb('aircraft'); await quiet(); out.watch.added = await watching();
+  await W(plane('a000b1', 'N12345', 'C172', 8)); out.watch.near = await watching();
+  await quiet(); await W(plane('a000b1', 'N12345', 'C172', 15)); await W(plane('a000b1', 'N12345', 'C172', 7)); out.watch.again = await watching();
+  await run(`planes.clear(); eyes = []; loadEyes()`); await W(plane('a000b1', 'N12345', 'C172', 7)); await known(['a000b1', 'N12345', 'C172']); out.watch.reload = await watching();
+  await run(`eyes[0].visits.a000b1 -= 3601000`); await W(plane('a000b1', 'N12345', 'C172', 7)); out.watch.clock = await watching(); await run(`eyes[0].seen.set('a000b1', performance.now() - 3601000)`); await W(plane('a000b1', 'N12345', 'C172', 7)); out.watch.visit = await watching(); await quiet();
+  // a type: every one marked, told once in half an hour; never one of a private person, nor a government's
+  const all4 = (nm) => [plane('a000b2', 'N12346', 'A388', nm), plane('a000b3', 'N12347', 'A388', nm), plane('a000b4', 'N12348', 'A388', nm), plane('a000b5', 'N12349', 'A388', nm, { dbFlags: 8 }), plane('a000b6', 'N12340', 'A388', nm + 1)];
+  const ids = [['a000b2', 'N12346', 'A388'], ['a000b3', 'N12347', 'A388'], ['a000b4', 'N12348', 'A388'], ['a000b5', 'N12349', 'A388'], ['a000b6', 'N12340', 'A388']];
+  await W(...all4(15)); await known(...ids); await quiet();
+  await run(`addEye({ type: 'A388', name: 'A388' }); addEye({ tail: 'N12347', name: 'N12347' }); addEye({ tail: 'N12349', name: 'N12349' }); addEye({ tail: 'N12348', name: 'N12348' })`);
+  await W(...all4(8)); out.watch.type = await watching(); out.watch.queued = await run(`return alertQueue.map(a => [a.label, !!a.speech])`); await quiet();
+  out.watch.private = await run(`return ['a000b3', 'a000b5', 'a000b4', 'a000b2'].map(h => eyeButtons(planes.get(h)).replace(/<[^>]*>/g, '|'))`);
+  await run(`showFlightList()`); await frame(); out.watch.rows = await run(`return [...flightListEl.querySelectorAll('.fl-row')].map(r => r.innerText.replace(/\\s*\\n\\s*/g, ' | '))`);
+  if (shots) { const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/radar-watch-list.png', Buffer.from(r.result.data, 'base64')); }
+  await run(`const id = eyes[1].id; flightListAct('reach ' + id)`); out.watch.reach = await run(`return eyes[1].nm`);
+  await run(`flightListAct('unwatch ' + eyes[0].id)`); out.watch.left = await run(`return eyes.map(e => e.name)`);
+  // typed: a type that isn't one, then one that is; a tail
+  await run(`flightListAct('addeye')`); await frame(); out.watch.form = await run(`return flightListEl.innerText`);
+  const typeIt = async (kind, text) => { await run(`window.kb0 = openKeyboard; openKeyboard = async () => ${JSON.stringify(text)}; await typeEye('${kind}'); openKeyboard = window.kb0;`); return run(`return { names: eyes.map(e => e.name), note: adding?.note ?? null }`); };
+  out.watch.typed = [await typeIt('type', 'jumbo'), await typeIt('type', 'a388')]; await run(`flightListAct('addeye')`); out.watch.typed.push(await typeIt('aircraft', 'n-12345'));
+  out.watch.typed.push(await typeIt('aircraft', 'n99999')); await run(`hideFlightList()`);
+  // nearby goes before one that waits its turn; one alert for one aircraft
+  await run(`eyes = [{ id: 'aaaa', name: 'N12346', tail: 'N12346', nm: 10, toldAt: 0, visits: {} }]; planes.clear(); alertSettings.nearby = true; lastNearbyAlertAt.clear(); raiseAlert({ pl: { hex: 'other' }, show: () => detailPanelEl.classList.add('show', 'alert') })`);
+  await W(plane('a000b2', 'N12346', 'A388', 8)); await known(['a000b2', 'N12346', 'A388']); await W(plane('a000b2', 'N12346', 'A388', 1)); out.watch.rank = await run(`return alertQueue.map(a => a.label)`);
+  await quiet(); await run(`planes.clear(); eyes[0].visits = {}; lastNearbyAlertAt.clear()`); await W(plane('a000b2', 'N12346', 'A388', 1)); await known(['a000b2', 'N12346', 'A388']); out.watch.one = { ...(await watching()), queue: await run(`return alertQueue.length`) };
+  await quiet(); await run(`alertSettings.eyes = false; eyes[0].visits = {}; alertSettings.nearby = false`); await W(plane('a000b2', 'N12346', 'A388', 6)); out.watch.off = await watching();
+  // on the way past 50 nm to 5 nothing is used up
+  await run(`alertSettings.eyes = true; planes.clear(); eyes = [{ id: 'aaaa', name: 'N12346', tail: 'N12346', nm: 10, toldAt: 0, visits: {} }]`); await W(plane('a000b2', 'N12346', 'A388', 30)); await known(['a000b2', 'N12346', 'A388']);
+  await run(`flightListAct('reach aaaa'); flightListAct('reach aaaa'); flightListAct('reach aaaa')`); await quiet(); await W(plane('a000b2', 'N12346', 'A388', 4)); out.watch.past = { ...(await watching()), nm: await run(`return eyes[0].nm`) }; await quiet();
+  // the eye button leaves the aircraft on the dial, not a whole type
+  await run(`aircraftAway = true; eyes.push({ id: 'bbbb', name: 'A388', type: 'A388', nm: 10, toldAt: 0, visits: {} })`); await W(...all4(6)); await known(...ids); await frame(); out.watch.away = await run(`return [...planes.values()].filter(p => !putAway(p)).map(p => p.hex)`); await run(`aircraftAway = false`);
+  // which notable groups, and from how far
+  await W(); await quiet(); await run(`planes.clear(); settingsSection = 'alerts'; alertSettings.rareAircraft = true; showSettingsPanel(); settingsSection = 'alerts'; renderSettingsPanel()`);
+  if (shots) { await run(`settingsPanelEl.querySelector('[data-ngroup]').scrollIntoView({ block: 'start' })`); await frame(); const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/radar-groups.png', Buffer.from(r.result.data, 'base64')); await run(`document.getElementById('nightDim').style.display = ''`); }
+  const pressSet = async (sel) => { const b = await run(`const e = settingsPanelEl.querySelector('${sel}'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`); await tapAt(...b); return run(`return [groupChoice('giants').on, groupChoice('giants').nm, groupChoice('government').on]`); };
+  out.watch.groups = [await pressSet('[data-group-step=giants][data-dir="-1"]'), await pressSet('[data-ngroup=giants] .sp-switch'), await pressSet('[data-ngroup=government] .sp-switch')];
+  // a group, by distance: far off it is not used up, inside it is told; switched on over one that is there, not
+  out.watch.far = await run(`alertSettings.notableGroups = {}; lastRareAlertAt = -Infinity; const r0 = raiseAlert, got = []; raiseAlert = (a) => got.push([a.label, !!a.speech]);
+    const p = (nm, more = {}) => ({ hex: 'a000c1', cs: 'N1', dbFlags: 0, typeCode: 'A124', priorTotal: 1, targetRange: nm, ...more }), gov = p(80, { hex: 'a000b4', typeCode: 'C172' });
+    const a = p(120); checkRareAircraft(a); const n1 = got.length; a.targetRange = 90; checkRareAircraft(a); const n2 = got.length;
+    planes.set('a000b4', gov); checkRareAircraft(gov); chooseGroup('government', { on: true }); chooseGroup('government', { nm: 100 }); chooseGroup('government', { nm: 30 });
+    lastRareAlertAt = -Infinity; gov.targetRange = 25; checkRareAircraft(gov); const n3 = got.length;
+    const b = p(20, { hex: 'a000b4', typeCode: 'C172' }); planes.set('a000b4', b); chooseGroup('government', { on: false }); chooseGroup('government', { on: true }); lastRareAlertAt = -Infinity; checkRareAircraft(b);
+    planes.delete('a000b4'); raiseAlert = r0; return [n1, n2, n3, got.length, got];`);
+  await run(`alertSettings.notableGroups = { giants: { on: false, nm: 50 }, government: { on: true, nm: 30 } }; saveAlertSettings()`);
+  out.watch.saved = await run(`return JSON.parse(localStorage.getItem(ALERT_SETTINGS_KEY)).notableGroups`);
+  await run(`hideSettingsPanel(); alertSettings.notableGroups = {}; alertSettings.eyes = alertSettings.nearby = true; eyes = []; saveEyes(); saveAlertSettings(); planes.clear(); notableDb = null`); await quiet(); await reset();
+  }
+
   // the eye: the others put away while following, all of them for the weather
   const eye = async () => { const b = await run(`const r = eyeEl.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`); await tapAt(...b); };
   const seenNow = () => run(`return { tags: [...document.querySelectorAll('.tag .cs')].map(t => t.textContent).sort(), count: countEl.textContent, title: eyeEl.title, on: eyeEl.classList.contains('on'), marks: flightMarks.length, ghosts: ghosts.length, tap: !!findPlaneAtStagePoint(planes.get('a0000a')?.anchorX, planes.get('a0000a')?.anchorY), clock: emptySkyShown }`);
@@ -767,13 +831,13 @@ def judge(o):
     check(said["XXX400"] == "Sat, Jan 10" and said["XXX700"] == "Looking for it" and said["XXX800"] == "On the ground" and said["<b>x</b>"] == "On the ground, not at its destination"
           and re.match(r"Landed \d+:\d\d", said["XXX500"]) and re.fullmatch(r"Probably landed about \d+:\d\d.*\(estimated\)", said["XXX600"]), "how each of the others stands: %s" % said)
     check(all(("Follow" in v) == (k in ("XXX101", "XXX103")) and v[-1] == "Remove" for k, v in lines.items()), "Follow for one in the air, Remove for all")
-    check(li["all"]["end"] == ["Add a flight", "Back to the map"] and li["followed"]["follow"] == "a00001" and li["followed"]["centred"] and not li["followed"]["open"], "Follow follows it and closes the list")
+    check(li["all"]["end"] == ["Add a flight", "Add an aircraft", "Back to the map"] and li["followed"]["follow"] == "a00001" and li["followed"]["centred"] and not li["followed"]["open"], "Follow follows it and closes the list")
     check(li["on"]["on"] == 1 and any("Stop following" in x for x in li["on"]["rows"]), "the followed one is marked, and can be let go")
     check(li["sent"] == [["remove", '{"id":"%s"}' % ("a1" * 12), "application/json"]], "Remove tells the radar which, once: %s" % li["sent"])
-    check(len(li["removed"]["rows"]) == 7 and li["removed"]["end"] == ["Put back 1 removed", "Add a flight", "Back to the map"], "it is gone, and can be put back: %s" % li["removed"]["end"])
+    check(len(li["removed"]["rows"]) == 7 and li["removed"]["end"] == ["Put back 1 removed", "Add a flight", "Add an aircraft", "Back to the map"], "it is gone, and can be put back: %s" % li["removed"]["end"])
     check(len(li["refused"]["rows"]) == 7 and li["refused"]["note"] == "Couldn't remove it. Try again.", "when it can't be done it says so")
     check(li["gone"]["follow"] is None and len(li["gone"]["list"]["rows"]) == 6 and li["gone"]["list"]["note"] is None and "XXX101" not in str(li["gone"]["card"]), "the followed one removed: let go, and off the card")
-    check(len(li["back"]["rows"]) == 8 and li["back"]["end"] == ["Add a flight", "Back to the map"] and not li["closed"]["open"], "Put back brings all of them back")
+    check(len(li["back"]["rows"]) == 8 and li["back"]["end"] == ["Add a flight", "Add an aircraft", "Back to the map"] and not li["closed"]["open"], "Put back brings all of them back")
     check(not (li["under"] or li["settings"] or li["beside"]), "an aircraft's details and the settings take its place; a tap beside it closes it")
     check(li["twiceOpen"] and li["twiceGone"] == 1 and not li["zoomed"], "a quick second tap does not close it, remove the next flight or zoom the map: %s" % [li["twiceOpen"], li["twiceGone"], li["zoomed"]])
     check(li["scrolled"][0] > 20 and li["scrolled"][1] > li["scrolled"][0] + 60 and li["scrolled"][2], "an answer while a finger scrolls does not stop it, and shows after: %s" % li["scrolled"])
@@ -789,7 +853,7 @@ def judge(o):
     add = o["add"]
     check(not add["olderRow"], "an older radar's service: nothing offers to add one")
     check(add["empty"]["open"] and add["empty"]["rows"] == [] and not add["settings"] and "Add a flight" in add["empty"]["end"], "with no flights, the settings lead to the list: %s" % add["empty"])
-    check(add["keys"] == "caps" and add["cancelled"]["open"] and add["cancelled"]["title"] == "My flights", "the keyboard comes up in capitals, and Cancel is back to the list")
+    check(add["keys"] == "caps" and add["cancelled"]["open"] and add["cancelled"]["title"] == "My flights and aircraft", "the keyboard comes up in capitals, and Cancel is back to the list")
     check(add["cancelTwice"] and add["idle"] == [False, False, False] and not add["alert"][1] and not add["alert"][0], "Cancel twice leaves the list; the keyboard goes with the list: %s" % [add[k] for k in ("cancelTwice", "idle", "alert")])
     check("doesn't look like a flight number" in add["bad"]["text"] and not add["bad"]["save"] and add["bad"]["picks"] == [], "what is no flight number says so")
     check("Looking up its route." in add["asking"]["text"] and not add["asking"]["save"] and add["known"]["save"] and add["asking"]["on"] == ["Today"] and len(add["asking"]["picks"]) == 8 and add["asking"]["picks"][:3] == ["Yesterday", "Today", "Tomorrow"], "then the day, today unless said: %s" % add["asking"])
@@ -862,6 +926,25 @@ def judge(o):
     check(len(o["tags"]) == 5 and not any(o["tags"]), "aircraft to the north keep their tags off the card: %s" % o["tags"])
     check(o["plain"]["follow"] == "a00001" and near(o["plain"]["nm"], 20 / 3, 0.01) and o["plainDragged"]["follow"] is None, "any other aircraft: closer in, and a drag lets it go, as before")
     check(o["plainLost"]["toast"] == "Lost XXX101" and o["plainLost"]["follow"] is None, "and losing it says so, as before")
+    wt = o["watch"]
+    check([b["text"] for b in wt["offered"]] == ["This aircraft", "Every C172"] and wt["pressed"]["text"] == "\u2713 This aircraft" and wt["pressed"]["on"] == "true", "an aircraft's details offer it, and its type: %s" % wt["offered"])
+    check(wt["added"]["stored"] == [["N12345", 10, True]] and wt["added"]["eyed"] == [["a000b1", "aircraft"]] and wt["added"]["said"] == [], "kept, marked, and not told while far off: %s" % wt["added"])
+    check(wt["near"]["said"][0] == "wake flight:eye" and wt["near"]["said"][1].startswith("An aircraft you keep an eye on, ") and "N12345 IS NEAR" in wt["near"]["tag"], "near, it is told: %s" % wt["near"])
+    check(wt["again"]["said"] == [] == wt["reload"]["said"] and wt["reload"]["eyed"] and wt["visit"]["said"], "once a visit, a reload or not, and again an hour on: %s" % [wt["again"], wt["reload"], wt["visit"]])
+    check(wt["clock"]["said"] == [], "the radar's clock put right in the middle of a visit is no new visit")
+    check(wt["past"]["nm"] == 5 and wt["past"]["said"], "a longer distance passed on the way to a shorter one uses nothing up: %s" % wt["past"])
+    check(wt["far"][:4] == [0, 1, 2, 2] and wt["far"][4][1][1] is False and wt["far"][4][0][1] is True, "a notable one is told once inside its group's distance, a government one without a word: %s" % wt["far"])
+    check(sorted(x for x in wt["type"]["eyed"] if x[0] != "a000b1") == [["a000b2", "type"], ["a000b4", "aircraft"], ["a000b6", "type"]], "a type marks each, but never a private person's, a hidden one or a government's: %s" % wt["type"]["eyed"])
+    check("A388 IS NEAR" in wt["type"]["tag"] and wt["queued"] == [["N12348 IS NEAR", False]], "one of a type is told, not the next; a government tail is told without a word: %s, %s" % (wt["type"], wt["queued"]))
+    check(wt["private"][:2] == ["", ""] and "Every" not in wt["private"][2] and "Every" in wt["private"][3], "nothing is offered for a private or hidden one: %s" % wt["private"])
+    check(len(wt["rows"]) == 5 and "Any A388 | Type | 2 heard, the nearest 8 nm away" in wt["rows"][1] and "Not heard now" in wt["rows"][2] and "Not heard now" in wt["rows"][3] and "8 nm away" in wt["rows"][4], "the list says how each stands, and no more of one that can't be: %s" % wt["rows"])
+    check(wt["reach"] == 20 and wt["left"] == ["A388", "N12347", "N12349", "N12348"], "the distance changes with a tap, and Remove removes: %s" % [wt["reach"], wt["left"]])
+    ty = wt["typed"]
+    check("One aircraft" in wt["form"] and "type code" in ty[0]["note"] and "already" in ty[1]["note"] and "N-12345" in ty[2]["names"] and ty[2]["note"] is None, "typed: checked, not twice, and added: %s" % ty)
+    check(wt["rank"] == ["WITHIN 2 MILES"], "within 2 miles takes the place of near while it waits: %s" % wt["rank"])
+    check(wt["one"]["queue"] == 0 and "2 MILES" in wt["one"]["tag"] and wt["off"]["said"] == [] and wt["off"]["eyed"], "one alert for one aircraft; switched off, the mark alone: %s, %s" % (wt["one"], wt["off"]))
+    check(wt["away"] == ["a000b2"], "with the others hidden the aircraft stays, its type doesn't: %s" % wt["away"])
+    check(wt["groups"] == [[True, 50, False], [False, 50, False], [False, 50, True]] and wt["saved"]["giants"] == {"on": False, "nm": 50}, "each notable group has its switch and distance: %s" % wt["groups"])
     ey = o["eye"]
     check(len(ey["before"]["tags"]) == 3 and ey["before"]["title"] == "Hide aircraft" and ey["before"]["tap"], "(three on the dial)")
     check(ey["follow"]["tags"] == ["N7700", "XXX101"] and ey["follow"]["count"] == "OTHERS HIDDEN" and ey["follow"]["on"] and not ey["follow"]["tap"], "the eye leaves the followed one and an emergency: %s" % ey["follow"])
