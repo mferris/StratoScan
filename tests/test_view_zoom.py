@@ -45,7 +45,7 @@ const view = { ox: 0, oy: 0, scale: 1 };
 const home = { lat: 35.8776, lon: -78.7875 };
 let map = null;   // no map here: the radar's own maths (the map path is checked in a browser)
 let viewFeedOn = false, viewLocked = false, followHex = null, canvasDirty = false;
-function syncMapToView() {} function viewLooksBeyondRing() { return false; } function refreshViewFeed() {}
+function syncMapToView() {} function viewLooksBeyondRing() { return false; } function followUnheard() { return false; } function refreshViewFeed() {}
 const locEl = {}; function formatLoc() { return ''; }
 const cls = { toggle() {} }; const document = { getElementById: () => ({ classList: cls }) };
 function setTimeout() { return 0; } function clearTimeout() {}

@@ -183,8 +183,15 @@ check("setMapKeyCardSqueezed(squeezed);" in dp and "const squeezed = raise === n
 reticle = html[html.index("function drawReticle("):]
 reticle = reticle[:reticle.index("ctx.restore();")]
 reach = re.search(r"const reach = \((\d+) \+ \d+\) \* scale;", dp)
-check(bool(reach) and "lineTo(%s * Math.cos(a)" % reach.group(1) in reticle,
-      "the card keeps off the whole reticle, to the ends of its ticks")
+outer = re.search(r"strokeRing\(x, y, (\d+) \+ (\d+) \* pulse,", reticle)
+mark_k = float(re.search(r"const MARK_K = ([\d.]+);", html).group(1))
+check(bool(reach) and bool(outer) and (int(outer.group(1)) + int(outer.group(2))) * mark_k <= int(reach.group(1)),
+      "the card keeps off the whole reticle, at the top of its pulse")
+rv = (ROOT / "ios/StratoScan/Views/RadarView.swift").read_text()
+check("let inner = 20 * s" in rv and "(25 + 3 * CGFloat(pulse)) * uiScale" in rv and "watchRingPt: CGFloat { 13 * uiScale }" in rv and "(inner + 7 * s)" in rv
+      and "strokeRing(x, y, 20, 2, opacity" in reticle and outer.groups() == ("25", "3") and "lineTo(x + 27 * MARK_K" in reticle
+      and "strokeRing(x, y, 13, 1.5, 1, COLORS.follow)" in html and "now.timeIntervalSinceReferenceDate * 2 * .pi / 1.6" in rv and "performance.now() / 1600 * 2 * Math.PI" in reticle,
+      "the rings round a followed and a tracked aircraft are the app's, size for size")
 check(dp.count("placed.push({ x: lx, y: ly, w: p.labelW, h: p.labelH });") == 2 and "stageRect.height, placed, dial)" in dp
       and "const dial = { cx: cxScaled, cy: cyScaled, r: boundRadiusScaled };" in dp,
       "a tag moved off the key keeps off the tags already placed and inside the dial")
@@ -229,7 +236,7 @@ tag_rule = tag_rule[:tag_rule.index("}")]
 check(tag_rule.count("var(--follow)") == 2 and "border: 1px solid var(--follow);" in tag_rule
       and ".tag.followed .cs { color: var(--text); }" in style,
       "the followed tag is outlined in the follow color, its callsign still in the text color")
-check("ctx.strokeStyle = COLORS.follow;" in html and "ctx.shadowColor = COLORS.follow;" in html
+check(reticle.count("COLORS.follow") >= 4
       and "color: COLORS.follow, text: 'Pulsing ring: the aircraft you are following'" in html
       and "COLORS.follow = read('--follow');" in html,
       "the reticle and the key's follow swatch are drawn in the follow color")
