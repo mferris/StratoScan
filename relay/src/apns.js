@@ -164,6 +164,19 @@ export function watchNotification(key, blob) {
   };
 }
 
+// To the maintainer, about a radar (quiet.js). Kept a day by Apple for a
+// phone that is off: the news doesn't go stale as an aircraft's does.
+export function quietNotification(title, body) {
+  return {
+    priority: 10,
+    ttlS: 86400,
+    payload: {
+      aps: { alert: { title, body }, sound: 'default', 'thread-id': 'quiet', 'interruption-level': 'active' },
+      stratoscan: { kind: 'quiet' },
+    },
+  };
+}
+
 // ---- Live Activity: an aircraft about to pass over ------------------------------
 // ContentState and Attributes mirror ios/Shared/ApproachActivity.swift exactly.
 // The card counts down on the phone by itself; the relay only starts and ends it.

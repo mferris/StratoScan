@@ -276,3 +276,12 @@ CREATE TABLE IF NOT EXISTS watch_sent (
   blob   TEXT,
   PRIMARY KEY (phone, key)
 );
+
+-- Radars the maintainer has been told are quiet and not yet told are back
+-- (src/quiet.js), off unless QUIET_ALERTS is set. last_seen is the last report
+-- before it went quiet. An older database gets it from
+-- migrations/2026-12-30-quiet-radars.sql.
+CREATE TABLE IF NOT EXISTS quiet_units (
+  unit       TEXT PRIMARY KEY,
+  last_seen  INTEGER NOT NULL
+);

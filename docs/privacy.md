@@ -851,6 +851,7 @@ The relay is a small service run by the StratoScan maintainer on Cloudflare.
 | Only with those on: each alert, sealed so only that phone can read it | Until the app is opened and confirms it, or 24 hours, then deleted within the hour |
 | Only with those on: a code for each alert that means nothing by itself, and when it was sent, so none is sent twice | 24 hours, then deleted within the hour |
 | Health reports (only while on), and, for a radar in a fleet, its name and its public page's daily visit counts | About 30 days. The latest report, and when the radar first and last reported, stay while it is paired with a phone, in a fleet or named by the maintainer |
+| That a radar the maintainer named has stopped sending health reports, and when its last one came, so that the maintainer's own phone can be told once (where the maintainer has this on) | Until it reports again, or loses that name |
 | For a managed radar with a public address: its id, that address's name, when it asked, was approved and joined, and what approved it (the start of a phone's id, or the maintainer's page) | Kept, so that each radar gets this only once. An ask nobody approved: 30 days after the last one |
 | The signature of each signed change, so that a copy can't be used again | About 10 minutes, then deleted within a day |
 | A one-time pairing code's fingerprint (never the code itself), and a fingerprint of the network block it came from (its /24 or /48, never the address), used only to limit how many codes one network can have open | Until used, or 10 minutes |
