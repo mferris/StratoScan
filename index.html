@@ -4351,7 +4351,7 @@ function tellFlightNews(list) {
     const fresh = r.news.filter(n => !keys(n).some(k => newsTold.includes(k)));
     if (!fresh.length) continue;
     newsTold = [...newsTold, ...fresh.flatMap(keys)].slice(-120);
-    try { sessionStorage.setItem(NEWS_TOLD_KEY, JSON.stringify(newsTold)); } catch (e) { /* at worst told again after a reload */ }
+    try { sessionStorage.setItem(NEWS_TOLD_KEY, JSON.stringify(newsTold.filter(k => /^[0-9a-f]+\|\w+$/.test(k)))); } catch (e) { /* the rows' random ids, never a flight; at worst told again after a reload */ }
     if (!alertSettings.flightNews) continue;
     // Of several at once the last says it, but one seen to take off is not "in range".
     const n = fresh[fresh.length - 1].moment === 'heard' ? fresh[0] : fresh[fresh.length - 1];

@@ -621,7 +621,7 @@ try {
   await show({ flights: [], list: [...N([['approach', false], ['landed', false]], { hex: null, state: 'landed', landedAt: 5 }), L('b2', '<b>x</b>', 'probably_landed', { landedAt: 60, news: [['landed', true]] })] });
   out.news.landed = await told(); await run(`alertOnScreen.shownAt -= 60000; soundBusyUntil = 0; showNextAlert()`); out.news.guess = await told(); await run(`hideDetailPanel()`);
   await run(`alertSettings.flightNews = false; newsTold = []`); await show({}); out.news.switched = await told(); await run(`alertSettings.flightNews = true`); await show({}); out.news.later = await told();
-  out.news.kept = await run(`return JSON.parse(sessionStorage.getItem(NEWS_TOLD_KEY)).length`);
+  out.news.kept = await run(`return JSON.parse(sessionStorage.getItem(NEWS_TOLD_KEY))`);
   await show({ flights: [], list: null }); await run(`hideDetailPanel()`); await reset();
 
   // any aircraft the network sees can be followed, and one heard here past the antenna
@@ -874,7 +874,7 @@ def judge(o):
     check(nw["approach"]["said"][1:] == ["sound approach", "Delta Air Lines 1 0 1 is on approach. It lands in about 9 minutes."] and "ON APPROACH" in nw["approach"]["text"], "on approach, with when: %s" % nw["approach"])
     check("LANDED" in nw["landed"]["text"][1] and "Landed at RDU" in nw["landed"]["text"] and nw["landed"]["waiting"] == 1 and nw["landed"]["said"][-1] == "wake flight" and not nw["landed"]["follow"], "landed takes its place, and another flight's waits: %s" % nw["landed"])
     check("PROBABLY LANDED" in " ".join(nw["guess"]["text"]) and "<b>x</b>" in nw["guess"]["text"] and "has probably landed." in nw["guess"]["said"][-1], "a guess says so: %s" % nw["guess"])
-    check(nw["switched"]["said"] == [] == nw["later"]["said"] and nw["kept"] >= 3, "switched off it says nothing, nor when it is switched on again")
+    check(nw["switched"]["said"] == [] == nw["later"]["said"] and nw["kept"] and all(k.split("|")[0] in ("b1" * 12, "b2" * 12) for k in nw["kept"]), "switched off it says nothing, nor when it is switched on again")
     nt = o["net"]
     check(nt["hidden"]["follow"] is None and "asked not to be tracked" in nt["hidden"]["text"] and nt["hiddenFollow"] is None, "a hidden aircraft can't be followed, and the details say why")
     check(nt["unknown"]["follow"] is None and "asked not to be tracked" not in nt["unknown"]["text"], "nor one nobody has cleared, which is said to be nothing else")
