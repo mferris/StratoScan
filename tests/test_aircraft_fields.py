@@ -72,7 +72,7 @@ check(app_fields == want, "the app's details: the same fields, labels and order"
 doc_fields = re.findall(r"^\| ([A-Z][^|]+?) \|", doc.split("## The details")[1].split("##")[0], re.M)
 check([f for f in doc_fields if f in want] == want, "and docs/aircraft-fields.md lists them so")
 check(ordered(detail_swift, ["photoView", "header(p)", "grid(p)", "footer(p)"]) and
-      ordered(panel, ["dp-photo", "dp-cs", "dp-badge", "dp-type", "dp-route", "dp-grid", "dp-icao"]),
+      ordered(panel, ["PHOTO_WAIT", "dp-cs", "dp-badge", "dp-type", "dp-route", "dp-grid", "dp-icao"]),
       "photo first, then who and what, the figures, and the ICAO address last, on both")
 # The app's details open at half height under a photo: the route goes first (#267).
 header = detail_swift[detail_swift.index("private func header("):]

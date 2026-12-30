@@ -552,6 +552,11 @@ try {
   out.rough.flown = [await bandColor(40, -90.6, -7), await bandColor(40, -89.4, -7)];
   // heard here too, its own details have them
   await reset(); await show({ aircraft: [heard], forecast: null, flights: [F('a00001', 'XXX101', 36.0, -78.6, { how: 'antenna', dest: [40, -84], path: true, cover: 'none', ahead: [] })] }); out.rough.heard = await details();
+  // the panel keeps its place, and its buttons theirs, whatever picture comes
+  await run(`const still = fetchPhoto; window.photoHeld = new Promise(r => { window.photoCome = r; }); fetchPhoto = async (h) => { await window.photoHeld; fetchPhoto = still; return { found: false }; }`);
+  await run(`showDetailPanel(planes.get('a00001'))`); await sleep(350);
+  const box = () => run(`const r = (s) => detailPanelEl.querySelector(s)?.getBoundingClientRect(); return [detailPanelEl.offsetTop - detailPanelEl.offsetHeight / 2, detailPanelEl.offsetHeight, r('.dp-close').top, r('.dp-cs').top, !!detailPanelEl.querySelector('.dp-photo svg')]`);
+  out.still = [await box()]; await run(`window.photoCome()`); await sleep(500); out.still.push(await box()); await run(`hideDetailPanel()`); await sleep(300);
   out.alertPanel = await run(`const n = () => detailPanelEl.querySelectorAll('.dp-rough').length, p = planes.get('a00001'); showDetailPanel(p, true); const a = n(); hideDetailPanel(); showDetailPanel(p); const b = n(); hideDetailPanel(); return [a, b]`);
   await run(`planes.clear()`); await show({ aircraft: [], forecast: null, flights: [] }); out.rough.over = await run(`return roughKeyEl.hidden`);
   await run(`alertSettings.networkCompare = true; viewFeedAsking = false`); await reset();
@@ -635,7 +640,6 @@ try {
   await run(`showGhostPanel(ghostTracks.get('a000fa'))`); out.net.hidden = await button(); await run(`followAircraft('a000fa')`); out.net.hiddenFollow = (await look()).follow;
   await run(`showGhostPanel(ghostTracks.get('a000fb'))`); await sleep(200); out.net.unknown = await button();
   await run(`showGhostPanel(ghostTracks.get('a000f9'))`); out.net.offered = await button();
-  await sleep(600);   // its drawing comes in and moves the panel
   const fb = await run(`const r = detailPanelEl.querySelector('.dp-follow').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`);
   await tapAt(...fb); await sleep(300); await frame();
   out.net.followed = { ...(await look()), marks: await run(`return flightMarks.map(m => [m.f.hex, m.f.estimated])`), ghosts: await run(`return ghosts.map(g => g.hex)`) };
@@ -827,6 +831,8 @@ def judge(o):
     fo = o["followed"]
     check(fo["follow"] == "a00001" and fo["centred"] and "FOLLOWING XXX101" in fo["hud"] and not fo["returns"] and fo["card"][0][2], "a tap follows it, its row marked, with no return after 45 s")
     de = o["details"]
+    a, b = o["still"]
+    check(not a[4] and b[4] and all(abs(x - y) < 2 for x, y in zip(a[:4], b[:4])), "the details keep their place when the picture comes: %s" % o["still"])
     check(de["shown"] and "XXX101" in de["text"] and "ATL → RDU" in de["text"] and "34,000 ft" in de["text"] and "Flight data: Example" in de["text"] and de["card"] == "none", "a tap on the followed one: its details, with the credit")
     check(not de["photo"] and o["lookups"] == [], "and nothing is looked up for it: %s" % o["lookups"])
     st = o["stopped"]
