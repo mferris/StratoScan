@@ -462,7 +462,7 @@ try {
   // an aircraft of nobody's phone: a drag lets it go, and losing it says so
   await reset(); await show({ aircraft: [heard], flights: [] }); await run(`followAircraft('a00001')`); out.plain = await look();
   await drag(540, 700, 80, 0); out.plainDragged = await look();
-  await run(`followAircraft('a00001'); planes.get('a00001').lastSeen -= 60000; `); await radar({ aircraft: [] }); await run(`applyUpdate([])`); out.plainLost = await look();
+  await run(`followAircraft('a00001'); `); await radar({ aircraft: [] }); await sleep(400); await run(`planes.get('a00001').lastSeen -= 60000; applyUpdate([])`); out.plainLost = await look();
   await reset();
 
   // someone else's aircraft followed, then all the flights, then it is lost: the view stays on them
@@ -681,10 +681,14 @@ try {
   await run(`followAircraft('a00001')`); await frame(); out.eye.again = await seenNow();
   await eye(); await run(`goHome()`); await eye(); await run(`emptySinceAt = performance.now() - 60000`); await frame(); await sleep(1200); out.eye.weather = await seenNow(); if (shots) { await run(`document.getElementById('nightDim').style.display = 'none'`); const r = await send('Page.captureScreenshot', { format: 'png' }); (await import('node:fs')).writeFileSync(shots + '/radar-eye.png', Buffer.from(r.result.data, 'base64')); await run(`document.getElementById('nightDim').style.display = ''`); }
   await run(`lastTouchedAt = performance.now() - 601000`); await frame(); out.eye.back = await seenNow();
+  await run(`followAircraft('a00001')`); await eye(); await run(`goHome()`); await eye(); await eye(); out.eye.kept = await run(`return [followOnly, localStorage.getItem(FOLLOW_ONLY_KEY), othersAway()]`);
+  await run(`followOnly = false`); await eye(); await run(`followAircraft('a00001'); lastTouchedAt = performance.now() - 601000`); await frame(); out.eye.held = await seenNow(); await run(`lastTouchedAt = performance.now()`); await eye(); await run(`goHome()`); await frame();
   await radar({ around: [NET(), NET({ hex: 'a000fc', lat: 40.4 })], aircraft: [] }); await run(`planes.clear(); setViewAt(40, -90, 0.2); lastTouchedAt = performance.now()`); await nets(NET(), NET({ hex: 'a000fc', lat: 40.4 }));
   await run(`followAircraft('a000f9')`); await eye(); await settled(); await run(`followAskedAt = -1e9`); const n3 = await n(); await run(`await refreshViewFeed(); await refreshViewFeed();`); await frame();
   out.eye.net = { ...(await seenNow()), asked: (await n()) - n3, last: (await (await fetch(base + '/test/asked')).json()).filter(a => a[1].startsWith('/network/around')).pop()[1], hud: (await look()).hud };
-  await eye(); await radar({ around: null }); await run(`ghostTracks.clear()`); await reset();
+  await run(`followHex = null; viewFeedNote = 'NETWORK BUSY'; aircraftAway = true`); await frame(); out.eye.quiet = await run(`return locEl.textContent`);
+  await run(`aircraftAway = followOnly = false`); await frame(); out.eye.noted = await run(`return locEl.textContent`);
+  await radar({ around: null }); await run(`ghostTracks.clear()`); await reset();
 
   // nothing overlaps, on the panel and on smaller ones, with the longest line
   // of turbulence in every row; `plain`: the card as tall as it is without
@@ -864,6 +868,9 @@ def judge(o):
     check(ey["again"]["on"] and ey["again"]["count"] == "OTHERS HIDDEN", "the next follow remembers it")
     check(ey["weather"]["tags"] == ["N7700"] and ey["weather"]["count"] == "AIRCRAFT HIDDEN" and ey["weather"]["clock"] is False, "with nothing followed all go, and no clock covers the weather: %s" % ey["weather"])
     check(ey["back"]["tags"] == ey["before"]["tags"], "ten minutes on they are back by themselves")
+    check(ey["kept"] == [True, "1", False], "a look at the weather leaves the choice for the next follow: %s" % ey["kept"])
+    check(ey["held"]["count"] == "OTHERS HIDDEN", "nor do they come back in the middle of a follow")
+    check("NETWORK" not in ey["quiet"] and "NETWORK BUSY" in ey["noted"], "no old word of the network while hidden: %s" % [ey["quiet"], ey["noted"]])
     check(ey["net"]["ghosts"] == 0 and ey["net"]["marks"] == 1 and ey["net"]["asked"] == 1 and "half=25" in ey["net"]["last"] and "TOUCH" not in ey["net"]["hud"], "hidden, the others are not asked about: %s" % ey["net"])
     nw = o["news"]
     check(nw["none"]["said"] == [] and not nw["none"]["alert"], "nothing new, nothing said")

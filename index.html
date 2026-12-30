@@ -4013,7 +4013,7 @@ const othersAway = () => aircraftAway || followOnly && !!followHex;
 const putAway = (a) => othersAway() && a.hex !== followHex && a.hex !== detailPanelHex && !flightByHex.has(a.hex)
   && !(EMERGENCY_SQUAWKS[String(a.squawk)] && !hiddenOf(a));
 function toggleOthers() {
-  if (othersAway()) followOnly = aircraftAway = false;
+  if (othersAway()) { aircraftAway = false; if (followHex) followOnly = false; }   // a look at the weather leaves the follows' choice
   else if (followHex) followOnly = true; else aircraftAway = true;
   try { localStorage.setItem(FOLLOW_ONLY_KEY, followOnly ? '1' : '0'); } catch (e) {}
   showToast(!othersAway() ? 'Aircraft shown' : followHex ? 'Other aircraft hidden' : 'Aircraft hidden', 1800);
@@ -4024,12 +4024,13 @@ const eyeEl = document.getElementById('eyeBtn');
 eyeEl.addEventListener('pointerup', (e) => { e.stopPropagation(); toggleOthers(); });
 let eyeDrawn = '';
 function syncEye() {
-  if (aircraftAway && performance.now() - lastTouchedAt > AIRCRAFT_AWAY_MS) aircraftAway = false;
+  if (aircraftAway && !followHex && performance.now() - lastTouchedAt > AIRCRAFT_AWAY_MS) aircraftAway = false;
   const words = othersAway() ? 'Show aircraft' : followHex ? 'Hide other aircraft' : 'Hide aircraft';
   if (words === eyeDrawn) return;
   eyeDrawn = eyeEl.title = words;
   eyeEl.setAttribute('aria-label', words);
   eyeEl.classList.toggle('on', othersAway());
+  if (home) locEl.textContent = formatLoc();   // the network's note goes, or comes back
 }
 
 // ---- A phone's flights (#168) ----------------------------------------------
@@ -5152,6 +5153,7 @@ function viewRangeText() {
   if (followed) return t + (followMissing() ? ' · LOOKING FOR ' : ' · FOLLOWING ') + followed.name + (viewFeedPaused ? ' · TOUCH FOR OTHERS' : '') + fingers;
   const parts = [t];
   if (viewFeedPaused) parts.push('TOUCH FOR OTHERS');
+  else if (viewFeedOn && othersAway()) {}   // nobody is asked, so nothing to say of the network
   else if (viewFeedOn) parts.push(viewFeedNote || (viewFeedCovered && viewFeedCovered < nm ? `NETWORK TO ${viewFeedCovered}NM` : 'NETWORK VIEW'));
   else if (!viewIsHome() && Math.hypot(view.ox, view.oy) > R * view.scale && !flights.some(f => {   // not over a flight that is drawn there
     const at = followTarget(f.hex), { x, y } = geoXY(at.lat, at.lon);
