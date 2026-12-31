@@ -24,6 +24,7 @@ enum WatchAlertBox {
     static let listInfo = Data("stratoscan-watch-list-v1".utf8)
     static let alertInfo = Data("stratoscan-watch-alert-v1".utf8)
     static let listSigContext = "stratoscan-watch-list-sig-v1\n"
+    static let proofContext = "stratoscan-pair-proof-v1\n"
     static let listBlock = 2_048
     static let listMax = 16_384
     static let listMostWatches = 20
@@ -57,13 +58,16 @@ enum WatchAlertBox {
         /// here (#212). Even when empty it tells the radar that this app
         /// shows such flights.
         var gone: [UUID]?
+        /// That this phone read the radar's own pairing code (`proof`). Empty
+        /// when it has no key from one: the radar then says to scan it.
+        var proof: String?
 
-        init(at: Int, alert: To, test: Test? = nil, watches: [Entry], gone: [UUID]? = nil) {
+        init(at: Int, alert: To, test: Test? = nil, watches: [Entry], gone: [UUID]? = nil, proof: String? = nil) {
             self.at = at; until = at + WatchAlertBox.listLifeS
-            self.alert = alert; self.test = test; self.watches = watches; self.gone = gone
+            self.alert = alert; self.test = test; self.watches = watches; self.gone = gone; self.proof = proof
         }
 
-        private enum CodingKeys: String, CodingKey { case v, at, until, alert, test, watches, gone }
+        private enum CodingKeys: String, CodingKey { case v, at, until, alert, test, watches, gone, proof }
 
         /// Who an alert is sealed to.
         struct To: Encodable, Equatable {
@@ -210,6 +214,12 @@ enum WatchAlertBox {
         Data((listSigContext + unit + "\n" + phone + "\n").utf8) + plain
     }
 
+    /// For the radar `unit` and this `phone` alone, with the key from the
+    /// radar's pairing code, which the relay never sees (watchbox.pair_proof).
+    static func proof(key: Data, unit: String, phone: String) -> String {
+        Data(HMAC<SHA256>.authenticationCode(for: Data((proofContext + unit + "\n" + phone).utf8), using: SymmetricKey(data: key))).base64urlString
+    }
+
     // ---- the alert, radar to phone ------------------------------------------
 
     enum Moment: String, Codable, CaseIterable { case tookOff = "took_off", heard, near, approach, landed, test }
@@ -312,11 +322,15 @@ enum WatchAlertBox {
         /// When it was sealed, in milliseconds.
         let at: Int
         let flights: [Flight]
+        /// The radar doesn't accept this phone until it has scanned its code:
+        /// the `at` of the list it refused.
+        let scan: Int?
 
         /// The radar keeps to the same rules (watchbox.shown_plain).
         fileprivate var isSound: Bool {
             guard v == 1, (1...99_999_999_999_000).contains(at), flights.count <= shownMost,
-                  Set(flights.map(\.id)).count == flights.count else { return false }
+                  Set(flights.map(\.id)).count == flights.count,
+                  scan.map({ (1...99_999_999_999).contains($0) && flights.isEmpty }) ?? true else { return false }
             return flights.allSatisfy { f in
                 [f.number, f.callsign, f.from.code, f.to.code].allSatisfy(isPlain) && isDay(f.date)
                     && [f.from.pos, f.to.pos].allSatisfy { $0.count == 2 && (-90...90).contains($0[0]) && (-180...180).contains($0[1]) }

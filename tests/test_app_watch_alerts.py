@@ -325,6 +325,7 @@ final class World {
     var asks: [[String]] = []
     var shownAsks: [Int?] = []
     var relayGone = false
+    var code: Data?
     var delivered: [String] = []
     /// The radar the map reads; nothing, as when none is paired.
     var main: String?
@@ -393,7 +394,8 @@ final class World {
             random: { _ in 7 },
             delivered: { [unowned self] in delivered },
             mainRadar: { [unowned self] in main },
-            radarName: { $0 == UNIT ? "Example" : nil }))
+            radarName: { $0 == UNIT ? "Example" : nil },
+            pairKey: { [unowned self] in $0 == UNIT ? code : nil }))
     }
 
     @discardableResult
@@ -1157,7 +1159,10 @@ func object(_ e: WatchAlertBox.List.Entry) -> [String: Any] {
     check(w.reporter.showLine(w.saved(id)!) == "Waiting for your radar", "")
     w.held.collected = Clock.t
     await w.reporter.cameForward()
-    check(w.reporter.showLine(w.saved(id)!) == "Sent to your radar" && !w.tracker.held, "")
+    check(w.reporter.showLine(w.saved(id)!) == "Waiting for your radar", "collected is the relay's word: the radar may have refused it")
+    w.radarHas([])
+    await w.reporter.look(unit: nil)
+    check(w.reporter.showLine(w.saved(id)!) == "Sent to your radar" && !w.tracker.held, "sent once the radar has answered")
 
     // found, and taken off, with the app still open
     var found = w.saved(id)!
@@ -1417,11 +1422,12 @@ func theirs(_ id: UUID, _ n: String = "456", date: String = "2026-01-10") -> Wat
 }
 extension World {
     /// The radar seals all it has to the phone's newest key, and the relay holds that.
-    func radarHas(_ flights: [WatchAlertBox.Shown.Flight], at: Int? = nil, unit: String = UNIT, to: [String: String]? = nil) {
+    func radarHas(_ flights: [WatchAlertBox.Shown.Flight], at: Int? = nil, unit: String = UNIT, to: [String: String]? = nil, scan: Int? = nil) {
         let to = to ?? sealTo
         let rows = flights.map { f in ["id": f.id.uuidString.lowercased(), "number": f.number, "callsign": f.callsign, "date": f.date,
                                        "from": ["code": f.from.code, "pos": f.from.pos], "to": ["code": f.to.code, "pos": f.to.pos]] as [String: Any] }
         var json = try! JSONSerialization.data(withJSONObject: ["v": 1, "at": at ?? Clock.t * 1000, "flights": rows, "later": true] as [String: Any])
+        if let scan { json = Data(#"{"v":1,"at":\#(at ?? Clock.t * 1000),"flights":[],"scan":\#(scan)}"#.utf8) }
         json += Data(repeating: 0x20, count: WatchAlertBox.shownSize - json.count)
         let blob = try! WatchAlertBox.seal(json, to: .init(rawRepresentation: Data(base64url: to["pub"]!)!), salt: Data(base64url: to["auth"]!)!,
                                            info: WatchAlertBox.shownInfo, about: unit + "\n" + PHONE)
@@ -1472,6 +1478,66 @@ func reconciling() {
     check(RadarFlights.reconcile([theirs(A)], watches: [], had: [], gone: [], unit: UNIT, now: now, secret: { _ in nil }) == nil, "with no secret to be had, nothing is done")
 }
 
+/// The radar takes a list only from a phone that has read its pairing code.
+@MainActor func theCode() async {
+    let w = World("code")
+    w.main = UNIT
+    await w.reporter.look(unit: UNIT); await pass(20)
+    check(w.last["proof"] as? String == "" && !w.reporter.mustScan(UNIT), "with no key from a code the list says so, and nothing is said of it here yet")
+    w.radarHas([theirs(A)]); await w.reporter.look(unit: nil); await pass(20)
+    check(w.imports.count == 1 && !w.reporter.mustScan(UNIT), "(an accepted phone has the radar's flights)")
+    let f = w.flight(show: true); await pass(20)
+    Clock.f += 5
+    w.held.collected = Clock.t
+    let refused = w.last["at"] as! Int
+    w.radarHas([], scan: refused); await w.reporter.look(unit: nil); await pass(20)
+    check(w.reporter.mustScan(UNIT) && !w.reporter.mustScan(UNIT2), "the radar says to scan its code: it is said of that radar alone")
+    check(w.imports.count == 1, "and that takes no flight away")
+    check(w.reporter.showLine(w.saved(f)!) == "Waiting for your radar", "a list it won't take is not called sent to it")
+    w.held.allowed = false; await w.reporter.look(unit: nil)
+    check(!w.reporter.mustScan(UNIT), "never said while the relay doesn't allow this phone")
+    w.held.allowed = true; await w.reporter.look(unit: nil)
+    check(w.reporter.mustScan(UNIT), "(allowed again)")
+    let n = w.puts.count
+    w.code = Data(0..<16)
+    w.reporter.codeRead(UNIT2); await pass(20)
+    check(w.reporter.mustScan(UNIT) && w.puts.count == n, "another radar's code changes nothing here")
+    w.reporter.codeRead(UNIT); await pass(20)
+    check(!w.reporter.mustScan(UNIT) && w.puts.count == n + 1
+          && w.last["proof"] as? String == WatchAlertBox.proof(key: w.code!, unit: UNIT, phone: PHONE), "scanned: a list with the proof goes at once, and the line goes")
+    let stale = w.held.shown
+    w.flight("XXX130", number: "XX130", show: true); await pass(20)
+    await w.reporter.look(unit: nil); await pass(20)
+    check(w.held.shown == stale && w.shownAsks.last == 0 && !w.reporter.mustScan(UNIT), "the old answer read once more doesn't bring the line back")
+    Clock.f += 5
+    w.radarHas([], scan: refused); await w.reporter.look(unit: nil); await pass(20)
+    check(!w.reporter.mustScan(UNIT), "nor one the radar sealed since, of a list from before the scan")
+    w.held.collected = Clock.t; await w.reporter.look(unit: nil)
+    check(w.reporter.showLine(w.saved(f)!) == "Waiting for your radar", "but nothing is called sent until the radar takes it")
+    Clock.f += 5
+    w.radarHas([], scan: w.last["at"] as? Int); await w.reporter.look(unit: nil); await pass(20)
+    check(w.reporter.mustScan(UNIT), "one of a list with the new proof does: the scan did not help")
+    w.reporter.codeRead(UNIT); await pass(20)
+    let raw = String(decoding: try! JSONSerialization.data(withJSONObject: w.last), as: UTF8.self)
+    check(!raw.contains(w.code!.base64urlString), "the key itself is never in it")
+    Clock.f += 5
+    w.radarHas([theirs(A)]); await w.reporter.look(unit: nil); await pass(20)
+    check(!w.reporter.mustScan(UNIT) && w.imports.count == 1, "and the radar's flights come as before")
+    w.held.collected = Clock.t; await w.reporter.look(unit: nil)
+    check(w.reporter.showLine(w.saved(f)!) == "Sent to your radar", "and then it is sent")
+
+    // the code read before the radar's old answer was ever fetched
+    let v = World("code-late")
+    v.main = UNIT
+    v.flight(show: true); await v.reporter.look(unit: UNIT); await pass(20)
+    v.radarHas([], scan: v.last["at"] as? Int)
+    v.code = Data(0..<16)
+    Clock.f += 5
+    v.reporter.codeRead(UNIT); await pass(20)
+    await v.reporter.look(unit: nil); await pass(20)
+    check(!v.reporter.mustScan(UNIT), "an old answer not fetched before the scan is no news either")
+}
+
 @MainActor func fromTheRadar() async {
     let w = World("radar")
     w.main = UNIT
@@ -1485,7 +1551,8 @@ func reconciling() {
     check(w.imports.count == 2 && w.list.watches.count == 2 && w.puts.count == 1 && w.shownAsks == [nil, 0], "both flights come in, and no list goes for it")
     check(w.reporter.addedOn(w.imports[0]) == "Added on Example" && WatchAlertWords.addedOn(nil) == "Added on the radar", "and say where they were added")
     let onDisk = try! String(contentsOf: w.dir.appendingPathComponent("alerts.json"), encoding: .utf8)
-    check(!onDisk.contains("456") && !onDisk.contains("RDU"), "what is kept of it beside the list names no flight")
+    // whole words: the random ids beside them may well hold a "456"
+    check(onDisk.range(of: #"\b[A-Z]*456\b|\bRDU\b"#, options: .regularExpression) == nil, "what is kept of it beside the list names no flight")
     let c = w.imports
     await w.reporter.look(unit: nil)
     check(w.shownAsks.last! == w.held.shown!.rev && w.imports == c, "what was read is not asked for again")
@@ -1659,6 +1726,7 @@ Clock.f = Double(START); await catchingUp()
 Clock.f = Double(START); await testing()
 Clock.f = Double(START); await showing()
 reconciling()
+Clock.f = Double(START); await theCode()
 Clock.f = Double(START); await fromTheRadar()
 print(failed == 0 ? "DONE" : "DONE with \(failed) failed")
 exit(failed == 0 ? 0 : 1)

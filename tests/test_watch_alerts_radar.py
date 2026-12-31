@@ -153,7 +153,7 @@ class Rig:
 
     def __init__(self, *phones, fresh=True, on=None):
         if fresh:
-            for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN, ev.SHOWN_OWN):
+            for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN, ev.SHOWN_OWN, ev.PAIR_KEYS, ev.PAIR_PROVED):
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(f)
         if phones:
@@ -161,6 +161,7 @@ class Rig:
         self.now, self.rows, self.air, self.flags = float(T0), [], [], "installed"
         self.calls, self.sent, self.answers = [], [], []
         self.given, self.takes = [], []         # the flights added here, as posted, and the answers to that
+        self.listed = list(phones)              # who the relay says is paired
         self.fetch = None                       # an answer to every fetch, in place of the rows
         self.beat = True                        # the receiver writes its list
         self.others = [rec("a000ff", "ZZZ999", at_nm(90))]       # and hears somebody else
@@ -178,6 +179,9 @@ class Rig:
         self.calls.append((method, path))
         if path == "/v1/unit/watches":
             return self.fetch if self.fetch is not None else (200, {"watches": copy.deepcopy(self.rows)})
+        if path == "/v1/unit/phones":
+            assert method == "GET" and payload is None
+            return (200, {"phones": [{"phone": p.id, "name": "Test phone", "created": 1} for p in self.listed], "offer": None}) if self.listed is not None else (None, None)
         if path == "/v1/unit/shown":
             assert method == "POST" and set(payload) == {"phone", "blob"} and len(payload["blob"]) == 8274
             self.given.append(payload)
@@ -224,12 +228,15 @@ p = Phone()
 r = Rig()
 r.rows = [p.row(p.list(flight()))]
 r.tick(n=50)
-check(r.calls == [] and not os.path.exists(ev.WATCH_COPY) and not os.path.exists(ev.WATCH_SEEN), "with no switch file: no request, nothing written")
+check(set(r.calls) == {("GET", "/v1/unit/watches")} and r.fetches() == 1 and not r.held(p) and not r.given
+      and not any(os.path.exists(f) for f in (ev.WATCH_COPY, ev.WATCH_SEEN, ev.PAIR_PROVED)), "with nobody accepted: one look, and nothing held, written or answered")
+r.tick(n=80)
+check(r.fetches() == 2, "and the next ten minutes later")
 for text in ("", "[]", "{", '{"enabled": true}', '{"enabled": true, "phones": []}', '{"enabled": false, "phones": ["%s"]}' % p.id,
              '{"enabled": 1, "phones": ["%s"]}' % p.id, '{"enabled": true, "phones": "%s"}' % p.id, '{"enabled": true, "phones": ["x", 7, null]}'):
     pathlib.Path(ev.WATCH_SWITCH).write_text(text)
-    r.tick()
-    check(r.calls == [] and ev.watch_phones() == frozenset(), "a switch file of %r is off" % text[:40])
+    r.hold(*r.rows)
+    check(not r.held(p) and ev.watch_phones() == frozenset(), "a switch file of %r is off" % text[:40])
 other = Phone()
 r = Rig(other)
 r.hold(p.row(p.list(flight())))
@@ -415,8 +422,8 @@ ev.set_watch_phones([])
 r.now += 604900
 r.start()
 with contextlib.redirect_stdout(LOG):
-    r.e.keep(True)
-check(r.e.thread is None and not os.path.exists(ev.WATCH_SEEN) and not os.path.exists(ev.WATCH_COPY), "even when it has been switched off since, and no thread was ever started")
+    r.e.keep(False)
+check(r.e.thread is None and not os.path.exists(ev.WATCH_SEEN) and not os.path.exists(ev.WATCH_COPY), "even when events are off since, and no thread was ever started")
 r = Rig(p)
 real, ev.WATCH_SEEN = ev.WATCH_SEEN, os.path.join(tmp, "nowhere", "seen.json")
 r.hold(p.row(p.list(flight())))
@@ -1063,10 +1070,11 @@ check(len(posts) == 2, "and one goes even when the watch part fails outright")
 hung.set()
 svc.watches.on = False
 Rig()
+ev.set_enabled(False)
 idle = ev.Service(detector=ev.Detector(), sender=ev.Sender(post=lambda b: (200, b"{}")), locations=ev.PhoneLocations(call=lambda *a: (None, None)))
 with contextlib.redirect_stdout(LOG):
     idle.tick()
-check(idle.watches.thread is None, "with nobody accepted there is no thread at all")
+check(idle.watches.thread is None, "with no phone paired there is no thread at all")
 code = "import sys; sys.path.insert(0, %r)\nimport events\ns = events.Service()\ns.tick()\nprint([m for m in ('watchrules', 'watchbox') if m in sys.modules])" % str(D)
 out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
 check(out.stdout.strip().endswith("[]"), "nor are the rules or the seals loaded: %s%s" % (out.stdout, out.stderr[-300:]))
@@ -1206,13 +1214,182 @@ check(len(r.given) == 1, "an ordinary alert goes first")
 check(ev.clean_list({**a.list(), "gone": [uid(1)] * 41}) is None and ev.clean_list({**a.list(), "gone": ["x"]}) is None and "gone" not in ev.clean_list(a.list())
       and ev.clean_list(a.list(gone=[]))["gone"] == [] and "own" not in ev.clean_list(a.list(dict(tail(), own=uid(1))))["watches"][0], "what a list may say of them")
 
+# ---- a phone proves it read the pairing code ------------------------------------------------------------------------------
+def proof(phone, k, unit=UNIT):
+    return box.pair_proof(box.unb64(k, 16), unit, phone.id)
+
+
+def proving(phone, k, *watches, **more):
+    return phone.list(*watches, gone=[], proof=proof(phone, k) if k else "", **more)
+
+
+a, b, c = Phone(), Phone(), Phone()
+r = Rig()
+pairs = load("pairing")
+pairs._events = lambda: ev
+name, k = ev.issue_pair_key()
+name2, k2 = ev.issue_pair_key()
+check(len(k) == 22 and k != k2 and mode(ev.PAIR_KEYS) == 0o600, "a key is 128 random bits, in a file for its reader alone")
+r.hold(a.row(proving(a, k, flight())), b.row(proving(b, None, flight(2))), c.row(c.list(flight(3), gone=[])))
+check(r.held(a) and not r.held(b) and not r.held(c) and ev.watch_phones() == {a.id} and ev.named_phones() == frozenset(), "the phone whose list proves it read the code is accepted, and no other")
+check(mode(ev.PAIR_PROVED) == 0o600 and k not in pathlib.Path(ev.PAIR_PROVED).read_text(), "written down by the service, without the key")
+r.tick(20, n=20)
+told = [(g["phone"], (b if g["phone"] == b.id else a).flights(g)) for g in r.given]
+said = [d for i, d in told if i == b.id]
+check(len(said) == 1 and said[0]["scan"] == T0 and said[0]["flights"] == [], "a phone with an app that can is told, once, to scan the code, and given no flight")
+check(any(i == a.id for i, _ in told) and all("scan" not in d for i, d in told if i == a.id) and not any(i == c.id for i, _ in told),
+      "the accepted one is not; nor one whose app is older")
+r.e.shown.routes = None
+r.start()
+r.hold(*r.rows)
+check(r.held(a) and not r.held(b), "it is still accepted after a restart")
+
+# what the relay could try
+r.hold(a.row(proving(a, k, flight())), b.row(b.list(flight(2), gone=[], proof=proof(a, k))))
+check(not r.held(b), "another phone's proof is no proof")
+r.hold(a.row(proving(a, k, flight())), b.row(proving(b, k, flight(2))))
+check(not r.held(b) and ev.watch_phones() == {a.id}, "one key confirms one phone: the next with it is refused")
+for bad, what in ((proof(b, k2, unit=a.id), "a proof for another radar"), (proof(b, box.b64(bytes(16))), "a proof with a key this radar never gave"),
+                  (proof(b, k2)[:-1], "a proof cut short"), (7, "a proof that is no text"), ("\ud800", "a proof that is no text at all")):
+    r.hold(b.row(b.list(flight(2), gone=[], proof=bad)))
+    check(not r.held(b) and b.id not in ev.watch_phones(), "refused: " + what)
+forged = b.row(proving(b, k2, flight(2)), signer=c.sign)
+r.hold(forged)
+check(not r.held(b), "refused: the right proof in a list the phone did not sign")
+r.hold(b.row(proving(b, k2, flight(2), at=T0 - 604800)))
+check(not r.held(b), "refused: the right proof in a list that is over")
+real, ev.PAIR_PROVED = ev.PAIR_PROVED, os.path.join(tmp, "nowhere", "proved.json")
+r.hold(b.row(proving(b, k2, flight(2))))
+check(not r.held(b), "with nowhere to write it down, nobody is confirmed")
+n = len(r.given)
+r.hold(c.row(proving(c, None, flight(3), at=int(r.now))))
+r.tick(100, n=8)
+check(len(r.given) == n, "and nobody is told to scan a code that would not help")
+ev.PAIR_PROVED = real
+r.hold(b.row(proving(b, k2, flight(2), at=int(r.now))))
+check(r.held(b), "(and with it, it is)")
+
+# scanned again, taken away, unpaired
+r = Rig()
+name, k = ev.issue_pair_key()
+r.hold(a.row(proving(a, k, flight())))
+name2, k2 = ev.issue_pair_key()
+r.hold(a.row(proving(a, k2, flight(), at=T0 + 60)))
+check(r.held(a) and ev._pair_proved()[0] == {a.id: name2}, "scanned again: the phone goes by the new key")
+r.hold(a.row(proving(a, k2, flight(), at=T0 + 61)), b.row(proving(b, k, flight(2))))
+check(not r.held(b), "and the old one is used up")
+name3, k3 = ev.issue_pair_key()
+ev.forget_pair_keys(a.id)
+check(ev.watch_phones() == frozenset() and [e.get("not") for e in ev._pair_keys()[0].values()] == [[a.id]], "removed at the radar: it is accepted no more, and a key still open is no good to it")
+r.hold(a.row(proving(a, k3, flight(), at=T0 + 80)))
+check(not r.held(a) and ev.watch_phones() == frozenset(), "so the proof of a code it read just before does not bring it back")
+r.hold(c.row(proving(c, k3, flight(3), at=T0 + 80)))
+check(r.held(c), "but that key is good to the phone that came in its place")
+ev.forget_pair_keys(c.id)
+r.hold(a.row(proving(a, k2, flight(), at=T0 + 90)))
+check(not r.held(a), "its old proof does not bring it back")
+r.tick(100, n=4)
+check([a.flights(g).get("scan") for g in r.given if g["phone"] == a.id][-1:] == [T0 + 90], "and it is told to scan the code")
+name, k = ev.issue_pair_key()
+r.hold(a.row(proving(a, k, flight(), at=T0 + 120)))
+check(r.held(a) is not None, "paired again, with a new code: accepted")
+ev.PairProofs.write({a.id: name, c.id: "0" * 16}, {"1" * 16})
+check(ev.watch_phones() == {a.id} and c.id not in pathlib.Path(ev.PAIR_PROVED).read_text(), "the service can't accept a phone by a key root did not give")
+
+# taken away between the look that confirmed it and the next
+r = Rig()
+name, k = ev.issue_pair_key()
+r.e.on = True
+r.rows = [a.row(proving(a, k, flight()))]
+r.tick()
+check(r.held(a) is not None and not r.e.phones, "(confirmed and held in this very look)")
+n = len(r.given)
+ev.forget_pair_keys(a.id)
+r.tick()
+check(not r.held(a), "its list goes at once, whatever the relay goes on saying")
+r.tick(100, n=20)
+check(not r.held(a) and all(a.flights(g).get("scan") for g in r.given[n:]), "and stays gone, with nothing given but the word to scan")
+
+r = Rig()
+name, k = ev.issue_pair_key()
+r.listed = [a]
+r.hold(a.row(proving(a, k, flight())))
+r.rows = []
+r.tick(130)
+check(ev.watch_phones() == {a.id} and r.calls.count(("GET", "/v1/unit/phones")) == 1, "a list taken back by a phone still paired: it stays accepted")
+r.tick(120, n=20)
+check(r.calls.count(("GET", "/v1/unit/phones")) == 1, "and is not asked about all the time")
+r.listed = None
+r.hold(a.row(proving(a, k, flight(), at=int(r.now))))
+r.hold()
+check(ev.watch_phones() == {a.id}, "no answer about who is paired says nothing")
+r.listed = []
+r.hold()
+check(ev.watch_phones() == frozenset(), "the phone unpaired itself: forgotten")
+r.hold(a.row(proving(a, k, flight(), at=int(r.now))))
+check(not r.held(a), "and its old proof is used up")
+
+# how long, how many
+Rig()
+real_time, ev.time.time = ev.time.time, lambda: float(T0)
+names = [ev.issue_pair_key()[0] for _ in range(25)]
+check(len(ev._pair_keys()[0]) == ev.PAIR_KEYS_MOST, "a bounded number is kept")
+ev.time.time = lambda: float(T0 + ev.PAIR_KEY_LIFE_S - 1)
+check(len(ev._unused(ev._pair_keys()[0], ev.time.time())) == ev.PAIR_KEYS_MOST, "for a year")
+ev.time.time = lambda: float(T0 + ev.PAIR_KEY_LIFE_S + 1)
+name, k = ev.issue_pair_key()
+check(set(ev._pair_keys()[0]) == {name}, "and no longer")
+check(ev.issue_pair_key(k)[0] == name and len(ev._pair_keys()[0]) == 1, "the same key handed over twice is one")
+for bad in ("", "A" * 21, "A" * 21 + "B", "A" * 23, 7):
+    try:
+        ev.issue_pair_key(bad)
+        check(False, "not a key: %r" % (bad,))
+    except (ValueError, TypeError):
+        pass
+# the relay's word on who is paired only ever takes away
+ev.PairProofs.write({a.id: name}, set())
+ev.note_pair_phones([a.id])
+name2, k2 = ev.issue_pair_key()
+ev.note_pair_phones([a.id, b.id])
+check(ev.watch_phones() == {a.id}, "a phone the relay lists is not accepted for that")
+ev.note_pair_phones([b.id])
+check(ev.watch_phones() == frozenset() and set(ev._pair_keys()[0]) == {name2}, "one it no longer lists is forgotten; the key of a code still open stays")
+ev.time.time = real_time
+# root reads the service's file as data
+os.unlink(ev.PAIR_PROVED)
+os.symlink(ev.PAIR_KEYS, ev.PAIR_PROVED)
+check(ev._pair_proved() == ({}, set()), "root follows no link there")
+os.unlink(ev.PAIR_PROVED)
+os.mkfifo(ev.PAIR_PROVED)
+check(ev._pair_proved() == ({}, set()), "and waits for no pipe")
+os.unlink(ev.PAIR_PROVED)
+for junk in ("", "[]", '{"phones": 7, "used": {}}', '{"phones": {"x": "y"}, "used": [7]}', "[" * 60000, '"' + "x" * 70000 + '"'):
+    pathlib.Path(ev.PAIR_PROVED).write_text(junk)
+    pathlib.Path(ev.PAIR_KEYS).write_text(junk.replace("phones", "keys"))
+    check(ev.watch_phones() == frozenset() and ev._pair_keys()[0] == {}, "a spoiled file accepts nobody: %r" % junk[:20])
+Rig()
+check(command("on", b.id)[0] == 0 and ev.named_phones() == {b.id}, "(root names one)")
+name, k = ev.issue_pair_key()
+ev.PairProofs.write({a.id: name}, set())
+check(command() == (0, "watch alerts: on for 2 phone(s)\n") and command("on", c.id)[0] == 0 and ev.named_phones() == {b.id, c.id},
+      "the command counts both, and never writes a confirmed one down as named")
+check(command("off", a.id)[0] == 0 and ev.watch_phones() == {b.id, c.id}, "off takes a confirmed one away too")
+command("off")
+real, ev.stay_in_memory = ev.stay_in_memory, lambda: False
+r = Rig()
+name, k = ev.issue_pair_key()
+r.hold(a.row(proving(a, k, flight())), b.row(proving(b, None)))
+r.tick(100, n=4)
+check(ev.watch_phones() == frozenset() and not r.given, "where a list can't be kept off the card none is opened, not even for its proof")
+ev.stay_in_memory = real
+
 # ---- a factory reset -------------------------------------------------------------------------------------------------------
 r = Rig(p)
 r.hold(p.row(p.list(flight())))
 pairing = load("pairing")
 pairing._call = lambda *a: {}
 pairing.forget_everything()
-check(not any(os.path.exists(f) for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN)), "a factory reset takes the accepted phones, the copy and the note")
+check(not any(os.path.exists(f) for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN, ev.PAIR_KEYS, ev.PAIR_PROVED)), "a factory reset takes the accepted phones, the copy and the note")
 r.tick()
 check(not r.held(p) and not os.path.exists(ev.WATCH_SEEN), "and the service forgets the rest")
 
@@ -1225,9 +1402,12 @@ svcfile = (D / "stratoscan-events.service").read_text()
 check("\nStateDirectory=stratoscan-events\nStateDirectoryMode=0700\n" in svcfile and "ProtectSystem=strict" in svcfile, "the service may write its state directory, 0700, and nothing else new")
 src = (D / "events.py").read_text()
 block = src[src.index("# ---- watch alerts (#157)"):src.index("\n# ---- the watched flights on the radar's own screen (#168)")]
-check("network=1" not in block and "status()" not in block and "/v1/unit/phones" not in block, "the alerts never ask the network for aircraft, nor the relay which phones to accept")
+check("network=1" not in block and "status()" not in block, "the alerts never ask the network for aircraft")
+check(block.count("/v1/unit/phones") == 1 and '"/v1/unit/phones"' in block[block.index("    def gone(self"):block.index("    def tell(self")],
+      "nor the relay which phones to accept: only which to forget")
 image = (ROOT / "image/build.sh").read_text()
 check("/var/lib/stratoscan-relay/watch-alerts.json /var/lib/stratoscan-events/seen.json" in image, "an image ships neither file")
+check("/var/lib/stratoscan-relay/pair-keys.json /var/lib/stratoscan-events/proved.json" in image, "nor who proved itself, nor a key")
 
 print("%d checks passed, %d failed" % (passed, fails))
 sys.stdout.flush()

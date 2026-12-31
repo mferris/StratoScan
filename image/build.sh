@@ -131,6 +131,7 @@ for f in /var/lib/stratoscan-relay/unit.key /var/lib/stratoscan-setup/setup.json
          /var/lib/stratoscan-setupd/hotspot-psk /var/lib/stratoscan-setupd/readsb.default.orig \
          /var/lib/stratoscan-relay/events.json /var/lib/stratoscan-relay/heartbeat.json \
          /var/lib/stratoscan-relay/watch-alerts.json /var/lib/stratoscan-events/seen.json \
+         /var/lib/stratoscan-relay/pair-keys.json /var/lib/stratoscan-events/proved.json \
          /var/lib/stratoscan-setupd/health-default-pending \
          /etc/xdg/autostart/piwiz.desktop /etc/sudoers.d/010_wiz-nopasswd \
          /etc/stratoscan/tls/unit.pem \

@@ -243,11 +243,25 @@ for i, rows in enumerate(wrong):
     except ValueError:
         check(True, "")
 
+# ---- the proof that a phone read the pairing code ------------------------------------------------
+K = bytes(range(16))
+check(wb.pair_proof(K, "U" * 43, "P" * 43) == "s8QRnvM9WgNr97D-7-spMned3sypeYkEo2Q5UM7prbQ", "the proof's bytes, the same as the app's (tests/test_app_watch_box.py)")
+check(wb.proves(wb.pair_proof(K, UNIT, PHONE), K, UNIT, PHONE), "a proof proves")
+check(not any((wb.proves(wb.pair_proof(K, UNIT, PHONE), bytes(16), UNIT, PHONE), wb.proves(wb.pair_proof(K, PHONE, UNIT), K, UNIT, PHONE),
+               wb.proves("", K, UNIT, PHONE), wb.proves(None, K, UNIT, PHONE))), "and only with its key, for its radar and its phone")
+check(b"scan" not in wb.shown_plain(1, []) and json.loads(wb.shown_plain(1, [], scan=7))["scan"] == 7 and len(wb.shown_plain(1, [], scan=7)) == wb.SHOWN_SIZE,
+      "a phone that is to scan the code is told so in a copy of the same size")
+try:
+    wb.shown_plain(1, [{}], scan=7)
+    check(False, "never with a flight")
+except ValueError:
+    pass
+
 # ---- the file itself -----------------------------------------------------------------------------
 src = (D / "watchbox.py").read_text()
 code = "\n".join(line.split("#")[0] for line in src.split('"""', 2)[2].splitlines())
 imports = set(re.findall(r"^\s*(?:import|from) (\w+)", code, re.M))
-check(imports == {"base64", "json", "os", "re", "cryptography"} and set(re.findall(r"\bos\.\w+", code)) == {"os.urandom"}, "watchbox.py imports only what it works with: %s" % sorted(imports))
+check(imports == {"base64", "hmac", "json", "os", "re", "cryptography"} and set(re.findall(r"\bos\.\w+", code)) == {"os.urandom"}, "watchbox.py imports only what it works with: %s" % sorted(imports))
 check(not re.search(r"\bprint\(|\blogging\b|\bopen\(|sys\.|time\.", code), "it prints, logs and opens nothing, and reads no clock")
 ota, inst = (D / "ota.py").read_text(), (D / "install-setup-server.sh").read_text()
 allowed = ota[ota.index("DEPLOY_ALLOWED = {"):ota.index("# Deliberately NOT installable")]

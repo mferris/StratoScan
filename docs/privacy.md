@@ -80,8 +80,8 @@ the start, and each item says so or says what turns it on:
   aircraft whose operators asked not to be tracked (FAA LADD and PIA),
   raise no alert at all. A well-known person's name shows only in the
   aircraft's details on your own screens.
-- **Watch alerts with the app closed** (off until turned on, on the radar and
-  in the app): your radar reads the flights and aircraft you watch, and tells
+- **Watch alerts with the app closed** (off until turned on in the app, and
+  only between a radar and a phone that scanned its pairing code): your radar reads the flights and aircraft you watch, and tells
   your phone when its antenna hears them, in a locked message. The flights
   also show on that radar's screen, unless you make one private, and it asks
   the public network where they are when its antenna can't hear them. See
@@ -770,7 +770,8 @@ no flight can be added.
 | A flight you removed at the radar's screen: a random number for it, and when that can go. No flight | The radar's card | Until it is put back, your phone stops showing it, or the list it was in would have ended |
 | A flight added at the radar's screen: its number, day and route, and once it has landed, when, and its aircraft. Never where it was | The radar's card | Until it is removed there, an hour after it lands, or ten days after its day at most. A factory reset deletes it |
 | The unlocked list, and alerts waiting to go | The radar, in memory only. Its log has counts, never a flight | No longer than the locked list. Gone when the radar restarts |
-| The ids of the phones it accepts | The radar's card | Until this is turned off on the radar, or the radar is reset. Turning it off in the app, or unpairing, doesn't remove them |
+| The ids of the phones it accepts | The radar's card | Those that scanned its pairing code: until unpaired. Those named by hand on the radar: until this is turned off there. A factory reset deletes both. Turning it off in the app doesn't remove them |
+| The keys from the radar's pairing codes, by which a phone proves it scanned one | The radar's card, and each phone's keychain, not in backups. Never the relay | Until the phone is unpaired; one never used, a year. A factory reset deletes them |
 | A flight's scheduled or expected times, in the unlocked list | The radar, in memory only | Until six days after the relay got them, or the list goes |
 | When your phone's last list was made, beside your phone's id. No flight | The radar's card | 7 days after that list was made |
 | Each locked alert | The relay | Until you next open the app and it confirms it has the alert. Unused after 24 hours, then deleted within the hour |

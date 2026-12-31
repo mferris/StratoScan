@@ -300,6 +300,7 @@ enum WatchAlertWords {
     static let notSentYet = "Not sent yet"
     static let waiting = "Waiting for your radar"
     static let stranger = "Not sent while an unknown radar is listed under Paired radars."
+    static let scanAgain = "To share flights with this radar, scan its pairing code again."
     static let watchSwitch = "Also while StratoScan is closed"
     static let heard = "With the app closed, your radar can only tell you what its antenna hears."
     /// True of a closed app only: on screen, the public network tells of a

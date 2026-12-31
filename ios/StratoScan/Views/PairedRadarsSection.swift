@@ -9,6 +9,7 @@ struct PairedRadarsSection: View {
     /// list redraws its rows (Settings follows the live radar), and a sheet
     /// attached to a row goes with it.
     @Binding var scanning: Bool
+    static let scanLabel = "Scan a radar's code"
     /// What this phone's radars call it; empty is its model (PhoneName).
     @State private var phoneName = PhoneName.custom ?? ""
     /// The name in use, kept here so the words under the section follow a save.
@@ -30,7 +31,7 @@ struct PairedRadarsSection: View {
         Section {
             ForEach(pairing.radars) { radar in
                 NavigationLink {
-                    RadarDetailView(radar: radar)
+                    RadarDetailView(radar: radar, scanning: $scanning)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(radar.name)
@@ -56,7 +57,7 @@ struct PairedRadarsSection: View {
                 }
             }
             if PairingScannerView.isAvailable {
-                Button("Scan a radar's code") { scanning = true }
+                Button(Self.scanLabel) { scanning = true }
             }
             // A radar lists its paired phones by name, and iOS gives every
             // app the same one, "iPhone": this is how two are told apart.
@@ -93,7 +94,10 @@ struct PairedRadarsSection: View {
 struct RadarDetailView: View {
     @EnvironmentObject private var pairing: PairingStore
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var watchAlerts = WatchListReporter.shared
     let radar: PairingStore.Radar
+    /// SettingsView's, which presents the scanner.
+    @Binding var scanning: Bool
     @State private var name = ""
     @State private var confirming = false
     @State private var visits: Visits?
@@ -120,6 +124,15 @@ struct RadarDetailView: View {
                 Text(radar.ownName == true
                      ? "Your name for it, on this phone. Clear it to use the name set on the radar."
                      : "The name set on the radar. Type your own to use it on this phone instead.")
+            }
+            if watchAlerts.mustScan(radar.unit) {
+                Section {
+                    Text(WatchAlertWords.scanAgain)
+                    if PairingScannerView.isAvailable {
+                        Button(PairedRadarsSection.scanLabel) { scanning = true }.disabled(pairing.busy)
+                    }
+                    if let msg = pairing.message { Text(msg).font(.callout).foregroundColor(.secondary) }
+                }
             }
             // This phone's location, radar by radar (SR-06, 2026-11-15): a
             // radar set up from the phone starts without it.
