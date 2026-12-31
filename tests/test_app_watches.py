@@ -213,7 +213,8 @@ LOOKUPS = {"FlightSearch.swift": MODELS / "FlightSearch.swift",
            "FlightLookupClient.swift": IOS / "StratoScan/Networking/FlightLookupClient.swift",
            "FlightSearchView.swift": IOS / "StratoScan/Views/FlightSearchView.swift"}
 check(all(p.exists() for p in LOOKUPS.values()), "the flight lookups' files are where the project looks for them")
-for name in FIVE + STAGE_A + list(LOOKUPS):
+check((MODELS / "FlightRoutes.swift").exists() and (IOS / "StratoScan/Views/SearchView.swift").exists(), "and the search's")
+for name in FIVE + STAGE_A + list(LOOKUPS) + ["FlightRoutes.swift", "SearchView.swift"]:
     n = re.escape(name)
     check(len(re.findall(r"/\* %s in Sources \*/ = \{isa = PBXBuildFile; fileRef = \w+ /\* %s \*/; \};" % (n, n), pbx)) == 1
           and len(re.findall(r"/\* %s \*/ = \{isa = PBXFileReference; lastKnownFileType = sourcecode\.swift; path = %s;" % (n, n), pbx)) == 1

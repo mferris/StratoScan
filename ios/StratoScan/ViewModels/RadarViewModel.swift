@@ -367,6 +367,24 @@ final class RadarViewModel: ObservableObject {
         return true
     }
 
+    /// One already on the map, by any of an airline flight's `callsigns` or
+    /// by its tail number: its address. Never a hidden one.
+    func onMap(callsigns: [String], tail: String?) -> String? {
+        let key = tail.map(WatchTracker.tailKey) ?? ""
+        for on in networkOn ? [planes, viewNetwork, nearMe] : [planes] {
+            for p in on.values where !isHidden(p.hex) {
+                if p.cs.lowercased() != p.hex, callsigns.contains(WatchMatch.normalCallsign(p.cs)) { return p.hex }
+                if !key.isEmpty, p.reg.map(WatchTracker.tailKey) == key { return p.hex }
+            }
+        }
+        return nil
+    }
+    /// Follow one on the map, with its details open, as one the network found.
+    func showOnMap(_ hex: String) {
+        follow(hex)
+        if followHex == hex { selectedHex = hex }
+    }
+
     /// One aircraft by its tail number or address, asked of the relay
     /// (#219): any signed phone may ask, paired with a radar or not.
     func findAircraft(tail: String?, hex: String?) async -> RelayClient.Find {

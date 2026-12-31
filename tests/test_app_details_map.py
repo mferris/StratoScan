@@ -79,7 +79,7 @@ check("onDismiss: openAfterDetails)" in details and ".onAppear { detailsUp = tru
 check("if !detailsUp { openAfterDetails(); return }" in over
       and "if afterDetails != nil { openAfterDetails() }" in over, "and is never left waiting for a sheet that isn't there")
 screen = block(content, "private var screen: some View {").split(".background(pal.bg)\n")[0]
-for flag in ("showSky", "showGoTo", "showWatches", "showLogbook", "showSettings", "showLocationOff"):
+for flag in ("showSky", "showSearch", "showWatches", "showLogbook", "showSettings", "showLocationOff"):
     n = len(re.findall(flag + r" = true", screen))
     ok = len(re.findall(r"overDetails \{ (?:skyFocus = nil; )?" + flag + r" = true \}", screen))
     check(n == ok == 1, "the map's own button for %s is not dead under the details" % flag)

@@ -638,6 +638,8 @@ extension EnvironmentValues {
 struct WatchesHost: ViewModifier {
     @ObservedObject var viewModel: RadarViewModel
     @Binding var showing: Bool
+    /// A flight added from the map's search: its page is opened.
+    @Binding var added: UUID?
     @EnvironmentObject private var list: WatchList
     @StateObject private var tracker = WatchTracker()
     @State private var attached = false
@@ -663,6 +665,13 @@ struct WatchesHost: ViewModifier {
                 tapped(PushManager.shared.openWatch)
             }
             .onReceive(PushManager.shared.$openWatch) { tapped($0) }
+            .onChange(of: added) { _, id in
+                guard let id else { return }
+                added = nil
+                tracker.pageAsked = id
+                // after the search has gone: one presentation at a time
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showing = true }
+            }
             // A flight's way against the turbulence forecast (#256). Not a
             // Timer: this view is made again with every poll, and a timer
             // of its own would start over each time.
@@ -1019,8 +1028,6 @@ private enum WatchRoute: Hashable {
     case addPrefilled
     /// The search (FlightSearchView), with what to search for first.
     case search(String, String?)
-    /// "Find an aircraft" (#219): the same search, titled for an aircraft.
-    case findAircraft
     case page(UUID)
     case edit(UUID)
     case pick(UUID)
@@ -1122,11 +1129,6 @@ private struct WatchesSheet: View {
                 Section {
                     Button { openAdd() } label: { Label(WatchWords.addFlight, systemImage: "plus") }
                         .disabled(list.readOnly)
-                    // a tail number or address, on every phone, radar or not (#219)
-                    Button { endToast(); path.append(.findAircraft) } label: {
-                        Label(FlightScreens.findAircraft, systemImage: "magnifyingglass")
-                    }
-                    .accessibilityHint("Searches by tail number, anywhere the network sees it")
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         if list.readOnly { Text(WatchWords.newerFile) }
@@ -1168,9 +1170,7 @@ private struct WatchesSheet: View {
                         Text("This is no longer in your list.").foregroundColor(.secondary)
                     }
                 case .search(let typed, let day):
-                    searchScreen(typed, day, findsAircraft: false)
-                case .findAircraft:
-                    searchScreen("", nil, findsAircraft: true)
+                    searchScreen(typed, day)
                 case .edit(let id):
                     if let w = list.watches.first(where: { $0.id == id }) {
                         WatchFlightForm(viewModel: viewModel, editing: w, done: { if !path.isEmpty { path.removeLast() } })
@@ -1208,9 +1208,8 @@ private struct WatchesSheet: View {
         if alerts.offered, alerts.saved.running, UIApplication.shared.applicationState != .background { await alerts.look(unit: nil) }
     }
 
-    /// The search, with what to search for first; titled "Find an aircraft"
-    /// when opened from that row (#219).
-    private func searchScreen(_ typed: String, _ day: String?, findsAircraft: Bool) -> some View {
+    /// The search, with what to search for first.
+    private func searchScreen(_ typed: String, _ day: String?) -> some View {
         FlightSearchView(viewModel: viewModel, initial: typed, initialDay: day,
                          withoutChecking: { typed, day in path.append(.addTyped(typed, day)) },
                          changeAndAdd: { leg, answer, role in
@@ -1223,17 +1222,17 @@ private struct WatchesSheet: View {
                              close()
                              // after this sheet has gone: one presentation at a time
                              DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { viewModel.showFound(item) }
-                         },
-                         findsAircraft: findsAircraft)
+                         })
     }
 
-    /// "Add a flight": the search when flight times can be looked up, else
-    /// the form with the route from route records. Decided here, once each
-    /// time it is opened; the screen never swaps while it is open.
+    /// "Add a flight": the form with the route from route records, the same
+    /// on every phone. With `searchesTimes` on, the search with the airline's
+    /// times where they can be looked up; decided here, once each time it is
+    /// opened, so the screen never swaps while it is open.
     private func openAdd() {
         endToast()
         before = Set(list.watches.map(\.id))
-        if viewModel.flightClient.available {
+        if FlightScreens.searchesTimes && viewModel.flightClient.available {
             path.append(.search("", nil))
         } else {
             path.append(.add)
@@ -1868,7 +1867,7 @@ enum WatchForm {
     }
 }
 
-private struct WatchFlightForm: View {
+struct WatchFlightForm: View {
     @ObservedObject var viewModel: RadarViewModel
     /// The watch being edited; nil adds a flight. Editing changes the role,
     /// the switches, the note, the date and the airports, not the number.
@@ -1882,6 +1881,9 @@ private struct WatchFlightForm: View {
     /// "Add without checking": what was typed in the search, and its day.
     var startTyped = ""
     var startDay: String? = nil
+    /// The airports a search found it between, by code: filled in, and the
+    /// part of a longer flight they are.
+    var startEnds: (from: String, to: String)? = nil
     /// A flight was added (its id): the list shows it, with Undo.
     var added: ((UUID) -> Void)? = nil
     @EnvironmentObject private var list: WatchList
@@ -2189,7 +2191,7 @@ private struct WatchFlightForm: View {
         case .stops(let stops) where stops.count >= 2 && !chooseAirports:
             Section {
                 if stops.count > 2 {
-                    Picker("Which part of the flight?", selection: $leg) {
+                    Picker("Which part of the flight?", selection: Binding(get: { part(of: stops) }, set: { leg = $0 })) {
                         Text("Choose").tag(Int?.none)
                         ForEach(0..<(stops.count - 1), id: \.self) { i in
                             Text("\(Self.stop(stops[i])) to \(Self.stop(stops[i + 1]))").tag(Int?.some(i))
@@ -2244,10 +2246,17 @@ private struct WatchFlightForm: View {
         return s.city ?? s.name ?? "an airport"
     }
 
+    /// The part chosen, or the one between the airports it was searched by.
+    private func part(of stops: [FeedRouteStop]) -> Int? {
+        if let leg { return leg }
+        guard let e = startEnds, stops.count > 2 else { return nil }
+        return (0..<(stops.count - 1)).first { stops[$0].code == e.from && stops[$0 + 1].code == e.to }
+    }
+
     /// The route as it will be saved: codes, and where they are.
     private func ends() -> (origin: String?, originPos: [Double]?, destination: String?, destinationPos: [Double]?) {
         if case .stops(let stops) = answer, stops.count >= 2, !chooseAirports {
-            guard let i = stops.count == 2 ? 0 : leg, i + 1 < stops.count else { return (nil, nil, nil, nil) }
+            guard let i = stops.count == 2 ? 0 : part(of: stops), i + 1 < stops.count else { return (nil, nil, nil, nil) }
             func pos(_ s: FeedRouteStop) -> [Double]? {
                 if let lat = s.lat, let lon = s.lon { return [lat, lon] }
                 return s.code.flatMap { AirportTable.byCode($0) }.map { [$0.coordinate.lat, $0.coordinate.lon] }
@@ -2285,6 +2294,7 @@ private struct WatchFlightForm: View {
         guard let w = editing else {
             defaults()
             if let d = WatchWords.day(startDay) { day = d }
+            if let e = startEnds { from = AirportTable.byCode(e.from); to = AirportTable.byCode(e.to) }
             if !startTyped.isEmpty { typed = startTyped; finished() } else { focus = .number }
             return
         }
@@ -2390,8 +2400,9 @@ extension WatchFlightForm {
 
 /// An airport for a flight's route, from the app's own list: searched on
 /// the phone, so what is typed goes nowhere.
-private struct WatchAirportPicker: View {
+struct WatchAirportPicker: View {
     let title: String
+    var offersNone = true
     let pick: (Airport?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -2401,7 +2412,7 @@ private struct WatchAirportPicker: View {
 
     var body: some View {
         List {
-            Button("None") { pick(nil); dismiss() }
+            if offersNone { Button("None") { pick(nil); dismiss() } }
             ForEach(found) { a in
                 Button { pick(a); dismiss() } label: {
                     VStack(alignment: .leading, spacing: 2) {

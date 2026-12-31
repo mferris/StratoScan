@@ -41,8 +41,10 @@ struct ContentView: View {
     /// Where the screen's controls and words are, for the tags to keep
     /// clear of (#121): they slid under the header and hid RESET VIEW.
     @State private var keepOut: [CGRect] = []
-    /// "Go to a place" (#211).
-    @State private var showGoTo = false
+    /// "Search": a place, an aircraft, a flight by its route.
+    @State private var showSearch = false
+    /// A flight just added from the search: its page is opened.
+    @State private var addedFlight: UUID?
     /// The location arrow was tapped with no location to be had: says why,
     /// and offers to turn it on (#211).
     @State private var showLocationOff = false
@@ -272,16 +274,17 @@ struct ContentView: View {
                         }
                         .accessibilityLabel("Sky view")
                         Spacer()
-                        // Anywhere in the world, by airport or city (#211).
+                        // A place, an aircraft or a flight by its route, as on
+                        // the radar's own screen (#211, #219).
                         // Not in the demo, which has aircraft only where it
                         // was recorded.
                         if !viewModel.isDemo {
-                            Button { overDetails { showGoTo = true } } label: {
+                            Button { overDetails { showSearch = true } } label: {
                                 Image(systemName: "magnifyingglass")
                                     .topBarIcon(pal)
                             }
-                            .accessibilityLabel("Go to a place")
-                            .help("Find an airport or a city and go there")
+                            .accessibilityLabel("Search")
+                            .help("Find a place, an aircraft or a flight by its route")
                         }
                         // My flights and aircraft (#161).
                         if showsWatchButton(geo.size.width) {
@@ -464,7 +467,7 @@ struct ContentView: View {
         .onReceive(PushManager.shared.$openHex) { hex in
             guard let hex else { return }
             PushManager.shared.openHex = nil
-            showSky = false; showLogbook = false; showSettings = false; showWatches = false
+            showSky = false; showLogbook = false; showSettings = false; showWatches = false; showSearch = false
             if viewModel.plane(hex) != nil {
                 viewModel.follow(hex)
                 // a hidden aircraft is not followed, so the view stays as it was
@@ -560,11 +563,25 @@ struct ContentView: View {
             }).environmentObject(pairing).environmentObject(PushManager.shared)
                 .environmentObject(setup)
         }
-        .sheet(isPresented: $showGoTo) {
-            GoToView { airport in
-                showGoTo = false
-                viewModel.goTo(airport.place)
-            }
+        .sheet(isPresented: $showSearch) {
+            SearchSheet(viewModel: viewModel, close: { showSearch = false },
+                        go: { airport in
+                            showSearch = false
+                            viewModel.goTo(airport.place)
+                        },
+                        follow: { hex in
+                            showSearch = false
+                            // after the sheet has gone: one presentation at a time
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { viewModel.showOnMap(hex) }
+                        },
+                        showAircraft: { item in
+                            showSearch = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { viewModel.showFound(item) }
+                        },
+                        added: { id in
+                            showSearch = false
+                            addedFlight = id
+                        })
             .preferredColorScheme(pal.dark ? .dark : .light)
         }
     }
@@ -623,7 +640,7 @@ struct ContentView: View {
         }
         // The watched flights and aircraft (#161): their tracker, for every
         // screen above, and their list.
-        .modifier(WatchesHost(viewModel: viewModel, showing: $showWatches))
+        .modifier(WatchesHost(viewModel: viewModel, showing: $showWatches, added: $addedFlight))
     }
 
     // The two dialogs' messages, built step by step: as one expression they
@@ -1669,12 +1686,11 @@ private struct WelcomeView: View {
     }
 }
 
-/// "Go to a place" (#211, 2026-12-17): an airport or a city, and the map
+/// "A place" (#211, 2026-12-17), of "Search": an airport or a city, and the map
 /// there. The list is in the app and is searched on the phone: what is typed
 /// goes nowhere, and neither does where the phone is.
-private struct GoToView: View {
+struct GoToView: View {
     let go: (Airport) -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var found: [Airport] = []
     /// What `found` was found for, so "nothing" is not said before looking.
@@ -1684,32 +1700,29 @@ private struct GoToView: View {
     private var asked: String { query.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
-        NavigationStack {
-            List(found) { a in
-                Button { go(a) } label: { row(a) }
-                    .accessibilityLabel("\(a.name), \(Self.where_(a)), \(a.code.map(String.init).joined(separator: " "))")
-                    .accessibilityHint("Moves the map there")
-            }
-            .overlay {
-                if found.isEmpty {
-                    if asked.count < 2 {
-                        ContentUnavailableView("Go to an airport or a city", systemImage: "magnifyingglass",
-                                               description: Text("Type a code, such as RDU, a name or a city. The search stays on this phone."))
-                    } else if searched == asked {
-                        // (it has none in Ukraine, for one)
-                        ContentUnavailableView("Nothing found for “\(asked)”", systemImage: "magnifyingglass",
-                                               description: Text("The list has the airports with airline service. Try a larger city nearby, or the airport's code."))
-                    }
+        List(found) { a in
+            Button { go(a) } label: { row(a) }
+                .accessibilityLabel("\(a.name), \(Self.where_(a)), \(a.code.map(String.init).joined(separator: " "))")
+                .accessibilityHint("Moves the map there")
+        }
+        .overlay {
+            if found.isEmpty {
+                if asked.count < 2 {
+                    ContentUnavailableView("Go to an airport or a city", systemImage: "magnifyingglass",
+                                           description: Text("Type a code, such as RDU, a name or a city. The search stays on this phone."))
+                } else if searched == asked {
+                    // (it has none in Ukraine, for one)
+                    ContentUnavailableView("Nothing found for “\(asked)”", systemImage: "magnifyingglass",
+                                           description: Text("The list has the airports with airline service. Try a larger city nearby, or the airport's code."))
                 }
             }
-            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Airport code, name or city")
-            .autocorrectionDisabled()
-            .onSubmit(of: .search) { if searched == asked, let first = found.first { go(first) } }
-            .navigationTitle("Go to")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Airport code, name or city")
+        .autocorrectionDisabled()
+        .onSubmit(of: .search) { if searched == asked, let first = found.first { go(first) } }
+        .navigationTitle(SearchWords.place)
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: asked) {
             let text = asked
             let list = await Task.detached(priority: .userInitiated) { AirportTable.search(text) }.value

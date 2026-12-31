@@ -11,7 +11,7 @@ the radar looks in itself. So a search by route asks nobody.
 
 reads its <A>/<AAL>-all.csv files, and the <AFR>-<digit>.csv ones an airline
 with more than 10,000 flights is split into (Callsign,Code,Number,AirlineCode,
-AirportCodes), and writes deploy/flight-routes.tsv.gz: a line for each pair of
+AirportCodes), and writes deploy/flight-routes.tsv.gz, and the app's copy of it: a line for each pair of
 airports a flight goes between without a stop, sorted,
 
     KATLKRDU<tab>AAL:12,34;DAL:5
@@ -30,6 +30,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TABLE = ROOT / "deploy" / "flight-routes.tsv.gz"
+APP = ROOT / "ios" / "StratoScan" / "App" / "Assets.xcassets" / "FlightRoutes.dataset" / TABLE.name    # the app's copy
 AIRPORT = re.compile(r"[A-Z]{4}")
 AIRLINE = re.compile(r"[A-Z]{3}")
 NUMBER = re.compile(r"\d{1,4}|\d{1,3}[A-Z]|\d{1,2}[A-Z]{2}")    # routes.js's VALID_NUMBER
@@ -66,7 +67,8 @@ def main(argv):
     if not text:
         print("no routes there", file=sys.stderr)
         return 1
-    TABLE.write_bytes(gzip.compress(text.encode(), 9, mtime=0))
+    for path in (TABLE, APP):
+        path.write_bytes(gzip.compress(text.encode(), 9, mtime=0))
     print("%d pairs of airports, %d KB" % (text.count("\n"), TABLE.stat().st_size // 1024))
     return 0
 

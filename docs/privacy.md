@@ -315,8 +315,8 @@ zone and region, on the phone. The screen then says it isn't using your
 location, or hasn't found it yet. The public network is asked about the area
 round that place exactly as for anywhere else you move the map to (below).
 
-**Go to a place.** The search for an airport or a city runs on your phone, in a
-list that is part of the app. What you type is not kept or sent anywhere. Once
+**Search: a place, or a flight by its route.** Both run on your phone, in lists
+that are part of the app. What you type is not kept or sent anywhere. Once
 the map is there, the app loads the map there and asks for the aircraft in
 that area, as below.
 
