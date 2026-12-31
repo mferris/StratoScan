@@ -90,6 +90,17 @@ to describe their use once a year):
 - The times are informational only, for someone following a flight they care
   about. Not for navigation or safety.
 
+## Search in the app
+
+Since 2026-12-31 the app never searches AeroDataBox. The magnifier on the map
+finds a place, an aircraft or a flight by its route, in the same words and with
+the same results as the radar's own screen, on every phone alike. "Add a
+flight" is the form for everybody. Flights by route come from Virtual Radar
+Server's records, in the app (`FlightRoutes.swift`, `scripts/flight-routes.py`).
+The search with the airline's times is still in the code, off:
+`FlightScreens.searchesTimes`. A saved flight's times are looked up as before,
+where a relay is set up for it.
+
 ## The endpoint
 
 `POST /v1/flights`, signed by a phone (`X-FR-Phone`, as every phone request
@@ -421,8 +432,10 @@ never suggests a partnership or endorsement.
 
 This part is not AeroDataBox. It asks the public network (FlyItalyADSB,
 through the relay), and works on every phone, with or without a paired
-radar, and whether or not flight times are on for it. "Find an aircraft" at
-the foot of the list opens the same search field.
+radar, and whether or not flight times are on for it. "An aircraft" in the
+map's search opens it. There one already on the map is followed at once, one
+found is shown at once, and a flight's number can be added as a flight; no
+airline's times are asked for.
 
 - **What is read.** `FlightSearch.read` takes a US N-number (N12345,
   N123AB: N, a digit 1-9, up to four more, at most two letters and those at
@@ -438,8 +451,7 @@ the foot of the list opens the same search field.
   one tap away on its chip. A known airline's code and four digits ("AA
   1234") is that flight only, never also an address. An aircraft has no day:
   the day chips are hidden for a tail or an address, and changing the day
-  never asks again for one. Opened from "Find an aircraft", or holding a
-  tail or an address, the screen is titled "Find an aircraft".
+  never asks again for one.
 - **What is asked, of whom.** One `GET /v1/net/find?reg=N12345` or
   `?hex=abc123` to the relay for each Search, signed by the phone exactly as
   `GET /v1/net/aircraft` is (any signed phone or radar, paired or not). The

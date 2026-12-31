@@ -248,8 +248,8 @@ check("let locked = list.readOnly || WatchWords.ended(w)" in fpage and fpage.cou
       "the page's switches are off for a newer build's list and for a flight that is over")
 check("if w.schedule != nil {" in fpage and "Toggle(WatchWords.timesSwitch" in fpage
       and "w.scheduleAlerts ?? ((w.role ?? .following) != .following)" in fpage
-      and "editing?.schedule != nil" in block(view, "private struct WatchFlightForm")
-      and "alerts = w.scheduleAlerts ?? (role != .following)" in block(view, "private struct WatchFlightForm"),
+      and "editing?.schedule != nil" in block(view, "struct WatchFlightForm")
+      and "alerts = w.scheduleAlerts ?? (role != .following)" in block(view, "struct WatchFlightForm"),
       "the airline's times switch is on the page where Edit offers it, showing what Edit would")
 turn = block(page, "private func turn(")
 saved = block(page, "private func saved(")
@@ -264,7 +264,7 @@ check('"Not seen yet"' in words and '"Last near your radar on \\(dayAndClock(at)
       "an aircraft's row says when it was last near, or that it has not been seen")
 
 # ---- adding a flight -----------------------------------------------------------
-form = block(view, "private struct WatchFlightForm")
+form = block(view, "struct WatchFlightForm")
 check('TextField("XX 123", text: $typed)' in form, "the number's hint is XX 123")
 check('"I\'m on it"' in words and '"I\'m meeting it"' in words and '"Just following"' in words, "the three roles")
 check('"the day it arrives"' in words and '"the day it leaves"' in words
@@ -403,7 +403,7 @@ check('"An aircraft was removed from your list because it can no longer be watch
       and "tracker.dismissRemovedNote()" in chip, "an aircraft removed from the list is said once")
 
 # ---- the main screen: three lines ----------------------------------------------
-check(content.count(".modifier(WatchesHost(viewModel: viewModel, showing: $showWatches))") == 1,
+check(content.count(".modifier(WatchesHost(viewModel: viewModel, showing: $showWatches, added: $addedFlight))") == 1,
       "the main screen hangs the watches on with one modifier")
 check(content.count("WatchChip(viewModel: viewModel, showing: watchesOverDetails, wall: inWallMode,") == 1
       and content.index("followChip\n") < content.index("WatchChip(viewModel:") < content.index("if wantsInvite"),
@@ -471,9 +471,9 @@ check(not re.search(r"\b(19|20)\d\d-\d\d-\d\d\b", view), "no date is written int
 
 # ---- flight times (docs/flight-lookups.md; the design's 3.1, 3.6, 3.9, 4.3) ------
 add = block(sheet, "private func openAdd(")
-check("if viewModel.flightClient.available {" in add and 'path.append(.search("", nil))' in add
+check("if FlightScreens.searchesTimes && viewModel.flightClient.available {" in add and 'path.append(.search("", nil))' in add
       and "path.append(.add)" in add and "Button { openAdd() }" in sheet,
-      "Add a flight opens the search only when flight times can be looked up, else the form, decided once as it opens")
+      "Add a flight opens the form; the search only with searchesTimes on, decided once as it opens")
 check("withoutChecking: { typed, day in path.append(.addTyped(typed, day)) }" in sheet
       and "path.append(.addPrefilled)" in sheet and "startTyped: typed, startDay: day" in sheet
       and "prefill: prefill, added: took" in sheet,

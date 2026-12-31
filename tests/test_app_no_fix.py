@@ -148,8 +148,8 @@ check("iPhone Settings" not in content + compass + settings and "iPhone's Settin
       "on an iPad nothing new says iPhone")
 
 # ---- "Go to a place" ------------------------------------------------------------------------
-goto = body(content, "private struct GoToView: View {")
-check('.accessibilityLabel("Go to a place")' in content and "showGoTo = true" in content and "viewModel.goTo(airport.place)" in content,
+goto = body(content, "struct GoToView: View {")
+check('.accessibilityLabel("Search")' in content and "showSearch = true" in content and "viewModel.goTo(airport.place)" in content,
       "a button on the top bar opens it, radar or none, and it moves the map")
 check("AirportTable.search(text)" in goto and ".searchable(" in goto and ".accessibilityLabel(" in goto
       and not re.search(r"URLSession|NetworkFeed|RelayClient|http", goto), "it searches on the phone, with words for VoiceOver")
@@ -174,7 +174,7 @@ check("isn't using your location" in compass and "location.turnOn()" in compass,
 # ---- the privacy page ------------------------------------------------------------------------
 privacy = " ".join((ROOT / "docs/privacy.md").read_text().split())
 check("rounded to a tenth of a degree" in privacy and "The app sends it nowhere" in privacy, "it says what is kept, how coarse, and that it is sent nowhere")
-check("The search for an airport or a city runs on your phone" in privacy and '"Use my location" in the app\'s own Settings' in privacy,
+check("**Search: a place, or a flight by its route.** Both run on your phone" in privacy and '"Use my location" in the app\'s own Settings' in privacy,
       "and that the search is on the phone, and the switch")
 
 # ---- compiled --------------------------------------------------------------------------------

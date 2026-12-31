@@ -118,7 +118,7 @@ check(not re.search(r"UNUserNotificationCenter|requestAuthorization", view), "no
 
 # ---- the field (3.2) -------------------------------------------------------------
 check('static let placeholder = "Flight number or route"' in screens
-      and "TextField(FlightScreens.placeholder, text: $typed)" in search and ".submitLabel(.search)" in search,
+      and "TextField(findsAircraft ? SearchWords.aircraftPlaceholder : FlightScreens.placeholder, text: $typed)" in search and ".submitLabel(.search)" in search,
       "one field, Flight number or route, whose return key is Search")
 check("FlightSearch.read(typed, airlines: Self.airlineRefs, airports: Self.codes(for:))" in search
       and "FlightSearch.understood(query" in search and "if !line.isEmpty { Text(line)" in search,
@@ -186,7 +186,7 @@ check(".accessibilityAddTraits(chosen ? .isSelected : [])" in chipday and ".acce
 check("FlightSearch.dayChips(today: today)" in search and "FlightSearch.beyondReach(date: day, today: today, daysAhead: reach.daysAhead)" in search,
       "the chips are the pure half's, and a day past the reach is said without asking")
 pick = block(search, "private func pick(")
-check("case .idle, .asking, .aircraft, .notSeen, .netUnavailable: break" in pick and "default: if canSearch { search() }" in pick,
+check("case .idle, .asking, .aircraft, .notSeen, .asFlight, .netUnavailable: break" in pick and "default: if canSearch { search() }" in pick,
       "a new day searches again only when a flight's result was showing, never for an aircraft (#219)")
 
 # ---- results (3.4, 3.5) ------------------------------------------------------------
@@ -270,9 +270,9 @@ for line in LINES:
 check('Button("Try again")' in search and 'Button("Search by route")' in search and 'Button("Search a flight number")' in search,
       "with its next step: Try again, Search by route, Search a flight number")
 check('static let withoutChecking = "Add without checking"' in screens, "Add without checking")
-foot = search[search.index("var body: some View {"):search.index(".navigationTitle(findsAircraft || forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)")]
+foot = search[search.index("var body: some View {"):search.index(".navigationTitle(findsAircraft ? SearchWords.aircraft : forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)")]
 last = foot[foot.index("results\n"):]
-check("Button(FlightScreens.withoutChecking) { addWithoutChecking() }" in last and "if " not in last.split("Button(FlightScreens.withoutChecking)")[0],
+check("Button(FlightScreens.withoutChecking) { addWithoutChecking() }" in last and re.findall(r"^            if (.*?) \{", last, re.M)[:2] == ["findsAircraft, let alsoFlight, phase != .idle, phase != .asking", "!findsAircraft"],
       "Add without checking is at the foot in every state")
 check("case .number, .callsign, .bare: withoutChecking(" in block(search, "private func addWithoutChecking(")
       and 'default: withoutChecking("", day)' in block(search, "private func addWithoutChecking("),
@@ -344,9 +344,10 @@ check(not re.search(r"\b[NG]-?[0-9][0-9A-Z]{2,5}\b", " ".join(strings)), "no reg
 
 # ---- the list opens it (3.1, 3.8) ---------------------------------------------------------
 add = block(watches, "private func openAdd(")
-check("if viewModel.flightClient.available {" in add and "path.append(.add)" in add,
-      "the list opens the stage A form when flight times can't be looked up, and decides once as it opens")
-check("FlightSearchView(viewModel: viewModel, initial: typed, initialDay: day," in watches, "and the search otherwise")
+check("if FlightScreens.searchesTimes && viewModel.flightClient.available {" in add and "path.append(.add)" in add
+      and "static let searchesTimes = false" in screens,
+      "the list opens the form, the same on every phone: the search with the airline's times is off")
+check("FlightSearchView(viewModel: viewModel, initial: typed, initialDay: day," in watches, "and the search only with that on")
 
 # ---- compiled: the words ---------------------------------------------------------------------
 MAIN = r'''

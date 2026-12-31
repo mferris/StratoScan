@@ -133,7 +133,7 @@ check(content.count("viewModel.stopFollowing()") == 1 and detail.count("viewMode
       "the chip's cross and Stop following in the details end it")
 check("viewModel.followHex = nil" not in content and "viewModel.followHex = nil" not in detail
       and "viewModel.followHex = " not in content, "nothing else on the screen does")
-sheet = content.split("get: { detailsInSheet },")[1].split("})) {")[0]
+sheet = content.split("get: { detailsInSheet },")[1].split("}), onDismiss")[0]
 check("viewModel.selectedHex = nil" in sheet and "follow" not in sheet.lower(),
       "closing the details changes only what is selected")
 

@@ -15,6 +15,11 @@ import SwiftUI
 /// The words and sums of the search screen: no screen, no list, no clock and
 /// no network, so a test can run them.
 enum FlightScreens {
+    /// "Add a flight" searches the airline's times where a relay looks them
+    /// up (AeroDataBox). Off since 2026-12-31: adding and searching are the
+    /// same on every phone and on the radar.
+    static let searchesTimes = false
+
     /// What to offer under a line that says why nothing came back.
     enum Step: Equatable {
         case withoutChecking, tryAgain, byRoute, searchNumber
@@ -348,7 +353,10 @@ struct FlightSearchView: View {
     /// An aircraft found by its tail number or address was tapped: on the
     /// map, followed, with its details open (#219).
     let showAircraft: (_ item: NetworkFeed.Item) -> Void
-    /// Opened from "Find an aircraft" (#219): titled so, not "Add a flight".
+    /// One already on the map was typed: followed there.
+    let follow: (_ hex: String) -> Void
+    /// "An aircraft" of the map's search (#219): a tail number, an address or
+    /// a flight, and no airline's times, whoever's phone it is.
     let findsAircraft: Bool
     private let initial: String
 
@@ -376,6 +384,9 @@ struct FlightSearchView: View {
     @State private var addFailed: String?
     /// The result whose add was not saved: said under its button.
     @State private var failedKey: String?
+    /// What was searched for, when it is a flight's number too: it can be
+    /// added as one, whatever the field says by then.
+    @State private var alsoFlight: String?
     /// What "Keep an eye on" came to, said under it.
     @State private var watchSaid: String?
 
@@ -385,6 +396,7 @@ struct FlightSearchView: View {
          added: @escaping (_ id: UUID) -> Void,
          open: @escaping (_ id: UUID) -> Void = { _ in },
          showAircraft: @escaping (_ item: NetworkFeed.Item) -> Void = { _ in },
+         follow: @escaping (_ hex: String) -> Void = { _ in },
          findsAircraft: Bool = false) {
         self.viewModel = viewModel
         _client = ObservedObject(wrappedValue: viewModel.flightClient)
@@ -393,6 +405,7 @@ struct FlightSearchView: View {
         self.added = added
         self.open = open
         self.showAircraft = showAircraft
+        self.follow = follow
         self.findsAircraft = findsAircraft
         self.initial = initial
         _typed = State(initialValue: initial)
@@ -410,6 +423,8 @@ struct FlightSearchView: View {
         case aircraft(Spotted)
         /// Not seen, by the name it was searched for.
         case notSeen(Ask)
+        /// A flight that isn't on the map: it can be added.
+        case asFlight
         /// The network could not be asked: "Try again" asks once more.
         case netUnavailable(Ask)
     }
@@ -519,6 +534,7 @@ struct FlightSearchView: View {
     }
 
     private var canSearch: Bool {
+        if findsAircraft { return !typed.trimmingCharacters(in: .whitespaces).isEmpty }
         switch query {
         case .number, .callsign: return true
         case .tail, .hex: return true
@@ -536,13 +552,19 @@ struct FlightSearchView: View {
         List {
             fieldSection
             // an aircraft has no day (#219)
-            if !forAircraft { daySection }
-            statusSection
-            if typed.trimmingCharacters(in: .whitespaces).isEmpty {
+            if !forAircraft && !findsAircraft { daySection }
+            if !findsAircraft { statusSection }
+            if !findsAircraft, typed.trimmingCharacters(in: .whitespaces).isEmpty {
                 if phase == .idle { startSection } else { Section { pasteButton } }
             }
             results
-            Section {
+            if findsAircraft, let alsoFlight, phase != .idle, phase != .asking {
+                Section {
+                    Button(SearchWords.addFlight) { withoutChecking(alsoFlight, nil) }
+                        .disabled(list.readOnly)
+                }
+            }
+            if !findsAircraft { Section {
                 Button(FlightScreens.withoutChecking) { addWithoutChecking() }
                     .disabled(list.readOnly)
                 if let addFailed, failedKey == nil { Text(addFailed).foregroundColor(.red) }
@@ -555,9 +577,9 @@ struct FlightSearchView: View {
                         Text(WatchWords.notForNavigation).font(.caption2)
                     }
                 }
-            }
+            } }
         }
-        .navigationTitle(findsAircraft || forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)
+        .navigationTitle(findsAircraft ? SearchWords.aircraft : forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $detail) { d in
             FlightResultDetail(leg: d.leg, answer: d.answer, add: { role in add(d.leg, d.answer, role, also: nil) },
@@ -583,7 +605,7 @@ struct FlightSearchView: View {
         .task(id: typed) {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            let line = understood
+            let line = findsAircraft ? "" : understood
             if !line.isEmpty && line != announced {
                 announced = line
                 AccessibilityNotification.Announcement(line).post()
@@ -605,19 +627,19 @@ struct FlightSearchView: View {
     @ViewBuilder private var fieldSection: some View {
         Section {
             HStack {
-                TextField(FlightScreens.placeholder, text: $typed)
+                TextField(findsAircraft ? SearchWords.aircraftPlaceholder : FlightScreens.placeholder, text: $typed)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($fieldFocused)
                     .onSubmit { search() }
-                    .accessibilityLabel("Flight number or route")
+                    .accessibilityLabel(findsAircraft ? "Tail number or flight number" : "Flight number or route")
                 Button("Search") { search() }
                     .buttonStyle(.borderless)
                     .disabled(!canSearch)
                     .frame(minWidth: 44, minHeight: 44)
             }
-            let line = understood
+            let line = findsAircraft ? "" : understood
             if !line.isEmpty { Text(line).font(.callout).foregroundColor(.secondary) }
             if let pastedLine {
                 HStack {
@@ -626,7 +648,7 @@ struct FlightSearchView: View {
                     if canSearch { Button("Search") { search() }.buttonStyle(.borderless) }
                 }
             }
-            chips
+            if !findsAircraft { chips }
         }
     }
 
@@ -769,7 +791,7 @@ struct FlightSearchView: View {
         if !FlightSearch.dayChips(today: today).contains(where: { $0.date == date }) { extraDay = date }
         switch phase {
         // an aircraft is where it is today: the day changes nothing to ask
-        case .idle, .asking, .aircraft, .notSeen, .netUnavailable: break
+        case .idle, .asking, .aircraft, .notSeen, .asFlight, .netUnavailable: break
         default: if canSearch { search() }
         }
     }
@@ -882,6 +904,8 @@ struct FlightSearchView: View {
                 }
                 if let watchSaid { Text(watchSaid).font(.footnote).foregroundColor(.secondary) }
             }
+        case .asFlight:
+            Section { Text(SearchWords.notOnMap) }
         case .netUnavailable(let ask):
             Section {
                 Text(FlightScreens.netUnavailable)
@@ -1087,6 +1111,7 @@ struct FlightSearchView: View {
     private func search() {
         // nothing to search: nothing is kept, and the field stays as it is
         guard canSearch else { return }
+        if findsAircraft { searchAircraft(); return }
         // "Flight XX 123 Jan 10" in the field: its number and day, as a paste.
         let found = typedFind
         if let found { use(found) }
@@ -1117,6 +1142,42 @@ struct FlightSearchView: View {
             searchChosen(flight)
         default:
             break
+        }
+    }
+
+    /// "An aircraft" of the map's search, as at the radar's screen: one on the
+    /// map is followed at once; else a tail number or an address is asked of
+    /// the network, and shown at once when found. A flight's number can be
+    /// added, and never asks for its times. Text that reads as both offers
+    /// both, and picks neither.
+    private func searchAircraft() {
+        fieldFocused = false
+        let text = typed.trimmingCharacters(in: .whitespaces)
+        let ask: Ask? = {
+            var q = query
+            if case let .either(_, aircraft) = q { q = aircraft }
+            switch q {
+            case let .tail(reg): return Ask(tail: reg, hex: nil, name: reg)
+            case let .hex(hex): return Ask(tail: nil, hex: hex, name: hex.uppercased())
+            default: return nil
+            }
+        }()
+        let callsigns: [String] = {
+            switch WatchFlightNumber.parse(text, iataToIcao: WatchTracker.iataToIcao) {
+            case let .callsign(cs): return [cs]
+            case let .airline(_, _, all): return all
+            default: return []
+            }
+        }()
+        alsoFlight = callsigns.isEmpty ? nil : text
+        if let hex = viewModel.onMap(callsigns: callsigns, tail: ask?.tail) { follow(hex); return }
+        run {
+            guard let ask else {
+                phase = callsigns.isEmpty ? .said(.init(line: SearchWords.invalid, steps: [])) : .asFlight
+                return
+            }
+            await findAircraft(ask)
+            if !Task.isCancelled, callsigns.isEmpty, case let .aircraft(s) = phase { showAircraft(s.item) }
         }
     }
 
@@ -1214,6 +1275,7 @@ struct FlightSearchView: View {
         case .said(let s): text = s.line
         case .aircraft(let s): text = "Found " + (s.item.registration ?? s.ask.name)
         case .notSeen(let ask): text = FlightScreens.notSeen(ask.name)
+        case .asFlight: text = SearchWords.notOnMap
         case .netUnavailable: text = FlightScreens.netUnavailable
         default: return
         }

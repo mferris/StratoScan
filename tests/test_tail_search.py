@@ -194,11 +194,14 @@ step = block(code("StratoScan/Models/WatchMatch.swift"), "private static func ai
 check("labelledOnly: true" in step, "alerts for an aircraft watch keep their rules: only a radar's own record")
 
 # ---- every phone --------------------------------------------------------------------------------
-check("path.append(.findAircraft)" in watches and "FlightScreens.findAircraft" in watches,
-      "Find an aircraft opens the search on every phone, flight times or not")
+sheet = code("StratoScan/Views/SearchView.swift")
+content = code("StratoScan/Views/ContentView.swift")
+check("choice(SearchWords.aircraft, SearchWords.aircraftNote, .aircraft)" in sheet and "findsAircraft: true)" in sheet
+      and "flightClient" not in sheet and "SearchSheet(viewModel: viewModel" in content and "findAircraft" not in watches,
+      "the map's search opens it on every phone, flight times or not, and My flights has no search of its own")
 add = block(watches, "private func openAdd(")
-check("if viewModel.flightClient.available {" in add and "path.append(.add)" in add,
-      "Add a flight still opens the search only where flight times can be looked up")
+check("if FlightScreens.searchesTimes && viewModel.flightClient.available {" in add and "path.append(.add)" in add
+      and "static let searchesTimes = false" in view, "Add a flight opens the form on every phone alike")
 check(re.search(r'"[^"]*\bN12345\b', view + watches) is None, "no tail is written into the screens")
 
 # ---- a flight and an aircraft, the day, the title (#219 review) ---------------------------------
@@ -211,16 +214,24 @@ check(srch.find("guard canSearch else { return }") >= 0
       and srch.find("guard canSearch else { return }") < srch.find("SearchMemory.recent"),
       "nothing that can't be searched is kept in recent searches")
 pk = block(view, "private func pick(_ date: String)")
-check("case .idle, .asking, .aircraft, .notSeen, .netUnavailable: break" in pk,
+check("case .idle, .asking, .aircraft, .notSeen, .asFlight, .netUnavailable: break" in pk,
       "a day picked never asks again for an aircraft, one not seen, or one the network could not be asked about")
 body_ = view[view.find("var body: some View"):]
-check("if !forAircraft { daySection }" in body_ and "case .tail, .hex: return true" in block(view, "private var forAircraft"),
+check("if !forAircraft && !findsAircraft { daySection }" in body_ and "case .tail, .hex: return true" in block(view, "private var forAircraft"),
       "the day chips are hidden for a tail or an address")
-check(".navigationTitle(findsAircraft || forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)" in view,
-      "titled Find an aircraft when opened from that row or holding a tail or an address; Add a flight otherwise")
-check("path.append(.findAircraft)" in watches and 'searchScreen("", nil, findsAircraft: true)' in watches
-      and "searchScreen(typed, day, findsAircraft: false)" in watches,
-      "Find an aircraft opens the same search, titled for an aircraft")
+check(".navigationTitle(findsAircraft ? SearchWords.aircraft : forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)" in view,
+      "titled An aircraft from the map's search")
+sa = block(view, "private func searchAircraft()")
+check("client." not in sa and "findNumber" not in sa and "findCallsign" not in sa and "SearchMemory" not in sa
+      and "if findsAircraft { searchAircraft(); return }" in srch and srch.find("searchAircraft()") < srch.find("SearchMemory.recent"),
+      "from the map's search a flight's number never asks for its times, and nothing typed is kept")
+check(sa.find("viewModel.onMap(") < sa.find("run {") and "if let hex = viewModel.onMap(callsigns: callsigns, tail: ask?.tail) { follow(hex); return }" in sa,
+      "one on the map is followed at once, and nobody is asked")
+check("if !Task.isCancelled, callsigns.isEmpty, case let .aircraft(s) = phase { showAircraft(s.item) }" in sa,
+      "one found is shown at once, unless what was typed is a flight's number too")
+check("where !isHidden(p.hex)" in block(model, "func onMap(callsigns: [String], tail: String?) -> String?")
+      and "follow(hex)" in block(model, "func showOnMap("), "a hidden one on the map is never told of")
+check("if !findsAircraft { statusSection }" in body_ and "if !findsAircraft { chips }" in view, "and nothing about the airline's times shows there")
 
 # ---- a watch made from a search never tells that its aircraft is hidden (#219 review) -------------
 wsrc = code("StratoScan/Models/Watch.swift")
