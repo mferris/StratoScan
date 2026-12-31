@@ -4,7 +4,8 @@
 The magnifier on the app's map and the one on the radar's own screen offer the
 same three choices in the same words, on every phone alike: never by whose
 phone it is, or whether it has a radar. A flight by its route is found in the
-same table by the same rules, which the last part holds by asking both (the
+same table by the same rules. "Add a flight" in My flights and aircraft is that
+search without the place, in both. The last part holds the rules by asking both (the
 app's half is compiled for the Mac, where swiftc is installed).
 
 Run: python3 tests/test_app_search.py
@@ -48,6 +49,19 @@ check("<h2>%s</h2>" % said["title"] in menu, "and both are called Search")
 for k in ("none", "same", "invalid"):
     check(said[k] in words, "and when it finds nothing: " + said[k])
 check("'%s'" % said["aircraftPlaceholder"] in page, "and what to type")
+# "Add a flight": the same search without the place
+watches = (APP / "Views/WatchesView.swift").read_text()
+adds = menu[menu.index("  if (findAdds) {"):menu.index("return '<h2>Search</h2>")]
+check("row('aircraft', '%s', '%s')" % (said["byNumber"], said["byNumberNote"]) in adds and "row('route', '%s', '%s')" % (said["byRoute"], said["routeNote"]) in adds
+      and "row('place'" not in adds, "by its number or its route, on the radar: %s" % adds.strip()[:200])
+check("<h2>%s</h2>" % re.search(r'static let addFlight = "([^"]*)"', watches).group(1) in adds and "adding ? WatchWords.addFlight : SearchWords.title" in view, "under Add a flight, in both")
+offered = view[view.index("if adding {"):view.index("} else {", view.index("if adding {"))]
+check(re.findall(r"choice\(SearchWords\.(\w+), SearchWords\.(\w+), \.(\w+)\)", offered) == [("byNumber", "byNumberNote", "aircraft"), ("byRoute", "routeNote", "route")], "and in the app")
+check("findAdds ? '%s' : '%s'" % (said["onMapAdding"], said["onMap"]) in menu and "Follow" not in said["onMapAdding"]
+      and "adding ? SearchWords.onMapAdding : SearchWords.onMap" in view, "one on the map says so, with nothing about following")
+check("findAdds ? '%s' : '%s'" % (said["byRoute"], said["route"]) in menu and "adding ? SearchWords.byRoute : SearchWords.route" in view, "the route's page has the same heading")
+check("if let hex, !adding { follow(hex) }" in view and "const on = findAdds ? null : onMapNow([which])" in page, "and opens the form when chosen")
+check("SearchChoices(adding: true) { WatchRoute.find($0) }" in watches and "page: page, adding: true" in watches and "SearchChoices(adding: false)" in view, "My flights opens it so, and the map's search is as it was")
 at = [view.index("choice(SearchWords.%s," % k) for k in ("place", "aircraft", "route")]
 on = [menu.index("row('%s', 'A" % k) for k in ("place", "aircraft", "route")]
 check(at == sorted(at) and on == sorted(on), "in the same order")

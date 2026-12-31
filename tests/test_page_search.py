@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Search on the radar's screen (#291): a place, an aircraft, or a flight by
-its route. The page runs whole in headless Chrome against a stand-in radar on
+its route, and "Add a flight", the same search without the place. The page runs whole in headless Chrome against a stand-in radar on
 this computer, as in tests/test_page_flights.py, whose driver it borrows. What
 the radar answers is tests/test_radar_search.py.
 
@@ -58,12 +58,16 @@ def answer(d):
             return {"problem": "norecords"}
         return {"flights": [{"callsign": "XXX%d" % n, "airline": "Example <b>Air" if n % 2 else None} for n in range(101, 161)] if d["route"] == ["ATL", "RDU"] else [], "more": 7 if d["route"] == ["ATL", "RDU"] else 0}
     t = d["aircraft"].replace(" ", "")
-    if t == "XX900":
-        return {"callsigns": ["XXX900"]}
+    if t in ("XX900", "XXX123"):
+        return {"callsigns": ["XXX" + t[-3:]]}
     if t == "ABC123":
         return {"callsigns": ["ABC123"], "state": "found", "aircraft": FAR}
     if t == "AA1234":
         return {"callsigns": ["AAL1234"]}
+    if t == "QQ123":
+        return {"problem": "invalid"}
+    if t == "JA-809B":
+        return {"callsigns": ["XXX809B"], "state": "unseen"}
     if t == "HELLO":
         return {"problem": "invalid"}
     if t in ("N1", "N54321"):
@@ -96,6 +100,10 @@ class Radar(http.server.BaseHTTPRequestHandler):
             return self.reply(503) if got is None else self.reply(200, got)
         if self.path == "/api/watch-add":
             asked.append(d)
+            if d.get("number") == "QQ123":
+                return self.reply(200, {"problem": "unknown_airline"})
+            if "add" in d:
+                state["list"] = [{"id": "ad" * 12, "hex": None, "name": "XXX 102", "state": "waiting", "date": d["add"]["date"], "landedAt": None, "from": "ATL", "to": "RDU", "here": True}]
             if "number" in d:
                 return self.reply(200, {"choices": [{"callsign": "XXX" + "".join(c for c in d["number"] if c.isdigit()), "airline": "Example Air"}]})
             if "route" in d:
@@ -198,6 +206,43 @@ try {
   await run(`followHex = null`); await search(); await find('route'); await find('from'); await type('ATL'); await find('to'); await type('RDU'); await sleep(300); await find('from'); await type('RDU'); out.same = await page();
   await find('to'); await type('ATL'); await sleep(300); out.none = await page();
   await radar({ norecords: true }); await find('to'); await type('ATL'); await sleep(300); out.norecords = await page();
+
+  // "Add a flight": the same without the place, back to the list it came from
+  await radar({ norecords: false });
+  const list = async () => { await run(`hideFlightList(); followHex = null; goHome(); showFlightList()`); await sleep(600); };
+  const add = async () => { await list(); await press('#flightList [data-act="add"]'); };
+  const A = out.adds = {};
+  const asks = async () => (await (await fetch(base + '/test/asked')).json());
+  await add(); A.menu = await page(); A.kbd = await run(`return document.getElementById('kbd').classList.contains('show')`); await shoot('add-menu');
+  await press('#flightList [data-act="cancel"]'); A.cancel = await page();
+  await add(); await find('aircraft'); await press('#kbd [data-action="cancel"]'); A.kbdCancel = await page();
+  await find('aircraft'); await type('XXX123'); await sleep(500); A.flight = { ...(await page()), number: await run(`return adding?.number`), follow: (await look()).follow }; await shoot('add-form');
+  await press('#flightList [data-act="cancel"]'); A.formCancel = await page();
+  await add(); await find('aircraft'); await type('XX900'); await sleep(500); A.iata = { ...(await page()), number: await run(`return adding?.number`) };
+  await add(); await find('aircraft'); await type('ABC123'); await sleep(500); A.address = { ...(await page()), number: await run(`return adding?.number`), follow: (await look()).follow };
+  await add(); await find('aircraft'); await type('QQ123'); await sleep(500); A.unknown = { ...(await page()), number: await run(`return adding?.number`) };
+  await add(); await find('aircraft'); await type('HELLO'); A.bad = await page(); await shoot('add-bad'); await find('menu'); A.back = await page();
+  await run(`openKeyboardWas = openKeyboard; openKeyboard = async () => 'JA-809B'`); await find('aircraft'); await sleep(500); A.both = await page(); await run(`openKeyboard = openKeyboardWas`);
+  let before = (await asks()).length; await add(); await find('aircraft'); await type('N54321'); A.heard = { ...(await look()), asked: (await asks()).length - before };
+  await add(); await find('aircraft'); await type('N12345'); await sleep(1800); await frame(); A.away = await look();
+  await add(); await find('aircraft'); await type('N1'); await sleep(300); A.unseen = await page();
+  await add(); await find('route'); A.route = await page(); await find('from'); await type('ATL'); await find('to'); await type('RDU'); await sleep(300); A.flights = await page(); await shoot('add-route');
+  A.sizes = {};
+  for (const s of [720, 480]) { await size(s); await run(`window.dispatchEvent(new Event('resize'))`); await sleep(300); A.sizes['route ' + s] = await page(); if (s === 480) await shoot('add-route-480'); }
+  await find('menu');
+  for (const s of [480, 720, 1080]) { await size(s); await run(`window.dispatchEvent(new Event('resize'))`); await sleep(300); A.sizes['menu ' + s] = await page(); if (s === 480) await shoot('add-menu-480'); }
+  A.routeBack = await page();
+  await find('route'); await find('from'); await type('ATL'); await find('to'); await type('RDU'); await sleep(300);
+  await find('flight XXX123'); await sleep(600); A.onMap = { ...(await page()), number: await run(`return adding?.number`), leg: await run(`return adding?.leg`), ends: await run(`return adding?.ends`), follow: (await look()).follow };
+  await press('#flightList [data-act="save"]'); await sleep(600); A.saved = await page();
+  await radar({ norecords: true }); await add(); await find('route'); await find('from'); await type('ATL'); await find('to'); await type('RDU'); await sleep(300); A.norecords = await page();
+  await find('menu'); await find('aircraft'); await type('XX900'); await sleep(500); A.numberStill = await run(`return adding?.number`);
+  // turned off while the choices are up, and before
+  await add(); await show({ routes: 'off' }); await find('aircraft'); await type('XX900'); await sleep(500); A.offLate = await page(); await press('#flightList [data-act="cancel"]'); A.offLateBack = await page();
+  for (const r of ['off', 'norelay']) { await show({ routes: r }); before = (await asks()).length; await add(); A[r] = { ...(await page()), asked: (await asks()).length - before }; await press('#flightList [data-act="cancel"]'); A[r + 'Back'] = await page(); }
+  await show({ routes: 'on', norecords: false });
+  // the magnifier after it is the whole search again
+  await add(); await search(); A.magnifier = await page(); await find('route'); await find('from'); await type('ATL'); await find('to'); await type('RDU'); await sleep(300); await find('flight XXX123'); A.magnifierFollows = await look();
   await run(`flightListTouchedAt = -1e9; hideFlightList()`); out.closed = await run(`return finding`);
   out.asked = await (await fetch(base + '/test/asked')).json();
 } catch (e) { out.crash = String(e.stack || e); }
@@ -247,6 +292,31 @@ def judge(o):
     check("same airport" in o["same"]["text"] and "No flights on record" in o["none"]["text"] and "doesn't have the route records yet" in o["norecords"]["text"], "and when there is nothing to show it says why")
     check(o["closed"] is None, "closed, it is forgotten")
     check(o["heardAsked"] == [], "one on the map is not asked about")
+    a, mine = o["adds"], "My flights and aircraft"
+    check(a["menu"]["title"] == "Add a flight" and a["menu"]["found"] == ["By its number | Flight number or tail number", "By its route | From one airport to another"]
+          and a["menu"]["end"] == ["Cancel"] and not a["kbd"], "Add a flight: by its number or its route: %s %s" % (a["menu"]["found"], a["menu"]["end"]))
+    check(a["cancel"]["open"] and a["cancel"]["title"] == mine == a["formCancel"]["title"] and a["kbdCancel"]["title"] == "Add a flight" and len(a["kbdCancel"]["found"]) == 2,
+          "Cancel is back to the list, from the form too, and of the keyboard back to the choices")
+    for k, n in (("flight", "XXX123"), ("iata", "XX900"), ("address", "ABC123")):
+        check(a[k]["number"] == n and "Today" in a[k]["text"] and "Add" in a[k]["end"], "%s: a flight's number is the form at once, filled in: %s" % (n, a[k]["text"][:80]))
+    check(a["flight"]["follow"] is None and a["address"]["follow"] is None, "also one on the map, which is not followed")
+    check(a["unknown"]["number"] == "QQ123" and "don't know that airline's code" in a["unknown"]["text"], "an airline it doesn't know: the form says what to type: %s" % a["unknown"]["text"])
+    check("doesn't look like an aircraft or a flight" in a["bad"]["text"] and a["bad"]["end"] == ["Back", "Cancel"] and a["back"]["title"] == "Add a flight", "what is neither says so, and Back is the choices")
+    check("Add it as a flight" in a["both"]["found"] and "Not seen now" in a["both"]["text"], "a tail number that is a flight's too is looked for, and offers both: %s" % a["both"]["found"])
+    check(a["heard"]["follow"] == "a00001" and a["heard"]["asked"] == 0 and a["away"]["follow"] == "a000c1" and "Not seen now" in a["unseen"]["text"], "a tail number is found and followed as in Search")
+    f = a["flights"]["found"]
+    check(a["route"]["title"] == "By its route" and len(f) == 60 and f[0] == "XXX 123, Example <b>Air | On the map now" and "Follow" not in a["flights"]["text"] and a["routeBack"]["title"] == "Add a flight",
+          "by its route: the same list, with nothing about following: %s" % f[:2])
+    m = a["onMap"]
+    check(m["number"] == "XXX123" and m["ends"] == ["ATL", "RDU"] and m["leg"] == 1 and m["follow"] is None and m["open"], "one on the map opens the form too, with both airports: %s" % [m[k] for k in ("number", "ends", "leg", "follow")])
+    check(a["saved"]["open"] and a["saved"]["title"] == mine and "XXX 102" in a["saved"]["text"], "added, it is back on the list")
+    check("doesn't have the route records yet" in a["norecords"]["text"] and a["numberStill"] == "XX900", "no route records: it says so, and a number still works")
+    check("needs health reports on" in a["offLate"]["text"] and a["offLateBack"]["title"] == "Add a flight", "turned off meanwhile: said, and Back is the choices")
+    for k, w in (("off", "needs health reports on"), ("norelay", "isn't set up with a relay")):
+        check(w in a[k]["text"] and a[k]["found"] == [] and a[k]["asked"] == 0 and a[k + "Back"]["title"] == mine, "%s: said at once, before any choice" % k)
+    for s, p in a["sizes"].items():
+        check(p["corner"] <= int(s.split()[1]) / 2 + 1 and p["small"] >= 37 and not p["cut"], "%s px: it fits the round dial (%d px, %s)" % (s, p["small"], p["cut"]))
+    check(a["magnifier"]["title"] == "Search" and len(a["magnifier"]["found"]) == 3 and a["magnifier"]["end"] == ["Back to the map"] and a["magnifierFollows"]["follow"] == "a00001", "and the magnifier is as it was")
 
 
 if not chrome or not node:

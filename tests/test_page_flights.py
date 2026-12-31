@@ -310,7 +310,9 @@ try {
   await run(`emptySkyShown = false; emptySkyEl.classList.remove('show'); emptySinceAt = null;`);
   await show({ flights: flying, list: null }); await run(`showFlightList()`); out.list.older = (await list()).open;
 
-  // "Add a flight", from the settings when there is none yet
+  // "Add a flight", from the settings when there is none yet. This radar's
+  // service has no search ("find"), so the keyboard comes up at once; with it,
+  // the choices do: test_page_search.py
   out.add = {};
   const adds = async () => (await (await fetch(base + '/test/asked')).json()).filter(a => a[0] === 'add').map(a => JSON.parse(a[1]));
   const press = async (sel) => { const b = await run(`const e = document.querySelector('${sel}'); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`); if (!b) throw new Error('nothing at ' + sel); await tapAt(...b); };

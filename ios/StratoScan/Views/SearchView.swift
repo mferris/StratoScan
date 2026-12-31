@@ -4,6 +4,9 @@ import SwiftUI
 // words and results as on the radar's own screen (index.html, findHtml), and
 // the same on every phone: with a radar or without one, the relay
 // maintainer's own or anybody's. Nothing typed is kept.
+//
+// "Add a flight" in My flights and aircraft is the same search without the
+// place (`adding`): there a flight always opens the form, on the map or not.
 
 enum SearchWords {
     static let title = "Search"
@@ -15,6 +18,11 @@ enum SearchWords {
     static let routeNote = "From one airport to another"
     static let onRecord = "Flight numbers on record. Some may no longer fly."
     static let onMap = "On the map now. Follow it"
+    // "Add a flight": the same, to save one
+    static let byNumber = "By its number"
+    static let byNumberNote = "Flight number or tail number"
+    static let byRoute = "By its route"
+    static let onMapAdding = "On the map now"
     static let none = "No flights on record between these two without a stop."
     static let same = "Those are the same airport. Choose two."
     static let noRecords = "The route records can't be read."
@@ -41,48 +49,50 @@ struct SearchSheet: View {
     /// A flight was added (its watch's id).
     let added: (_ id: UUID) -> Void
 
-    @State private var path: [Page] = []
-
-    enum Page: Hashable {
-        case place, aircraft, route
-        /// "Add a flight", filled in: what was typed or found, and the
-        /// airports it was found between, by code.
-        case add(String, from: String?, to: String?)
-    }
+    @State private var path: [SearchPage] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            SearchChoices(adding: false) { $0 }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close() } } }
+                .navigationDestination(for: SearchPage.self) { page in
+                    SearchPageView(viewModel: viewModel, page: page, adding: false, open: { path.append($0) }, go: go,
+                                   follow: follow, showAircraft: showAircraft, added: added)
+                }
+        }
+    }
+}
+
+enum SearchPage: Hashable {
+    case place, aircraft, route
+    /// The form of "Add a flight", filled in: what was typed or found, and
+    /// the airports it was found between, by code.
+    case add(String, from: String?, to: String?)
+}
+
+/// What to search by: the map's three, or the two of "Add a flight".
+/// `value` is the page as the stack it is in has it.
+struct SearchChoices<Value: Hashable>: View {
+    let adding: Bool
+    let value: (SearchPage) -> Value
+
+    var body: some View {
+        List {
+            if adding {
+                choice(SearchWords.byNumber, SearchWords.byNumberNote, .aircraft)
+                choice(SearchWords.byRoute, SearchWords.routeNote, .route)
+            } else {
                 choice(SearchWords.place, SearchWords.placeNote, .place)
                 choice(SearchWords.aircraft, SearchWords.aircraftNote, .aircraft)
                 choice(SearchWords.route, SearchWords.routeNote, .route)
             }
-            .navigationTitle(SearchWords.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close() } } }
-            .navigationDestination(for: Page.self) { page in
-                switch page {
-                case .place:
-                    GoToView(go: go)
-                case .aircraft:
-                    FlightSearchView(viewModel: viewModel,
-                                     withoutChecking: { typed, _ in path.append(.add(typed, from: nil, to: nil)) },
-                                     changeAndAdd: { _, _, _ in }, added: added,
-                                     showAircraft: showAircraft, follow: follow, findsAircraft: true)
-                case .route:
-                    RouteSearchView(viewModel: viewModel, follow: follow) { callsign, from, to in
-                        path.append(.add(callsign, from: from.code, to: to.code))
-                    }
-                case let .add(typed, from, to):
-                    WatchFlightForm(viewModel: viewModel, editing: nil, done: {}, startTyped: typed,
-                                    startEnds: from.flatMap { f in to.map { (f, $0) } }, added: added)
-                }
-            }
         }
+        .navigationTitle(adding ? WatchWords.addFlight : SearchWords.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func choice(_ title: String, _ note: String, _ page: Page) -> some View {
-        NavigationLink(value: page) {
+    private func choice(_ title: String, _ note: String, _ page: SearchPage) -> some View {
+        NavigationLink(value: value(page)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 Text(note).font(.footnote).foregroundColor(.secondary)
@@ -92,10 +102,44 @@ struct SearchSheet: View {
     }
 }
 
+/// One page of the search, in the map's sheet or in My flights.
+struct SearchPageView: View {
+    @ObservedObject var viewModel: RadarViewModel
+    let page: SearchPage
+    let adding: Bool
+    /// The next page.
+    let open: (SearchPage) -> Void
+    var go: (Airport) -> Void = { _ in }
+    let follow: (_ hex: String) -> Void
+    let showAircraft: (_ item: NetworkFeed.Item) -> Void
+    let added: (_ id: UUID) -> Void
+
+    var body: some View {
+        switch page {
+        case .place:
+            GoToView(go: go)
+        case .aircraft:
+            FlightSearchView(viewModel: viewModel,
+                             withoutChecking: { typed, _ in open(.add(typed, from: nil, to: nil)) },
+                             changeAndAdd: { _, _, _ in }, added: added,
+                             showAircraft: showAircraft, follow: follow, findsAircraft: true, adding: adding)
+        case .route:
+            RouteSearchView(viewModel: viewModel, adding: adding, follow: follow) { callsign, from, to in
+                open(.add(callsign, from: from.code, to: to.code))
+            }
+        case let .add(typed, from, to):
+            WatchFlightForm(viewModel: viewModel, editing: nil, done: {}, startTyped: typed,
+                            startEnds: from.flatMap { f in to.map { (f, $0) } }, added: added)
+        }
+    }
+}
+
 /// The flight numbers on record between two airports. Those on the map come
-/// first and are followed; any other opens "Add a flight", filled in.
+/// first and are followed; any other, and every one when `adding`, opens the
+/// form of "Add a flight", filled in.
 private struct RouteSearchView: View {
     @ObservedObject var viewModel: RadarViewModel
+    let adding: Bool
     let follow: (_ hex: String) -> Void
     let add: (_ callsign: String, _ from: Airport, _ to: Airport) -> Void
 
@@ -129,7 +173,7 @@ private struct RouteSearchView: View {
                 }
             }
         }
-        .navigationTitle(SearchWords.route)
+        .navigationTitle(adding ? SearchWords.byRoute : SearchWords.route)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: asked) { await look() }
     }
@@ -144,17 +188,17 @@ private struct RouteSearchView: View {
 
     private func row(_ cs: String, _ hex: String?) -> some View {
         Button {
-            if let hex { follow(hex) } else if let from, let to { add(cs, from, to) }
+            if let hex, !adding { follow(hex) } else if let from, let to { add(cs, from, to) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Self.name(cs)).foregroundColor(.primary)
-                if hex != nil { Text(SearchWords.onMap).font(.footnote).foregroundColor(.secondary) }
+                if hex != nil { Text(adding ? SearchWords.onMapAdding : SearchWords.onMap).font(.footnote).foregroundColor(.secondary) }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint(hex != nil ? "Follows it on the map" : "Opens Add a flight, filled in")
+        .accessibilityHint(hex != nil && !adding ? "Follows it on the map" : "Opens Add a flight, filled in")
     }
 
     /// "XXX 123, Example Air", as on the radar.
