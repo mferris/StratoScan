@@ -52,9 +52,13 @@
 // VRS LAYOUT (routes/schema-01/README.md in their repository):
 //   routes/schema-01/<A>/<AAL>-all.csv     Callsign,Code,Number,AirlineCode,AirportCodes
 //                                          AAL1,AAL,1,AAL,KJFK-KLAX
+//   routes/schema-01/<A>/<AFR>-<digit>.csv the same, for an airline with more
+//                                          than 10,000 routes: a file for each
+//                                          first digit, and no -all file
 //   airports/schema-01/<K>/<KR>.csv        Code,Name,ICAO,IATA,Location,CountryISO2,Latitude,Longitude,AltitudeFeet
 // Both UTF-8 with a byte-order mark. A route file that is not there (404)
-// means VRS knows no routes for that airline; that is cached too.
+// means VRS knows no routes for that airline, or has split it: the file for
+// the number's first digit is asked for next. Either 404 is cached too.
 //
 // COST. A Worker on the free plan has 10 ms of CPU and 50 subrequests per
 // request (cache reads and writes count as well as fetches). Each file is
@@ -88,7 +92,7 @@ export const MAX_AIRPORT_FILES = 20;              // per request
 export const SUBREQUEST_BUDGET = 45;              // of the free plan's 50
 export const ROUTE_SUBREQUESTS = 24;              // of SUBREQUEST_BUDGET; the rest is the airports'
 export const ROUTES_DOWN_RETRY_S = 300;
-export const FILE_MAX_CHARS = 2 * 1024 * 1024;    // the largest route file is ~165 KB
+export const FILE_MAX_CHARS = 2 * 1024 * 1024;    // the largest route file is ~250 KB
 export const FAIL_HOLD_MS = 120_000;              // a failed file is not asked for again this long
 // fetchMs: one mirror; requestMs: no new file is started after this. Both
 // well inside the 10 s that radars and phones wait. Tests shorten them.
@@ -131,6 +135,7 @@ export function normalCallsign(raw) {
 }
 
 const routePath = code => `routes/schema-01/${code[0]}/${code}-all.csv`;
+const splitPath = n => `routes/schema-01/${n.code[0]}/${n.code}-${n.number[0]}.csv`;
 const airportPath = icao => `airports/schema-01/${icao[0]}/${icao.slice(0, 2)}.csv`;
 const AIRPORT_CODE = /^[A-Z0-9]{3,4}$/;
 
@@ -366,12 +371,16 @@ export async function lookupRoutes(env, ctx, callsigns) {
   }
   const routePaths = capped([...new Set(wanted.map(([, n]) => routePath(n.code)))], MAX_ROUTE_FILES);
   const routeTexts = await vrsFiles(env, ctx, routePaths, ROUTE_FILE_TTL_S, budget);
+  // No file for the whole airline: the one for the number's first digit.
+  const pathOf = n => (routeTexts.get(routePath(n.code)) === '' ? splitPath(n) : routePath(n.code));
+  const splitPaths = capped([...new Set(wanted.map(([, n]) => pathOf(n)))].filter(p => !routeTexts.has(p)), MAX_ROUTE_FILES);
+  const splitTexts = await vrsFiles(env, ctx, splitPaths, ROUTE_FILE_TTL_S, budget);
 
   let failed = 0, answered = 0;
   const found = [];                               // [asked, normalized, icaos]
   for (const [asked, n] of wanted) {
-    const path = routePath(n.code);
-    const text = routeTexts.get(path);
+    const path = pathOf(n);
+    const text = routeTexts.has(path) ? routeTexts.get(path) : splitTexts.get(path);
     if (text === undefined || text === NOT_STARTED) continue;   // past a cap: ask again
     if (text === null) { failed++; continue; }
     const icaos = text ? findRoute(text, n.code, n.number) : null;
