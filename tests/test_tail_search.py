@@ -200,8 +200,8 @@ check("choice(SearchWords.aircraft, SearchWords.aircraftNote, .aircraft)" in she
       and "flightClient" not in sheet and "SearchSheet(viewModel: viewModel" in content and "findAircraft" not in watches,
       "the map's search opens it on every phone, flight times or not, and My flights has no search of its own")
 add = block(watches, "private func openAdd(")
-check("if FlightScreens.searchesTimes && viewModel.flightClient.available {" in add and "path.append(.add)" in add
-      and "static let searchesTimes = false" in view, "Add a flight opens the form on every phone alike")
+check("if FlightSearch.looksUpTimes && viewModel.flightClient.available {" in add and "path.append(.add)" in add
+      and "static let looksUpTimes = false" in code("StratoScan/Models/FlightSearch.swift"), "Add a flight opens the form on every phone alike")
 check(re.search(r'"[^"]*\bN12345\b', view + watches) is None, "no tail is written into the screens")
 
 # ---- a flight and an aircraft, the day, the title (#219 review) ---------------------------------

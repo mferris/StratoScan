@@ -1,5 +1,12 @@
 # Flight lookups: flight times and search from AeroDataBox
 
+**Off in the app since 2026-12-31.** The app no longer asks for flight times or
+searches them, on any phone, and clears any that an earlier version saved. The
+switch in Settings and the credit went with them. The code is kept behind one
+constant, `FlightSearch.looksUpTimes`. The rest of this page describes it with
+that on, and the relay's part, which still answers earlier versions of the app
+where a key is set.
+
 The relay can look up a flight's airline times (scheduled and expected times,
 terminal, gate, status, the planned aircraft's model) and search flights by number or
 by route, from [AeroDataBox](https://aerodatabox.com). The app uses it for
@@ -98,8 +105,7 @@ the same results as the radar's own screen, on every phone alike. "Add a
 flight" is the form for everybody. Flights by route come from Virtual Radar
 Server's records, in the app (`FlightRoutes.swift`, `scripts/flight-routes.py`).
 The search with the airline's times is still in the code, off:
-`FlightScreens.searchesTimes`. A saved flight's times are looked up as before,
-where a relay is set up for it.
+`FlightSearch.looksUpTimes`.
 
 ## The endpoint
 

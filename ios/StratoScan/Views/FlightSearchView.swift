@@ -15,11 +15,6 @@ import SwiftUI
 /// The words and sums of the search screen: no screen, no list, no clock and
 /// no network, so a test can run them.
 enum FlightScreens {
-    /// "Add a flight" searches the airline's times where a relay looks them
-    /// up (AeroDataBox). Off since 2026-12-31: adding and searching are the
-    /// same on every phone and on the radar.
-    static let searchesTimes = false
-
     /// What to offer under a line that says why nothing came back.
     enum Step: Equatable {
         case withoutChecking, tryAgain, byRoute, searchNumber

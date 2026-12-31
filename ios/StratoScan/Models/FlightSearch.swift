@@ -11,6 +11,11 @@ import Foundation
 /// nothing here depends on the phone's language (only `fromPaste` reads the
 /// locale, for the order of day and month in "1/10").
 enum FlightSearch {
+    /// Whether the app has the airline's times (AeroDataBox) at all: their
+    /// search, a saved flight's times, and the switch and credit for them.
+    /// Off since 2026-12-31: every phone is the same, and nobody is asked.
+    static let looksUpTimes = false
+
     /// The Settings switch "Look up flight times" (on when never set).
     static let timesSwitchKey = "stratoscan.flightTimes"
 

@@ -561,7 +561,8 @@ closed](#watch-alerts-with-the-app-closed).
   its address and its trail, and goes back to looking. "This is my flight" is
   offered only for the flights of scheduled airlines the app knows.
 
-**Flight times.** Flight times are only for the relay maintainer's own
+**Flight times.** The app no longer looks these up, and clears any it had
+saved. Versions before 2026-12-31 can, as this paragraph says. Flight times are only for the relay maintainer's own
 phones. Every other phone is told they are not available, and adds flights
 with the route from VRS as before. On the maintainer's phones, searching for
 a flight sends what you searched for, a flight number and a day, or two

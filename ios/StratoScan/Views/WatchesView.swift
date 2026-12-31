@@ -1226,13 +1226,13 @@ private struct WatchesSheet: View {
     }
 
     /// "Add a flight": the form with the route from route records, the same
-    /// on every phone. With `searchesTimes` on, the search with the airline's
+    /// on every phone. With `FlightSearch.looksUpTimes` on, the search with the airline's
     /// times where they can be looked up; decided here, once each time it is
     /// opened, so the screen never swaps while it is open.
     private func openAdd() {
         endToast()
         before = Set(list.watches.map(\.id))
-        if FlightScreens.searchesTimes && viewModel.flightClient.available {
+        if FlightSearch.looksUpTimes && viewModel.flightClient.available {
             path.append(.search("", nil))
         } else {
             path.append(.add)
