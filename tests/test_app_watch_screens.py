@@ -473,7 +473,9 @@ check(not re.search(r"\b(19|20)\d\d-\d\d-\d\d\b", view), "no date is written int
 add = block(sheet, "private func openAdd(")
 check("if FlightSearch.looksUpTimes && viewModel.flightClient.available {" in add and 'path.append(.search("", nil))' in add
       and "path.append(.add)" in add and "Button { openAdd() }" in sheet,
-      "Add a flight opens the form; the search only with looksUpTimes on, decided once as it opens")
+      "Add a flight opens the choices; the search for times only with looksUpTimes on, decided once as it opens")
+check("case .add:\n                    SearchChoices(adding: true)" in sheet and "added: took)" in sheet[sheet.index("case .find(let page):"):sheet.index("case .addTyped(let typed")],
+      "by its number or its route, and one added goes back to the list")
 check("withoutChecking: { typed, day in path.append(.addTyped(typed, day)) }" in sheet
       and "path.append(.addPrefilled)" in sheet and "startTyped: typed, startDay: day" in sheet
       and "prefill: prefill, added: took" in sheet,

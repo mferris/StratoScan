@@ -1026,7 +1026,9 @@ private struct WatchNewsRow: View {
 // ---- the list --------------------------------------------------------------------
 
 private enum WatchRoute: Hashable {
+    /// "Add a flight": by its number or by its route (SearchView.swift).
     case add
+    case find(SearchPage)
     /// "Add without checking": the form, with what was typed and the day.
     case addTyped(String, String?)
     /// "Change alerts and add a note": the form, filled in from a search's
@@ -1165,7 +1167,11 @@ private struct WatchesSheet: View {
             .navigationDestination(for: WatchRoute.self) { route in
                 switch route {
                 case .add:
-                    WatchFlightForm(viewModel: viewModel, editing: nil, done: { path.removeAll() }, added: took)
+                    SearchChoices(adding: true) { WatchRoute.find($0) }
+                case .find(let page):
+                    SearchPageView(viewModel: viewModel, page: page, adding: true, open: { path.append(.find($0)) },
+                                   follow: { hex in onMap { viewModel.showOnMap(hex) } },
+                                   showAircraft: { item in onMap { viewModel.showFound(item) } }, added: took)
                 case .addTyped(let typed, let day):
                     WatchFlightForm(viewModel: viewModel, editing: nil, done: { path.removeAll() },
                                     startTyped: typed, startDay: day, added: took)
@@ -1226,15 +1232,18 @@ private struct WatchesSheet: View {
                          },
                          added: took,
                          open: { id in path = [.page(id)] },
-                         showAircraft: { item in
-                             close()
-                             // after this sheet has gone: one presentation at a time
-                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { viewModel.showFound(item) }
-                         })
+                         showAircraft: { item in onMap { viewModel.showFound(item) } })
     }
 
-    /// "Add a flight": the form with the route from route records, the same
-    /// on every phone. With `FlightSearch.looksUpTimes` on, the search with the airline's
+    /// Close the sheet, then show something on the map.
+    private func onMap(_ show: @escaping () -> Void) {
+        close()
+        // after this sheet has gone: one presentation at a time
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: show)
+    }
+
+    /// "Add a flight": the map's search without the place, which ends in the
+    /// form; the same on every phone. With `FlightSearch.looksUpTimes` on, the search with the airline's
     /// times where they can be looked up; decided here, once each time it is
     /// opened, so the screen never swaps while it is open.
     private func openAdd() {

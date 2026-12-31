@@ -2,7 +2,7 @@ import SwiftUI
 
 // "Add a flight" when flight times can be looked up (docs/flight-lookups.md):
 // one search field, day chips, and result cards with the airline's times.
-// The list opens it in place of the form only when
+// The list opens it in place of the choices of SearchView.swift only when
 // `viewModel.flightClient.available`, decided when "Add a flight" is
 // tapped. "Add without checking" at its foot always opens the form.
 //
@@ -353,6 +353,9 @@ struct FlightSearchView: View {
     /// "An aircraft" of the map's search (#219): a tail number, an address or
     /// a flight, and no airline's times, whoever's phone it is.
     let findsAircraft: Bool
+    /// That search opened by "Add a flight": a flight's number goes straight
+    /// to the form, on the map or not.
+    let adding: Bool
     private let initial: String
 
     @EnvironmentObject private var list: WatchList
@@ -392,7 +395,7 @@ struct FlightSearchView: View {
          open: @escaping (_ id: UUID) -> Void = { _ in },
          showAircraft: @escaping (_ item: NetworkFeed.Item) -> Void = { _ in },
          follow: @escaping (_ hex: String) -> Void = { _ in },
-         findsAircraft: Bool = false) {
+         findsAircraft: Bool = false, adding: Bool = false) {
         self.viewModel = viewModel
         _client = ObservedObject(wrappedValue: viewModel.flightClient)
         self.withoutChecking = withoutChecking
@@ -402,6 +405,7 @@ struct FlightSearchView: View {
         self.showAircraft = showAircraft
         self.follow = follow
         self.findsAircraft = findsAircraft
+        self.adding = adding
         self.initial = initial
         _typed = State(initialValue: initial)
         _day = State(initialValue: initialDay ?? WatchWords.dayString(Date()))
@@ -574,7 +578,7 @@ struct FlightSearchView: View {
                 }
             } }
         }
-        .navigationTitle(findsAircraft ? SearchWords.aircraft : forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)
+        .navigationTitle(findsAircraft ? (adding ? SearchWords.byNumber : SearchWords.aircraft) : forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $detail) { d in
             FlightResultDetail(leg: d.leg, answer: d.answer, add: { role in add(d.leg, d.answer, role, also: nil) },
@@ -1144,7 +1148,8 @@ struct FlightSearchView: View {
     /// map is followed at once; else a tail number or an address is asked of
     /// the network, and shown at once when found. A flight's number can be
     /// added, and never asks for its times. Text that reads as both offers
-    /// both, and picks neither.
+    /// both, and picks neither. From "Add a flight" (`adding`) a flight's
+    /// number opens the form at once instead.
     private func searchAircraft() {
         fieldFocused = false
         let text = typed.trimmingCharacters(in: .whitespaces)
@@ -1157,15 +1162,29 @@ struct FlightSearchView: View {
             default: return nil
             }
         }()
+        // an airline the app doesn't know: only the form can say so, and take
+        // what air traffic control calls the flight
+        var unknownAirline = false
         let callsigns: [String] = {
             switch WatchFlightNumber.parse(text, iataToIcao: WatchTracker.iataToIcao) {
             case let .callsign(cs): return [cs]
             case let .airline(_, _, all): return all
-            default: return []
+            case .unknownAirline: unknownAirline = true; return []
+            case .invalid: return []
             }
         }()
+        // "Add a flight": a tail number is looked for, anything else that
+        // reads as a flight is one
+        if adding, ask?.tail == nil, !callsigns.isEmpty || (ask == nil && unknownAirline) {
+            // back from the form, nothing is left here of an earlier search
+            work?.cancel()
+            phase = .idle
+            alsoFlight = nil
+            withoutChecking(text, nil)
+            return
+        }
         alsoFlight = callsigns.isEmpty ? nil : text
-        if let hex = viewModel.onMap(callsigns: callsigns, tail: ask?.tail) { follow(hex); return }
+        if let hex = viewModel.onMap(callsigns: adding ? [] : callsigns, tail: ask?.tail) { follow(hex); return }
         run {
             guard let ask else {
                 phase = callsigns.isEmpty ? .said(.init(line: SearchWords.invalid, steps: [])) : .asFlight

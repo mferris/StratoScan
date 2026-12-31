@@ -4856,8 +4856,22 @@ function showAdding() {
   flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2;
   renderFlightList(true);
 }
+// Whether none can be added here; why is said before anything is typed.
+function flightsBlocked() {
+  if (flightRoutes !== 'off' && flightRoutes !== 'norelay') return false;
+  adding = { blocked: flightRoutes };
+  showAdding();
+  return true;
+}
+// The search without its place; a radar whose service is older has only the number.
+function addFlight() {
+  if (flightsBlocked()) return;
+  if (!canFind) { typeFlight(); return; }
+  findAdds = true;
+  finding = {};
+  showFinding();
+}
 async function typeFlight() {
-  if (!adding && (flightRoutes === 'off' || flightRoutes === 'norelay')) { adding = { blocked: flightRoutes }; showAdding(); return; }   // said before anything is typed
   const before = adding ? adding.number : '';
   typingFlight = true;                   // the keyboard goes when the list does: left alone, or for an alert
   const typed = await openKeyboard('Flight number, such as XX 123', before, { mode: 'upper' });
@@ -4960,12 +4974,14 @@ function addFlightHtml() {
     + (a.route === 'off' ? setup : `<button type="button" class="fl-follow" data-act="save"${flightAddReady(a) ? '' : ' disabled'}>Add</button>`) + '</div>';
 }
 // ---- "Search": a place, an aircraft, or a flight by its route (#291) ----
+// "Add a flight" is the same without the place (findAdds).
 // As in the app, with what a radar may use: the places and the flights on
 // record are in the radar, and only an aircraft's tail number goes to the
 // relay. Nothing typed is kept.
 const FIND_URL = '/api/watch-find';
 const FIND_PLACE_NM = 40;                // the view of a place
 let finding = null;                      // { what, busy, note, places, end, from, to, flights, more, add }
+let findAdds = false;                    // it is "Add a flight": no place, and a flight opens the form, on the map or not
 const findEl = document.getElementById('findBtn');
 const FIND_WORDS = {
   invalid: "That doesn't look like an aircraft or a flight. Type a tail number, such as N12345, or a flight, such as XX 123.",
@@ -4989,6 +5005,7 @@ findEl.addEventListener('pointerup', (e) => { e.stopPropagation(); showFind(); }
 function showFind() {
   showFlightList();
   if (flightListEl.hidden) return;
+  findAdds = false;
   finding = {};
   showFinding();
 }
@@ -5073,24 +5090,36 @@ function followFound(hex, name) {
   followAircraft(hex);
   showToast(followHex === hex ? `Following ${name}` : `${name} can\u2019t be followed now`, 2500);
 }
+// An airline's two characters and a number, whoever has them.
+const codeAndNumber = (t) => /^([A-Z][A-Z0-9]|[0-9][A-Z])0*[0-9]{1,4}[A-Z]?$/.test(t.toUpperCase().replace(/[\s-]/g, ''));
+// A flight and no tail number: one that is an aircraft's address too is the flight.
+const justFlight = (d, text) => Array.isArray(d.callsigns) && d.callsigns.length > 0 && (!d.state || /^[0-9A-F]{6}$/.test(text.toUpperCase().replace(/\s/g, '')));
 async function findAircraft() {
   const text = await typeFind('Tail number or flight, such as N12345');
   if (!text) return;
   const f = finding = { what: 'aircraft', text: text.slice(0, 12), busy: true };
   showFinding();
-  const here = onMapNow([plainCallsign(f.text)], plainTail(f.text));
+  // To add a flight, one that may be a flight's number is read by the radar first: it is not followed.
+  const tail = plainTail(f.text), mayBeFlight = !/^N[1-9]/.test(tail) && (/^[A-Z]{3}[0-9]/.test(tail) || codeAndNumber(f.text));
+  const here = findAdds ? !mayBeFlight && onMapNow([], tail) : onMapNow([plainCallsign(f.text)], tail);
   if (here) { followFound(here, f.text); return; }
   let d = null;
   try {
     for (let i = 0; i < 14 && finding === f; i++) {
       d = await askFind({ aircraft: f.text });
-      if (d.state !== 'asking') break;
+      if (d.state !== 'asking' || findAdds && justFlight(d, f.text)) break;
       await new Promise(r => setTimeout(r, 1000));
     }
   } catch (e) { d = { problem: 'noanswer' }; }
   if (finding !== f) return;
   const callsigns = (Array.isArray(d.callsigns) ? d.callsigns : []).filter(c => /^[A-Z]{3}[0-9A-Z]{1,5}$/.test(c));
-  const now = onMapNow(callsigns);
+  if (findAdds) {
+    const just = justFlight(d, f.text), on = !just && (d.state || d.problem === 'invalid') ? onMapNow([], tail) : null;
+    if (on) { followFound(on, f.text); return; }
+    // An airline this radar doesn't know: the form says what to type instead.
+    if (just || d.problem === 'invalid' && codeAndNumber(f.text)) { finding = {}; startFind(f.text); return; }
+  }
+  const now = findAdds ? null : onMapNow(callsigns);
   if (now) { followFound(now, f.text); return; }
   // Three letters and three digits can be a flight or an address: both are offered.
   if (d.state === 'found' && !callsigns.length && foundAway(d.aircraft, f.text)) return;
@@ -5119,7 +5148,7 @@ function findHtml() {
   const f = finding, dis = f.busy ? ' disabled' : '';
   const said = f.busy ? 'Looking.' : f.note || '';
   const status = said ? `<div class="fl-route" role="status">${esc(said)}</div>` : '';
-  const end = (back) => `</div><div class="fl-end">${back ? '<button type="button" data-act="find menu">Back</button>' : ''}<button type="button" data-act="close">Back to the map</button></div>`;
+  const end = (back) => `</div><div class="fl-end">${back ? '<button type="button" data-act="find menu">Back</button>' : ''}<button type="button" data-act="${findAdds ? 'cancel">Cancel' : 'close">Back to the map'}</button></div>`;
   const row = (act, top, under) => `<button type="button" data-act="find ${act}"${dis}>${esc(top)}${under ? `<span>${esc(under)}</span>` : ''}</button>`;
   if (f.what === 'place') {
     return `<h2>${f.end === 'from' ? 'From where?' : f.end === 'to' ? 'To where?' : 'Go to a place'}</h2><div class="fl-rows"><div class="fl-found">`
@@ -5129,13 +5158,16 @@ function findHtml() {
   if (f.what === 'route') {
     const side = (k, words) => `<button type="button" data-act="find ${k}" aria-label="${words} ${esc(f[k] ? f[k].name : 'where? Choose an airport')}"${dis}>${words}: ${esc(f[k] ? f[k].code : 'choose')}</button>`;
     const list = (f.flights || []).map(c => ({ ...c, on: onMapNow([c.callsign]) })).sort((a, b) => !!b.on - !!a.on);
-    return `<h2>A flight by its route</h2><div class="fl-rows"><div class="fl-pick wide">${side('from', 'From')}${side('to', 'To')}</div>${status}`
+    return `<h2>${findAdds ? 'By its route' : 'A flight by its route'}</h2><div class="fl-rows"><div class="fl-pick wide">${side('from', 'From')}${side('to', 'To')}</div>${status}`
       + (list.length ? `<div class="fl-ask">Flight numbers on record. Some may no longer fly.</div><div class="fl-found">`
-        + list.map(c => row('flight ' + c.callsign, `${c.callsign.slice(0, 3)} ${c.callsign.slice(3)}${c.airline ? ', ' + c.airline : ''}`, c.on ? 'On the map now. Follow it' : '')).join('') + '</div>' : '')
+        + list.map(c => row('flight ' + c.callsign, `${c.callsign.slice(0, 3)} ${c.callsign.slice(3)}${c.airline ? ', ' + c.airline : ''}`, !c.on ? '' : findAdds ? 'On the map now' : 'On the map now. Follow it')).join('') + '</div>' : '')
       + (f.more ? `<div class="fl-ask">And ${f.more} more.</div>` : '') + end(true);
   }
   if (f.what === 'aircraft') {
     return `<h2>${esc(f.text)}</h2><div class="fl-rows">${status}<div class="fl-found">` + (f.away ? row('away', 'Follow the aircraft', f.away.reg || f.away.flight || '') : '') + (f.add ? row('add', 'Add it as a flight') : '') + (f.busy ? '' : row('aircraft', 'Search again')) + '</div>' + end(true);
+  }
+  if (findAdds) {
+    return '<h2>Add a flight</h2><div class="fl-rows"><div class="fl-found">' + row('aircraft', 'By its number', 'Flight number or tail number') + row('route', 'By its route', 'From one airport to another') + '</div>' + end(false);
   }
   return '<h2>Search</h2><div class="fl-rows"><div class="fl-found">' + row('place', 'A place', 'An airport or a city') + row('aircraft', 'An aircraft', 'By tail number or flight number')
     + row('route', 'A flight by its route', 'From one airport to another') + '</div>' + end(false);
@@ -5152,13 +5184,14 @@ function findAct(act) {
   else if (what === 'away') { if (!foundAway(f.away, f.away.reg || f.text)) { f.away = null; f.note = FIND_WORDS.unseen; showFinding(); } }
   else if (what === 'add') startFind(f.text);
   else if (what === 'flight') {
-    const on = onMapNow([which]);
+    const on = findAdds ? null : onMapNow([which]);
     if (on) followFound(on, `${which.slice(0, 3)} ${which.slice(3)}`); else startFind(which, [f.from.code, f.to.code]);
   }
 }
-// The form of "Add a flight", filled in. Cancel comes back to the search.
+// The form of "Add a flight", filled in. Cancel comes back to the search, or
+// to the list when that is where the search was opened.
 function startFind(number, ends) {
-  if (flightRoutes === 'off' || flightRoutes === 'norelay') { adding = { blocked: flightRoutes }; showAdding(); } else startFlight(number, ends);
+  if (!flightsBlocked()) startFlight(number, ends);
 }
 // From an aircraft's details: the same form, over the list.
 function trackFlight(callsign) {
@@ -5173,8 +5206,9 @@ function flightListAct(act) {
   else if (what === 'stop') { if (followHex === which) stopFollowing(); renderFlightList(true); }
   else if (what === 'remove') askFlightList({ id: which });
   else if (what === 'back') askFlightList({ putBack: true });
-  else if (what === 'add' || what === 'number') typeFlight();
-  else if (what === 'cancel') { adding = null; flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2; renderFlightList(true); }
+  else if (what === 'add') addFlight();
+  else if (what === 'number') typeFlight();
+  else if (what === 'cancel') { if (findAdds && !adding?.blocked) finding = null; adding = null; flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2; renderFlightList(true); }
   else if (what === 'save') saveFlight();
   else if (what === 'find') findAct(act.slice(5));
   else if (what === 'addeye') { adding = { eye: true, note: eyes.filter(x => !x.sid || x.shared || x.own).length >= EYES_MOST ? EYE_WORDS.full : '' }; showAdding(); }

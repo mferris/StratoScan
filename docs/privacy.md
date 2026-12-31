@@ -318,14 +318,14 @@ location, or hasn't found it yet. The public network is asked about the area
 round that place exactly as for anywhere else you move the map to (below).
 
 **Search: a place, or a flight by its route.** Both run on your phone, in lists
-that are part of the app. What you type is not kept or sent anywhere. If you
+that are part of the app. "Add a flight" has the second too. What you type is not kept or sent anywhere. If you
 choose a flight there, the app asks the relay for its route, by its callsign
 (Routes, below). Once
 the map is there, the app loads the map there and asks for the aircraft in
 that area, as below.
 
 **Find an aircraft.** When you search for one aircraft by its tail number or
-address, the app asks the relay where it is, once for each search, and the
+address, from the map or under "Add a flight", the app asks the relay where it is, once for each search, and the
 relay asks FlyItalyADSB. The relay sees which phone asked for which aircraft.
 FlyItalyADSB sees the relay and the tail number or address, never your phone.
 The relay keeps the answer for 20 seconds, not who asked. With the public

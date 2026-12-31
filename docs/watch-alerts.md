@@ -218,7 +218,7 @@ were removed here. The screen removes one with
 `{"putBack": true}`. Both answer this radar's own screen alone, as below.
 
 **Add a flight** puts one on this radar's screen without a phone: its number,
-typed on the screen, the day it leaves, and which airline or part of the
+typed on the screen or found by its route (Search, below), the day it leaves, and which airline or part of the
 flight where that isn't clear. It works on any radar, with watch alerts off
 and no phone paired. The accepted phones get it too (below). It gives no alert
 unless one of them asks for one. Its row says "Added here", a phone's "From a phone"
@@ -243,7 +243,7 @@ The screen asks `POST /api/watch-add`, answered as `/api/watch-remove` is:
 `failed`, `off` or `norelay`), then `{"add": {"number", "callsign", "date", "leg"}}`.
 `add` in the answer below says that this radar can, and `routes` whether it can
 look up a route: `on`, `off` (health reports are off) or `norelay`. When it
-can't, the screen says why before anything is typed, and with health reports
+can't, the screen says why as soon as "Add a flight" is touched, and with health reports
 off leads to Device setup.
 
 ### Search
@@ -269,6 +269,12 @@ answer below says that this radar can.
   Those on the map come first; any other opens "Add a flight", filled in.
   The records can be out of date, and the screen says so. A radar without the
   file answers `norecords`.
+
+**Add a flight** is the same search without the place, as in the app: "By its
+number", where a flight number opens the form at once and a tail number is
+looked for as above, or "By its route". A flight chosen there always opens the
+form, also one on the map now. Cancel goes back to the list of flights. A
+radar whose service has no search asks for the number at once.
 
 Nothing typed is kept or logged.
 
