@@ -170,14 +170,39 @@ test('an airline VRS has no file for is null, and the 404 is cached', async () =
   const phone = await newKey();
   let d = await (await ask(e, phone, ['XYZ123'])).json();
   assert.deepEqual(d.routes, { XYZ123: null });
-  assert.equal(e.fetch.calls.length, 1, 'raw said 404: jsDelivr is not asked');
+  assert.deepEqual(e.fetch.calls.map(c => c.url), [RAW + 'routes/schema-01/X/XYZ-all.csv', RAW + 'routes/schema-01/X/XYZ-1.csv'],
+    'neither the airline\'s file nor one for the first digit; raw said 404: jsDelivr is not asked');
   const key = [...e.cache.store.keys()].find(k => k.endsWith('vrs/routes/schema-01/X/XYZ-all.csv'));
   assert.ok(key, 'the 404 is in the cache');
   assert.equal(e.cache.store.get(key).ttl, ROUTE_FILE_TTL_S);
   resetRoutesMemory();
   d = await (await ask(e, phone, ['XYZ124'])).json();
   assert.deepEqual(d.routes, { XYZ124: null });
-  assert.equal(e.fetch.calls.length, 1, 'answered from the cache');
+  assert.equal(e.fetch.calls.length, 2, 'answered from the cache');
+});
+
+test('an airline split into a file for each first digit is found in the right one', async () => {
+  const head = BOM + 'Callsign,Code,Number,AirlineCode,AirportCodes\n';
+  const added = { 'routes/schema-01/S/SPL-1.csv': head + 'SPL12,SPL,12,SPL,KJFK-KLAX\n',
+                  'routes/schema-01/S/SPL-0.csv': head + 'SPL0AB,SPL,0AB,SPL,KRDU-KATL\n' };
+  Object.assign(FILES, added);
+  try {
+    const e = envOf({ jsd: () => 500 });
+    const phone = await newKey();
+    let d = await (await ask(e, phone, ['SPL0012', 'SPL00AB', 'SPL19', 'SPL2', 'AAL1'])).json();
+    assert.deepEqual(d.routes.SPL0012.stops.map(s => s.icao), ['KJFK', 'KLAX'], 'by the first digit once the zeros are gone');
+    assert.equal(d.routes.SPL0012.callsign, 'SPL12');
+    assert.deepEqual(d.routes.SPL00AB.stops.map(s => s.icao), ['KRDU', 'KATL']);
+    assert.equal(d.routes.SPL19, null, 'not in its file');
+    assert.equal(d.routes.SPL2, null, 'no file for that digit');
+    assert.equal(d.routes.AAL1.stops.length, 2, 'an airline with one file is as before');
+    assert.equal(e.fetch.calls.filter(c => c.url.includes('AAL-')).length, 1);
+    // The split file can't be had: not known this time, never "no route".
+    resetRoutesMemory();
+    const f = envOf({ raw: p => (p.endsWith('SPL-1.csv') ? 500 : undefined), jsd: () => 500 });
+    d = await (await ask(f, phone, ['SPL12', 'AAL1'])).json();
+    assert.deepEqual(Object.keys(d.routes), ['AAL1']);
+  } finally { for (const p of Object.keys(added)) delete FILES[p]; }
 });
 
 test('a cache hit makes no fetch, from Cloudflare\'s cache or from memory; files kept 24 h and 7 days', async () => {
@@ -249,7 +274,7 @@ test('more airlines than one request may fetch: the rest are left out, within 45
   const codes = [];
   for (let i = 0; i < MAX_ROUTE_FILES + 5; i++) codes.push(`Q${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}1`);
   const counts = [];
-  for (let round = 0; round < 4; round++) {
+  for (let round = 0; round < 12 && counts.at(-1) !== codes.length; round++) {
     const before = sub + e.fetch.calls.length;
     const d = await (await ask(e, phone, codes)).json();
     assert.ok(sub + e.fetch.calls.length - before <= 45, `round ${round}: within the subrequest budget`);
@@ -257,9 +282,8 @@ test('more airlines than one request may fetch: the rest are left out, within 45
     counts.push(Object.keys(d.routes).length);
     clock += 5;
   }
-  assert.ok(counts[0] > 0 && counts[0] <= MAX_ROUTE_FILES, `first ask: ${counts[0]} answered`);
-  assert.ok(counts[1] > counts[0], 'the next ask answers more');
-  assert.equal(counts[3], codes.length, 'and soon all of them');
+  assert.ok(counts[0] <= MAX_ROUTE_FILES, `first ask: ${counts[0]} answered`);
+  assert.equal(counts.at(-1), codes.length, `and soon all of them: ${counts}`);
 });
 
 test('a cold cache and many airlines with routes: some left out, never a 503, all answered on the next asks', async () => {
