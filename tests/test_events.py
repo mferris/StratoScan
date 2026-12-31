@@ -410,6 +410,75 @@ check("a helicopter heading our way is an approach", appr and appr[0]["label"] =
 check("a hovering helicopter predicts nothing",
       ev.closest_approach({"r_dst": 2.0, "r_dir": 0.0, "track": 180.0, "gs": 5}) is None)
 
+# ---- a distance chosen instead of the time (#307) ------------------------------------
+def approaches(events):
+    return [(e["within_mi"], e["rules"]) for e in events if e["kind"] == "approach"]
+
+
+d = ev.Detector()
+check("with no distance chosen, the time rule alone, and it says so",
+      approaches(scan(d, inbound("a90002", 8.0, 0, 180, 180, 3000))) == [(0, [])])
+d = ev.Detector()
+d.approach_mi = {"phone-1": 20, "phone-2": 5, "phone-3": 20}
+at = 1_000_000
+# 120 kt: 20 mi (17.38 nm) is 521 s out, 3 min is 6 nm, 5 mi (4.34 nm) is 130 s out
+check("farther than the distance is nothing yet",
+      approaches(scan(d, inbound("a90002", 17.5, 0, 180, 120, 3000), now=at)) == [])
+out = scan(d, inbound("a90002", 17.3, 0, 180, 120, 3000), now=at + 5)
+check("within 20 miles: that rule, with the rules this radar runs", approaches(out) == [(20, [5, 20])])
+check("and its real countdown, over the three minutes of the time rule", out[0]["eta_s"] == 520)
+check("not again on the next look", scan(d, inbound("a90002", 17.1, 0, 180, 120, 3000), now=at + 10) == [])
+check("then the time rule, as ever",
+      approaches(scan(d, inbound("a90002", 5.9, 0, 180, 120, 3000), now=at + 345)) == [(0, [5, 20])])
+check("then within 5 miles",
+      approaches(scan(d, inbound("a90002", 4.3, 0, 180, 120, 3000), now=at + 395)) == [(5, [5, 20])])
+check("one pass counted once toward the hourly cap, for three rules", len(d.sent_times) == 1)
+last = d.approaching["a90002"]
+check("no end before the last of its rules' passes", scan(d, now=last + ev.APPROACH_END_AFTER_S) == [])
+check("then one end", kinds(scan(d, now=last + ev.APPROACH_END_AFTER_S + 1)) == ["approach_end"]
+      and scan(d, now=last + ev.APPROACH_END_AFTER_S + 5) == [])
+
+d = ev.Detector()
+d.approach_mi = {"phone-1": 20}
+scan(d, inbound("a90002", 17.3, 0, 180, 120, 3000), now=at)              # expected at +519
+scan(d, inbound("a90002", 8.0, 0, 180, 180, 3000), now=at + 100)         # faster now: expected at +260
+check("a rule that expects the pass sooner doesn't bring the end forward",
+      abs(d.approaching["a90002"] - (at + 519)) < 1)
+
+d = ev.Detector()
+d.approach_mi = {"phone-1": 5, "phone-2": 10, "phone-3": 20}
+out = scan(d, inbound("a90002", 4.0, 0, 180, 120, 3000))
+check("several rules met at once are an event each, counted once",
+      approaches(out) == [(mi, [5, 10, 20]) for mi in (0, 5, 10, 20)] and len(d.sent_times) == 1)
+for what, plane in (("one that is already overhead", inbound("a90003", 1.5, 0, 180, 120, 3000)),
+                    ("a pass 3 nm wide", inbound("a90003", 5.0, 37, 180, 120, 3000)),
+                    ("one flying away", inbound("a90003", 5.0, 0, 0, 120, 3000)),
+                    ("one more than ten minutes out", inbound("a90003", 17.0, 0, 180, 90, 3000)),
+                    ("one under 20 s away", inbound("a90003", 1.8, 0, 180, 400, 3000)),
+                    ("high ordinary traffic", inbound("a90003", 5.0, 0, 180, 120, 33000))):
+    check(f"within the distance, {what} is still nothing", approaches(scan(d, plane)) == [])
+check("a helicopter within the distance is one, by the same reasons",
+      [e["label"] for e in scan(d, inbound("aaaac9", 15.0, 0, 180, 120, 6000, category="A7"))] == ["Helicopter"])
+
+d = ev.Detector()
+d.approach_mi = {"phone-1": 20}
+d.sent_times.extend([at] * ev.MAX_PER_HOUR)
+check("the hourly cap holds back a distance rule too",
+      scan(d, inbound("a90002", 17.3, 0, 180, 120, 3000), now=at) == [] and d.approaching == {})
+d.sent_times.popleft()
+check("a pass already told gets its other rules with the cap reached",
+      len(approaches(scan(d, inbound("a90002", 17.3, 0, 180, 120, 3000), now=at + 5))) == 1
+      and approaches(scan(d, inbound("a90002", 5.9, 0, 180, 120, 3000), now=at + 345)) == [(0, [20])])
+
+check("each rule has its own cooldown, kept across a restart", d.save() is None and (lambda n: (
+    n.load(now=at + 400), setattr(n, "approach_mi", {"phone-1": 20, "phone-2": 5}),
+    approaches(scan(n, inbound("a90002", 4.0, 0, 180, 120, 3000), now=at + 400)))[-1])(ev.Detector()) == [(5, [5, 20])])
+
+check("only the distances known here are taken from the relay",
+      ev.approach_miles({"a": 5, "b": 10, "c": 20, "d": 7, "e": "5", "f": True, "g": None, "h": [5], "i": 5.0})
+      == {"a": 5, "b": 10, "c": 20})
+check("and anything else than a list of phones is none", [ev.approach_miles(x) for x in (None, [], "5", 5)] == [{}] * 4)
+
 # ---- flood control ----------------------------------------------------------------
 d = ev.Detector()
 many = [ac(f"b{i:05x}", dist=1.0, alt=2000) for i in range(80)]

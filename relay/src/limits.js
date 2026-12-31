@@ -84,6 +84,16 @@ export const RETIRED_KINDS = ['lightning'];
 export const isRetiredEvent = e => !!e && typeof e === 'object' && RETIRED_KINDS.includes(e.kind);
 export const MAX_EVENTS_PER_REQUEST = 20;
 export const EVENTS_PER_HOUR = 120;
+// Approaches by a distance (#307) have room of their own, this much for each
+// distance the radar's phones chose: one event for each of its 60 passes an
+// hour (deploy/events.py).
+export const DISTANCE_EVENTS_PER_HOUR = 60;
+// Both counts are in event_senders.window_count, which takes no new column:
+// the ordinary ones, and one part in this many for each one by a distance
+// (SQLite keeps a fraction in an INTEGER column). So a relay that knows only
+// the ordinary count still reads it right. Must stay above the most there can
+// be by a distance in an hour.
+export const DISTANCE_COUNT = 1000;
 export const EVENTS_PER_UNIT = 500;
 export const EVENT_RETENTION_S = 48 * 3600;
 export const EVENT_MAX_AGE_S = 3600;     // older than this relative to the request is refused
@@ -124,6 +134,17 @@ export function cleanEvent(e, requestTs) {
   if (e.kind === 'approach') {
     if (!Number.isInteger(e.eta_s) || e.eta_s < 0 || e.eta_s > 600) return null;
     out.eta_s = e.eta_s;
+    // Which rule raised it (#307): 0 is the time rule, else the distance in
+    // statute miles, with every distance the radar runs. Both or neither;
+    // an older radar sends neither, and one for a phone never has them.
+    if (e.within_mi !== undefined || e.rules !== undefined) {
+      const ok = !e.phone && Array.isArray(e.rules) && e.rules.length <= APPROACH_MILES.length
+        && e.rules.every((mi, i) => APPROACH_MILES.includes(mi) && (i === 0 || e.rules[i - 1] < mi))
+        && (e.within_mi === 0 || e.rules.includes(e.within_mi));
+      if (!ok) return null;
+      out.within_mi = e.within_mi;
+      out.rules = [...e.rules];
+    }
   }
   const fields = {
     flight: text(e.flight, 8),
@@ -236,6 +257,20 @@ export function cleanPhoneName(v) {
 // gets the radar's, as it always did.
 export const PUSH_KINDS = ['emergency', 'notable', 'low_overhead', 'helicopter', 'approach', 'approach_me',
   'near_radar', 'near_me'];
+// Where a phone wants the approach countdown to start (#307), in statute
+// miles. Not alerts either: a list with nothing else asks for nothing, and a
+// phone that names none gets the radar's time rule, as before.
+const APPROACH_AT = { approach_5mi: 5, approach_10mi: 10, approach_20mi: 20 };
+export const APPROACH_MILES = Object.values(APPROACH_AT);
+export const approachMiles = kinds => APPROACH_AT[kinds.find(k => Object.hasOwn(APPROACH_AT, k))] || 0;
+// Whether a phone that chose `miles` gets the radar's approach `e`: the one
+// of its own rule, or the time rule's while its radar does not run that
+// distance yet. An older radar names no rule.
+export const itsRule = (e, miles) => e.within_mi === undefined || e.within_mi === (e.rules.includes(miles) ? miles : 0);
+// The approaches to the radar, which a phone whose nearby alerts are about
+// where it is alone does not take (2026-12-20).
+export const takesRadarApproach = kinds => kinds.includes('approach') && (kinds.includes('near_radar') || !kinds.includes('near_me'));
+export const wantsAnything = kinds => kinds.some(k => !Object.hasOwn(APPROACH_AT, k));
 export const NEARBY_KINDS = ['notable', 'low_overhead', 'helicopter'];
 
 // Phone locations (roadmap 2.7): encrypted on the phone, for one radar.
@@ -279,8 +314,11 @@ export function cleanKinds(v) {
   if (v === undefined) return [...PUSH_KINDS];
   if (!Array.isArray(v)) return null;
   const known = v.filter(k => !RETIRED_KINDS.includes(k));
-  const out = [...new Set(known)].filter(k => PUSH_KINDS.includes(k));
-  return out.length === known.length ? out : null;
+  const out = [...new Set(known)].filter(k => PUSH_KINDS.includes(k) || Object.hasOwn(APPROACH_AT, k));
+  if (out.length !== known.length) return null;
+  // One distance at most: the smallest.
+  const at = Object.keys(APPROACH_AT).find(k => out.includes(k));
+  return out.filter(k => PUSH_KINDS.includes(k) || k === at);
 }
 
 // A public address for managed radars, set up for someone else (#48,

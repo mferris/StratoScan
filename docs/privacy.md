@@ -261,8 +261,10 @@ it gives the StratoScan relay:
 - a random key it generates (so your radars can recognize your phone);
 - Apple's push-notification address for your phone, and the addresses of
   its lock-screen countdowns;
-- your alert choices: which kinds of alert you want, and whether the nearby
-  ones are about your radar or where you are;
+- your alert choices: which kinds of alert you want, whether the nearby
+  ones are about your radar or where you are, and how far away an approaching
+  aircraft is when its countdown starts, if you chose a distance (every radar
+  paired with this phone is told that distance too);
 - a name for the phone, so a radar can list the phones paired with it: its
   model (for example "iPhone 16 Pro"), or a name you type in Settings.
   iOS doesn't give apps the name you gave the phone itself;
@@ -357,11 +359,12 @@ Only radars this phone paired itself get it: if the relay ever lists a
 radar the phone didn't pair, no radar gets the location until you settle
 it in Settings (since 2026-10-26). The pairing question says so.
 Your radar decrypts it, keeps it in memory to run the prediction, and
-never writes it down, logs it or sends it on. The alert itself names the
-aircraft and when it will pass, not how far or which way from you; but an
-aircraft's track is public, so an alert does hint where you were, to
-anyone who could read it on its way through the relay (it is kept only
-briefly). Turning these off withdraws your location from every radar.
+never writes it down, logs it or sends it on. The alerts themselves can
+still show where you are. Each one, a nearby alert or a countdown, names the
+aircraft and the time, and aircraft tracks are public, so a few of them
+together can place your phone closely for whoever runs the relay, which
+passes them on and keeps them only briefly. Turning these off withdraws your
+location from every radar.
 Your radar uses your location only while you are within about 100 nm of
 it (since 2026-12-20): farther away it measures nothing from where you are
 and sends you nothing about it, so with the nearby alerts set to "Where I

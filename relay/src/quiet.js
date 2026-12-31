@@ -15,7 +15,7 @@
 // Apple takes the push: a run that dies in between says it twice rather than
 // never, and a push nobody got is tried again the next hour.
 import { ownersPhoneSql } from './owners.js';
-import { STALE_AFTER_S } from './limits.js';
+import { STALE_AFTER_S, wantsAnything } from './limits.js';
 import * as apns from './apns.js';
 
 const on = env => env.QUIET_ALERTS === 'owner';
@@ -23,7 +23,7 @@ const noTable = e => /no such table: (?:main\.)?quiet_units\b/.test(String((e &&
 
 // "all alerts off" in the app is an empty list, and means these too.
 const wantsAny = phone => {
-  try { return JSON.parse(phone.kinds).length > 0; } catch { return false; }
+  try { return wantsAnything(JSON.parse(phone.kinds)); } catch { return false; }
 };
 
 export function quietAlerts({ pushTo, savePhone, ago }) {

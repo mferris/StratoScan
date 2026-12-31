@@ -61,9 +61,9 @@ check(rows.index("Toggle(isOn: $push.alertsOn)") < rows.index("push.permission =
       and 'Text("Alerts from my radar")' in section
       and 'Text("Off: nothing is sent to this phone, including the lock-screen countdown.")' in section,
       "it is the first row of the Alerts section, and says what off means")
-check(section.count(".disabled(!push.alertsOn)") == 1 and ".disabled(!push.alertsOn || push.paused(kind))" in section and ".disabled(!push.registered || push.effectiveKinds.isEmpty)" in section
+check(section.count(".disabled(!push.alertsOn)") == 2 and ".disabled(!push.alertsOn || push.paused(kind))" in section and ".disabled(!push.registered || push.effectiveKinds.isEmpty)" in section
       and "ForEach(PushManager.Kind.allCases)" in section and "if push.alertsOn" not in section,
-      "off, the kinds and the place stay in view but can't be changed; the test button is off while nothing is sent")
+      "off, the kinds, the place and when the countdown starts stay in view but can't be changed; the test button is off while nothing is sent")
 push_src = (IOS / "Pairing" / "PushManager.swift").read_text()
 check("func paused(_ kind: Kind) -> Bool { kind == .approach && place == .me }" in push_src
       and "(sent.contains(Kind.approach.rawValue) && !paused(.approach))" in push_src
@@ -92,13 +92,15 @@ check("if sending { changedWhileSending = true; return }" in sync and "} while c
       and "changedWhileSending = false\n                await attempt()" in sync,
       "one request at a time; a change during a send causes one more, with the latest state")
 attempt = body(push, "private func attempt() async")
-check("try await relay.register(token: token, environment: environment, kinds: sent," in attempt
-      and "registered = try await relay.setKinds(sent)" in attempt
+tell = body(push, "private func tell(_ sent: [String]) async throws")
+check("try await relay.register(token: token, environment: environment, kinds: sent," in tell
+      and "registered = try await relay.setKinds(sent)" in tell and "try await tell(sent)" in attempt
       and 'send("POST", "/v1/phone/kinds", ["kinds": kinds])' in client
       and "func setKinds(_ kinds: [String]) async throws -> Bool" in client,
       "with a push token the kinds go with the registration; without one, on their own")
-check('private static let acceptedKey = "stratoscan.alertsAccepted"' in push and "if at == revision { accepted = want }" in attempt
-      and 'effectiveKinds.joined(separator: ",") + (token != nil || allowed ? "|token" : "|kinds")' in push
+check('private static let acceptedKey = "stratoscan.alertsAccepted"' in push and "if at == revision { accepted = took }" in attempt and "var took = want" in attempt
+      and "private var desired: String { asked(effectiveKinds) }" in push
+      and 'kinds.joined(separator: ",") + (token != nil || allowed ? "|token" : "|kinds")' in push
       and "return want != accepted && want != refused" in body(push, "var pending: Bool"),
       "what the relay last took is remembered, and anything else is still to send")
 
@@ -195,10 +197,10 @@ check(len(re.findall(r"\bmessage = ", push)) == 2 and all("message = " in l for 
 saved = section[section.index("if push.syncFailed {"):section.index("if push.needsLocation && !reporter.strangers.isEmpty")]
 check(".foregroundColor(.orange)" not in saved and ".font(.callout).foregroundColor(.secondary)" in saved,
       "the not-saved line is readable: secondary text with a symbol, not orange")
-check(section.count('.accessibilityHint(push.alertsOn ? "" : Self.offHint)') == 2
+check(section.count('.accessibilityHint(push.alertsOn ? "" : Self.offHint)') == 3
       and 'static let offHint = "Turn on Alerts from my radar first"' in section
       and all(section.index(".disabled(!push.alertsOn", i) < section.index(".accessibilityHint(", i)
-              for i in (section.index("Picker("), section.index("ForEach(PushManager.Kind.allCases)"))),
+              for i in (section.index("Picker("), section.index("ForEach(PushManager.Kind.allCases)"), section.index('Picker("Start the countdown"'))),
       "switched off by the master switch, the place and each kind tell VoiceOver what to turn on first")
 
 # 6. the countdown
@@ -212,6 +214,41 @@ check("var status = 0" in client and "status: status," in client
       and "syncError = (error as? RelayClient.Failure)?.status == 404 ? nil : error.localizedDescription" in attempt
       and "syncFailed = true" in attempt,
       "a relay without the route (404) is a failure that is retried, shown without a raw error")
+
+# 8. when the countdown starts (#307)
+start = body(push, "enum CountdownStart: String")
+limits = (ROOT / "relay" / "src" / "limits.js").read_text()
+entries = re.findall(r'mi\d+ = "(approach_\d+mi)"', start)
+check(entries == ["approach_5mi", "approach_10mi", "approach_20mi"] and all(e + ": " in limits for e in entries)
+      and 'case time = ""' in start
+      and re.findall(r'return "(.*?)"', start) == ["3 minutes before", "Within 5 miles", "Within 10 miles", "Within 20 miles"],
+      "three minutes before, or within 5, 10 or 20 miles, by the names the relay knows")
+check("let start = choosesApproach && countdownStart != .time ? [countdownStart.rawValue] : []" in eff
+      and "(kinds.map(\\.rawValue) + where_ + start).sorted()" in eff,
+      "a distance goes with the kinds while either approach alert is on; the default adds nothing")
+chosen = body(push, "@Published var countdownStart: CountdownStart")
+check("forKey: Self.countdownStartKey)" in chosen and "effectiveChanged()" in chosen
+      and 'countdownStart = CountdownStart(rawValue: UserDefaults.standard.string(forKey: Self.countdownStartKey) ?? "") ?? .time' in push,
+      "it is kept, and a change goes through the one sender")
+check(section.index("ForEach(PushManager.Kind.allCases)") < section.index("if push.choosesApproach {")
+      < section.index('Picker("Start the countdown", selection: $push.countdownStart)') < section.index("if push.syncFailed {")
+      and "kinds.contains(.approach) || kinds.contains(.approach_me)" in push,
+      "its picker is under the approach switches, while either is on")
+older = attempt[attempt.index("no.status == 400"):attempt.index("if at == revision")]
+check('no.message == "unknown alert kind" && withoutDistance(sent) != sent' in older
+      and older.index("let rest = withoutDistance(sent)") < older.index("took = asked(rest)") < older.index("try await tell(rest)") < older.index("distanceUnknown = withoutDistance(effectiveKinds) != effectiveKinds")
+      and attempt.count("try await tell(") == 2 and "unknown alert kind" in (ROOT / "relay" / "src" / "index.js").read_text(),
+      "an older relay that refuses the distance gets the other choices, once more and without it")
+check(body(push, "var pending: Bool").index("if distanceUnknown, accepted == asked(withoutDistance(effectiveKinds)) { return false }")
+      < body(push, "var pending: Bool").index("return want != accepted") and "distanceUnknown = false" in chosen
+      and '@Published private(set) var distanceUnknown = false' in push,
+      "that is no failure to try again every minute; the next launch or choice asks again")
+front = body(push, "func becameActive() async")
+check("distanceUnknown = false" in front and front.index("distanceUnknown = false") < front.index("sync()"),
+      "and so does the app coming to the front")
+check("distanceUnknown = true" not in push, "the line is not set for a choice that went back to the time during the send")
+check("if push.distanceUnknown {" in section and 'Text("The StratoScan service doesn\'t know the distance choice yet.")' in section,
+      "and Settings says so in one line")
 
 print("app alert-switch checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

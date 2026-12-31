@@ -155,6 +155,23 @@ later = d.scan({"aircraft": []}, now=NOW + 80 + ev.APPROACH_END_AFTER_S + 1)
 check("after the pass, its end goes to the same phone",
       [e for e in later if e["kind"] == "approach_end" and e.get("phone") == PHONE and e["hex"] == "a11111"])
 
+# ---- a distance instead of the time (#307) ------------------------------------------------
+def to_phone(miles, now=NOW, **kw):
+    d = ev.Detector()
+    d.set_points({PHONE: (plat, plon, NOW)}, NOW)
+    d.approach_mi = {PHONE: miles} if miles else {}
+    return [e for e in d.scan({"aircraft": [heli(**kw)]}, now=now) if e.get("phone") == PHONE and e["kind"] == "approach"]
+
+
+# 90 kt: 8 nm is 320 s out
+far_off = to_phone(10, lat=plat - 8 / 60)
+check("a phone that chose 10 miles is told of a helicopter 8 nm from it", len(far_off) == 1 and far_off[0]["eta_s"] == 320)
+check("such an event names the phone and no rule", "within_mi" not in far_off[0] and "rules" not in far_off[0])
+check("without a choice, 8 nm is too far out yet", to_phone(0, lat=plat - 8 / 60) == [])
+check("nor is it told by 5 miles", to_phone(5, lat=plat - 8 / 60) == [])
+check("its distance is used in place of the time rule, not beside it",
+      to_phone(5, lat=plat - 5 / 60, gs=180) == [] and len(to_phone(0, lat=plat - 5 / 60, gs=180)) == 1)
+
 d2 = ev.Detector()
 d2.set_points({PHONE: (plat, plon, NOW - ev.LOCATION_MAX_AGE_S - 1)}, NOW)
 check("a stale position is ignored", d2.points == {})
@@ -264,6 +281,30 @@ quiet.tick(d6, now=NOW + ev.LOCATION_POLL_S + 1)
 check("so a minute later it doesn't ask", quiet_calls == [])
 quiet.tick(d6, now=NOW + ev.LOCATION_IDLE_POLL_S + 1)
 check("and asks again once the idle interval is up", quiet_calls == ["/v1/unit/locations"])
+
+# What the phones chose comes with the same answer (#307).
+said_mi = [(200, {"locations": [], "approach_mi": {PHONE: 10}})]
+chosen = ev.PhoneLocations(call=lambda m, path, p=None: (200, {}) if path == "/v1/unit/boxkey" else said_mi[-1])
+d7 = ev.Detector()
+at = NOW
+
+
+def ask(reply):
+    global at
+    said_mi.append(reply)
+    at = chosen.next_poll + 1
+    chosen.tick(d7, now=at)
+    return d7.approach_mi
+
+
+chosen.tick(d7, now=at)
+check("the distances its phones chose are taken, with no location shared", d7.approach_mi == {PHONE: 10})
+check("and it is not asked more often for them", chosen.next_poll == NOW + ev.LOCATION_IDLE_POLL_S)
+check("an answer that didn't come keeps them", ask((None, None)) == {PHONE: 10} and ask((503, None)) == {PHONE: 10})
+check("a distance not known here is left out", ask((200, {"locations": [], "approach_mi": {PHONE: 7, OTHER: 5}})) == {OTHER: 5})
+check("a malformed answer means none", ask((200, {"locations": [], "approach_mi": [5]})) == {})
+ask((200, {"locations": [], "approach_mi": {PHONE: 10}}))
+check("and so does an older relay's, without them", ask((200, {"locations": []})) == {})
 
 old = ev.PhoneLocations(call=lambda *a: (404, None))
 d5 = ev.Detector()
