@@ -489,6 +489,7 @@ test('a request signed by the iOS app verifies', async () => {
 
 import { PUSHES_PER_HOUR, PUSHES_PER_HOUR_HARD, PUSHES_PER_BATCH } from '../src/limits.js';
 import * as apns from '../src/apns.js';
+import { SETTLED_BUDGET } from '../src/budget.js';
 
 async function apnsKey() {
   const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
@@ -1374,7 +1375,11 @@ test('a countdown to the phone that could not start leaves the radar\'s running'
 
 const DISTANCES = [5, 10, 20];
 const pass = i => [0, ...DISTANCES].map(within_mi => evt({ kind: 'approach', hex: (0xa90000 + i).toString(16), eta_s: 120, within_mi, rules: DISTANCES }));
-const windowCount = e => (e.DB.raw.prepare('SELECT window_count FROM event_senders').get() || { window_count: 0 }).window_count;
+// [ordinary events, those by a distance] so far this hour
+const hourCounts = e => {
+  const { window_count: n } = e.DB.raw.prepare('SELECT window_count FROM event_senders').get() || { window_count: 0 };
+  return [Math.floor(n), Math.round((n % 1) * 1000)];
+};
 
 test('a radar at its own hourly cap is not refused, whatever distances its phones chose', async () => {
   const e = env(), u = await newUnit();
@@ -1385,10 +1390,88 @@ test('a radar at its own hourly cap is not refused, whatever distances its phone
     clock += 5;
     assert.equal((await postEvents(e, u, [0, 1, 2, 3].flatMap(k => [...pass(i + k), evt({ kind: 'approach_end', hex: (0xa90000 + i + k).toString(16) })]))).status, 200);
   }
-  assert.equal(windowCount(e), 300);
+  assert.deepEqual(hourCounts(e), [120, 180]);
   assert.equal(stored(e, u).length, 120, 'those by a distance are not kept');
   clock += 5;
-  assert.equal((await postEvents(e, u, [pass(99)[1]])).status, 429, 'and that is the limit, by a distance too');
+  assert.equal((await postEvents(e, u, [pass(99)[0]])).status, 429, 'and that is the limit');
+  await postEvents(e, u, [pass(99)[1]]);
+  assert.deepEqual(hourCounts(e), [120, 180], 'by a distance too');
+});
+
+test('approaches by a distance and the other events never use each other\'s hourly room', async () => {
+  const { e, a } = await pushEnv();
+  const u = await newUnit();
+  clock += 4000;
+  const phone = await countdownPhone(e, u, ['approach', 'approach_5mi', 'emergency']);
+  const far = (n, from) => Array.from({ length: n }, (_, k) => pass(from + k)[1]);
+  const send = async evs => { clock += 5; return postEvents(e, u, evs); };
+  for (let i = 0; i < 60; i += 20) assert.equal((await send(far(20, i))).status, 200);
+  assert.deepEqual(hourCounts(e), [0, 60]);
+  const { window_count: plain } = e.DB.raw.prepare('SELECT window_count FROM event_senders').get();
+  assert.ok(plain < 1, `an older relay, after a rollback, reads ${plain} as the ordinary count`);
+  const r = await send([...far(19, 60), evt({ kind: 'emergency', hex: 'a90fff' })]);
+  assert.deepEqual([r.status, (await r.json()).stored], [200, 1], 'those past their room do not hold back an emergency');
+  assert.deepEqual(hourCounts(e), [1, 60]);
+  const pushes = a.sent.length, starts = startsFor(a, phone).length;
+  assert.deepEqual(await (await send(far(1, 90))).json(), { ok: true, stored: 0, phones: 1 });
+  assert.equal(a.sent.length, pushes, 'dropped, so not delivered');
+  assert.ok(starts > 0);
+  // all the ordinary room, still there
+  for (let i = 0; i < 119; i += 17) assert.equal((await send(Array.from({ length: 17 }, () => evt({ kind: 'helicopter' })))).status, 200);
+  assert.equal((await send([evt({ kind: 'helicopter' })])).status, 429);
+  // and the other way round: a new hour, the ordinary room used up first
+  clock += 3600;
+  for (let i = 0; i < 120; i += 20) assert.equal((await send(Array.from({ length: 20 }, () => evt({ kind: 'helicopter' })))).status, 200);
+  assert.equal((await send(far(5, 200))).status, 200);
+  assert.deepEqual(hourCounts(e), [120, 5]);
+});
+
+test('approaches by a distance are charged for at least the rows they write', async () => {
+  const was = SETTLED_BUDGET.step;
+  SETTLED_BUDGET.step = 0.1;                            // counts every change, none by chance
+  try {
+    for (const settled of [true, false]) {
+      const { e } = await pushEnv();
+      const u = await newUnit();
+      clock += 4000;
+      for (const at of ['5mi', '5mi', '5mi', '5mi', '10mi', '20mi']) await countdownPhone(e, u, ['approach', `approach_${at}`]);
+      if (settled) e.DB.raw.prepare('UPDATE pairings SET created = ?').run(clock - 2 * YOUNG_PAIRING_S);
+      const n = sql => e.DB.raw.prepare(sql).get().n;
+      const charged = () => n(`SELECT COALESCE(MAX(n), 0) AS n FROM write_budget`);
+      const send = async evs => {
+        clock += 5;
+        const before = [n('SELECT total_changes() AS n'), charged()];
+        const req = await signed(u, evBody(evs), { path: '/v1/events' });
+        const r = await worker.fetch(new Request(req, { headers: { ...Object.fromEntries(req.headers), 'CF-Connecting-IP': '2001:db8:7::1' } }), e);
+        assert.equal(r.status, 200);
+        // a settled key's counts are sampled in real use, so they are left out (three here, with IPv6)
+        return { rows: n('SELECT total_changes() AS n') - before[0] - (settled ? 3 : 0), charge: Math.round((charged() - before[1]) * 10) };
+      };
+      const own = settled ? 1 : 3;                      // the radar's row, and a new key's two counts
+      for (const [i, phones] of [[1, 4], [2, 1], [3, 1]]) {
+        assert.deepEqual(await send([pass(i)[i]]), { rows: own + phones, charge: own + phones }, `settled ${settled}, ${DISTANCES[i - 1]} miles`);
+      }
+      const together = await send([4, 5, 6].flatMap(k => pass(k).slice(1)));
+      assert.ok(together.rows <= together.charge, `${together.rows} rows, charged for ${together.charge}`);
+    }
+  } finally { SETTLED_BUDGET.step = was; }
+});
+
+test('a phone past its hourly pushes has nothing written to it', async () => {
+  const { e, a } = await pushEnv();
+  const u = await newUnit();
+  clock += 4000;
+  const phone = await countdownPhone(e, u, ['approach', 'approach_5mi']);
+  const send = async i => {
+    clock += 5;
+    const before = e.DB.raw.prepare('SELECT total_changes() AS n').get().n;
+    await postEvents(e, u, [pass(i)[1]]);
+    return e.DB.raw.prepare('SELECT total_changes() AS n').get().n - before;
+  };
+  for (let i = 0; i < PUSHES_PER_HOUR; i++) assert.equal(await send(i), 2, 'the radar\'s row and the phone\'s');
+  assert.equal(await send(50), 1, 'the radar\'s alone');
+  assert.equal(startsFor(a, phone).length, PUSHES_PER_HOUR);
+  assert.equal(e.DB.raw.prepare('SELECT window_count FROM phones WHERE id = ?').get(phone.id).window_count, PUSHES_PER_HOUR);
 });
 
 test('an approach by a rule no phone goes by is dropped, and gives no way round the limit', async () => {
@@ -1399,22 +1482,19 @@ test('an approach by a rule no phone goes by is dropped, and gives no way round 
   clock += 5;
   const r = await postEvents(e, u, pass(0));
   assert.deepEqual(await r.json(), { ok: true, stored: 0, phones: 2 });
-  assert.equal(windowCount(e), 1, 'the 10 mile one alone');
+  assert.deepEqual(hourCounts(e), [0, 1], 'the 10 mile one alone');
   clock += 5;
   assert.equal((await postEvents(e, u, [pass(1)[1]])).status, 200);
-  assert.equal(windowCount(e), 1, 'the 5 mile one is nobody\'s');
+  assert.deepEqual(hourCounts(e), [0, 1], 'the 5 mile one is nobody\'s');
   clock += 5;
   await postEvents(e, u, [evt({ kind: 'approach', hex: 'a90009', eta_s: 120, within_mi: 0, rules: [5] })]);
   assert.deepEqual(stored(e, u).map(x => JSON.parse(x.payload).hex), ['a90009'], 'the time rule\'s, while the radar does not run 10 miles');
   // a flood of the distance a phone did choose
-  let status = 200, sent = 0;
-  while (status === 200 && sent < 1000) {
+  for (let sent = 0; sent < 400; sent += 20) {
     clock += 5;
-    status = (await postEvents(e, u, Array.from({ length: 20 }, (_, k) => pass(sent + k)[2]))).status;
-    if (status === 200) sent += 20;
+    await postEvents(e, u, Array.from({ length: 20 }, (_, k) => pass(sent + k)[2]));
   }
-  assert.equal(status, 429);
-  assert.ok(sent <= EVENTS_PER_HOUR + 60, `${sent} got through`);
+  assert.deepEqual(hourCounts(e), [1, 60], 'one distance, one distance\'s room');
 });
 
 test('approaches by a distance use little of the day\'s budget', async () => {
@@ -1427,5 +1507,5 @@ test('approaches by a distance use little of the day\'s budget', async () => {
   const req = await signed(u, body, { path: '/v1/events' });
   const r = await worker.fetch(new Request(req, { headers: { ...Object.fromEntries(req.headers), ...from.headers } }), e);
   assert.equal(r.status, 200);
-  assert.deepEqual(e.DB.raw.prepare('SELECT n FROM write_budget').all().map(x => x.n), [1.2]);
+  assert.deepEqual(e.DB.raw.prepare('SELECT n FROM write_budget').all().map(x => x.n), [1.8], 'one alert, and two of four rows: the radar\'s, the phone\'s and a new key\'s two counts');
 });

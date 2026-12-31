@@ -84,9 +84,16 @@ export const RETIRED_KINDS = ['lightning'];
 export const isRetiredEvent = e => !!e && typeof e === 'object' && RETIRED_KINDS.includes(e.kind);
 export const MAX_EVENTS_PER_REQUEST = 20;
 export const EVENTS_PER_HOUR = 120;
-// More for each distance the radar's phones chose for the approach countdown
-// (#307): one event for each of its 60 passes an hour (deploy/events.py).
+// Approaches by a distance (#307) have room of their own, this much for each
+// distance the radar's phones chose: one event for each of its 60 passes an
+// hour (deploy/events.py).
 export const DISTANCE_EVENTS_PER_HOUR = 60;
+// Both counts are in event_senders.window_count, which takes no new column:
+// the ordinary ones, and one part in this many for each one by a distance
+// (SQLite keeps a fraction in an INTEGER column). So a relay that knows only
+// the ordinary count still reads it right. Must stay above the most there can
+// be by a distance in an hour.
+export const DISTANCE_COUNT = 1000;
 export const EVENTS_PER_UNIT = 500;
 export const EVENT_RETENTION_S = 48 * 3600;
 export const EVENT_MAX_AGE_S = 3600;     // older than this relative to the request is refused

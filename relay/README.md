@@ -110,9 +110,11 @@ pass, or once the aircraft is within a distance the phone chose.
   approach to the radar does not go to a phone that takes only those to
   itself, nor the other way round.
 - **Limits.** An approach by a rule that no phone of the radar goes by is
-  dropped. Each distance the phones chose adds 60 events an hour to the 120.
-  Events with a `within_mi` over 0 are delivered but not stored, and ten of
-  them count as one in the day's budget.
+  dropped. Those by a distance have room of their own, 60 an hour for each
+  distance the phones chose, and never use the 120 of the other events. Past
+  it they are dropped and the rest of the request goes through. They are
+  delivered but not stored, and count in the day's budget for the rows they
+  write.
 
 **No locations in the clear.** Reports or events carrying a latitude or
 longitude field are rejected outright. No network addresses are stored
@@ -421,7 +423,7 @@ It never shows a location (health reports carry none), phones or alerts. An admi
   headers look right.
 - What keys write is also budgeted for the whole UTC day (`src/budget.js`).
   New keys: 250 changes per IPv4 address or IPv6 /64, 1,000 per /48.
-  Everything else (`SETTLED_BUDGET`): 3,500 changes per key, 4,000 per
+  Everything else (`SETTLED_BUDGET`): 4,300 changes per key, 4,500 per
   address or /64, 8,000 per /48. No signed change is outside both. Counts
   are kept under fingerprints that change daily, never the address. (The
   network's aircraft have their own budget in the same table, above.) A key
@@ -453,33 +455,39 @@ each row deleted later.
 and later deleted. An alert is about 5, and one more for each phone paired
 with the radar, or four for a phone the end of a countdown is kept for.
 (Measured on a local D1, 2026-12-28.) An approach by a distance (#307) is
-not stored: it writes one row, and one for each phone it goes to.
+not stored: it writes one row, and one for each phone it goes to. A phone
+past its hourly pushes gets none, and its row is not written.
 
 What real use comes to, in changes a day (an alert is one change; a batch
 to more than three phones counts for more, and so does a phone's new name
-written to five or more pairings, while ten approaches by a distance count
-as one):
+written to five or more pairings, while approaches by a distance count one
+for every ten rows they write):
 
 | Who | Changes |
 |---|---|
 | A radar: 4 reports, a box key, 100 alerts on a busy day | 105 |
 | A radar at the relay's limit of 120 alerts an hour, all day | 2,885 |
-| The same, its phones on all three approach distances (#307) | 3,317 |
+| The same, with three phones, one on each approach distance (#307) | 3,749 |
 | A phone sharing where it is, 50 moves a day, for each radar | 50 |
 | Five busy radars and fifteen such phones behind one address | 1,275 |
 | Twenty busy radars at one site | 2,100 |
 | A radar under a flight path, 1,500 alerts sent singly to six phones | 3,000 |
 
-The alerts and moves a day are estimates, not measurements.
+The alerts and moves a day are estimates, not measurements. The 3,749 is the
+2,885 and 60 events more an hour for each distance: 4,320 a day, at two rows
+and so 0.2 of a change each, 864. With the 150 moves of its three phones,
+one address comes to 3,899. Counting is by sampling, give or take about 200,
+so the limits leave more room than that: 4,300 for a key, 4,500 for an
+address.
 
 Anyone can mint keys, so:
 
 - From one address in a day: 250 changes from new keys, about 1,500 to
-  2,500 rows, and 4,000 from every other key together, about 20,000 to
-  25,000. At the very worst the two come to about 80,000. So one address
-  can't use up the day's rows, but a few can. An IPv6 /48 can use twice the
-  4,000. Approaches by a distance cost more rows than they count for, but a
-  radar can send at most 180 an hour, and only with phones on all three.
+  2,500 rows, and 4,500 from every other key together, about 22,000 to
+  28,000. At the very worst the two come to about 90,000. So one address
+  can't use up the day's rows, but a few can. An IPv6 /48 can use
+  8,000. Approaches by a distance are part of that: ten rows count as one
+  change, and for a new key those of its own budget counts are included.
 - The wide budget is counted by sampling: one change in ten, picked at
   random, adds ten. Counting costs at most 0.3 of a row a change, and the
   limit holds to within a few hundred.

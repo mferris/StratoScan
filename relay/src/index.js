@@ -39,7 +39,7 @@
 
 import { verifyRequest, sha256Hex, b64urlDecode, headerError, readCapped, MAX_SKEW_S } from './auth.js';
 import { allow, clientIp, netBlock, addressKey, isV6 } from './ratelimit.js';
-import { spend, spendSettled, alertWeight, renameWeight, settledUnit, settledPhone, SETTLED_OFFER_SQL, settledOfferArgs } from './budget.js';
+import { spend, spendSettled, alertWeight, farRows, renameWeight, settledUnit, settledPhone, SETTLED_OFFER_SQL, settledOfferArgs } from './budget.js';
 import { cleanup } from './cleanup.js';
 // Only `default` may be exported from this file: the Workers runtime treats
 // every named export of the main module as an entrypoint and refuses to
@@ -52,7 +52,7 @@ import {
   MAX_OFFERS_PER_NET, MAX_OPEN_OFFERS, YOUNG_PAIRING_S, YOUNG_PAIRING_URGENT_PER_HOUR,
   PUSHES_PER_HOUR, PUSHES_PER_HOUR_HARD, PUSHES_PER_BATCH, cleanKinds,
   LOCATION_TTL_S, LOCATION_MIN_GAP_S, LOCATION_BLOB_MAX, BOX_KEY_CONTEXT, NEARBY_KINDS,
-  approachMiles, wantsAnything, itsRule, takesRadarApproach, DISTANCE_EVENTS_PER_HOUR,
+  approachMiles, wantsAnything, itsRule, takesRadarApproach, DISTANCE_EVENTS_PER_HOUR, DISTANCE_COUNT,
 } from './limits.js';
 import * as apns from './apns.js';
 import { fleetRoutes } from './fleets.js';
@@ -186,9 +186,9 @@ async function events(request, env, ctx) {
 
   // The radar runs a rule for each distance its phones chose (#307). An
   // approach by a rule no phone here goes by is dropped the same way.
-  let miles = [];
+  let miles = [];                                       // of each phone that takes them
   if (kept.some(e => e.within_mi !== undefined)) {
-    miles = [...new Set((await pairedKinds(db, auth.unit)).filter(p => takesRadarApproach(p.kinds)).map(p => approachMiles(p.kinds)))];
+    miles = (await pairedKinds(db, auth.unit)).filter(p => takesRadarApproach(p.kinds)).map(p => approachMiles(p.kinds));
     kept = kept.filter(e => e.within_mi === undefined || miles.some(mi => itsRule(e, mi)));
     if (kept.length === 0) return json(200, { ok: true, stored: 0, phones });
   }
@@ -202,24 +202,31 @@ async function events(request, env, ctx) {
     if (n >= MAX_UNITS) return json(503, { error: 'fleet full' });
   }
   let start = state ? state.window_start : auth.ts;
-  let count = state ? state.window_count : 0;
-  if (auth.ts - start >= 3600) { start = auth.ts; count = 0; }
-  // One pass can be an event for each distance chosen, so each adds room.
-  if (count + kept.length > EVENTS_PER_HOUR + DISTANCE_EVENTS_PER_HOUR * miles.filter(Boolean).length) {
-    return json(429, { error: 'too many events' });
-  }
+  let count = state ? Math.floor(state.window_count) : 0;
+  let farCount = state ? Math.round((state.window_count % 1) * DISTANCE_COUNT) : 0;
+  if (auth.ts - start >= 3600) { start = auth.ts; count = farCount = 0; }
   const lasting = kept.filter(e => !e.within_mi);       // those by a distance are delivered, not kept
+  if (count + lasting.length > EVENTS_PER_HOUR) return json(429, { error: 'too many events' });
+  // Those by a distance never use the ordinary room. Past their own they are
+  // dropped, not refused: a refusal would hold back the alerts sent with them.
+  const room = DISTANCE_EVENTS_PER_HOUR * new Set(miles.filter(Boolean)).size - farCount;
+  const far = kept.filter(e => e.within_mi).slice(0, Math.max(0, room));
+  kept = kept.filter(e => !e.within_mi || far.includes(e));
+  if (kept.length === 0) return json(200, { ok: true, stored: 0, phones });
   // A new radar's events count toward its address's daily budget, one each
-  // (SR-04), a settled one's toward the wide one.
-  if (!(await ((await settledUnit(db, auth.unit, nowS())) ? spendSettled(env, request, auth.unit, nowS(), alertWeight(lasting.length, phones, kept.length - lasting.length))
-    : spend(env, request, nowS(), alertWeight(lasting.length, 0, kept.length - lasting.length))))) return overBudget();
+  // (SR-04), a settled one's toward the wide one. Those by a distance count
+  // for the rows they write.
+  const settled = await settledUnit(db, auth.unit, nowS());
+  const rows = farRows(far.map(e => miles.filter(mi => itsRule(e, mi)).length), settled);
+  if (!(await (settled ? spendSettled(env, request, auth.unit, nowS(), alertWeight(lasting.length, phones, rows))
+    : spend(env, request, nowS(), alertWeight(lasting.length, 0, rows))))) return overBudget();
 
   const received = nowS();
   await db.batch([
     db.prepare(
       `INSERT INTO event_senders (unit, last_ts, window_start, window_count) VALUES (?1, ?2, ?3, ?4)
        ON CONFLICT(unit) DO UPDATE SET last_ts = ?2, window_start = ?3, window_count = ?4`
-    ).bind(auth.unit, auth.ts, start, count + kept.length),
+    ).bind(auth.unit, auth.ts, start, count + lasting.length + (farCount + far.length) / DISTANCE_COUNT),
     ...lasting.map(e => db.prepare('INSERT INTO events (unit, ts, received, kind, payload) VALUES (?, ?, ?, ?, ?)')
       .bind(auth.unit, e.ts, received, e.kind, JSON.stringify(e))),
     db.prepare('DELETE FROM events WHERE unit = ? AND received < ?').bind(auth.unit, received - EVENT_RETENTION_S),
@@ -342,8 +349,9 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
 
 // Writes back a phone's push count, and forgets its token if Apple called it
 // dead -- that token only (SR-21): a phone that registered a new one while
-// this delivery was under way keeps it.
-const savePhone = (db, phone) => (phone.dead
+// this delivery was under way keeps it. With no push counted there is
+// nothing to write.
+const savePhone = async (db, phone) => phone.counted && (phone.dead
   ? db.prepare('UPDATE phones SET window_start = ?, window_count = ?, token = CASE WHEN token = ? THEN NULL ELSE token END WHERE id = ?')
     .bind(phone.window_start, phone.window_count, phone.token, phone.id)
   : db.prepare('UPDATE phones SET window_start = ?, window_count = ? WHERE id = ?')
@@ -424,6 +432,7 @@ async function pushTo(env, phone, notification, exempt, deadline = Infinity) {
   if (own && own.count >= YOUNG_PAIRING_URGENT_PER_HOUR) return { ok: false, reason: 'rate limited' };
   if (own) { own.count += 1; own.used = true; }
   phone.window_count += 1;
+  phone.counted = true;                                 // savePhone has something to write
   const r = await apns.send(env, phone, notification, now, env.APNS_FETCH || fetch, timeoutMs);
   // A dead Live Activity token says nothing about the phone's alert token.
   if (r.dead && !notification.token) phone.dead = true;
