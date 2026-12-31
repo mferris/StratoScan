@@ -141,8 +141,8 @@ check("NetworkCredit.current.credit" in spot, "the network's credit is under the
 
 # ---- the follow on a tap --------------------------------------------------------------------------
 check("Button { showAircraft(s.item) }" in spot, "tapping the row hands the aircraft over")
-host = watches[watches.find("showAircraft: { item in"):]
-check("close()" in host[:400] and "viewModel.showFound(item)" in host[:400],
+host = block(watches, "private func onMap(")
+check(watches.count("showAircraft: { item in onMap { viewModel.showFound(item) } }") == 2 and 0 <= host.find("close()") < host.find("execute: show"),
       "the list closes, then the aircraft is shown")
 show = block(model, "func showFound(_ item: NetworkFeed.Item) -> Bool")
 check("viewNetwork[raw.hex] = p" in show and "p.fromView = true" in show,
@@ -196,12 +196,12 @@ check("labelledOnly: true" in step, "alerts for an aircraft watch keep their rul
 # ---- every phone --------------------------------------------------------------------------------
 sheet = code("StratoScan/Views/SearchView.swift")
 content = code("StratoScan/Views/ContentView.swift")
-check("choice(SearchWords.aircraft, SearchWords.aircraftNote, .aircraft)" in sheet and "findsAircraft: true)" in sheet
+check("choice(SearchWords.aircraft, SearchWords.aircraftNote, .aircraft)" in sheet and "findsAircraft: true, adding: adding)" in sheet
       and "flightClient" not in sheet and "SearchSheet(viewModel: viewModel" in content and "findAircraft" not in watches,
-      "the map's search opens it on every phone, flight times or not, and My flights has no search of its own")
+      "the map's search opens it on every phone, flight times or not, and My flights has no copy of it")
 add = block(watches, "private func openAdd(")
 check("if FlightSearch.looksUpTimes && viewModel.flightClient.available {" in add and "path.append(.add)" in add
-      and "static let looksUpTimes = false" in code("StratoScan/Models/FlightSearch.swift"), "Add a flight opens the form on every phone alike")
+      and "static let looksUpTimes = false" in code("StratoScan/Models/FlightSearch.swift"), "Add a flight opens the same search on every phone alike")
 check(re.search(r'"[^"]*\bN12345\b', view + watches) is None, "no tail is written into the screens")
 
 # ---- a flight and an aircraft, the day, the title (#219 review) ---------------------------------
@@ -219,14 +219,18 @@ check("case .idle, .asking, .aircraft, .notSeen, .asFlight, .netUnavailable: bre
 body_ = view[view.find("var body: some View"):]
 check("if !forAircraft && !findsAircraft { daySection }" in body_ and "case .tail, .hex: return true" in block(view, "private var forAircraft"),
       "the day chips are hidden for a tail or an address")
-check(".navigationTitle(findsAircraft ? SearchWords.aircraft : forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)" in view,
-      "titled An aircraft from the map's search")
+check(".navigationTitle(findsAircraft ? (adding ? SearchWords.byNumber : SearchWords.aircraft) : forAircraft ? FlightScreens.findAircraft : WatchWords.addFlight)" in view,
+      "titled An aircraft from the map's search, By its number from Add a flight")
 sa = block(view, "private func searchAircraft()")
 check("client." not in sa and "findNumber" not in sa and "findCallsign" not in sa and "SearchMemory" not in sa
       and "if findsAircraft { searchAircraft(); return }" in srch and srch.find("searchAircraft()") < srch.find("SearchMemory.recent"),
       "from the map's search a flight's number never asks for its times, and nothing typed is kept")
-check(sa.find("viewModel.onMap(") < sa.find("run {") and "if let hex = viewModel.onMap(callsigns: callsigns, tail: ask?.tail) { follow(hex); return }" in sa,
+check(sa.find("viewModel.onMap(") < sa.find("run {") and "if let hex = viewModel.onMap(callsigns: adding ? [] : callsigns, tail: ask?.tail) { follow(hex); return }" in sa,
       "one on the map is followed at once, and nobody is asked")
+form = sa[sa.find("if adding, ask?.tail == nil, !callsigns.isEmpty || (ask == nil && unknownAirline) {"):sa.find("alsoFlight = callsigns.isEmpty")]
+check("withoutChecking(text, nil)" in form and 0 <= sa.find(form) < sa.find("viewModel.onMap("), "from Add a flight a flight's number opens the form at once, before the map is looked at, and so does an airline nobody knows")
+check(re.findall(r"work\?\.cancel\(\)|phase = \.idle|alsoFlight = nil|withoutChecking|return", form) == ["work?.cancel()", "phase = .idle", "alsoFlight = nil", "withoutChecking", "return"],
+      "and back from it, no earlier search is left on the page: not its result, its wait or its flight")
 check("if !Task.isCancelled, callsigns.isEmpty, case let .aircraft(s) = phase { showAircraft(s.item) }" in sa,
       "one found is shown at once, unless what was typed is a flight's number too")
 check("where !isHidden(p.hex)" in block(model, "func onMap(callsigns: [String], tail: String?) -> String?")

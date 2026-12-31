@@ -102,7 +102,10 @@ to describe their use once a year):
 Since 2026-12-31 the app never searches AeroDataBox. The magnifier on the map
 finds a place, an aircraft or a flight by its route, in the same words and with
 the same results as the radar's own screen, on every phone alike. "Add a
-flight" is the form for everybody. Flights by route come from Virtual Radar
+flight" in My flights and aircraft is the same search without the place, on
+both: "By its number" (a flight number opens the form at once, a tail number is
+looked for) or "By its route". There a flight on the map now opens the form
+too, where the magnifier would follow it. Flights by route come from Virtual Radar
 Server's records, in the app (`FlightRoutes.swift`, `scripts/flight-routes.py`).
 The search with the airline's times is still in the code, off:
 `FlightSearch.looksUpTimes`.
@@ -153,7 +156,7 @@ phone may ask only when it is in `owner_phones` (marked "Mine" under "Your
 phones" on `/fleet`, the same list that lets a managed radar join the
 tailnet), it is still paired with a radar, and its key is not a radar's.
 Anything else is 403 `not_enabled`, which the app treats as "not
-available": "Add a flight" is then the form with the route from VRS. Only a
+available": "Add a flight" is then the search above and the form with the route from VRS. Only a
 refusal is remembered (for a minute, in memory, so a phone just marked "Mine" may wait that long); a yes is read again on
 every request, so marking a phone "Not mine" or unpairing it closes it at
 once. `status` goes through the same
@@ -439,7 +442,8 @@ never suggests a partnership or endorsement.
 This part is not AeroDataBox. It asks the public network (FlyItalyADSB,
 through the relay), and works on every phone, with or without a paired
 radar, and whether or not flight times are on for it. "An aircraft" in the
-map's search opens it. There one already on the map is followed at once, one
+map's search opens it, and "By its number" under "Add a flight", where a
+flight's number goes straight to the form. There one already on the map is followed at once, one
 found is shown at once, and a flight's number can be added as a flight; no
 airline's times are asked for.
 
@@ -519,7 +523,8 @@ never shared, and a relay with no key answers `unconfigured`.
    phones" (it must be paired with one of your radars). Check that the
    section "Flight times (AeroDataBox)" says "Key set: yes. On." and lists
    your phone as getting flight times. Open "Add a flight" on the phone: the
-   search field appears. On any other phone, "Add a flight" stays the form.
+   search field appears. On any other phone, "Add a flight" offers "By its number" and
+   "By its route".
 
 **If the key leaks:** set a new one at once (`npx wrangler secret put
 ADB_API_KEY` again, after making a new key on RapidAPI), and tell RapidAPI
