@@ -27,6 +27,12 @@ radar's own screen, for the phone to show. It is sealed as an alert is, with the
 stratoscan-radar-flights-v1, the radar's id, "\\n" and the phone's id as
 associated data, and P always 6,144 bytes: none and twenty of each look the
 same.
+To a phone the radar does not accept it says only that, with no flight and no aircraft.
+
+The list also carries the proof that the phone read this radar's own pairing
+code: HMAC-SHA256, with the key from that code, of
+"stratoscan-pair-proof-v1\n", the radar's id, "\n" and the phone's id. The
+relay is never given that key (events.py, "who paired").
 
 The list is signed with the phone's identity key, the one whose public half is
 its id: anyone can seal to a radar, only the phone can sign for itself. The
@@ -43,6 +49,7 @@ Nothing here reads a clock, a file or a network, and nothing is printed or
 logged. A list holds a person's flights and secrets.
 """
 import base64
+import hmac
 import json
 import os
 import re
@@ -52,6 +59,7 @@ LIST_INFO = b"stratoscan-watch-list-v1"
 ALERT_INFO = b"stratoscan-watch-alert-v1"
 SHOWN_INFO = b"stratoscan-radar-flights-v1"
 LIST_SIG_CONTEXT = "stratoscan-watch-list-sig-v1\n"
+PROOF_CONTEXT = "stratoscan-pair-proof-v1\n"
 LIST_BLOCK = 2048
 LIST_MAX = 16384
 ALERT_SIZE = 512
@@ -117,6 +125,16 @@ def _cipher(private, peer, salt, info):
 def signed_text(unit, phone, plain):
     """What the phone signs for a list: `plain` is P, padding included."""
     return (LIST_SIG_CONTEXT + unit + "\n" + phone + "\n").encode() + plain
+
+
+def pair_proof(key, unit, phone):
+    """What a phone that read `key` (16 bytes) from this radar's pairing code
+    says of itself. It holds for this radar and this phone alone."""
+    return b64(hmac.new(key, (PROOF_CONTEXT + unit + "\n" + phone).encode(), "sha256").digest())
+
+
+def proves(text, key, unit, phone):
+    return isinstance(text, str) and hmac.compare_digest(text.encode("utf-8", "replace"), pair_proof(key, unit, phone).encode())
 
 
 def _no_constant(_):
@@ -244,14 +262,20 @@ def _saved(x):
     return {"id": x["id"].lower(), **out}
 
 
-def shown_plain(at, flights, aircraft=None):
+def shown_plain(at, flights, aircraft=None, scan=None):
     """The flights and aircraft added at the radar's screen as they are sealed:
     these fields alone, padded with spaces to SHOWN_SIZE. An app from before
     the aircraft passes them over. None leaves them out, and the phone then
     keeps those it has. So would too many to fit beside the flights; twenty of
     each always fit, as the screen takes them (tests/test_watch_box.py). `at` is in milliseconds,
     and always later than the last. The phone refuses all of it when one part is wrong
-    (WatchAlertBox.Shown.isSound), so ValueError here."""
+    (WatchAlertBox.Shown.isSound), so ValueError here. `scan`: this radar does
+    not accept the phone, which is to scan its pairing code; then no flight and
+    no aircraft. It
+    is the `at` of the list refused, so that the phone can tell whether it has
+    scanned the code since."""
+    if scan is not None and (flights or aircraft is not None or not _whole(scan, 1, TIME_MAX)):
+        raise ValueError("something for a phone that is not accepted, or no time")
     if not _whole(at, 1, TIME_MAX * 1000) or len(flights) > SHOWN_MOST or len({f["id"].lower() for f in flights}) != len(flights):
         raise ValueError("a time or a list that is not one")
     rows = []
@@ -260,7 +284,7 @@ def shown_plain(at, flights, aircraft=None):
                 or not re.match(r"\d{4}-\d\d-\d\d\Z", f["date"], re.ASCII):
             raise ValueError("a flight that is not one")
         rows.append({"id": f["id"].lower(), **{k: f[k] for k in ("number", "callsign", "date")}, "from": _end(f["from"]), "to": _end(f["to"])})
-    d = {"v": 1, "at": at, "flights": rows}
+    d = {"v": 1, "at": at, "flights": rows, **({"scan": scan} if scan is not None else {})}
     text = json.dumps(d, separators=(",", ":"), allow_nan=False).encode("ascii")
     if aircraft is not None:
         if len(aircraft) > SHOWN_MOST or len({x["id"].lower() for x in aircraft}) != len(aircraft):
@@ -273,10 +297,10 @@ def shown_plain(at, flights, aircraft=None):
     return text.ljust(SHOWN_SIZE)
 
 
-def seal_shown(unit, to, phone, at, flights, aircraft=None):
+def seal_shown(unit, to, phone, at, flights, aircraft=None, scan=None):
     """The blob of those flights and aircraft for `phone`, whose list held `to`."""
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-    return _seal_shown(unit, to, phone, shown_plain(at, flights, aircraft), X25519PrivateKey.generate(), os.urandom(12))
+    return _seal_shown(unit, to, phone, shown_plain(at, flights, aircraft, scan), X25519PrivateKey.generate(), os.urandom(12))
 
 
 def _seal_shown(unit, to, phone, plain, ephemeral, nonce):

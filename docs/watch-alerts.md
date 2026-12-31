@@ -6,15 +6,72 @@ runs the [watch rules](watch-rules.md) on what its own antenna hears, and
 seals an alert back. The relay passes both along and can open neither
 ([relay/README.md](../relay/README.md), "Watch alerts").
 
-**It is off** until all three are switched on: the relay's switch, the radar's
-and the app's, which the app shows only when the relay allows that phone. This
-page is the radar's half: "watch alerts" in `deploy/events.py`.
+**It is off** until the relay allows the phone, the radar accepts it, and it is
+switched on in the app, which shows it only when the relay allows that phone.
+This page is the radar's half: "watch alerts" in `deploy/events.py`.
 
-## Turning it on
+## Which phones a radar accepts
 
-The radar needs its installer run once on this version or later. An update
-alone can't add the directory below or the right to stay out of swap, and
-without them the radar accepts no list.
+The relay says which phones are paired, and the radar doesn't take its word
+for it. A phone is accepted only when it has **proved that it read this
+radar's own pairing code**, or when root named it (below).
+
+- The pairing code holds a second secret, `k`: 128 random bits, unlike the
+  one that pairs. The relay is never given it in any form, a hash included.
+- The phone keeps `k` in its keychain, on that phone only. Its list, signed
+  and sealed to the radar as before, carries `proof`: an HMAC-SHA256 with `k`
+  of the radar's id and the phone's (`pair_proof` in `deploy/watchbox.py`).
+  The relay can't read it, make one, or use it for another phone or radar.
+- One key confirms one phone, and is then used up. An unused one is good for
+  a year, as a phone may be paired long before the relay lets it share. The
+  newest 20 are kept.
+- A radar set up from the app shows no code. There the phone makes `k` and
+  hands it to the radar on the connection they set it up over.
+- **A phone paired before this**: open the pairing code on the radar's screen
+  and scan it again in the app. It keeps its name, settings and lists. The app
+  says so on that radar's page in Settings, once the radar itself has said, in
+  a sealed answer with no flight in it, that it doesn't accept the phone. The
+  answer names the list it is about, by the time that list was made, so one
+  from before the scan is not taken for news.
+- **"Sent to your radar"** is said of a flight only when the radar's own last
+  sealed answer was not a refusal. That the relay handed a list over says only
+  that the radar looked: it looks at the lists of phones it doesn't accept too.
+  An app from before this goes by the relay alone, so with such a radar it can
+  say so of a list the radar refused. Updating the app puts that right.
+- **Forgetting.** Unpairing a phone at the radar, "remove all" and a factory
+  reset forget it, and every key not used yet. Only when one phone of several
+  is unpaired does a key from the last 15 minutes stay, as it may be that of
+  the phone taking its place; it is no good to the one unpaired. A phone that unpairs itself is
+  forgotten when the radar next sees its list gone and the relay says it isn't
+  paired, or when somebody opens the radar's list of phones. Paired again, it
+  proves itself again. Taking a phone's word away is the most the relay can do.
+
+**Who may write what.** The keys are root's: the pairing code is made by the
+root helper (`setupd.py`, through `pairing.py`). The events service checks the
+proofs. It runs without rights, may read the keys, can't change them, and
+writes down in its own directory which phone proved which. A phone counts only
+while its key is still in root's file, so root takes a phone away by removing
+the key, and nothing the service writes can bring one in.
+
+With a phone paired and none accepted, the radar looks for lists every ten
+minutes; every two when one is accepted or a code was shown in the last hour.
+
+### On a radar installed before watch alerts
+
+The events service needs a directory of its own and the right to stay out of
+swap, which are in its systemd unit, and an update can't bring unit files. So
+the root helper adds those lines itself when it starts
+(`repair_events_unit` in `deploy/setupd.py`): fixed lines, as a drop-in beside
+the unit, only what is missing, then one restart of the service. A radar that
+is current is not touched, and running the installer takes the drop-in away.
+Flights added at such a radar's screen before that restart were in memory only
+and are lost with it; those added after are kept.
+
+An update brings only the files that the updater already on the radar allows.
+One from before watch alerts gets `watchbox.py` and `watchrules.py` with the
+**second** update; until then it accepts no list. One that has them needs one.
+
+### Naming a phone by hand
 
 ```sh
 sudo python3 /opt/stratoscan/events.py watch-alerts on <phone id>
@@ -22,6 +79,8 @@ sudo python3 /opt/stratoscan/events.py watch-alerts            # is it on, for h
 sudo python3 /opt/stratoscan/events.py watch-alerts off        # or: off <phone id>
 ```
 
+- This works without scanning a code. `off` also forgets a phone that proved
+  itself, which must then scan the code again.
 - Copy the 43-character id from the phone itself, never from a list the
   relay gave: the relay could name a phone of its own.
 - It takes effect within seconds, with no restart. The first list can take two
@@ -33,6 +92,8 @@ sudo python3 /opt/stratoscan/events.py watch-alerts off        # or: off <phone 
 | File | Holds | Until |
 |---|---|---|
 | `/var/lib/stratoscan-relay/watch-alerts.json` | the accepted phones' ids. Root writes it; the service can only read it | turned off |
+| `/var/lib/stratoscan-relay/pair-keys.json` (0600) | the keys of this radar's pairing codes, and the ids of the phones last listed as paired. Root writes it; the service can only read it | the phone is unpaired; unused, a year |
+| `/var/lib/stratoscan-events/proved.json` (0600) | the ids of the phones that proved themselves, and by which key (its name, not the key) | the phone is unpaired |
 | `/run/stratoscan-events/watches.json` (0600, in memory) | the open lists, what the radar has worked out, and alerts waiting | the phone's list goes or ends, or the radar restarts |
 | `/run/stratoscan-events/network-looks.json` (0600, in memory) | how many questions the network was asked today for the screen, and when the last was. No flight | the radar restarts |
 | `/var/lib/stratoscan-events/screen-removed.json` (0600) | what was removed at the radar's screen: the random ids of those entries and when each can go. No flight | they are put back, the phone stops showing them, or the list ends |
@@ -47,7 +108,7 @@ That promise is the events service's. A flight shown on the radar's screen
 (below) also passes through the core feed and the screen's browser, which are
 not locked, so on a radar that swaps to its card it could end up there.
 
-The last one is what refuses a list that comes back after the phone deleted
+`seen.json` is what refuses a list that comes back after the phone deleted
 it, even after a restart. A radar that can't write it accepts nothing.
 
 The journal gets counts only.

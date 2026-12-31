@@ -91,7 +91,8 @@ extension WatchListReporter.World {
             },
             airports: { NSDataAsset(name: "Airports")?.data },
             mainRadar: { PairingStore.main(of: PairingStore.savedRadars()) },
-            radarName: { unit in PairingStore.savedRadars().first { $0.unit == unit }?.name })
+            radarName: { unit in PairingStore.savedRadars().first { $0.unit == unit }?.name },
+            pairKey: { PairKey.of($0) })
     }
 }
 

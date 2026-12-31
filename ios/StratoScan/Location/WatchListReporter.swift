@@ -98,6 +98,8 @@ final class WatchListReporter: ObservableObject {
         var mainRadar: @MainActor () -> String? = { nil }
         /// What this phone calls a radar.
         var radarName: @MainActor (String) -> String? = { _ in nil }
+        /// The key from that radar's pairing code, if this phone read one.
+        var pairKey: @MainActor (String) -> Data? = { _ in nil }
     }
 
     // ---- its numbers ------------------------------------------------------------
@@ -162,6 +164,11 @@ final class WatchListReporter: ObservableObject {
                 var stood: [RadarFlights.Stood] = []
             }
             var allGone: [UUID] { gone + (planes?.gone ?? []) }
+            /// The radar's last word was that it doesn't accept this phone
+            /// until it has scanned its pairing code: the list it said so of.
+            var scan: Int?
+            /// The last list made before that code was read, if it was.
+            var read: Int?
         }
         struct Test: Codable, Equatable { var key: String; var at: Int }
         var v = 1
@@ -718,11 +725,13 @@ final class WatchListReporter: ObservableObject {
         let version = changes
         let test = saved.test.flatMap { !saved.worked && pending($0) ? WatchAlertBox.List.Test(key: $0.key, at: $0.at) : nil }
         var going = made
+        let phone = identity.publicKey.rawRepresentation.base64urlString
+        let proof = world.pairKey(unit).map { WatchAlertBox.proof(key: $0, unit: unit, phone: phone) } ?? ""
         let gone = Array(gone.suffix(WatchAlertBox.goneMost))
         var blob: String?
         while blob == nil {
             do {
-                blob = try WatchAlertBox.seal(.init(at: at, alert: pair.to, test: test, watches: going.entries, gone: gone, nears: going.nears), unit: unit, to: box, signedBy: identity)
+                blob = try WatchAlertBox.seal(.init(at: at, alert: pair.to, test: test, watches: going.entries, gone: gone, nears: going.nears, proof: proof), unit: unit, to: box, signedBy: identity)
             } catch WatchAlertBox.Failure.tooLong where going.shorten() {
             } catch { return true }
         }
@@ -900,8 +909,13 @@ final class WatchListReporter: ObservableObject {
               let watches = watches() else { return }
         var radar = saved.radar.flatMap { $0.unit == unit ? $0 : nil } ?? .init(unit: unit)
         radar.rev = got.rev
-        if let shown = pairs.lazy.compactMap(\.pair).compactMap({ WatchAlertBox.openShown(got.blob, unit: unit, phone: phone, with: $0) }).first,
-           shown.at >= radar.at, shown.at <= (world.now() + Self.shownAheadS) * 1_000 {
+        let came = pairs.lazy.compactMap(\.pair).compactMap({ WatchAlertBox.openShown(got.blob, unit: unit, phone: phone, with: $0) }).first
+            .flatMap { $0.at >= radar.at && $0.at <= (world.now() + Self.shownAheadS) * 1_000 ? $0 : nil }
+        if let shown = came, let refused = shown.scan {
+            // It says nothing of its flights: those here stay as they are.
+            radar.at = shown.at
+            radar.scan = refused
+        } else if let shown = came {
             guard let out = RadarFlights.reconcile(shown.flights, watches: watches, had: radar.had, gone: radar.gone, stood: radar.stood, unit: unit, now: world.now(),
                                                    secret: WatchList.randomBytes) else { return }
             // Nothing said of the aircraft (an older radar, or one that can't
@@ -917,12 +931,29 @@ final class WatchListReporter: ObservableObject {
             let tell = out.tell.merging(planes.tell) { a, _ in a }
             guard tracker?.adopt(add: out.add + planes.add, drop: out.drop.union(planes.drop), tell: tell, change: planes.change) == true else { return }
             radar.at = shown.at
+            radar.scan = nil
             radar.had = out.had
             radar.gone = out.gone
             radar.stood = out.stood
             if !tell.isEmpty, needsList() { owe() }
         }
         change { $0.radar = radar }
+    }
+
+    /// That radar's pairing code was read: it is told so with the next list,
+    /// which goes now, and until it answers that one nothing more is asked:
+    /// what it said, or has yet to say, of an earlier list is out of date.
+    func codeRead(_ unit: String) {
+        guard ready, saved.running, saved.unit == unit else { return }
+        change {
+            var radar = $0.radar.flatMap { $0.unit == unit ? $0 : nil } ?? .init(unit: unit)
+            // a clock that was far ahead is not followed by the next list either
+            let now = world.now()
+            radar.read = $0.lastAt > now + 600 ? now - 1 : $0.lastAt
+            $0.radar = radar
+        }
+        owe()
+        kick()
     }
 
     /// The person takes one of them off: here now, and by the next list from
@@ -1020,6 +1051,20 @@ final class WatchListReporter: ObservableObject {
         return (unit, world.radarName(unit))
     }
 
+    /// That radar gets this phone's list and, by its own sealed word, will
+    /// not take it until its pairing code has been scanned.
+    func mustScan(_ unit: String) -> Bool {
+        guard offered, saved.running, saved.unit == unit, let radar = saved.radar, radar.unit == unit, let refused = radar.scan else { return false }
+        return refused > radar.read ?? 0
+    }
+
+    /// The main radar's last word, sealed, was not that it refuses this
+    /// phone. The relay's, that it collected a list, doesn't say it took it.
+    private var accepted: Bool {
+        guard let radar = saved.radar, radar.unit == saved.unit else { return false }
+        return radar.at > 0 && radar.scan == nil
+    }
+
     /// The radar a flight was added at, as this phone calls it.
     func radarName(of w: Watch) -> String? { w.fromRadar.flatMap { world.radarName($0.unit) } }
     /// Said of a flight added at the radar; nothing for the person's own.
@@ -1032,7 +1077,7 @@ final class WatchListReporter: ObservableObject {
         let made = made()
         if leftOut.contains(w.id) || made?.out[w.id] == .tooMany { return WatchAlertWords.out(.tooMany) }
         guard went(w, made), let sent = saved.sent else { return WatchAlertWords.notSentYet }
-        return sent.collected && saved.worked ? WatchAlertWords.sent : WatchAlertWords.waiting
+        return sent.collected && saved.worked && !mustScan(unit) ? WatchAlertWords.sent : WatchAlertWords.waiting
     }
 
     /// What a flight added now would come to, true in every state: with alerts
@@ -1064,7 +1109,7 @@ final class WatchListReporter: ObservableObject {
         let made = made()
         if leftOut.contains(w.id) || made?.out[w.id] == .tooMany { return WatchAlertWords.showTooMany }
         guard went(w, made), let sent = saved.sent else { return WatchAlertWords.notSentYet }
-        return sent.collected ? WatchAlertWords.sent : WatchAlertWords.waiting
+        return sent.collected && accepted ? WatchAlertWords.sent : WatchAlertWords.waiting
     }
 
     /// The relay has this watch as it is, or nothing newer of it is owed.

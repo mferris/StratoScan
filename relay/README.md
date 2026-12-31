@@ -253,7 +253,25 @@ for it. The relay can't tell which those are, or that there are any. The relay p
 |---|---|
 | unset, or anything else | nobody: every path below answers 404, except a withdrawal |
 | `owner` | only the maintainer's own phones (marked "Mine" at `/fleet`), still paired |
-| `all` | any paired phone. **Don't use it yet**: a radar can't yet check for itself who paired with it |
+| `all` | any paired phone. Only once the radars run a version that checks for itself who paired with it (below) |
+
+**Before `all`.** A radar never takes this relay's word that a phone is
+paired. It accepts a phone's list only when the list proves that the phone
+read the radar's own pairing code, or when root named the phone on the radar
+([docs/watch-alerts.md](../docs/watch-alerts.md), "Which phones a radar
+accepts"). The code's key for this is not sent here, and nothing here changes
+for it. The radars need the version that does this; one installed before watch
+alerts needs two updates. With `all` set, an older radar accepts no list but
+those of phones named on it, and nothing else about it changes: the app offers
+the switch, and says it waits for the radar. A radar that has this version
+looks at every list left for it, so `collected` means only that it looked, not
+that it took the list. An app from before this version still says "Sent to
+your radar" then; the app of this version waits for the radar's own sealed
+answer. So the phones need the new app too. A phone paired before its radar
+had this version scans the pairing code once more, and the app asks for that
+only when the radar has said so. Every radar with a paired phone now asks for
+lists: every ten minutes, or two with a phone it accepts, and hourly while
+the switch is off.
 
 **What it stores**, in two tables:
 

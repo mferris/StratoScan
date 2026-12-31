@@ -33,12 +33,14 @@ Nothing here can affect the radar: it only reads readsb's aircraft.json, and
 if the relay is unreachable events wait in a small in-memory queue, then
 expire. Nothing is written to storage while it runs.
 
-Watch alerts (#157) are a second, separate job, off unless root has named a
-phone with "watch-alerts on": see "watch alerts" below and docs/watch-alerts.md.
+Watch alerts (#157) are a second, separate job, for the phones that proved
+they read this radar's own pairing code, or that root named with "watch-alerts
+on": see "watch alerts" below and docs/watch-alerts.md.
 The flights a phone marks for it are shown on the radar's own screen too (#168).
 They run in a thread of their own, so nothing they wait for holds up an
-alert above. With them on, one small file is written to storage: when each
-accepted phone's last list was made, and never what is in it.
+alert above. With them on, two small files are written to storage: when each
+accepted phone's last list was made, and never what is in it, and which phones
+have proved themselves.
 
   events.py run       the service loop (stratoscan-events.service)
   events.py status    what is on, what is queued, the last send
@@ -48,12 +50,14 @@ accepted phone's last list was made, and never what is in it.
   events.py test-approach   a pretend approach (and its end), to try a phone's Live Activity
   events.py watch-alerts                 whether watch alerts are on, and for how many phones
   events.py watch-alerts on <phone id>   accept that phone's watch lists (root)
-  events.py watch-alerts off [phone id]  stop, for one phone or for all (root)
+  events.py watch-alerts off [phone id]  stop, for one phone or for all (root); a confirmed one must scan again
 """
 import base64
 import collections
+import contextlib
 import copy
 import ctypes
+import fcntl
 import gzip
 import hmac
 import http.server
@@ -62,8 +66,10 @@ import json
 import math
 import mmap
 import os
+import pwd
 import random
 import re
+import stat
 import sys
 import threading
 import time
@@ -867,17 +873,18 @@ class PhoneLocations:
 # seals an alert back (watchbox.py). The relay carries both and opens
 # neither; relay/README.md, "Watch alerts", is the contract.
 #
-# Off unless root has named the phone in WATCH_SWITCH: with no such file there
-# is no request, no rule and no thread. A list from any other phone is
-# ignored, however well it is signed. The id comes from the phone's own
-# screen, never from the relay, which could name a phone of its own.
+# Only for a phone that has proved it read this radar's own pairing code ("who
+# paired", below), or that root named in WATCH_SWITCH by the id on the phone's
+# own screen. A list from any other phone is refused, however well it is
+# signed: the relay, which says who is paired, could name a phone of its own.
 #
 # WatchLists  fetches the lists, decides which to believe, and holds them
 # WatchEngine runs the rules on them and sends what they raise
 #
 # What is held is a person's flights. It is kept in memory and in WATCH_COPY
 # (/run, 0600: it survives a restart of the service, not of the radar), both
-# kept out of swap (stay_in_memory), and goes when the phone's list goes. WATCH_SEEN is the one file on storage: per
+# kept out of swap (stay_in_memory), and goes when the phone's list goes. On
+# storage there is WATCH_SEEN: per
 # phone, when its last list was made and whether that list is over, for seven
 # days, so that a list the phone deleted cannot be brought back. Only counts
 # are ever logged.
@@ -888,6 +895,7 @@ WATCH_SEEN = os.path.join(os.environ.get("STRATOSCAN_EVENTS_STATE", "/var/lib/st
 
 WATCH_POLL_S = 120                    # while an accepted phone has a list
 WATCH_IDLE_POLL_S = 120              # a first flight to show must not take ten minutes to appear (#168)
+WATCH_NOBODY_POLL_S = 600            # no phone accepted: a list is only looked at for its proof
 WATCH_OFF_POLL_S = 3600               # after a 404: switched off, or an older relay
 WATCH_FAILED_POLL_S = 300
 WATCH_REPLY_MAX = 262144
@@ -930,8 +938,9 @@ def _watch_modules():
         return None
 
 
-def _write_private(path, text, mode=0o600, lasting=False):
-    """Replace a file whole. `lasting`: on storage, and there after a power cut."""
+def _write_private(path, text, mode=0o600, lasting=False, owner=None):
+    """Replace a file whole. `lasting`: on storage, and there after a power cut.
+    `owner`: root gives it to that user, before it is there to be read."""
     tmp = path + ".tmp"
     try:
         os.unlink(tmp)
@@ -940,6 +949,9 @@ def _write_private(path, text, mode=0o600, lasting=False):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         os.fchmod(f.fileno(), mode)
+        if owner is not None:
+            with contextlib.suppress(PermissionError):      # not root: a test
+                os.fchown(f.fileno(), owner, 0)
         f.write(text)
         if lasting:
             f.flush()
@@ -981,13 +993,18 @@ def _waiting(until, now):
     return now < until <= now + WATCH_OFF_POLL_S
 
 
-def watch_phones():
-    """The phones whose lists this radar accepts: none is off, and so is a
-    file that is missing, unreadable or not what it should be."""
+def named_phones():
+    """The phones root named: none is off, and so is a file that is missing,
+    unreadable or not what it should be."""
     d = hb._json(WATCH_SWITCH)
     if not isinstance(d, dict) or d.get("enabled") is not True or not isinstance(d.get("phones"), list):
         return frozenset()
     return frozenset(p for p in d["phones"] if isinstance(p, str) and RE_PHONE.match(p))
+
+
+def watch_phones():
+    """The phones whose lists this radar accepts."""
+    return named_phones() | proved_phones()
 
 
 def set_watch_phones(phones):
@@ -1006,18 +1023,208 @@ def set_watch_phones(phones):
 def forget_watches():
     """For a factory reset: the accepted phones, their lists, and the note of
     when those were made, all the last owner's."""
-    for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN, SHOWN_AWAY, SHOWN_OWN, SAVED_OWN):
+    for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN, SHOWN_AWAY, SHOWN_OWN, SAVED_OWN, PAIR_KEYS, PAIR_PROVED):
         try:
             _remove(path)
         except OSError:
             pass
 
 
-def watch_alerts_command(args):
-    phones = watch_phones()
+# ---- who paired --------------------------------------------------------------------
+# The relay says which phones are paired, and could say so of one of its own.
+# So the radar's pairing code holds a second secret, 128 random bits that no
+# part of the relay's work needs and that is never sent there (pairing.py). A
+# phone shows it has read it by a proof inside its sealed list (watchbox.py,
+# pair_proof), which the relay can't open, make, or use for another phone.
+#
+# Two files, each with one writer:
+#   PAIR_KEYS    root's (setupd, through pairing.py): the keys given out, by a
+#                random name. This service may read it, being the one that
+#                checks the proofs, and can't change it: the directory is
+#                root's, and its sandbox has it read-only.
+#   PAIR_PROVED  this service's: which phone proved which key, and the names
+#                of keys that are used up.
+# A phone counts only while the key it proved is still in root's file. So
+# taking a key out there is all it takes to forget a phone, and nothing this
+# service could write brings one back. One key is good for one phone.
+
+PAIR_KEYS = os.path.join(hb.STATE_DIR, "pair-keys.json")
+PAIR_PROVED = os.path.join(os.path.dirname(WATCH_SEEN), "proved.json")
+PAIR_USER = "stratoscan-events"
+PAIR_FILE_MAX = 65536
+PAIR_KEYS_MOST = 20                   # not used yet, and used: of each the newest
+PAIR_BARRED_MOST = 20                 # phones one key is no good to
+# A phone may pair long before the relay lets it leave a list.
+PAIR_KEY_LIFE_S = 365 * 86400
+PAIR_CODE_S = 900                     # a pairing code, ten minutes, may still be open
+PAIR_FRESH_S = 3600                   # after a code was shown a list may come any minute
+PAIR_LOOKS_MOST = 10                  # lists opened for their proof, in one go
+PAIR_ASK_S = 6 * 3600                 # how often a phone without a list is asked about
+PAIR_TELL_S, PAIR_TELL_AGAIN_S = 60, 300
+RE_KEY_NAME = re.compile(r"[0-9a-f]{16}\Z")
+
+
+def _read_plain(path):
+    """The JSON of a small plain file, or None. Root reads this service's file
+    with it, and follows no link and waits for no pipe there."""
     try:
-        if os.path.exists(WATCH_SWITCH) or not os.access(hb.STATE_DIR, os.X_OK) and os.path.isdir(hb.STATE_DIR):
-            open(WATCH_SWITCH).close()          # to say "off" of a file that can't be read would be wrong
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, "rb") as f:
+            raw = f.read(PAIR_FILE_MAX + 1) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else b""
+        return json.loads(raw) if len(raw) <= PAIR_FILE_MAX else None
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def _phone_ids(v):
+    if not isinstance(v, list) or len(v) > PAIR_BARRED_MOST or not all(isinstance(p, str) and RE_PHONE.match(p) for p in v):
+        raise ValueError("not phones")
+    return v
+
+
+def _pair_keys():
+    """({name: {"k", "at", "not": phones it is no good to}}, the phones the relay last listed)."""
+    d = _read_plain(PAIR_KEYS)
+    d = d if isinstance(d, dict) else {}
+    keys = {}
+    for name, e in (d["keys"].items() if isinstance(d.get("keys"), dict) else ()):
+        try:
+            if RE_KEY_NAME.match(name):
+                keys[name] = _fields(e, {"k": _raw_key(16), "at": _time, "not": _phone_ids}, ("k", "at"))
+        except (ValueError, TypeError):
+            pass
+    phones = d.get("phones")
+    return keys, {p for p in (phones if isinstance(phones, list) else ()) if isinstance(p, str) and RE_PHONE.match(p)}
+
+
+def _pair_proved():
+    """({phone: the name of the key it proved}, the names of used-up keys)."""
+    d = _read_plain(PAIR_PROVED)
+    d = d if isinstance(d, dict) else {}
+    phones, used = d.get("phones"), d.get("used")
+    return ({p: n for p, n in (phones.items() if isinstance(phones, dict) else ())
+             if RE_PHONE.match(p) and isinstance(n, str) and RE_KEY_NAME.match(n)},
+            {n for n in (used if isinstance(used, list) else ()) if isinstance(n, str)})
+
+
+def proved_phones():
+    """The phones that proved a key root has not taken back since."""
+    phones, _ = _pair_proved()
+    keys = _pair_keys()[0] if phones else {}
+    return frozenset(p for p, name in phones.items() if name in keys and p not in keys[name].get("not", ()))
+
+
+def _unused(keys, now):
+    """Of the keys, those a phone can still prove."""
+    phones, used = _pair_proved()
+    used |= set(phones.values())
+    return {n: e for n, e in keys.items() if n not in used and now - e["at"] <= PAIR_KEY_LIFE_S}
+
+
+def _newest(keys):
+    return dict(sorted(keys.items(), key=lambda x: x[1]["at"])[-PAIR_KEYS_MOST:])
+
+
+@contextlib.contextmanager
+def _changing_pair_keys():
+    """Root's: (keys, phones) to change in place. If it can't be written, the
+    whole file goes, and each phone scans the code again."""
+    os.makedirs(hb.STATE_DIR, mode=0o700, exist_ok=True)
+    fd = os.open(PAIR_KEYS + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        keys, phones = _pair_keys()
+        was = (dict(keys), set(phones))
+        yield keys, phones
+        unused, proved = _unused(keys, int(time.time())), set(_pair_proved()[0].values())
+        kept = {**_newest(unused), **_newest({n: e for n, e in keys.items() if n in proved})}
+        if (kept, phones) == was:
+            return
+        try:
+            owner = pwd.getpwnam(PAIR_USER).pw_uid
+        except KeyError:
+            owner = None                # the service runs as root there
+        try:
+            _write_private(PAIR_KEYS, json.dumps({"v": 1, "keys": kept, "phones": sorted(phones)}), lasting=True, owner=owner)
+        except OSError:
+            _remove(PAIR_KEYS)
+            raise
+    finally:
+        os.close(fd)
+
+
+def issue_pair_key(k=None):
+    """Root's: a key for one pairing code, or the one a phone setting this
+    radar up made and handed over itself. (its name, the key)"""
+    k = hb.b64url(os.urandom(16)) if k is None else _raw_key(16)(k)
+    with _changing_pair_keys() as (keys, _):
+        name = next((n for n, e in keys.items() if e["k"] == k), None)
+        if name is None:
+            name = os.urandom(8).hex()
+            keys[name] = {"k": k, "at": int(time.time())}
+    return name, k
+
+
+def drop_pair_key(name):
+    """Root's: a code was withdrawn before a phone used it."""
+    with _changing_pair_keys() as (keys, _):
+        if name not in _pair_proved()[0].values():
+            keys.pop(name, None)
+
+
+def forget_pair_keys(phone=None, showing=None):
+    """Root's: a phone is unpaired here, or all are. The key it proved goes,
+    and every unused one, as it can't be told whose those are. But one given
+    out in the last minutes may be that of the phone taking this one's place:
+    it stays, and is no good to the one unpaired. `showing` is the key of the
+    code on the screen now, which that phone may scan too."""
+    if not os.path.isdir(hb.STATE_DIR) or phone is not None and not RE_PHONE.match(phone):
+        return
+    try:
+        with _changing_pair_keys() as (keys, phones):
+            proved = _pair_proved()[0] if phone is not None else {}
+            mine = proved.pop(phone, None)
+            others = set(proved.values()) - {mine}
+            now = time.time()
+            recent = {n for n, e in _unused(keys, now).items() if phone is not None and now - e["at"] <= PAIR_CODE_S}
+            for n in [n for n in keys if n not in others]:
+                barred = {*keys[n].get("not", ()), phone}
+                if n not in recent or len(barred) > PAIR_BARRED_MOST:
+                    del keys[n]
+                elif n != showing:
+                    keys[n] = {**keys[n], "not": sorted(barred)}
+            phones.intersection_update(phones - {phone} if phone is not None else ())
+    except OSError:
+        if os.path.exists(PAIR_KEYS):   # gone whole, it forgets them too
+            raise
+    if phone is None:
+        _remove(PAIR_PROVED)
+
+
+def note_pair_phones(listed):
+    """Root's: the phones the relay lists as paired now. One that is no longer
+    among them unpaired itself, and is forgotten as above; but not a key given
+    out in the last minutes, which is the one of a code still open."""
+    listed, now = {p for p in listed if isinstance(p, str) and RE_PHONE.match(p)}, time.time()
+    with _changing_pair_keys() as (keys, phones):
+        proved = _pair_proved()[0]
+        if phones - listed or proved.keys() - listed:
+            stay = {n for p, n in proved.items() if p in listed}
+            for n in [n for n, e in keys.items() if n not in stay and (n in proved.values() or now - e["at"] > PAIR_CODE_S)]:
+                del keys[n]
+        phones.clear()
+        phones.update(listed)
+
+
+def watch_alerts_command(args):
+    phones = named_phones()
+    try:
+        for path in (WATCH_SWITCH, PAIR_KEYS):
+            if os.path.exists(path) or not os.access(hb.STATE_DIR, os.X_OK) and os.path.isdir(hb.STATE_DIR):
+                open(path).close()              # to say "off" of a file that can't be read would be wrong
         if args[:1] == ["on"] and len(args) == 2:
             # A whole Ed25519 public key, spelled the one way: anything else is a slip in copying it.
             if not RE_PHONE.match(args[1]) or hb.b64url(base64.urlsafe_b64decode(args[1] + "=")) != args[1]:
@@ -1031,7 +1238,8 @@ def watch_alerts_command(args):
         elif args[:1] == ["off"] and len(args) <= 2:
             phones = phones - {args[1]} if len(args) == 2 else frozenset()
             set_watch_phones(phones)
-            if not phones:
+            forget_pair_keys(args[1] if len(args) == 2 else None)
+            if not watch_phones():
                 _remove(WATCH_COPY)
         elif args and args != ["status"]:
             print("usage: events.py watch-alerts [on PHONE-ID | off [PHONE-ID]]", file=sys.stderr)
@@ -1039,6 +1247,7 @@ def watch_alerts_command(args):
     except PermissionError:
         print("this needs root", file=sys.stderr)
         return 1
+    phones = watch_phones()
     print(f"watch alerts: on for {len(phones)} phone(s)" if phones else "watch alerts: off")
     return 0
 
@@ -1348,6 +1557,124 @@ class WatchMarks:
             self.save(kept)
 
 
+class PairProofs:
+    """Checks the proof in the lists the relay hands over ("who paired"), and
+    answers a phone that is not accepted: sealed to it, that it is to scan this
+    radar's code. An app that sends no proof gets no answer."""
+
+    def __init__(self, lists):
+        self.lists = lists
+        self.may_open = lambda: True    # whether this process is kept out of swap: the engine's word
+        self.forget()
+
+    def forget(self):
+        self.seen = {}                  # phone -> its list's rev, the keys it was held against, whether it was accepted
+        self.refused = {}               # phone -> (rev, who to seal the answer to, when its list was made)
+        self.told = {}                  # phone -> the rev that was answered
+        self.pause = 0.0
+        self.asked = 0.0
+        self.known = frozenset()        # the unused keys at the last look
+
+    def soon(self, now):
+        """Whether a code was shown so lately that a list may come any minute.
+        A new one brings the next look forward."""
+        unused = _unused(_pair_keys()[0], now)
+        if unused.keys() - self.known:
+            self.lists.next_poll = min(self.lists.next_poll, now + WATCH_POLL_S)
+        self.known = frozenset(unused)
+        return any(abs(now - e["at"]) < PAIR_FRESH_S for e in unused.values())
+
+    def judge(self, phones, listed, now, box):
+        """`phones`, and those whose list proves they read a code here."""
+        for had in (self.seen, self.refused, self.told):
+            for p in [p for p in had if p not in listed]:
+                del had[p]
+        unit = self.lists.unit_key()
+        if unit is None:
+            return phones
+        unused = _unused(_pair_keys()[0], now)
+        # An accepted phone is looked at only for a code it has scanned again.
+        todo = [p for p in sorted(listed) if (unused or p not in phones) and self.seen.get(p) != (listed[p].get("rev"), frozenset(unused), p in phones)]
+        for phone in todo[:PAIR_LOOKS_MOST]:
+            if not self.may_open():
+                break
+            rev = listed[phone].get("rev")
+            opened = box.open_list(box_private(unit), hb.unit_id(unit), phone, listed[phone].get("blob"))
+            got = clean_list(opened) if opened is not None else None
+            if got is None or not self.lists.good(got, now):
+                continue
+            proof = opened.get("proof")
+            name = next((n for n, e in unused.items() if phone not in e.get("not", ()) and box.proves(proof, box.unb64(e["k"], 16), hb.unit_id(unit), phone)), None)
+            if name is not None:
+                if not self.keep(phone, name):
+                    continue            # nowhere to write it down: the next look tries again
+                del unused[name]
+                phones = phones | {phone}
+                self.refused.pop(phone, None)
+                print("events: watch alerts: 1 phone confirmed by this radar's pairing code", flush=True)
+            elif phone not in phones and isinstance(proof, str) and "gone" in got and os.access(os.path.dirname(PAIR_PROVED), os.W_OK):
+                self.refused[phone] = (rev, got["alert"], got["at"])
+            self.seen[phone] = (rev, frozenset(unused), phone in phones)
+        return phones
+
+    @staticmethod
+    def keep(phone, name):
+        phones, used = _pair_proved()
+        return PairProofs.write({**phones, phone: name}, used | {phones.get(phone, name)})
+
+    @staticmethod
+    def write(phones, used):
+        there = _pair_keys()[0]         # nothing is kept of a key root has taken away
+        try:
+            _write_private(PAIR_PROVED, json.dumps({"v": 1, "phones": {p: n for p, n in phones.items() if n in there},
+                                                    "used": sorted(used & there.keys())}), lasting=True)
+        except OSError:
+            return False
+        return True
+
+    def tidy(self):
+        """Nothing is kept of a phone root has forgotten."""
+        phones, used = _pair_proved()
+        if (used | set(phones.values())) - _pair_keys()[0].keys():
+            self.write(phones, used)
+
+    def gone(self, listed, now):
+        """A proved phone without a list may have unpaired itself: the relay is
+        asked who is still paired, when a list has just gone and else a few
+        times a day. The relay could only make this radar forget a phone."""
+        phones, used = _pair_proved()
+        absent = {p for p in proved_phones() if p not in listed}
+        if not absent or not absent & self.lists.held.keys() and 0 <= now - self.asked < PAIR_ASK_S:
+            return
+        status, reply = self.lists.call("GET", "/v1/unit/phones")
+        rows = reply.get("phones") if status == 200 and isinstance(reply, dict) else None
+        # With no answer it is asked again with the next look.
+        self.asked = now if isinstance(rows, list) else 0.0
+        if not isinstance(rows, list):
+            return
+        left = absent - {r.get("phone") for r in rows if isinstance(r, dict)}
+        if left:
+            old = {n for n, e in _unused(_pair_keys()[0], now).items() if now - e["at"] > PAIR_CODE_S}
+            self.write({p: n for p, n in phones.items() if p not in left}, used | {phones[p] for p in left} | old)
+
+    def tell(self, engine, box):
+        """At most one answer a minute, and one for each version of a list."""
+        now = engine.clock()
+        due = [p for p, (rev, _, _) in self.refused.items() if self.told.get(p) != rev and p not in engine.phones]
+        unit = self.lists.unit_key()
+        if not due or unit is None or _waiting(self.pause, now) or engine.busy():
+            return
+        phone = due[0]
+        rev, to, made = self.refused[phone]
+        engine.added.last = max(int(now * 1000), engine.added.last + 1)
+        blob = box.seal_shown(hb.unit_id(unit), to, phone, engine.added.last, [], scan=made)
+        status, _ = engine.call("POST", "/v1/unit/shown", {"phone": phone, "blob": blob})
+        ok = type(status) is int and status < 500 and status != 429
+        self.pause = now + (PAIR_TELL_S if ok else PAIR_TELL_AGAIN_S)
+        if ok:
+            self.told[phone] = rev
+
+
 class WatchLists:
     """The lists held, by phone. Each is a clean list with `rev` (the relay's
     number for it), `here` (when this radar last heard each watch's aircraft
@@ -1358,6 +1685,7 @@ class WatchLists:
         self.call = call or watch_call
         self.unit_key = unit_key or _unit_key
         self.marks = WatchMarks()
+        self.proofs = PairProofs(self)
         self.held = {}
         self.next_poll = 0.0
         self.refused = 0
@@ -1460,8 +1788,10 @@ class WatchLists:
         self.marks.close_absent(listed)
         if self.marks.dirty:
             self.marks.save()
+        self.proofs.gone(listed, now)
         for phone in [p for p in self.held if p not in listed]:
             self.forget(phone)
+        phones = self.proofs.judge(phones, listed, now, box)
         self.refused = 0
         mine = [p for p in listed if p in phones]
         for phone in mine:
@@ -1476,7 +1806,7 @@ class WatchLists:
             if not ok:
                 self.forget(phone)
                 self.refused += 1
-        self.next_poll = now + (WATCH_POLL_S if mine else WATCH_IDLE_POLL_S)
+        self.next_poll = now + (WATCH_POLL_S if mine else WATCH_IDLE_POLL_S if phones or self.proofs.soon(now) else WATCH_NOBODY_POLL_S)
 
     def accept(self, phone, row, now, rules, box):
         """Hold a phone's list, if every check says it is its latest."""
@@ -1574,7 +1904,12 @@ class WatchEngine:
         self.said = {}
         self.shown = ShownFlights(detector, lambda: self.feed(), clock=self.clock, unit_key=self.lists.unit_key)
         self.added = AddedFlights(self)
+        self.lists.proofs.may_open = self.lock_in
         self.reset()
+
+    def lock_in(self):
+        self.locked = self.locked or stay_in_memory()
+        return self.locked
 
     def reset(self):
         """As if just started: nothing held in memory, nothing known."""
@@ -1591,6 +1926,7 @@ class WatchEngine:
         self.stale = {}                 # phone -> the rev the relay says is no longer its list's
         self.turn = None                # the phone served last
         self.added.forget()
+        self.lists.proofs.forget()
 
     # ---- the thread
 
@@ -1602,7 +1938,7 @@ class WatchEngine:
             self.locked = self.locked or stay_in_memory()
         if self.thread is not None and self.thread.is_alive():
             return
-        if on and watch_phones():
+        if on:                          # a phone is paired, and may prove itself at any time
             self.thread = threading.Thread(target=self.run, name="watches", daemon=True)
             self.thread.start()
         else:
@@ -1635,9 +1971,8 @@ class WatchEngine:
                 print(f"events: watch alerts: {line}", flush=True)
 
     def tick(self):
-        phones = watch_phones() if self.on else frozenset()
         now = self.clock()
-        if not phones:
+        if not self.on:
             self.clear(now)
             return self.say("held", None)
         modules = _watch_modules()
@@ -1645,9 +1980,8 @@ class WatchEngine:
             self.shown.give({})
             return self.say("held", "the watch rules are not on this radar yet; nothing is asked for")
         rules, box = modules
-        lists = self.lists
-        self.locked = self.locked or stay_in_memory()
-        if not self.locked:
+        lists, phones = self.lists, watch_phones()
+        if phones and not self.lock_in():
             lists.forget()
             lists.save()
             self.shown.give({})
@@ -1655,8 +1989,10 @@ class WatchEngine:
         if phones != self.phones:
             self.phones = phones
             lists.next_poll = 0.0
-            for phone in [p for p in lists.held if p not in phones]:
-                lists.forget(phone)
+        # Also when nothing seems to have changed: a phone confirmed in the
+        # last look, and taken away since, was never among self.phones.
+        for phone in [p for p in lists.held if p not in phones]:
+            lists.forget(phone)
         if not lists.marks.ready():
             lists.forget()
             lists.save()
@@ -1668,8 +2004,11 @@ class WatchEngine:
         if self.tidied is None or not 0 <= now - self.tidied < 3600:
             self.tidied = now
             lists.marks.tidy(now)
+            lists.proofs.tidy()
+        lists.proofs.soon(now)
         for part in (lambda: lists.poll(phones, now, rules, box), self.tie, lambda: self.look(rules),
-                     lambda: self.shown.give(lists.held), self.answer_tests, lambda: self.send(box), lambda: self.added.send(box)):
+                     lambda: self.shown.give(lists.held), self.answer_tests, lambda: self.send(box), lambda: self.added.send(box),
+                     lambda: lists.proofs.tell(self, box)):
             # A list is never used past its own end, however long the relay has been away.
             for phone in [p for p, got in lists.held.items() if self.clock() >= got["until"]]:
                 lists.forget(phone)

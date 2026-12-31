@@ -282,6 +282,9 @@ final class RadarSetup: ObservableObject {
     /// DNS label (hostLabel).
     private var hostname: String?
     private var secret: String?
+    /// Handed to the radar with the secret's hash, on this same connection,
+    /// and to nobody else: with it this phone proves itself later (PairKey).
+    private var pairKey: String?
     private var pairing: PairingStore?
     /// The flow's work in hand, stopped by Cancel (#86, 2026-10-26): a
     /// canceled setup went on asking the relay and looking for the radar for
@@ -432,7 +435,7 @@ final class RadarSetup: ObservableObject {
         link = l
         session.finishTasksAndInvalidate()      // a session lets go of its delegate only then
         session = Self.session(pinnedTo: l.fingerprint)
-        token = nil; unit = nil; hostname = nil; secret = nil
+        token = nil; unit = nil; hostname = nil; secret = nil; pairKey = nil
         networks = []; ssid = ""; psk = ""; name = ""
         wifiProblem = nil; stillWaiting = false
         rejoinDeclined = false; autoCheck = nil
@@ -821,11 +824,12 @@ final class RadarSetup: ObservableObject {
         }
         wifiProblem = nil
         stillWaiting = false
-        let s = Self.randomToken(16)
+        let s = Self.randomToken(16), k = Self.randomToken(16)
         secret = s
+        pairKey = k
         busy = true
         do {
-            _ = try await apiRaw("POST", "setup/join", ["ssid": ssid, "psk": psk, "secretHash": Self.sha256(s)])
+            _ = try await apiRaw("POST", "setup/join", ["ssid": ssid, "psk": psk, "secretHash": Self.sha256(s), "pairKey": k])
         } catch {
             busy = false
             return fail("The radar didn't take that: \(error.localizedDescription)")
@@ -844,10 +848,11 @@ final class RadarSetup: ObservableObject {
 
     /// Already online (Ethernet): offer the code now, then pair.
     private func offerAndPair() async {
-        let s = Self.randomToken(16)
+        let s = Self.randomToken(16), k = Self.randomToken(16)
         secret = s
+        pairKey = k
         do {
-            _ = try await apiRaw("POST", "setup/offer", ["secretHash": Self.sha256(s)])
+            _ = try await apiRaw("POST", "setup/offer", ["secretHash": Self.sha256(s), "pairKey": k])
         } catch {
             return fail("The radar couldn't reach the StratoScan service: \(error.localizedDescription)")
         }
@@ -923,7 +928,7 @@ final class RadarSetup: ObservableObject {
             do {
                 try await relay.pair(unit: u, secret: s, name: PhoneName.current)
                 // paired at the relay: the phone keeps it even if canceled now
-                store.adopt(unit: u, name: PairingStore.cleanName(name) ?? "StratoScan", host: nil)
+                store.adopt(unit: u, name: PairingStore.cleanName(name) ?? "StratoScan", host: nil, key: pairKey.flatMap(PairKey.read))
                 sharingWithRadar = store.radars.first(where: { $0.unit == u })?.shareLocation != false
                 if !Task.isCancelled { await find() }
                 return

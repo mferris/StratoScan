@@ -408,6 +408,8 @@ for u in stratoscan-setupd.service stratoscan-setup.service stratoscan-funnel-ga
          stratoscan-clock-floor.service stratoscan-clock-floor.timer stratoscan-clock-floor-stop.service; do
   install -m 0644 "deploy/$u" /etc/systemd/system/
 done
+# What setupd.py wrote on a radar whose events unit was older; this one has it.
+rm -f /etc/systemd/system/stratoscan-events.service.d/50-stratoscan-watch-alerts.conf
 # The clock floor (#143, 2026-12-13): a radar with no network and an RTC
 # never set starts its clock from timesyncd's saved time, which nothing kept
 # current, so a new radar said "Monday 5 October" in December. The timer

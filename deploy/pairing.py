@@ -5,13 +5,20 @@ because it signs with the unit key (heartbeat.py owns it).
 
   1. The owner taps "Pair a phone" on the radar's own screen. start() makes a
      one-time secret, tells the relay only its SHA-256, and returns a link the
-     screen shows as a QR code:  stratoscan://pair?u=<unit id>&s=<secret>
+     screen shows as a QR code:  stratoscan://pair?u=<unit id>&s=<secret>&k=<key>
   2. The phone scans it (the Camera app opens the StratoScan app), and presents
      the secret to the relay with its own signed request. The relay links the
      two and spends the code; it expires anyway after 10 minutes.
   3. status() sees the new phone and turns this unit's events on
      (events.py). With no phones left, events go off again: a unit never
      sends events nobody will receive.
+
+k is a second secret, just as random, that the relay is never told, not even
+as a hash: the phone uses it to prove to this radar, inside a sealed list, that
+it read this code (events.py, "who paired"). So the relay, which says who is
+paired, can't pass off a phone of its own. Apps from before it ignore it. The
+keys given out are kept until a phone uses them, the radar's phones are
+unpaired, or a year has gone.
 
 The secret only ever exists here (in /run, never on storage), in the QR code
 on this unit's own screen, and in the phone that scanned it. The screen's
@@ -97,6 +104,14 @@ def _sync_events(phones):
         ev.set_enabled(phones > 0)
 
 
+def _forget(phone=None, showing=None):
+    """Forget that a phone, or any, proved it read a code here, and the keys
+    not used yet. Before the relay is asked: it can't hold this up."""
+    ev = _events()
+    if ev is not None:
+        ev.forget_pair_keys(phone, showing)
+
+
 def _read_offer():
     try:
         with open(OFFER) as f:
@@ -122,23 +137,34 @@ def _drop_offer():
         pass
 
 
-def link_for(unit, secret):
-    return f"{LINK}?u={unit}&s={secret}"
+def link_for(unit, secret, key=None):
+    return f"{LINK}?u={unit}&s={secret}" + (f"&k={key}" if key else "")
+
+
+def _public(offer):
+    """The open code as the screens get it."""
+    return {"link": offer.get("link"), "expires": offer.get("expires")} if offer else None
 
 
 def start():
     unit = hb.unit_id(hb.load_key(create=True))
     secret = secrets.token_urlsafe(16)          # 128 bits
     r = _call("POST", "/v1/unit/pairing", {"secret_hash": hashlib.sha256(secret.encode()).hexdigest()})
-    offer = {"link": link_for(unit, secret), "expires": int(r.get("expires") or time.time() + 600)}
+    name = key = None
+    try:
+        name, key = _events().issue_pair_key()
+    except Exception:
+        pass            # it pairs all the same, for alerts from this radar
+    offer = {"link": link_for(unit, secret, key), "expires": int(r.get("expires") or time.time() + 600), "key": name}
     _write_offer(offer)
-    return offer
+    return _public(offer)
 
 
-RE_HASH = re.compile(r"^[0-9a-f]{64}$")
+RE_HASH = re.compile(r"^[0-9a-f]{64}\Z")
+RE_KEY = re.compile(r"^[A-Za-z0-9_-]{22}\Z")
 
 
-def offer_hash(secret_hash):
+def offer_hash(secret_hash, key=None):
     """Open a code whose secret only the PHONE holds (roadmap 2.18).
 
     Setting up from the app, the phone makes the secret and hands this unit
@@ -146,10 +172,20 @@ def offer_hash(secret_hash):
     the relay as soon as it is online, and the phone, back on its own WiFi,
     pairs with the secret it kept. So the secret never exists here at all,
     and nothing has to find this unit on the new network first.
+
+    `key` is the second secret (k, above), which the phone makes here and
+    hands over with the hash. It stays on this radar.
     """
     if not isinstance(secret_hash, str) or not RE_HASH.match(secret_hash):
         raise ValueError("not a SHA-256")
+    if key is not None and (not isinstance(key, str) or not RE_KEY.match(key)):
+        raise ValueError("not a key")
     r = _call("POST", "/v1/unit/pairing", {"secret_hash": secret_hash})
+    if key is not None:
+        try:
+            _events().issue_pair_key(key)
+        except Exception:
+            pass        # as in start()
     return {"offered": True, "expires": int(r.get("expires") or time.time() + 600)}
 
 
@@ -159,7 +195,17 @@ def unit():
 
 
 def cancel():
+    offer = _read_offer() or {}
     _drop_offer()
+    if offer.get("key"):
+        # Kept only if a phone has just used the code: it is gone at the relay.
+        try:
+            used = not _call("GET", "/v1/unit/phones").get("offer")
+        except RelayError:
+            used = False
+        ev = _events()
+        if ev is not None and not used:
+            ev.drop_pair_key(offer["key"])
     _call("POST", "/v1/unit/pairing/cancel", {})
     return {"cancelled": True}
 
@@ -178,23 +224,35 @@ def status():
         _drop_offer()
         local = None
     _sync_events(len(phones))
-    return {"unit": hb.unit_id(key)[:10], "phones": phones, "offer": local}
+    try:
+        _events().note_pair_phones([p["id"] for p in phones])
+    except Exception:
+        pass            # said again at the next look
+    return {"unit": hb.unit_id(key)[:10], "phones": phones, "offer": _public(local)}
 
 
 def remove(phone):
     if not isinstance(phone, str) or not RE_ID.match(phone):
         raise ValueError("not a phone id")
-    r = _call("POST", "/v1/unit/unpair", {"phone": phone})
+    try:
+        _forget(phone, (_read_offer() or {}).get("key"))
+    finally:
+        r = _call("POST", "/v1/unit/unpair", {"phone": phone})
     _sync_events(int(r.get("phones") or 0))
+    if not r.get("phones") and _read_offer() is None:
+        _forget()       # no phone is left whose key one could be
     return {"phones": int(r.get("phones") or 0)}
 
 
 def remove_all():
     _drop_offer()
     try:
-        _call("POST", "/v1/unit/unpair", {"all": True})
+        _forget()
     finally:
-        _sync_events(0)
+        try:
+            _call("POST", "/v1/unit/unpair", {"all": True})
+        finally:
+            _sync_events(0)
     return {"phones": 0}
 
 

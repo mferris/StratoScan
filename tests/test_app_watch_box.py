@@ -67,8 +67,8 @@ check(not re.search(r"\b(note|schedule(?!: Schedule\?)\w*|lookup|fromSearch|show
       "what a list can hold has no note, nothing more of the schedule, no saved place and no name")
 check(re.findall(r"static let (\w+) = (?:Data\()?\"(stratoscan[^\"]*)\"", src)
       == [("listInfo", wb.LIST_INFO.decode()), ("alertInfo", wb.ALERT_INFO.decode()), ("listSigContext", wb.LIST_SIG_CONTEXT.replace("\n", "\\n")),
-          ("shownInfo", wb.SHOWN_INFO.decode())],
-      "its four texts are the radar's")
+          ("proofContext", wb.PROOF_CONTEXT.replace("\n", "\\n")), ("shownInfo", wb.SHOWN_INFO.decode())],
+      "its five texts are the radar's")
 check(tuple(int(re.search(r"static let %s = ([\d_]+)" % n, src).group(1)) for n in ("shownSize", "shownChars", "shownMost")) == (wb.SHOWN_SIZE, wb.SHOWN_CHARS, wb.SHOWN_MOST),
       "and so are the sizes of what was added at its screen")
 proj = (IOS / "StratoScan.xcodeproj/project.pbxproj").read_text()
@@ -157,6 +157,10 @@ say((extra["lengths"] as! [Int]).contains(full.utf8.count), "twenty flights unde
 let empty = try! Box.seal(.init(at: 1_768_000_000, alert: keys.to, watches: []), unit: unit, to: boxKey, signedBy: me)
 say(empty.utf8.count == one.utf8.count, "an empty list looks like a small one")
 print("LISTS " + String(data: try! JSONSerialization.data(withJSONObject: [one, full, empty]), encoding: .utf8)!)
+
+// ---- the proof ----
+say(Box.proof(key: Data(0..<16), unit: String(repeating: "U", count: 43), phone: String(repeating: "P", count: 43)) == "s8QRnvM9WgNr97D-7-spMned3sypeYkEo2Q5UM7prbQ",
+    "the proof that this phone read the pairing code is the radar's, byte for byte (tests/test_watch_box.py)")
 
 // ---- the alert ----
 let blob = text("alert", "blob"), plain = text("alert", "plain")

@@ -11,8 +11,8 @@ RestartSec=10
 # key through the stratoscan-relay group (/var/lib/stratoscan-relay is
 # root:stratoscan-relay 0750, the key 0640; the installer and heartbeat.py
 # keep it so) and can write only its own runtime directory and, since watch
-# alerts (#157), its own state directory: one small file saying when each
-# accepted phone's last watch list was made (events.py WATCH_SEEN). It holds
+# alerts (#157), its own state directory: a few small files, such as when each
+# accepted phone's last watch list was made (docs/watch-alerts.md). It holds
 # no capabilities. It asks the relay over HTTPS and this radar's own services
 # on loopback, and since the flights on the radar's screen (#168) it listens
 # too: on 127.0.0.1:8092 alone (events.py ShownServer), where it answers only

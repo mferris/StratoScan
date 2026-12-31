@@ -28,6 +28,7 @@ Run: python3 tests/test_watch_alerts_end_to_end.py
 """
 import contextlib
 import gzip
+import hashlib
 import importlib.util
 import io
 import json
@@ -42,6 +43,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from urllib.parse import parse_qs, urlparse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 IOS = ROOT / "ios"
@@ -289,7 +291,8 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
             store: store,
             sleep: { await Clock.sleep($0) },
             random: { _ in 4 },
-            mainRadar: { mainUnit })
+            mainRadar: { mainUnit },
+            pairKey: { PairKey.of($0) })
         let (vetted, boxKey, put, held) = (world.vetted, world.boxKey, world.put, world.held)
         world.vetted = { u in await counted { await vetted(u) } }
         world.boxKey = { u in await counted { await boxKey(u) } }
@@ -312,7 +315,7 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
         }
         return ["offered": reporter.offered, "on": reporter.saved.on, "running": reporter.saved.running, "owes": reporter.owes,
                 "withdrawal": reporter.saved.withdrawal != nil, "test": "\(reporter.testState)", "notVetted": reporter.notVetted,
-                "banner": spell(tracker.banner?.said ?? tracker.banner?.name), "away": tracker.away.map { spell($0.text) }, "watches": watches,
+                "scan": reporter.mustScan(reporter.saved.unit ?? ""), "banner": spell(tracker.banner?.said ?? tracker.banner?.name), "away": tracker.away.map { spell($0.text) }, "watches": watches,
                 "keys": keychain.filter { $0.group != "app" }.map { $0.service + " " + $0.account },
                 "kept": FileManager.default.fileExists(atPath: work.appendingPathComponent("alerts.json").path)]
     }
@@ -334,10 +337,13 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
                 return true
             }
             ApproachReporter.shared.paired.insert(s("unit"))
+            PairKey.keep((c["key"] as? String).flatMap(PairKey.read), for: s("unit"))
+            reporter.codeRead(s("unit"))
             return r
         case "unpair":              // PairingStore.unpair
             let r = await answer { try await relay.unpair(unit: s("unit")); return true }
             ApproachReporter.shared.paired.remove(s("unit"))
+            PairKey.keep(nil, for: s("unit"))
             reporter.choicesChanged()
             return r
         case "refresh":             // PairingStore.refresh: what the relay no longer lists goes
@@ -606,7 +612,7 @@ try:
     PHONE = phone("id")["id"]
     link = pairing.start()["link"]
     UNIT = ev.hb.unit_id(ev.hb.load_key(create=False))
-    said = phone("pair", unit=UNIT, secret=link.split("&s=")[1])
+    said = phone("pair", unit=UNIT, secret=parse_qs(urlparse(link).query)["s"][0])
     check(said["status"] == 200, "the phone pairs with the radar's own code")
     check(len(pairing.status()["phones"]) == 1 and ev.enabled(), "and the radar knows it")
     with contextlib.redirect_stdout(LOG):
@@ -680,7 +686,7 @@ try:
         return set().union(*[{k} | names(v) for k, v in x.items()]) if isinstance(x, dict) else set().union(*map(names, x)) if isinstance(x, list) else set()
     MAY = set("v at until alert pub auth test key watches id created expires target kind number date dateIs callsign hex reg place nm moments secret "
               "matched origin destination originPos destinationPos routeUnconfirmed confirmed rejected state firstMatchedAt lastSeenAt landedAt last "
-              "lat lon altFt ground gs track vrate antenna airborneAt awaySince elsewhere over nearAt visit fired moment certain timeEstimated etaS schedule from to sched show gone own nears".split())
+              "lat lon altFt ground gs track vrate antenna airborneAt awaySince elsewhere over nearAt visit fired moment certain timeEstimated etaS schedule from to sched show gone own nears proof".split())
     check(raw is not None and len(raw["watches"]) == 7 and names(raw) <= MAY and "Aunt" not in json.dumps(raw) and "meeting" not in json.dumps(raw),
           "the note, and whether the person is meeting the flight, are not in the list the radar opens" + ("" if raw is None else ": %s" % sorted(names(raw) - MAY)))
 
@@ -942,10 +948,9 @@ try:
     # ---- a flight added at the radar's screen, on two phones (#212) ----------------------------------------------
     second = a_phone("phone2")
     TWO = phone("id", by=second)["id"]
-    s = phone("pair", by=second, unit=UNIT, secret=pairing.start()["link"].split("&s=")[1])
+    q = {k: v[0] for k, v in parse_qs(urlparse(pairing.start()["link"]).query).items()}
+    s = phone("pair", by=second, unit=q["u"], secret=q["s"], key=q["k"])       # as the app does; root names nobody
     pairing.status()
-    with contextlib.redirect_stdout(LOG):
-        ev.main(["events.py", "watch-alerts", "on", TWO])
     door(sql=[["INSERT INTO owner_phones (phone, added) VALUES (?, ?)", [TWO, T0]], ["UPDATE phones SET token = ? WHERE id = ?", ["cd" * 32, TWO]],
               ["UPDATE pairings SET created = created - 200000", []]])
     phone("flight", number="XX131", callsign="XXX131", **{"from": QQB, "to": RDU})
@@ -956,6 +961,8 @@ try:
     tick(n=30)
     new_pushes()
     check(set(engine.lists.held) == {PHONE, TWO} and engine.lists.held[TWO]["watches"] == [], "the radar has a list from each")
+    check(TWO in ev.proved_phones() and TWO not in ev.named_phones() and PHONE in ev.named_phones(), "the second by the code it scanned, with nobody naming it")
+    check(q["k"] not in json.dumps(tables()) and hashlib.sha256(q["k"].encode()).hexdigest() not in json.dumps(tables()), "whose key the relay has not, nor its hash")
 
     class Routes:
         def can(self):
@@ -1046,6 +1053,27 @@ try:
     set_clock(max(now(), engine.lists.next_poll))
     look(30)
     check([r["name"] for r in engine.shown.answer()["aircraft"] if r["name"].startswith("N1233")] == ["N12331"], "and its aircraft are gone from the radar's screen")
+    check(TWO not in ev.watch_phones(), "and the radar has forgotten that it proved itself")
+    # Paired again by an app that has no key from the code, then with one.
+    q = {k: v[0] for k, v in parse_qs(urlparse(pairing.start()["link"]).query).items()}
+    phone("pair", by=second, unit=UNIT, secret=q["s"])
+    pairing.status()
+    door(sql=[["UPDATE pairings SET created = created - 200000", []]])
+    phone("look", by=second, unit=UNIT)
+    phone("pass", by=second, s=10.0)
+    tick(n=60)
+    s = phone("look", by=second, unit=UNIT)
+    check(s["scan"] and TWO not in engine.lists.held, "paired without the code's key: not accepted, and its app knows to scan")
+    had = [(r["phone"], r["created"]) for r in tables()["pairings"]]
+    q = {k: v[0] for k, v in parse_qs(urlparse(pairing.start()["link"]).query).items()}
+    s = phone("pair", by=second, unit=UNIT, secret=q["s"], key=q["k"])
+    phone("pass", by=second, s=10.0)
+    check([(r["phone"], r["created"]) for r in tables()["pairings"]] == had, "scanned again: no second pairing, and the first stays")
+    tick(n=60)
+    s = phone("look", by=second, unit=UNIT)
+    check(TWO in engine.lists.held and not s["scan"], "accepted, and the app says so no more")
+    phone("unpair", by=second, unit=UNIT)
+    pairing.status()
     planes.clear()
     phone("remove", numbers=["XX131"])
     phone("pass", s=10.0)
@@ -1057,7 +1085,7 @@ try:
     check(not s["on"] and not s["withdrawal"] and not any(k.startswith("stratoscan.watch-alert ") for k in s["keys"]), "the switch is off and its keys are deleted")
     tick(n=26)
     check(not engine.lists.held and not COPY.exists(), "and the radar has forgotten its list")
-    s = phone("pair", unit=UNIT, secret=pairing.start()["link"].split("&s=")[1])
+    s = phone("pair", unit=UNIT, secret=pairing.start()["link"].split("&s=")[1].split("&")[0])
     pairing.status()
     check(s["status"] == 200 and covered(), "(paired and on again)")
     check(alert(rev=tables()["phone_watches"][0]["rev"])[0] == 200, "(an alert kept there)")

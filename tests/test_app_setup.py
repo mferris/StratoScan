@@ -172,6 +172,21 @@ calls.clear()
 ss.join_in_background("Home", "hunter22", None, delay=0, sleep=lambda s: None)
 check("with no code to offer, it only joins", [v for v, _ in calls] == ["wifi_connect"])
 
+# ---- the phone's own key, by which the radar knows it later ----------------------------------
+K = "AAECAwQFBgcICQoLDA0ODw"
+calls.clear()
+ss.join_in_background("Home", "hunter22", H, delay=0, sleep=lambda s: None, pair_key=K)
+check("the key goes with the hash, to setupd", calls[1] == ("pair_offer_hash", {"hash": H, "key": K}))
+check("and is kept nowhere by the setup server", K not in json.dumps(ss.load_state()))
+check("a key is 22 characters or absent", ss.pair_key_ok(None) and ss.pair_key_ok(K)
+      and not any(ss.pair_key_ok(x) for x in ("", K[:-1], K + "A", K[:-1] + "=", K + "\n", 7, [K])))
+src = open(ss.__file__).read()
+check("both ways of setting up hand it on, and nothing prints it",
+      '"pair_offer_hash", {"hash": h, **({"key": k} if k else {})}' in src and '**({"pair_key": k} if k else {})' in src
+      and not any("pair_key" in line and ("print(" in line or "save_state" in line) for line in src.splitlines()))
+root = open(os.path.join(os.path.dirname(ss.__file__), "setupd.py")).read()
+check("the root helper checks it again before it goes to pairing.py", '_pairing_call("offer_hash", h, key)' in root and "{22}" in root[root.index("def pair_offer_hash"):root.index("def pair_offer_hash") + 700])
+
 # ---- the hash, at each layer ---------------------------------------------------------------
 check("the server only takes a hex SHA-256", bool(ss.RE_SECRET_HASH.match(H)) and not ss.RE_SECRET_HASH.match(H.upper())
       and not ss.RE_SECRET_HASH.match(H[:-1]) and not ss.RE_SECRET_HASH.match("a phone's secret"))
