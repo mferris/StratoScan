@@ -48,8 +48,10 @@ struct CreditsView: View {
                        "https://commons.wikimedia.org/")
                 credit("Route data: Virtual Radar Server standing data (CC0), contributed by VRS users",
                        nil, "https://github.com/vradarserver/standing-data")
-                credit("Flight times and schedules: AeroDataBox",
-                       "Informational only. Not for navigation or safety.", "https://aerodatabox.com")
+                if FlightSearch.looksUpTimes {
+                    credit("Flight times and schedules: AeroDataBox",
+                           "Informational only. Not for navigation or safety.", "https://aerodatabox.com")
+                }
                 credit("Turbulence ahead: NOAA Aviation Weather Center",
                        "Forecasts, warnings and pilots' reports, matched to your flight on this phone. Not for flying. Public domain.",
                        "https://aviationweather.gov/")

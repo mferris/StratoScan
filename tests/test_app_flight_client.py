@@ -97,6 +97,8 @@ check(sets == [("kept", "Self.statusKey")] and 'var kept: [String: Any] = ["word
       and 'kept["daysAhead"] = days' in src,
       "the preferences get one word and the reach, and nothing else: %s" % sets)
 check("FlightSearch.timesSwitchKey" in src and "as? Bool ?? true" in src, "it reads the Settings switch, on when never set")
+check("var switchOn: Bool { FlightSearch.looksUpTimes && (" in src and "guard switchOn" in body(src, "func refreshStatus(")
+      and "static let looksUpTimes = false" in (MODELS / "FlightSearch.swift").read_text(), "and with the app's own switch off, as it is, asks nobody")
 avail = body(src, "var available: Bool")
 check("switchOn" in avail and "hasRadar" in avail and "isDemo()" in avail and "case .enabled = status" in avail,
       "available needs the switch, a radar, no demo and an enabled status")
@@ -352,7 +354,10 @@ else:
     work = pathlib.Path(tempfile.mkdtemp())
     (work / "Stubs.swift").write_text(STUBS)
     (work / "main.swift").write_text(MAIN)
-    sources = [str(MODELS / n) for n in ("Watch.swift", "WatchRules.swift", "NotableGroups.swift", "FlightSearch.swift")]
+    sources = [str(MODELS / n) for n in ("Watch.swift", "WatchRules.swift", "NotableGroups.swift")]
+    # the client as it is with flight times on
+    (work / "FlightSearch.swift").write_text((MODELS / "FlightSearch.swift").read_text().replace("looksUpTimes = false", "looksUpTimes = true"))
+    sources.append(str(work / "FlightSearch.swift"))
     sources += [str(IOS / "Shared/Aircraft.swift"), str(IOS / "Shared/Geo.swift"), str(CLIENT), str(work / "Stubs.swift")]
     built = subprocess.run([swiftc, "-swift-version", "5", *sources, str(work / "main.swift"), "-o", str(work / "run")],
                            capture_output=True, text=True)

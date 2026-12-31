@@ -297,8 +297,9 @@ check("case .notEnabled: return FlightScreens.notEnabled" in status and "if near
 # ---- the credit (3.10) -------------------------------------------------------------------
 check(view.count("Link(WatchWords.credit, destination: URL(string: WatchWords.creditURL)!)") >= 2
       and "if shows {" in foot, "the credit links to AeroDataBox under the results and on the full-size card")
-check('credit("Flight times and schedules: AeroDataBox",\n                       "Informational only. Not for navigation or safety.", "https://aerodatabox.com")' in credits,
-      "About & credits has AeroDataBox beside the route data")
+check('credit("Flight times and schedules: AeroDataBox",\n                           "Informational only. Not for navigation or safety.", "https://aerodatabox.com")' in credits
+      and "if FlightSearch.looksUpTimes {\n                    credit(\"Flight times" in credits,
+      "About & credits has AeroDataBox beside the route data, only while the app has it")
 everything = " ".join(strings + re.findall(r'"((?:[^"\\\n]|\\.)*)"', watches + settings + credits))
 check(not re.search(r"\bpartner|powered by|\bofficial", everything, re.I) and "noreferrer" not in raw + watches,
       "never partner, powered by or official")
@@ -307,12 +308,13 @@ check(not re.search(r"\bpartner|powered by|\bofficial", everything, re.I) and "n
 flight = block(settings, "private struct FlightTimesSection")
 check("@AppStorage(FlightSearch.timesSwitchKey) private var flightTimes = true" in flight
       and 'Toggle("Look up flight times", isOn: $flightTimes)' in flight
-      and settings.index('Button("My flights and aircraft")') < settings.index("FlightTimesSection()") < settings.index("ThemeSection()"),
-      "Settings has Look up flight times, on unless turned off, under the watch lines")
+      and settings.index('Button("My flights and aircraft")') < settings.index("FlightTimesSection()") < settings.index("ThemeSection()")
+      and "if FlightSearch.looksUpTimes { FlightTimesSection() }" in settings,
+      "Settings has Look up flight times, on unless turned off, under the watch lines, only while the app has flight times")
 
 # ---- privacy (3.11) ----------------------------------------------------------------------
 flat = re.sub(r"\s+", " ", privacy)
-check("**Flight times.** Flight times are only for the relay maintainer's own phones." in flat
+check("**Flight times.** The app no longer looks these up, and clears any it had saved. Versions before 2026-12-31 can, as this paragraph says. Flight times are only for the relay maintainer's own phones." in flat
       and "The relay keeps nothing of the answer" in flat and "never your phone, your location or your note" in flat
       and "What you typed into the search field is not saved." in flat and 'Settings, "Look up flight times"' in flat
       and "never on the map" in flat and "deleted six days after the relay got them, whatever you chose" in flat
@@ -344,8 +346,8 @@ check(not re.search(r"\b[NG]-?[0-9][0-9A-Z]{2,5}\b", " ".join(strings)), "no reg
 
 # ---- the list opens it (3.1, 3.8) ---------------------------------------------------------
 add = block(watches, "private func openAdd(")
-check("if FlightScreens.searchesTimes && viewModel.flightClient.available {" in add and "path.append(.add)" in add
-      and "static let searchesTimes = false" in screens,
+check("if FlightSearch.looksUpTimes && viewModel.flightClient.available {" in add and "path.append(.add)" in add
+      and "static let looksUpTimes = false" in (IOS / "StratoScan/Models/FlightSearch.swift").read_text(),
       "the list opens the form, the same on every phone: the search with the airline's times is off")
 check("FlightSearchView(viewModel: viewModel, initial: typed, initialDay: day," in watches, "and the search only with that on")
 

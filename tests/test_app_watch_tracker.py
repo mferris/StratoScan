@@ -221,7 +221,8 @@ check(all(("var %s" % f) in look for f in ("aircraft: [Item]?", "busy", "partial
       "a look has the fields the tracker reads")
 
 # ---- the airline's times (design 4.3 to 4.5) --------------------------------------------------
-check(re.search(r"static let scheduleLookups = true\b", src) is not None, "the airline's times are looked up (its switch is on)")
+check("static let scheduleLookups = FlightSearch.looksUpTimes" in src and "static let looksUpTimes = false" in (MODELS / "FlightSearch.swift").read_text(),
+      "the airline's times are off, by the app's one switch for them")
 fc = code((IOS / "StratoScan/Networking/FlightLookupClient.swift").read_text())
 client_used = sorted(set(re.findall(r"\b(?:flightClient|client)\.(\w+)", src)))
 client_missing = [m for m in client_used if not re.search(r"\b(?:var|let|func) %s\b" % m, fc)]
@@ -2175,6 +2176,10 @@ func flightTimes() async {
             check(w.model.flightClient.finds.isEmpty && w.tracker.banner == nil,
                   "with its switch off the tracker never asks for a flight's times")
             check(w.model.flightClient.statusAsks == 0, "nor the relay's status")
+            let left = WatchList(file: WatchFile(directory: w.dir), now: Clock.t).watches.first { $0.id == a.id }
+            check(w.saved(a.id)?.schedule == nil && left != nil && left?.schedule == nil && left?.lookup == nil
+                  && left?.target.number == "XX123" && left?.target.date == "2026-01-10",
+                  "times an earlier version saved are cleared, on disk too; the flight, its number and its day stay")
             return
         }
         check(w.model.flightClient.finds == ["XX123|2026-01-10|number|true"],
@@ -2378,7 +2383,7 @@ func flightTimes() async {
         w.model.flightClient.status = .notEnabled
         Clock.t += 10
         await w.tick()
-        check(w.saved(c.id)?.schedule == nil || !FT, "a status of 'not enabled' drops what is left")
+        check(w.saved(c.id)?.schedule == nil, "a status of 'not enabled' drops what is left")
         // edited into another flight: its schedule goes
         guard case .added(let d) = w.tracker.searched(l, answer: FlightSearch.Answer(ask: "find", fetched: NOON, stale: false, legs: [l]),
                                                       role: .onIt, also: nil) else { check(false, "added"); return }
@@ -2667,16 +2672,18 @@ with tempfile.TemporaryDirectory() as tmp:
     (work / "fakes.swift").write_text(FAKES)
     (work / "main.swift").write_text(MAIN)
     off = raw
-    for name in SWITCHES[:3] + ["scheduleLookups"]:
+    for name in SWITCHES[:3]:
         off = off.replace("static let %s = true" % name, "static let %s = false" % name)
     (work / "off").mkdir()
     (work / "off/WatchTracker.swift").write_text(off)
-    check(raw.count("= true") - off.count("= true") == 4, "the copy has every switch off and is otherwise the same file")
-    shared = [str(MODELS / n) for n in REAL] + [str(IOS / "Shared/Aircraft.swift"), str(IOS / "Shared/Geo.swift"),
+    check(raw.count("= true") - off.count("= true") == 3, "the copy has every switch off and is otherwise the same file")
+    search = (MODELS / "FlightSearch.swift").read_text()
+    (work / "FlightSearch.swift").write_text(search.replace("looksUpTimes = false", "looksUpTimes = true"))    # "on" runs with the airline's times, "off" as shipped
+    shared = [str(MODELS / n) for n in REAL if n != "FlightSearch.swift"] + [str(IOS / "Shared/Aircraft.swift"), str(IOS / "Shared/Geo.swift"),
                                                   str(work / "fakes.swift"), str(work / "main.swift")]
     for label, tracker in (("on", TRACKER), ("off", work / "off/WatchTracker.swift")):
         exe = work / ("run-" + label)
-        built = subprocess.run([swiftc, "-swift-version", "5", *shared, str(tracker), "-o", str(exe)], capture_output=True, text=True)
+        built = subprocess.run([swiftc, "-swift-version", "5", *shared, str((MODELS if label == "off" else work) / "FlightSearch.swift"), str(tracker), "-o", str(exe)], capture_output=True, text=True)
         check(built.returncode == 0, "the tracker compiles for the Mac with every switch %s%s"
               % (label, "" if built.returncode == 0 else ": " + built.stderr[-4000:]))
         if built.returncode != 0:

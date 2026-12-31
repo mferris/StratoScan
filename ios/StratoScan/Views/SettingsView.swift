@@ -52,7 +52,7 @@ struct SettingsView: View {
                         }
                     }
                 }
-                FlightTimesSection()
+                if FlightSearch.looksUpTimes { FlightTimesSection() }
                 ThemeSection()
                 WeatherSection()
 

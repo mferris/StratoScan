@@ -88,8 +88,9 @@ final class FlightLookupClient: ObservableObject {
         status = Self.remembered(defaults)
     }
 
-    /// The Settings switch "Look up flight times" (on when never set).
-    var switchOn: Bool { defaults.object(forKey: FlightSearch.timesSwitchKey) as? Bool ?? true }
+    /// The Settings switch "Look up flight times" (on when never set), in an
+    /// app that has them at all.
+    var switchOn: Bool { FlightSearch.looksUpTimes && (defaults.object(forKey: FlightSearch.timesSwitchKey) as? Bool ?? true) }
 
     /// Search is offered: the Settings switch, a radar, not the demo, and a
     /// remembered enabled status.

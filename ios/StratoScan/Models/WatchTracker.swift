@@ -31,7 +31,7 @@ final class WatchTracker: ObservableObject {
     static let timedLandingNotice = false
     /// Look up a saved flight's airline times while the app is open, when
     /// this phone may (docs/flight-lookups.md). Off keeps stage A exactly.
-    static let scheduleLookups = true
+    static let scheduleLookups = FlightSearch.looksUpTimes
 
     /// The three-letter codes of the scheduled airlines the app knows, and
     /// their two-character codes. Only these flights are ever asked about
@@ -2001,6 +2001,8 @@ final class WatchTracker: ObservableObject {
     /// about longest ago. Never more than `refreshesADay` for a flight in a
     /// day, nor more often than `scheduleAskGapS`.
     private func lookUpIfDue(now: Int) {
+        // an earlier version of the app may have left some
+        if !Self.scheduleLookups, order.contains(where: { live[$0]?.schedule != nil || live[$0]?.lookup != nil }) { dropSchedules() }
         guard Self.scheduleLookups, let model, lookingUp == nil else { return }
         // the relay said this phone may not: what it had goes
         if case .notEnabled = model.flightClient.status,
