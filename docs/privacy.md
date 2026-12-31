@@ -488,7 +488,7 @@ closed](#watch-alerts-with-the-app-closed).
   With the public network off, or for a callsign that isn't a scheduled
   airline's, nothing is asked and you choose the two airports yourself,
   from a list that is part of the app.
-  Or you tap an aircraft on the map and choose "This is my flight", which
+  Or you tap an aircraft on the map and choose "Track this flight", which
   uses the route the app already has for that aircraft and sends nothing.
 - **What is kept on your phone.** One file holds the list: the flight number
   as you typed it, its callsign, the date, whether you are on it, meeting it
@@ -537,8 +537,8 @@ closed](#watch-alerts-with-the-app-closed).
   its last position kept in the app's settings, which are in the iPhone's
   backups, so the follow can pick up again; a watched flight's last position
   is kept only in the folder above.
-- **An aircraft you keep an eye on.** In the details of an aircraft your
-  radar has identified you can choose "Keep an eye on this". The app then
+- **An aircraft you want alerts for.** In the details of an aircraft your
+  radar has identified you can choose "Alert me when it's near". The app then
   tells you, on its own screen and while it is open, when that aircraft
   comes within 10 nm of your radar, once each visit, and with a quieter
   note when your antenna hears it farther out. Nothing is asked of the
@@ -552,13 +552,15 @@ closed](#watch-alerts-with-the-app-closed).
   aircraft whose operator asked not to be tracked, or one in a category
   about private people, can't be watched; if one you watch becomes either,
   it is taken off your list, and the app says only that an aircraft was
-  removed. A phone with no radar can't keep an eye on an aircraft.
+  removed. A phone with no radar can't have alerts for an aircraft. Where the
+  relay allows it, the aircraft also shows on that radar's screen
+  ([below](#your-flights-on-your-radars-screen)).
 - **Aircraft that are left alone.** An aircraft whose operator asked not to
   be tracked (FAA LADD and PIA), or one your radar marks as being in a
   category about private people, is never offered as your flight and never
   matched to one. If the aircraft
   matched to your flight turns out to be one of these, the app forgets it,
-  its address and its trail, and goes back to looking. "This is my flight" is
+  its address and its trail, and goes back to looking. "Track this flight" is
   offered only for the flights of scheduled airlines the app knows.
 
 **Flight times.** The app no longer looks these up, and clears any it had
@@ -582,7 +584,7 @@ flight is in the air until shortly before it lands. On your phone the
 times are kept with the flight in the watch file (not in backups) and shown
 in the list of flights, the search and the flight's own page, never on the
 map, and nothing of them decides which aircraft on the map is your flight:
-only its callsign, or your own "This is my flight", does. If your radar
+only its callsign, or your own "Track this flight", does. If your radar
 shows the flight or watches for it with the app closed (below), its departure
 and arrival times also go to that one radar, locked, so it knows which day's
 flight it hears; that radar deletes them by the same six days. They are deleted
@@ -616,46 +618,50 @@ repository.
 and only on a radar that has been told your phone's id. On every other phone
 no list is sent and the app shows no switch for it.
 
-Where it is on, **every flight you add shows on your radar's screen until you
-make it private**, alerts or no alerts. Flights already in your list when the
-app first has this are shown too. Anyone who can see the radar can see the
+Where it is on, **every flight and aircraft you add shows on your radar's
+screen until you make it private**, alerts or no alerts. Those already in your
+list when the app first has this are shown too. They go to your own main radar
+and to no other radar or phone. Anyone who can see the radar can see the
 flight there: its number, where it is and where it is going. "My flights" on
 that screen lists them all, those still to come too, with their day, and those
 that have landed, with when. Never the airline's times. It is never on
 the radar's public page. The radar gets no note, and not whether you are on
-the flight or meeting it.
+the flight or meeting it. An aircraft shows by its registration or address, is
+marked on the map, and is announced there when it comes near. One whose
+operator asked not to be tracked, or that is about a private person, never is.
+A tail number typed at the radar stays in its list as typed even then, and says
+only "Not heard now", so that the list doesn't tell which tail is hidden.
 
-- **To keep one private**, turn off "Show on" your radar when you add the
-  flight or on its page. It leaves the radar's list with the next one sent, a
+- **To keep one private**, turn off "Show on" your radar when you add a
+  flight, or on its or the aircraft's page. It leaves the radar's list with the next one sent, a
   few seconds later with a signal, and its screen a few minutes after. A
   private flight with no alerts asked for isn't sent at all. With alerts on,
   the radar still gets it, without the mark that lets it be shown, so that it
   can tell you.
-- **Remove, on the radar's screen,** takes a flight off that screen only, and
-  anyone at the radar can do it, or put it back. Your phone keeps the flight
-  and its alerts, and isn't told. A flight added at the radar's own screen is
+- **Remove, on the radar's screen,** takes a flight or an aircraft off that screen only, and
+  anyone at the radar can do it, or put it back. Your phone keeps it
+  and its alerts, and isn't told. One added at the radar's own screen is
   different: removed, it goes for good, from the phones too
   ([below](#watch-alerts-with-the-app-closed)).
 - **One radar.** It is the first one you paired, until you choose another in
-  Settings; pointing the map elsewhere doesn't move your flights. (On a phone
+  Settings; pointing the map elsewhere doesn't move what you saved. (On a phone
   that already had several when the app first got this, it is the one the map
-  read.) If you unpair it and others are still paired, your flights go to none
+  read.) If you unpair it and others are still paired, your flights and aircraft go to none
   of them until you choose one. If none is left, the next one you pair gets
   them.
 - **How it travels** is the same as for the alerts below: one locked list
-  for both, kept as long, that our relay carries and can't read. Aircraft you
-  keep an eye on are in it only for alerts. A flight leaves it once it has
+  for both, kept as long, that our relay carries and can't read. A flight leaves it once it has
   landed and the app has updated the list.
 - **When it is sent.** When you change something; once when a flight that is
   shown is found (again if its aircraft changes), and once when it takes off, if the app is open then; when
   the app leaves the screen, if something else changed; and when you open the
   app and the last one is 12 hours old. A phone that is allowed this keeps a
   locked list at the relay even when it is empty and alerts are off, so that
-  flights added at the radar can reach it. So the relay sees a new list at about
+  flights and aircraft added at the radar can reach it. So the relay sees a new list at about
   the time a flight is found or takes off, another clue to which one it is.
-- With a flight to show and a radar paired, an app that hasn't been allowed
+- With a flight or an aircraft to show and a radar paired, an app that hasn't been allowed
   this yet asks the relay whether it may, at most every 12 hours while it
-  runs. That names the phone and the radar, and no flight.
+  runs. That names the phone and the radar, and no flight or aircraft.
 
 ### Watch alerts with the app closed
 
@@ -668,7 +674,7 @@ of the flights and aircraft you watch (the same list as for the radar's
 screen, above). When that radar's antenna hears
 something you asked about, it sends your phone a locked message. Your phone
 unlocks it and shows, for example, "XX123 landed at 3:41 PM". One switch turns
-it on for your whole list, up to 20 at a time; flights only shown on the
+it on for your whole list, up to 20 at a time; flights and aircraft only shown on the
 radar take what room is left. You can leave out any one
 flight or aircraft on its own page.
 
@@ -676,7 +682,7 @@ It is off in three places until each is turned on: the relay, the radar (which
 must be told your phone's id) and the app. When you turn it on, iOS asks
 whether StratoScan may send notifications, if it hasn't asked before.
 
-**Your flights on the radar's screen.** The flights you track also show on that
+**Your flights on the radar's screen.** The flights and aircraft you save also show on that
 radar's own screen, unless you make one private. So anyone in the room can see
 the flight, where it is and when it should land. It never says whose flight it is, and
 hidden and private aircraft never appear. Only the radar's own screen gets
@@ -706,7 +712,7 @@ flight's way. This too needs health reports on.
   your notes, a flight's trail, anything else from the airline (such as a gate),
   or whether you are on the flight or meeting it. Anyone who controls that radar could read the copy. An
   aircraft you watch for near *you* is measured from the location your phone
-  already shares with that radar, and left out if it shares none.
+  already shares with that radar, and its alert is left out if it shares none.
 - **Our relay can't** read the list or the alerts, or change them without
   being noticed.
 - **Our relay can** see that your phone has a list for that radar, roughly how
@@ -738,19 +744,25 @@ looked up in the radar and goes nowhere. An aircraft that isn't on its map is
 asked of the StratoScan relay by its tail number or address, and only with
 health reports on. The radar keeps no record of what was searched for.
 
-**Flights added at the radar's own screen.** On any radar, anyone at its
-screen can add a flight there ("Add a flight"). The radar gives it to each phone
-that is allowed the above and has it as its main radar: number, callsign, day
-and route, locked so that only that phone can read them. It never gives them
-a flight from another phone's list. The phone shows it in My flights as "Added on" that
+**Flights and aircraft added at the radar's own screen.** On any radar, anyone
+at its screen can add a flight there ("Add a flight"), or save an aircraft or a
+type. The radar gives them to each phone
+that is allowed the above and has it as its main radar: a flight's number, callsign, day
+and route, an aircraft's registration, address or type and the distance,
+locked so that only that phone can read them. It never gives them
+a flight or an aircraft from another phone's list. The phone shows it in "My flights and aircraft" as "Added on" that
 radar, with no alert until you turn one on, on that phone. Anyone who removes
 it, at the radar or on one of those phones, removes it from the radar and all
-of them. Any other radar keeps such a flight to itself.
+of them. Unpaired, the phone drops them, and the radar drops the phone's. A radar
+with no such phone keeps them to itself.
 
 The relay carries the locked copy and keeps the last one beside that phone's
-list. It is always the same size, however many flights there are. The relay sees
+list. It is always the same size, however much is in it, and the relay can't
+tell a flight from an aircraft. The relay sees
 when a copy is made, and that is soon after the radar asks for the route, so
-it can probably work out which flight was added. While My flights is open, the
+it can probably work out which flight was added. Nothing is asked for an
+aircraft, and hearing one makes no new copy, so the relay can't tell when it
+flies. While that list is open, the
 app asks the relay once a minute whether there is a newer copy.
 
 With health reports on, the radar asks
@@ -763,11 +775,13 @@ no flight can be added.
 | What | Where | How long |
 |---|---|---|
 | The locked list | The relay | Until you unpair the radar or choose another, or 7 days after its last update, then deleted within the hour. Opening the app renews it, at most every 12 hours |
-| The locked copy of the flights added at the radar's screen | The relay | Until the radar gives a newer one, or the locked list goes |
+| The locked copy of the flights and aircraft added at the radar's screen | The relay | Until the radar gives a newer one, or the locked list goes |
+| An aircraft or type added at the radar's screen | Each of those phones, not in backups | Until it is removed anywhere, or the radar is unpaired |
 | A flight added at the radar's screen: its number, day and route | Each of those phones, not in backups | Until it is removed anywhere, or as long as a flight of your own |
 | The flights on the radar's screen, and their trails | The radar, in memory (its screen's part can be swapped to the card) | Until up to an hour after the flight lands, you make it private or remove it, or the radar restarts |
-| Aircraft and types kept an eye on at the radar's screen: the registration, address or type, the distance chosen, and when each last came near | The radar's own screen only; not sent anywhere, not shared with phones; anyone at the screen can see them | Until removed there, or a full erase |
-| A flight you removed at the radar's screen: a random number for it, and when that can go. No flight | The radar's card | Until it is put back, your phone stops showing it, or the list it was in would have ended |
+| Aircraft and types saved at the radar's screen: the registration, address or type, and the distance chosen. Never where one was | The radar's card, with when each last came near its screen. Anyone at the screen can see them | Until removed there or on one of those phones. A factory reset deletes them |
+| The aircraft your phone shows on the radar's screen | The radar, in memory (its screen's part can be swapped to the card) | Until you make it private or remove it, the radar is unpaired, or it restarts |
+| A flight you removed at the radar's screen, or an aircraft: a random number for it, and when that can go. No flight or aircraft | The radar's card | Until it is put back, your phone stops showing it, or the list it was in would have ended |
 | A flight added at the radar's screen: its number, day and route, and once it has landed, when, and its aircraft. Never where it was | The radar's card | Until it is removed there, an hour after it lands, or ten days after its day at most. A factory reset deletes it |
 | The unlocked list, and alerts waiting to go | The radar, in memory only. Its log has counts, never a flight | No longer than the locked list. Gone when the radar restarts |
 | The ids of the phones it accepts | The radar's card | Until this is turned off on the radar, or the radar is reset. Turning it off in the app, or unpairing, doesn't remove them |
@@ -777,7 +791,7 @@ no flight can be added.
 | A code for each alert that means nothing by itself, and its time, to stop repeats | The relay | 24 hours, then deleted within the hour |
 | Alerts your phone has opened | Your phone's keychain, not in backups | About a day, once the app has added them to your list; otherwise 7 days. They go the next time the app or an alert runs |
 | The keys that open alerts | Your phone's keychain, not in backups | While this is on, and about a day after. They go the next time the app runs |
-| Which radar that is, what was last sent, and which of the radar's flights the phone has had or removed, as codes that name no flight | Your phone, not in backups | Until you delete the app |
+| Which radar that is, what was last sent, and which of the radar's flights and aircraft the phone has had or removed, as codes that name none | Your phone, not in backups | Until you delete the app |
 
 A flight leaves the radar's copy once it has landed and the app has updated
 the list, which it does when you use it.
@@ -787,7 +801,7 @@ database's history for up to 30 days ([The relay](#the-relay)). A list or an
 alert in it is still locked.
 
 **How to stop it.** Turn off the switch in the app: a new list goes, which asks
-for no alerts and holds only the flights the radar's screen shows, or nothing.
+for no alerts and holds only the flights and aircraft the radar's screen shows, or nothing.
 Alerts already waiting at the relay run out within a day. To end all of it, unpair the radar. The
 relay deletes the list and the locked alerts, and the radar forgets the list
 within a few minutes, as soon as it next reaches the relay. If your phone has

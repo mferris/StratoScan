@@ -234,6 +234,24 @@ extra = [dict(FLIGHTS[0], hex="a00001", state="airborne", secret="notsecret", to
 check(json.loads(wb.shown_plain(AT, extra))["flights"] == FLIGHTS[:1], "only the known fields go in it")
 most = [{"id": "00000000-0000-4000-8000-%012d" % i, "number": '"' * 12, "callsign": '"' * 12, "date": "2026-01-10", **{k: {"code": '"' * 12, "pos": [-89.99994, -179.99994]} for k in ("from", "to")}} for i in range(21)]
 check(len(wb.shown_plain(wb.TIME_MAX * 1000, most[:20])) == 6144, "twenty at their longest fit")
+# the aircraft and types saved there, beside them
+PLANES = [{"id": "00000000-0000-4000-8000-000000000009", "hex": "a00001", "reg": "N12345", "nm": 10}, {"id": "00000000-0000-4000-8000-000000000010", "type": "A388", "nm": 50}]
+three = wb.seal_shown(UNIT, TO, PHONE, AT, FLIGHTS, PLANES)
+check(shown_opens(three) == dict(json.loads(SH["plain"]), aircraft=PLANES) and len(three) == 8274, "with aircraft the blob has the same size, and the flights are as they were")
+check(shown_opens(wb.seal_shown(UNIT, TO, PHONE, AT, [], []))["aircraft"] == [] and "aircraft" not in shown_opens(two), "none is said; not known is left out")
+check(json.loads(wb.shown_plain(AT, [], [dict(PLANES[0], created=5, here=True, lat=1)]))["aircraft"] == PLANES[:1], "only the known fields go in it")
+# the longest each can be as the screen takes them: a number of 12, a callsign of 8, airport codes of 4; a tail number of 10
+real = [dict(m, number="X" * 12, callsign="XXX12345", **{k: {"code": "XXXX", "pos": [-89.99994, -179.99994]} for k in ("from", "to")}) for m in most[:20]]
+craft = [{"id": "00000000-0000-4000-8000-%012d" % (i + 500), "hex": "a00001", "reg": "N-12345678", "nm": 50} for i in range(21)]
+full = json.loads(wb.shown_plain(wb.TIME_MAX * 1000, real, craft[:20]))
+check(len(full["flights"]) == len(full["aircraft"]) == 20, "twenty flights and twenty aircraft at their longest fit")
+check("aircraft" not in json.loads(wb.shown_plain(wb.TIME_MAX * 1000, most[:20], craft[:20])) and len(wb.shown_plain(wb.TIME_MAX * 1000, most[:20], craft[:20])) == 6144, "if they didn't, the flights go and nothing is said of the aircraft")
+for i, rows in enumerate([craft, [PLANES[0]] * 2, [dict(PLANES[0], id="1")], [dict(PLANES[0], type="A388")], [{"id": PLANES[0]["id"], "nm": 10}], [dict(PLANES[0], nm=0)], [dict(PLANES[0], nm=True)], [dict(PLANES[0], hex="A00001")], [dict(PLANES[0], reg="N\n")]]):
+    try:
+        wb.shown_plain(AT, [], rows)
+        check(False, "what the phone would refuse of the aircraft is not sealed (%d)" % i)
+    except ValueError:
+        check(True, "")
 wrong = [most, [FLIGHTS[0], FLIGHTS[0]], [dict(FLIGHTS[0], id="1")], [dict(FLIGHTS[0], number="")], [dict(FLIGHTS[0], callsign="X" * 13)], [dict(FLIGHTS[0], callsign="X\n")], [dict(FLIGHTS[0], date="10 Jan")],
          [dict(FLIGHTS[0], to=None)], [dict(FLIGHTS[0], to={"code": "QQA", "pos": [91, 0]})], [dict(FLIGHTS[0], to={"code": "QQA", "pos": [float("nan"), 0]})], [dict(FLIGHTS[0], to={"code": "QQA", "pos": [True, 0]})]]
 for i, rows in enumerate(wrong):

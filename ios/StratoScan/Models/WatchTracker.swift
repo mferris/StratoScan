@@ -25,7 +25,7 @@ final class WatchTracker: ObservableObject {
     static let routeLookupForAbsentFlights = true
     /// Ask the network about areas, to find a flight that is not on screen.
     static let asksNetwork = true
-    /// Offer "Keep an eye on this" for an aircraft the radar has identified.
+    /// Offer "Alert me when it's near" for an aircraft the radar has identified.
     static let tailWatches = true
     /// One notification at the time a flight should land.
     static let timedLandingNotice = false
@@ -139,9 +139,10 @@ final class WatchTracker: ObservableObject {
     enum TailOffer: Equatable {
         /// Nothing is shown (the switch is off, or the aircraft is hidden).
         case none
-        /// "Keep an eye on this".
+        /// "Alert me when it's near".
         case watch
-        /// "Stop keeping an eye on this": the watch to remove.
+        /// "Stop alerts for this aircraft": the watch to remove, or, for one
+        /// saved at the radar's screen, to ask nothing of (`stopAlerts`).
         case stop(UUID)
         /// Only aircraft the radar has identified can be watched for now.
         case notIdentified
@@ -777,7 +778,7 @@ final class WatchTracker: ObservableObject {
         if changed { save(now: now, urgent: true) }
     }
 
-    /// The addresses the list keeps an eye on.
+    /// The addresses of the saved aircraft.
     var aircraftKept: Set<String> {
         Set(order.compactMap { live[$0] }.filter { $0.target.kind == .aircraft }
             .compactMap { $0.target.hex?.lowercased() }.filter { !$0.isEmpty })
@@ -886,11 +887,11 @@ final class WatchTracker: ObservableObject {
         return true
     }
 
-    /// The flights added at the radar's screen, for WatchListReporter. False
-    /// when it was not saved, or there is no list yet.
-    func adopt(add: [Watch], drop: Set<UUID>, tell: [UUID: [Watch.Moment]] = [:]) -> Bool {
-        guard list?.adopt(add: add, drop: drop, tell: tell) == true else { return false }
-        if !tell.isEmpty { sync() }     // the next list goes by the copies here
+    /// The flights and aircraft added at the radar's screen, for
+    /// WatchListReporter. False when it was not saved, or there is no list yet.
+    func adopt(add: [Watch], drop: Set<UUID>, tell: [UUID: [Watch.Moment]] = [:], change: [Watch] = []) -> Bool {
+        guard list?.adopt(add: add, drop: drop, tell: tell, change: change) == true else { return false }
+        if !tell.isEmpty || !change.isEmpty { sync() }     // the next list goes by the copies here
         return true
     }
 
@@ -1225,7 +1226,7 @@ final class WatchTracker: ObservableObject {
     private func onTheMap(_ model: RadarViewModel, now: Int) {
         var on: Set<UUID> = []
         for id in order {
-            guard let w = live[id], w.target.kind == .aircraft, let hex = w.target.hex?.lowercased(),
+            guard let w = live[id], w.target.kind == .aircraft, w.fromRadar == nil || w.moments.contains(.near), let hex = w.target.hex?.lowercased(),
                   sky.onRadar.contains(hex), let r = sky.byHex[hex], r.labelled, r.antenna, !unseen(w, r),
                   let lat = r.lat, let lon = r.lon, now - r.at <= WatchMatch.matchStaleS else { continue }
             on.insert(id)
@@ -1746,7 +1747,14 @@ final class WatchTracker: ObservableObject {
         return order.compactMap { live[$0] }.first { $0.target.kind == .flight && hex(of: $0) == address && !isOver($0) }
     }
 
-    /// Whether "This is my flight" is offered: a scheduled airline's
+    /// Whether it is known where the flight goes, as `myFlight` would save it:
+    /// without that the radar is asked for no alert (WatchAlertList.why).
+    func knowsWhereTo(_ plane: PlaneState) -> Bool {
+        guard let stops = model?.routeClient.answer(for: plane)?.stops, let last = leg(of: stops, at: plane)?.1 else { return false }
+        return position(of: last) != nil
+    }
+
+    /// Whether "Track this flight" is offered: a scheduled airline's
     /// callsign on an aircraft that is not hidden, not in a private
     /// category by the radar's word, and not a watched flight already.
     func canBeMyFlight(_ plane: PlaneState) -> Bool {
@@ -2196,7 +2204,7 @@ final class WatchTracker: ObservableObject {
         if let w = order.compactMap({ live[$0] }).first(where: {
             $0.target.kind == .aircraft && ($0.target.hex?.lowercased() == address
                 || ((($0.target.hex ?? "").isEmpty) && !tail.isEmpty && $0.target.reg.map(Self.tailKey) == tail))
-        }) {
+        }), w.fromRadar == nil || w.moments.contains(.near) {
             return .stop(w.id)
         }
         // only the radar's own record says whether it is somebody's private aircraft
@@ -2210,6 +2218,13 @@ final class WatchTracker: ObservableObject {
     func keepAnEye(on plane: PlaneState) -> WatchList.AddResult {
         guard let list, tailOffer(plane) == .watch else { return .failed }
         let now = clock()
+        let tail = plane.reg.map(Self.tailKey) ?? ""
+        if let w = list.watches.first(where: { w in
+            w.fromRadar != nil && w.target.kind == .aircraft && (w.target.hex?.lowercased() == plane.hex.lowercased()
+                || ((w.target.hex ?? "").isEmpty && !tail.isEmpty && w.target.reg.map(Self.tailKey) == tail))
+        }) {
+            return tellNear(w)
+        }
         let target = Watch.Target(kind: .aircraft, hex: plane.hex.lowercased(), reg: plane.reg)
         var matched: Watch.Matched?
         // Inside the distance already: nothing is said until it has been
@@ -2234,9 +2249,41 @@ final class WatchTracker: ObservableObject {
         return made
     }
 
+    /// One saved at the radar's screen: this phone is told of it too.
+    private func tellNear(_ w: Watch) -> WatchList.AddResult {
+        var w = current(w.id) ?? w
+        w.moments = [.near]
+        w.alertsClosed = nil
+        // inside the distance already: no news until it has been away
+        if let radar = radarPlace, let hex = w.target.hex?.lowercased(), let p = model?.planes[hex], let lat = p.lat, let lon = p.lon,
+           WatchMatch.distanceNm(radar, [lat, lon]) <= w.place.nm ?? WatchMatch.nearDefaultNm {
+            var m = w.matched ?? Watch.Matched()
+            m.nearAt = clock()
+            m.visit = m.visit ?? 0
+            w.matched = m
+        }
+        guard put(w) else { return .failed }
+        wasOnMap.insert(w.id)
+        return .added(w)
+    }
+
+    /// "Stop alerts for this aircraft": the person's own watch goes; one saved
+    /// at the radar's screen stays on it and in the list, and asks nothing
+    /// more. False when it was not saved.
+    func stopAlerts(_ id: UUID) -> Bool {
+        guard let list, let w = list.watches.first(where: { $0.id == id }) else { return true }
+        guard w.fromRadar != nil else {
+            list.remove(id)
+            return !list.watches.contains { $0.id == id }
+        }
+        var new = current(id) ?? w
+        new.moments = []
+        return put(new)
+    }
+
     /// Make an aircraft watch from a search that did not see it (#219): by
-    /// its tail number, or by its address. Near the radar, as "Keep an eye
-    /// on this" makes; with no radar, near the person. Nothing known of its
+    /// its tail number, or by its address. Near the radar, as "Alert me
+    /// when it's near" makes; with no radar, near the person. Nothing known of its
     /// flags or its category is used, even what the phone has, so the answer
     /// is the same for every aircraft and never tells that one is hidden.
     /// The watch is marked `fromSearch`: one whose aircraft turns out hidden
@@ -2251,7 +2298,7 @@ final class WatchTracker: ObservableObject {
             w.target.kind == .aircraft && ((address != nil && w.target.hex?.lowercased() == address)
                 || (tail != nil && w.target.reg.map(Self.tailKey) == tail))
         }) {
-            return .added(w)
+            return w.fromRadar != nil && !w.moments.contains(.near) ? tellNear(w) : .added(w)
         }
         let target = Watch.Target(kind: .aircraft, hex: address, reg: tail)
         let made = list.add(target: target, place: Watch.Place(kind: radarPlace != nil ? .radar : .me),

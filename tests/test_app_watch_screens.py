@@ -12,7 +12,7 @@ never "miles" or "filed route"); no real airline, flight or person in any
 string; a number's route is asked for once, when the person has finished
 typing; the screens never reach the relay themselves; the three lines that
 hang the watches on the main screen; when an aircraft's details offer "This
-is my flight" and "Keep an eye on this"; and the six operators that are not
+flight" and "Alert me when it's near"; and the six operators that are not
 scheduled airlines, left out of what a typed number may name.
 
 With flight times (docs/flight-lookups.md): "Add a flight" opens the search
@@ -232,8 +232,8 @@ check("w.target.kind == .flight, w.fromRadar == nil, !list.readOnly" in page and
 check("applicationState != .background { await alerts.look(unit: nil) }" in sheet and "if back { Task { await askRadar() } }" in sheet
       and re.search(r"\n        \}\s*\n        \.task \{\n            while !Task\.isCancelled \{\n                await askRadar\(\)", view) and "WatchListReporter.lookEveryS" in sheet and "$0.id == id || ($0.fromRadar == nil && !before" in sheet,
       "the radar's flights are asked for only while the list is on screen, and Undo never takes one of them")
-check(page.count(".disabled(list.readOnly)") == 3 and 'Button("Delete", role: .destructive) { remove(w) }' in page
-      and 'Button("Stop keeping an eye on this", role: .destructive) { remove(w) }' in page
+check(page.count(".disabled(list.readOnly)") == 4 and 'Button("Delete", role: .destructive) { remove(w) }' in page
+      and 'Button("Stop alerts for this aircraft", role: .destructive) { remove(w) }' in page
       and "if !alerts.takeOff(w, from: list) {" in block(page, "private func remove(") and "failed = notSaved" in block(page, "private func remove(") and "if let failed { Text(failed)" in page,
       "Delete, Not this aircraft and Stop are off for a newer build's list, and one that was not saved says so and stays")
 # A flight's page: "Tell me when it" is the form's own switches, each saved
@@ -279,13 +279,13 @@ check('"From \\(Self.stop(stops[0])) to \\(Self.stop(stops[1])), from route reco
       and '"Not right? Choose airports"' in form and '"Which part of the flight?"' in form,
       "a route from the records says where it is from, and can be put right")
 check('"We couldn\'t find a route for \\(callsign). The flight may use a different callsign. You can choose the airports, '
-      "or tap the aircraft on the map and choose 'This is my flight'.\"" in words
+      "or tap the aircraft on the map and choose 'Track this flight'.\"" in words
       and '"Can\'t reach the network right now. Choose the airports, or save and StratoScan will try again."' in words,
       "no route, and no answer, are said at once with what to do")
 check('static let unknownAirline = "We don\'t know that airline\'s code yet. Type what air traffic control calls the flight '
       '(three letters and the number)."' in words
       and '"Which airline?"' in form, "an unknown code and a code two airlines hold")
-check("This is my flight" not in re.search(r'static let unknownAirline = "([^"]*)"', words).group(1),
+check("Track this flight" not in re.search(r'static let unknownAirline = "([^"]*)"', words).group(1),
       "an airline the app does not know is not sent to a button its aircraft never has (F9)")
 check('"takes off"' in words and '"is picked up by my radar"' in words and '"is on approach"' in words
       and '"lands"' in words and 'Text("Tell me when it")' in form
@@ -432,15 +432,15 @@ check("if let p, !viewModel.isHidden(hex) { WatchDetailActions(viewModel: viewMo
       "the details offer the watch buttons, never for a hidden aircraft")
 acts = block(view, "struct WatchDetailActions")
 check("if let tracker, !viewModel.isHidden(plane.hex)" in acts, "and the buttons themselves check it again")
-check("} else if tracker.canBeMyFlight(plane) {" in acts and 'Button("This is my flight")' in acts
+check("} else if tracker.canBeMyFlight(plane) {" in acts and 'LineButton("Track this flight", line: alerts.trackLine(hasRoute: tracker.knowsWhereTo(plane)))' in acts
       and "tracker.myFlight(plane)" in acts,
-      "This is my flight: only when the tracker says the callsign is a scheduled airline's (F9)")
+      "Track this flight: only when the tracker says the callsign is a scheduled airline's (F9)")
 check(acts.count("if WatchTracker.tailWatches {") == 2 and "case .watch where plane.fromFeed:" in acts
-      and 'Button("Keep an eye on this")' in acts and acts.index("if WatchTracker.tailWatches {") < acts.index('"Keep an eye on this"'),
-      "Keep an eye on this: only with the switch on, for a record the radar itself identified")
-check('Button("Stop keeping an eye on this") {' in acts and "list?.remove(id)" in acts and "said = still ?" in acts
+      and 'LineButton("Alert me when it\'s near", line: "This aircraft, on any flight, until you remove it")' in acts and acts.index("if WatchTracker.tailWatches {") < acts.index('"Alert me when it\'s near"'),
+      "Alert me when it's near: only with the switch on, for a record the radar itself identified")
+check('LineButton("Stop alerts for this aircraft", line:' in acts and "said = tracker.stopAlerts(id) ? nil :" in acts
       and "Text(WatchWords.notIdentified)" in acts and "Text(WatchWords.cantBeWatched)" in acts
-      and '"To keep an eye on it, your radar must hear it first."' in words
+      and '"For alerts when it\'s near, your radar must hear it first."' in words
       and '"This aircraft can\'t be watched."' in words, "what it says once watched, not identified, or refused")
 check("@Environment(\\.watchTracker) private var tracker" in acts and "static let defaultValue: WatchTracker? = nil" in view,
       "details shown where there is no tracker offer nothing")
@@ -921,6 +921,12 @@ eyed.heardAt = 1_797_900_000
 check(eyedLine().hasPrefix("Last near your radar on "), "heard at the same moment: near says more")
 eyed.heardAt = 1_798_000_000
 check(eyedLine().hasPrefix("Last heard by your radar on "), "heard since, farther out or with the app closed")
+
+// a type saved at the radar is the radar's alone to tell of
+var kind = tail
+kind.target = .init(kind: .type, typeCode: "A388"); kind.matched = nil; kind.moments = [.near]; kind.fromRadar = .init(unit: "u", id: UUID())
+func kindLine(_ asked: Bool) -> String { WatchWords.line(kind, status: nil, mark: nil, hasRadar: true, now: 1_798_100_000, asked: asked) }
+check(kindLine(true) == "Your radar alerts you when one is near." && kindLine(false) == "No alerts while alerts with the app closed are off.", "a type's row promises an alert only when the radar is asked for it")
 
 print(failed == 0 ? "DONE" : "DONE with \(failed) failed")
 exit(failed == 0 ? 0 : 1)

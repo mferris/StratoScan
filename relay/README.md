@@ -244,7 +244,7 @@ Setting it up: `docs/flight-lookups.md`, "Turning it on".
 Alerts for the flights and aircraft a phone watches, while the app is closed
 (#156, `src/watches.js`). The phone signs its watch list and seals it to one
 of its radars. That radar follows the list with its own antenna, seals each
-alert to the phone, and shows on its own screen the flights the phone marked
+alert to the phone, and shows on its own screen the flights and aircraft the phone marked
 for it. The relay can't tell which those are, or that there are any. The relay passes both along and can open neither.
 
 **Off unless `WATCH_ALERTS` is set** under `[vars]`:
@@ -261,7 +261,7 @@ for it. The relay can't tell which those are, or that there are any. The relay p
   last write, whatever is in it, then deleted within the hour. The relay is never told when a watch ends. Lists
   are padded to one of eight sizes. It also holds which radar the list is
   for, when it was written and when the radar collected it. Beside it lies
-  the last sealed copy of the flights added at that radar's own screen
+  the last sealed copy of the flights and aircraft added at that radar's own screen
   (`shown`, `shown_rev`; #212), of one size, gone when the list is.
 - `watch_sent`: for each alert an opaque key, so that one moment is sent
   once, and the sealed alert until the phone says it has it. After **24

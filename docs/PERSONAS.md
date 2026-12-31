@@ -119,7 +119,7 @@ the coverage scorecard; 978 MHz; feeding; the LiveATC link.
 - Choosing which notable groups alert, and how far out (#178; on the
   radar's screen, #199). The groups themselves are built (#155).
 - Notable aircraft seen only by the network (#195).
-- "Keep an eye on" one aircraft or type (#179).
+- "Alert me when it's near" for one aircraft or type (#179).
 - "Coming up": display teams and launches expected nearby (#201, #202).
 - A collection of types seen, with firsts (#11). The Logbook is built;
   firsts are not.
@@ -164,7 +164,7 @@ network aircraft; following one aircraft anywhere (#147); weather on the
 map; widgets and the Watch; an app that works with no radar nearby.
 Built, and working only while the app is open on screen: entering a
 flight by hand (#163); matching it to the live aircraft among those the
-app already shows, or by tapping the aircraft and choosing "This is my
+app already shows, or by tapping the aircraft and choosing "Track this
 flight" (#154, #164); its trail for the time the app was open, and a
 dashed estimated path to the destination (#171, #165).
 
@@ -269,7 +269,7 @@ the Compass.
 - Choosing groups and distances (#178, #199).
 - Notable aircraft the network sees, with the time until they arrive
   (#195).
-- "Keep an eye on" one aircraft or type (#179).
+- "Alert me when it's near" for one aircraft or type (#179).
 - Alerts at a saved spot instead of at home or the phone (#180).
 - "Coming up": display teams and launches (#201, #202).
 - Runway in use now (#208).
@@ -291,7 +291,7 @@ hours elsewhere.
 the LiveATC link; trails.
 
 **Missing.**
-- Keep an eye on my own aircraft across flights (#179).
+- Alerts when my own aircraft is near, on any flight (#179).
 - Replay and export of a whole flight of my aircraft (#205).
 
 **Not to build.** Anything that looks like traffic avoidance or
@@ -457,7 +457,7 @@ Status: **today** = shipped or built; **partial** = some of it exists;
 |---|---|---|---|---|---|---|---|---|---|
 | Notable alerts by group, each with a distance (groups: #155, built; choosing them: #178, #199) | partial | core | — | — | core | useful | — | useful | useful |
 | Notable aircraft seen only by the network, with arrival time (#195) | planned | core | — | — | core | — | — | useful | — |
-| Keep an eye on one aircraft or type (#179) | planned | core | — | useful | core | core | — | — | — |
+| Alerts when one aircraft or type is near (#179) | planned | core | — | useful | core | core | — | — | — |
 | "Coming up": display teams and launches (#201, #202) | planned | core | — | — | core | — | — | core | useful |
 | Notable on the Watch (#183) | planned | useful | — | — | useful | — | — | — | — |
 | Share a watch with someone (#207) | planned | useful | — | — | useful | — | — | useful | useful |
@@ -492,7 +492,7 @@ features that serve one.
 
 | Capability | Serves | Notes |
 |---|---|---|
-| Search (#126) | all | A prerequisite for keeping an eye on an aircraft you cannot see right now. Flight watches don't need it. |
+| Search (#126) | all | A prerequisite for alerts about an aircraft you cannot see right now. Flight watches don't need it. |
 | Follow beyond the antenna (#147) | EN, TR, SU, SP, PI | Built. Flights and aircraft watches both stand on it. |
 | One "watched thing" with alerts: a flight, an aircraft, a type, a group (#149) | TR, SU, EN, SP, PI | "Watch a flight" and "cool aircraft nearby" share one saved list (#153), one set of rules for matching, estimates and moments (#154), one alert path (#156), and one mark on the screen (#161). Do not build them twice. |
 | Hidden flag on the radar's own aircraft (#151, #152) | all | Built. Without it, "hidden aircraft never alert" would hold only for network aircraft. |

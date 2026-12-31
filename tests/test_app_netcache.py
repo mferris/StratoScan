@@ -164,7 +164,7 @@ await run()
             out = dict(line.split(" ", 1) for line in ran.stdout.splitlines() if " " in line)
             check(out.get("BLIND_KEPT") == "true", "an answer asked with no position is kept as not judged yet")
             check(out.get("BLIND_FAR") == "true",
-                  "an aircraft seen later far off that route shows it as unconfirmed, and 'This is my flight' would take it so")
+                  "an aircraft seen later far off that route shows it as unconfirmed, and 'Track this flight' would take it so")
             check(out.get("BLIND_NEAR") == "true", "one on the route shows it as fitting")
             check(out.get("SEEN_FAR") == "true", "an answer is judged by where the aircraft is now, not where it was asked from")
             check(out.get("CITIES") == "true", "a full tag has the cities, or the codes for a stop without one")

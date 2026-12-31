@@ -55,7 +55,11 @@ too.
   follows, the sweep turns about the radar wherever it is, and after 45
   seconds without a touch the view comes home by itself. The antenna's
   picture ends at its ring, and the display says so when you look past it
-- **Flights from a phone** — the flights a phone tracks and shows on this radar
+- **Flights and aircraft, on the radar and its phones** — tap an aircraft for
+  "Follow on map", "Track this flight" or "Alert me when it's near". What is
+  saved on a phone shows on its own radar, and what is saved at the radar shows
+  on the phones that have it as their radar, where the relay allows it; never
+  one phone's on another. The flights a phone tracks and shows on this radar
   appear on its screen as they do in the app: a row each with when it lands, a
   tap to follow one anywhere in the world, and "Show all" to fit them all in.
   An estimated place or path is dashed, and turbulence ahead is a colored band

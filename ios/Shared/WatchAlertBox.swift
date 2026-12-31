@@ -33,7 +33,7 @@ enum WatchAlertBox {
     /// 512 bytes and the seal, in base64url.
     static let alertChars = 764
     static let authBytes = 32
-    /// The flights added at the radar's own screen, always this long.
+    /// The flights and aircraft added at the radar's own screen, always this long.
     static let shownInfo = Data("stratoscan-radar-flights-v1".utf8)
     static let shownSize = 6_144
     static let shownChars = 8_274
@@ -53,17 +53,32 @@ enum WatchAlertBox {
         var alert: To
         var test: Test?
         var watches: [Entry]
-        /// Flights added at the radar's screen that the person took off
-        /// here (#212). Even when empty it tells the radar that this app
-        /// shows such flights.
+        /// Flights and aircraft added at the radar's screen that the person
+        /// took off here (#212). Even when empty it tells the radar that this
+        /// app shows such flights.
         var gone: [UUID]?
+        /// Aircraft and types saved at the radar's screen that the person
+        /// wants to be told of. Beside the watches, where an older radar
+        /// passes them over. Goes even when empty, with `gone`: it tells the
+        /// radar that this app shows what was saved there.
+        var nears: [Near]?
 
-        init(at: Int, alert: To, test: Test? = nil, watches: [Entry], gone: [UUID]? = nil) {
+        init(at: Int, alert: To, test: Test? = nil, watches: [Entry], gone: [UUID]? = nil, nears: [Near] = []) {
             self.at = at; until = at + WatchAlertBox.listLifeS
             self.alert = alert; self.test = test; self.watches = watches; self.gone = gone
+            self.nears = gone == nil && nears.isEmpty ? nil : nears
         }
 
-        private enum CodingKeys: String, CodingKey { case v, at, until, alert, test, watches, gone }
+        private enum CodingKeys: String, CodingKey { case v, at, until, alert, test, watches, gone, nears }
+
+        /// One of them, by the radar's own id: what it is and how near is
+        /// near are the radar's to say.
+        struct Near: Encodable, Equatable {
+            var id: UUID
+            var own: UUID
+            /// As an entry's.
+            var secret: Data
+        }
 
         /// Who an alert is sealed to.
         struct To: Encodable, Equatable {
@@ -91,7 +106,7 @@ enum WatchAlertBox {
             var matched: Matched?
             /// Flights only, when the phone has both.
             var schedule: Schedule?
-            /// Flights only: true when the radar's screen may show it (#168).
+            /// True when the radar's screen may show it (#168).
             /// Never sent as false: a radar takes a missing one for no.
             var show: Bool? = nil
             /// Flights only: the one added at the radar's screen that this
@@ -253,10 +268,13 @@ enum WatchAlertBox {
             if moment == .test { return true }
             guard id != nil, name != nil, let kind, (moment == .near) == (kind == .aircraft),
                   moment != .near || place != nil,
-                  let hex, hex.utf8.count == 6,
-                  hex.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
+                  let hex, isAddress(hex) else { return false }
             return true
         }
+    }
+
+    private static func isAddress(_ s: String) -> Bool {
+        s.utf8.count == 6 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
     /// Short, and nothing in it but plain printed characters.
@@ -289,7 +307,7 @@ enum WatchAlertBox {
         return alert
     }
 
-    // ---- the flights added at the radar's screen, radar to phone (#212) ------
+    // ---- the flights and aircraft added at the radar's screen, radar to phone (#212) ------
 
     /// All of them, each time. Another field, from a later radar, is passed
     /// over.
@@ -312,11 +330,30 @@ enum WatchAlertBox {
         /// When it was sealed, in milliseconds.
         let at: Int
         let flights: [Flight]
+        /// The aircraft and types saved there. Nothing from an older radar,
+        /// or while it can't tell which of them may be shown: that says
+        /// nothing of them.
+        let aircraft: [Aircraft]?
+
+        struct Aircraft: Decodable, Equatable {
+            let id: UUID
+            /// An address, a tail number or both; or a type alone.
+            let hex: String?
+            let reg: String?
+            let type: String?
+            /// How near is near.
+            let nm: Int
+        }
 
         /// The radar keeps to the same rules (watchbox.shown_plain).
         fileprivate var isSound: Bool {
             guard v == 1, (1...99_999_999_999_000).contains(at), flights.count <= shownMost,
                   Set(flights.map(\.id)).count == flights.count else { return false }
+            let planes = aircraft ?? []
+            guard planes.count <= shownMost, Set(planes.map(\.id)).count == planes.count, planes.allSatisfy({ a in
+                (1...50).contains(a.nm) && (a.type == nil) == (a.hex != nil || a.reg != nil)
+                    && [a.reg, a.type].allSatisfy { $0.map(isPlain) ?? true } && a.hex.map(isAddress) ?? true
+            }) else { return false }
             return flights.allSatisfy { f in
                 [f.number, f.callsign, f.from.code, f.to.code].allSatisfy(isPlain) && isDay(f.date)
                     && [f.from.pos, f.to.pos].allSatisfy { $0.count == 2 && (-90...90).contains($0[0]) && (-180...180).contains($0[1]) }
@@ -324,7 +361,7 @@ enum WatchAlertBox {
         }
     }
 
-    /// Those flights from the radar `unit`, sealed to this `phone`; nothing
+    /// Those flights and aircraft from the radar `unit`, sealed to this `phone`; nothing
     /// when any part of it is not what a radar sends.
     static func openShown(_ blob: String, unit: String, phone: String, with keys: Keys) -> Shown? {
         guard blob.utf8.count == shownChars,

@@ -153,7 +153,7 @@ class Rig:
 
     def __init__(self, *phones, fresh=True, on=None):
         if fresh:
-            for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN, ev.SHOWN_OWN):
+            for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN, ev.SHOWN_OWN, ev.SAVED_OWN, ev.SHOWN_AWAY):
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(f)
         if phones:
@@ -170,6 +170,7 @@ class Rig:
     def start(self):
         self.det = ev.Detector()
         self.det.home = HOME
+        self.det.notable = type("N", (), {"get": lambda s, h: None, "loaded": True})()
         self.sender = ev.Sender(post=lambda b: (200, b"{}"))
         self.e = ev.WatchEngine(self.det, self.sender, call=self.call, feed=self.feed, clock=lambda: self.now, unit_key=lambda: UNIT_KEY)
         self.e.on = True
@@ -361,8 +362,8 @@ for name, text in {"a NaN": "NaN", "an infinity": "Infinity", "a number too grea
 refused(p.row(None, plain=b'{"v":1,"watches":' + b"[" * 8000 + b"]" * 8000 + b"}"), "16,000 brackets")
 refused(p.row(None, plain=b"[" * 16384), "nothing but brackets")
 refused(p.row(broken(put("f", "show", 1))), "a show that is a 1")
-c = ev.clean_list(p.list(dict(flight(), show=True), flight(3), dict(tail(), show=True)))
-check([w.get("show") for w in c["watches"]] == [True, None, None], "a flight says whether the screen may show it; an aircraft never does")
+c = ev.clean_list(p.list(dict(flight(), show=True), flight(3), dict(tail(), show=True), dict(tail(4), show=False)))
+check([w.get("show") for w in c["watches"]] == [True, None, True, False], "a flight and an aircraft say whether the screen may show them")
 c = ev.clean_list(p.list(tail(nm=99999), tail(3, nm=0.2), tail(4, nm=None), tail(5, kind="me", nm=7), dict(flight(), note="notsecret", schedule={"status": "arrived", "from": {"sched": T0, "gate": "B7"}, "to": {"sched": T0 + 9}, "until": T0 + 99}, place={"kind": "radar"}), extra=1))
 check([w["place"].get("nm") for w in c["watches"][:3]] == [50, 1, None], "a watch of 99,999 nm is held to 50, one of 0.2 to 1")
 check("nm" not in c["watches"][3]["place"], "how near to the person is not taken, even when it is sent")
@@ -533,7 +534,7 @@ again.rows = r.rows
 again.tick()
 check("schedule" in again.watch(p) and again.held(p)["rev"] == r.held(p)["rev"], "after an update the times come from the relay's copy of the same list")
 old = json.loads(pathlib.Path(ev.WATCH_COPY).read_text())
-check(old["v"] == 4, "(the copy says which version wrote it)")
+check(old["v"] == 5, "(the copy says which version wrote it)")
 old["v"] = 3
 third = Rig(p, fresh=False)
 pathlib.Path(ev.WATCH_COPY).write_text(json.dumps(old))
@@ -1206,13 +1207,189 @@ check(len(r.given) == 1, "an ordinary alert goes first")
 check(ev.clean_list({**a.list(), "gone": [uid(1)] * 41}) is None and ev.clean_list({**a.list(), "gone": ["x"]}) is None and "gone" not in ev.clean_list(a.list())
       and ev.clean_list(a.list(gone=[]))["gone"] == [] and "own" not in ev.clean_list(a.list(dict(tail(), own=uid(1))))["watches"][0], "what a list may say of them")
 
+# ---- the aircraft and types saved at the screen, on the phones ------------------------------------------------------------------
+def save(r, *rows):
+    """Saved at the screen: {id: it}, as SavedAircraft keeps it."""
+    r.e.shown.saved.own = {uid(n): {"id": uid(n), "created": T0 - 50, "nm": 10, **x} for n, x in rows}
+    r.e.shown.saved.turn += 1
+    r.e.shown.saved.tick()
+    return r
+
+
+def near(n, own, secret=SECRET):
+    return {"id": uid(n), "own": uid(own), "secret": secret}
+
+
+def fly_past(r, *nm, step=30, **kw):
+    for d in nm:
+        r.air = [rec(pos=at_nm(d, of=HOME), flight="N12345", **kw)] if d is not None else []
+        r.tick(step)
+    return r
+
+
+a, b, old = Phone(), Phone(), Phone()
+r = save(Rig(a, b, old), (60, {"hex": "a00001", "reg": "N12345"}), (61, {"type": "A388", "nm": 20}))
+r.hold(a.row(a.list(dict(tail(5, "a00077"), show=True), gone=[])), b.row(b.list(gone=[])), old.row(old.list(dict(tail(6, "a00066"), show=True))))
+r.tick(20, 4)
+rows = [{"id": uid(60), "hex": "a00001", "reg": "N12345", "nm": 10}, {"id": uid(61), "type": "A388", "nm": 20}]
+check(sorted(g["phone"] for g in r.given) == sorted([a.id, b.id]), "what was saved here goes to each phone whose app knows of it")
+check(all((a if g["phone"] == a.id else b).flights(g)["aircraft"] == rows for g in r.given), "all of it, to each")
+check(not any(x in json.dumps((a if g["phone"] == a.id else b).flights(g)) for g in r.given for x in ("a00077", "a00066")), "and never what another phone's list holds, nor its own")
+check(all(set((a if g["phone"] == a.id else b).flights(g)) == {"v", "at", "flights", "aircraft"} for g in r.given) and r.e.shown.sharing, "in the sealed part, beside the flights an older app reads")
+n = len(r.given)
+save(r, (60, {"hex": "a00001", "reg": "N12345"}))
+r.tick(20, 3)
+check(len(r.given) == n + 2 and a.flights(next(g for g in r.given[n:] if g["phone"] == a.id))["aircraft"] == rows[:1], "one removed here is gone from every phone")
+r.hold(a.row(a.list(gone=[uid(60)], at=T0 + 1)), b.row(b.list(gone=[], at=T0 + 1)))
+check(not r.e.shown.saved.own and not os.path.exists(ev.SAVED_OWN), "removed on one phone, it ends on the radar")
+r.tick(20, 3)
+check(b.flights([g for g in r.given if g["phone"] == b.id][-1])["aircraft"] == [], "and on the others")
+r.hold(a.row(a.list(gone=[], at=T0 + 2)), b.row(b.list(gone=[], at=T0 + 2)))
+r.start()
+r.tick(5, 3)
+check(not r.e.shown.saved.own, "nothing brings it back: a later list, nor a restart")
+# only what a person did makes a copy go: one that came on the air just then would show in the time of it
+r = Rig(a, old)
+r.others = []
+save(r, (60, {"reg": "N12345"}), (61, {"hex": "a00002", "reg": "N12346"}))
+r.hold(a.row(a.list(gone=[], nears=[])), old.row(old.list(gone=[])))
+r.tick(20, 4)
+n = len(r.given)
+check(n == 2 and r.e.shown.sharing_aircraft and [x["reg"] for x in a.flights(next(g for g in r.given if g["phone"] == a.id))["aircraft"]] == ["N12345", "N12346"], "(both given)")
+r.air = [rec("a00001", "N12345", at_nm(30, of=HOME), reg="N12345"), rec("a00002", "N12346", at_nm(30, of=HOME), reg="N12346", dbFlags=8)]
+r.now += 61
+r.e.shown.saved.tick()
+r.tick(20, 4)
+check([x.get("hex") for x in r.e.shown.saved.own.values()] == ["a00001"] and len(r.given) == n, "an address learned, or one found hidden, sends nothing by itself")
+check(r.e.shown.add_flight({"aircraft": {"type": "A388"}}) == {"ok": True}, "(a person saves another)")
+r.e.shown.saved.tick()
+r.tick(20, 4)
+got = a.flights([g for g in r.given if g["phone"] == a.id][-1])["aircraft"]
+check(len(r.given) == n + 2 and [(x.get("hex"), x.get("type")) for x in sorted(got, key=lambda x: "type" in x)] == [("a00001", None), (None, "A388")], "both go with the next change a person makes: %s" % got)
+r.hold(old.row(old.list(gone=[], at=T0 + 1)))
+r.tick(5)
+check(r.e.shown.sharing and not r.e.shown.sharing_aircraft and r.e.shown.answer()["sharesAircraft"] is False, "a phone whose app has flights only: the screen doesn't say that aircraft go to it")
+# a restart with one kept: nothing is said of the aircraft until the radar has looked
+r = save(Rig(a), (60, {"hex": "a00001", "reg": "N12345"}))
+r.e.shown.saved.save()
+r.flags = "none"
+r.start()
+r.hold(a.row(a.list(gone=[])))
+r.tick(20, 2)
+check(len(r.given) == 1 and "aircraft" not in a.flights(r.given[0]), "while the radar can't tell who is hidden it says nothing of them, so the phone keeps what it has")
+r.flags = "installed"
+r.e.shown.saved.tick()
+r.tick(20, 2)
+check(a.flights(r.given[-1])["aircraft"] == rows[:1], "then it does")
+# unpaired: nothing more goes to that phone, and what it asked for ends
+ev.set_watch_phones([b.id])
+n = len(r.given)
+save(r, (60, {"hex": "a00001", "reg": "N12345"}), (62, {"reg": "N12346"}))
+r.tick(20, 3)
+check(len(r.given) == n and a.id not in r.e.lists.held, "a phone no longer paired is given nothing")
+
+# a phone asks to be told when one of them is near
+r = save(Rig(a, b), (60, {"hex": "a00001", "reg": "N12345"}))
+r.hold(a.row(a.list(gone=[], nears=[near(70, 60)])), b.row(b.list(gone=[])))
+fly_past(r, 30, 14, 9, 7, 5)
+got = [a.open(s) for s in r.sent]
+check(len(got) == 1 and got[0]["id"] == uid(70) and got[0]["moment"] == "near" and got[0]["hex"] == "a00001" and got[0]["name"] == "N12345" and got[0]["place"] == "radar" and got[0]["nm"] <= 10 and r.sent[0]["phone"] == a.id,
+      "near, that phone is told, once, and no other: %s" % got)
+check(r.sent[0]["key"] == rules.moment_key(SECRET, "near", "a00001", got[0]["at"]), "under the rules' own key")
+fly_past(r, None, step=120)
+fly_past(r, 30, 9)
+check(len(r.sent) == 1, "back inside the hour is the same visit")
+r.tick()
+r.start()
+r.e.shown.saved.tick()
+r.tick(5)
+fly_past(r, 9, 8)
+check(len(r.sent) == 1, "and so it is after a restart")
+fly_past(r, None, step=1900)
+fly_past(r, None, None, None, step=1900)
+r.e.shown.saved.tick()
+fly_past(r, 20, 9)
+check(len(r.sent) == 2, "an hour gone, it has come again: %s" % len(r.sent))
+# another distance: what is there already is no news, and what was only passed over is news when it comes
+r = save(Rig(a), (61, {"type": "A388", "nm": 20}))
+r.hold(a.row(a.list(gone=[], nears=[near(71, 61)])))
+big = {"type": {"code": "A388"}}
+fly_past(r, 45, 45, **big)
+def reach(nm):
+    r.e.shown.saved.own = {i: dict(x, nm=nm) for i, x in r.e.shown.saved.own.items()}
+reach(50)
+fly_past(r, 45, 45, **big)
+check(not r.sent and not r.held(a)["queue"], "made longer, one that was inside it already is no news")
+r.tick()
+r.start()
+r.e.shown.saved.tick()
+r.tick(5)
+reach(5)
+fly_past(r, 45, 20, 8, **big)
+check(not r.sent, "(outside the shorter one)")
+fly_past(r, 3, **big)
+got = [a.open(s) for s in r.sent]
+check(len(got) == 1 and got[0]["nm"] <= 5, "then shorter, and it comes near: told, across a restart too: %s" % got)
+reach(20)
+fly_past(r, 3, 12, **big)
+check(len(r.sent) == 1, "and once a visit still")
+# there already when asked: no news
+r = save(Rig(a), (60, {"hex": "a00001", "reg": "N12345"}))
+r.air = [rec(pos=at_nm(5, of=HOME), flight="N12345")]
+r.hold(a.row(a.list(gone=[], nears=[near(70, 60)])))
+fly_past(r, 5, 4, 3)
+check(not r.sent, "one that was near when it was asked for is no news")
+# the phone's own watch and the radar's row for the same aircraft: one alert
+r = save(Rig(a), (60, {"hex": "a00001", "reg": "N12345"}), (61, {"type": "A388"}))
+r.hold(a.row(a.list(tail(5), gone=[], nears=[near(70, 60), near(71, 61)])))
+fly_past(r, 30, 14, 9, 7, type={"code": "A388"})
+check(len(r.sent) == 1, "one aircraft, one alert, however many ways it is saved: %s" % [a.open(s)["id"] for s in r.sent])
+# a type: at most every half hour, never a government's or a hidden one
+r = save(Rig(a), (61, {"type": "A388"}))
+r.hold(a.row(a.list(gone=[], nears=[near(71, 61)])))
+def many(r, nm, **kw):
+    r.air = [rec(h, h.upper(), at_nm(nm, of=HOME), reg=reg, type={"code": "A388"}, **(kw if h == "a00002" else {})) for h, reg in (("a00002", "N12346"), ("a00003", "N12347"))]
+    r.tick(30)
+many(r, 30), many(r, 9), many(r, 8)
+got = [a.open(s) for s in r.sent]
+check(len(got) == 1 and got[0]["name"] == "A388 N12346" and got[0]["hex"] == "a00002" and got[0]["kind"] == "aircraft", "one of a type is told by its type and its tail number, the next not at once: %s" % got)
+for kw, what in (({"dbFlags": 8}, "hidden"), ({"rare": {"group": "government"}}, "a government's"), ({"notable": {"category": "Governments"}}, "a government's, by the list"), ({"rare": {"private": True}}, "a private person's")):
+    r = save(Rig(a), (61, {"type": "A388"}))
+    r.hold(a.row(a.list(gone=[], nears=[near(71, 61)])))
+    for nm in (30, 9, 8):
+        x = rec("a00002", "N12346", at_nm(nm, of=HOME), reg="N12346", type={"code": "A388"})
+        x.update(kw)
+        r.air = [x]
+        r.tick(30)
+    check(not r.sent, "one of a type that is %s is never told" % what)
+# removed while its alert waits
+r = save(Rig(a), (60, {"hex": "a00001", "reg": "N12345"}))
+r.hold(a.row(a.list(gone=[], nears=[near(70, 60)])))
+r.answers = [(None, None)] * 50
+fly_past(r, 30, 14, 9)
+check(len(r.held(a)["queue"]) == 1 and r.held(a)["visits"], "(an alert is waiting)")
+r.e.shown.end({uid(60)})
+r.tick()
+check(not r.held(a)["queue"] and not r.held(a)["nears"] and not r.held(a)["visits"], "ended at the radar, the waiting alert goes too")
+r = save(Rig(a), (60, {"hex": "a00001", "reg": "N12345"}))
+r.hold(a.row(a.list(gone=[], nears=[near(70, 60)])))
+r.answers = [(None, None)] * 50
+fly_past(r, 30, 14, 9)
+r.hold(a.row(a.list(gone=[], nears=[], at=T0 + 1)))
+check(not r.held(a)["queue"], "nor is it sent once the phone has turned it off")
+# what a list may say
+l = a.list()
+check(ev.clean_list({**l, "nears": [near(70, 60)]})["nears"] == [near(70, 60)] and "nears" not in ev.clean_list(l) and ev.clean_list({**l, "nears": []})["nears"] == [] and ev.clean_list({**l, "nears": [dict(near(70, 60), lat=1)]})["nears"] == [near(70, 60)]
+      and all(ev.clean_list({**l, "nears": x}) is None for x in ([near(i, 60) for i in range(70, 91)], [near(70, 60)] * 2, [{"id": uid(70)}], [dict(near(70, 60), secret="no")], "x"))
+      and ev.clean_list({**a.list(tail(70)), "nears": [near(70, 60)]}) is None, "twenty at most, each with its own id and secret")
+
 # ---- a factory reset -------------------------------------------------------------------------------------------------------
 r = Rig(p)
 r.hold(p.row(p.list(flight())))
 pairing = load("pairing")
 pairing._call = lambda *a: {}
 pairing.forget_everything()
-check(not any(os.path.exists(f) for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN)), "a factory reset takes the accepted phones, the copy and the note")
+check(not any(os.path.exists(f) for f in (ev.WATCH_SWITCH, ev.WATCH_COPY, ev.WATCH_SEEN, ev.SAVED_OWN)), "a factory reset takes the accepted phones, the copy and the note")
 r.tick()
 check(not r.held(p) and not os.path.exists(ev.WATCH_SEEN), "and the service forgets the rest")
 

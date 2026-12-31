@@ -9,7 +9,7 @@ exactly as one not seen, and the app says the same words for both.
 
 The first part reads the app's Swift: the client's path and its two
 questions, the screen's three outcomes and their words, the follow on a tap,
-"Keep an eye on", and what is hidden. Where swiftc is installed the second
+"Alert me when ... is near", and what is hidden. Where swiftc is installed the second
 part compiles the shared network code with a main.swift of its own and reads
 made-up relay answers through the same decoder the screen uses.
 
@@ -116,7 +116,7 @@ check("case .notSeen:\n            phase = .notSeen(ask)" in fa, "not seen: said
 check("case .unavailable:\n            phase = .netUnavailable(ask)" in fa, "unavailable: said so")
 check('static func notSeen(_ name: String) -> String { "\\(name) isn\'t being seen right now." }' in view,
       "the words: N12345 isn't being seen right now, with the typed tail")
-check('static func keepAnEye(_ name: String) -> String { "Keep an eye on \\(name)" }' in view, "and Keep an eye on N12345")
+check('static func keepAnEye(_ name: String) -> String { "Alert me when \\(name) is near" }' in view, "and Alert me when N12345 is near")
 check('static let netUnavailable = "The network can\'t be asked just now. Try again shortly."' in view,
       "unavailable: the network can't be asked just now, try again shortly")
 results = block(view, "@ViewBuilder private var results")
@@ -136,7 +136,7 @@ check(".accessibilityLabel(([row.title] + row.lines).joined(separator: \", \"))"
       "VoiceOver reads the row as one, and says what a tap does")
 ns = results[results.find("case .notSeen(let ask):"):results.find("case .netUnavailable")]
 check("Button(FlightScreens.keepAnEye(ask.name)) { keepAnEye(ask) }" in ns and ".accessibilityHint(" in ns,
-      "not seen offers Keep an eye on, with a VoiceOver hint")
+      "not seen offers Alert me when it is near, with a VoiceOver hint")
 check("NetworkCredit.current.credit" in spot, "the network's credit is under the found row")
 
 # ---- the follow on a tap --------------------------------------------------------------------------
@@ -171,11 +171,11 @@ kh = block(model, "func knowsHidden(tail: String?, hex: String?) -> Bool")
 check("isHidden(hex)" in kh and "WatchTracker.tailKey" in kh and "isHidden($0.hex)" in kh,
       "known hidden by its address, or by an aircraft on hand showing that tail")
 
-# ---- keep an eye on it ----------------------------------------------------------------------------
+# ---- alert me when it is near ----------------------------------------------------------------------------
 ke = block(view, "private func keepAnEye(_ ask: Ask)")
 check("tracker.keepAnEye(reg: ask.tail, hex: ask.hex)" in ke
       and "case .refused: watchSaid = WatchWords.cantBeWatched" in ke,
-      "Keep an eye on makes an aircraft watch through the tracker, and says a refusal")
+      "Alert me when it is near makes an aircraft watch through the tracker, and says a refusal")
 check("dbFlags" not in ke and "viewModel.plane" not in ke and "isHidden" not in ke and "knowsHidden" not in ke,
       "nothing the phone knows of the aircraft is passed: the reply is the same whether or not it is hidden")
 tk = block(tracker, "func keepAnEye(reg: String?, hex: String?) -> WatchList.AddResult")

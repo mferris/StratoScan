@@ -47,7 +47,7 @@ So, and the code holds each of these:
    flight, and its callsign is read from its number. Nothing from
    AeroDataBox ever picks the aircraft on the map: the relay never passes
    the planned aircraft's address, and only the flight's own callsign (or
-   the person's "This is my flight") matches an aircraft. The schedule's
+   the person's "Track this flight") matches an aircraft. The schedule's
    times only say when to look among aircraft showing that callsign, on the
    phone and, for alerts with the app closed, on the maintainer's own radar
    (rule 4).
@@ -471,8 +471,8 @@ airline's times are asked for.
   paired), and how old the copy is when over a minute. A tap closes the
   search, puts it on the map wherever it is, follows it and opens its
   details; the follow keeps up with it as any other (#147).
-- **Not seen.** "N12345 isn't being seen right now", with "Keep an eye on
-  N12345": an aircraft watch by its tail number (or address). The radar's
+- **Not seen.** "N12345 isn't being seen right now", with "Alert me
+  when N12345 is near": an aircraft watch by its tail number (or address). The radar's
   own record gives it its address the first time the radar hears it, and
   puts it to the watch rules then. Its alerts are as any aircraft watch's:
   only when the radar hears it near. Nothing the phone knows of the aircraft

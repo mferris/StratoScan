@@ -37,6 +37,7 @@ sudo python3 /opt/stratoscan/events.py watch-alerts off        # or: off <phone 
 | `/run/stratoscan-events/network-looks.json` (0600, in memory) | how many questions the network was asked today for the screen, and when the last was. No flight | the radar restarts |
 | `/var/lib/stratoscan-events/screen-removed.json` (0600) | what was removed at the radar's screen: the random ids of those entries and when each can go. No flight | they are put back, the phone stops showing them, or the list ends |
 | `/var/lib/stratoscan-events/screen-flights.json` (0600) | the flights added at the radar's screen: number, day and route, and once one has landed, how it ended and its aircraft. Never a position | removed there, an hour after it lands, or three and a half days after its day if it is never found (ten at most) |
+| `/var/lib/stratoscan-events/screen-aircraft.json` (0600) | the aircraft and types saved at the radar's screen: registration, address or type, and the distance, twenty at most. Never a position or when one came by | removed there or on one of its phones |
 | `/var/lib/stratoscan-events/seen.json` (0600) | per phone, when its last list was made and whether it is over. No flight | 7 days after that list was made |
 
 The service locks its memory, and the copy in `/run`, so that neither is swapped
@@ -128,6 +129,8 @@ antenna hears is still on the map, as any other is. A flight added at this
 screen (below) is the exception: Remove ends it for good, on every phone that
 got it too, also when a phone shows it as well.
 
+Saved aircraft are in the same list and go by the same rules (below).
+
 A flight flown by an aircraft that may not be shown is not listed at all, not
 even as one not found.
 
@@ -214,6 +217,60 @@ when it is opened, and every minute while My flights is on screen.
   phone, and takes over the alerts asked for.
 - A relay without this answers 404: nothing is given for an hour, and the
   lists and alerts go on.
+
+### Saved aircraft, on the screen and the phones
+
+An aircraft or a type saved at the screen is kept by the events service
+(`SavedAircraft`), as the flights added there are, and shared the same way,
+between the radar and its own phones only.
+
+- **From a phone**: its own aircraft go in the list with `show`, as flights do,
+  with no moments when they are only shown. The screen marks and announces
+  them as its own, at the distance the phone chose. A type is only ever saved
+  at the radar.
+- **To the phones**: `aircraft`, beside `flights` in the same sealed copy: `id`,
+  `hex`, `reg` or `type`, and `nm`. Only what was saved at this screen. The key
+  is left out while the radar can't tell who is hidden, and by an older radar;
+  that says nothing, and the phone keeps what it has. An older app passes it over.
+- **When a copy goes**: only when a person saves, changes or removes something,
+  and when the service starts. An address the radar learns by hearing an
+  aircraft saved by its tail number, and one it drops because it is hidden, wait
+  for the next such copy: else the time of one would tell the relay that the
+  aircraft had just come on the air.
+- **Alerts for one saved here**, turned on at a phone, go in that phone's list
+  as `nears`: `id`, `own` (the radar's id for it) and `secret`, nothing of what
+  it is. It is the radar's to say what that is and how near is near. An older
+  radar passes `nears` over. A type is told of at most every half hour. What is
+  there already when a distance is made longer is no news, as on the screen.
+  `nears` goes even when empty: it tells the radar that this app shows what is
+  saved there.
+- **Removed** as flights are: one saved here goes for good, wherever it is
+  removed (`gone` carries its id too); a phone's own leaves this screen only,
+  and "Put back" brings it back.
+- **Saved on both sides**, by address, or by tail number while an address isn't
+  known, it is one row here, one entry on that phone, and one alert.
+- **The sealed copy keeps its one size.** Twenty flights and twenty aircraft
+  with real numbers and codes fit. If they ever don't, the flights go and the
+  key is left out, so no phone takes that for a removal.
+- **Hidden or private** ones are never listed, marked, announced, given to a
+  phone or told of. One saved here that becomes so is dropped. The exception is
+  one that was only typed, by its tail number, and that the radar has never
+  said it knows: that row stays as it was typed ("Not heard now"), here and on
+  the phones, and no address is learned for it. If it went when the aircraft
+  came, that would tell that the tail is hidden, and near.
+- **Typed as it is painted**: B16701 is a tail number that could be an address
+  too. It is kept as typed, and matched by tail number first, else by address.
+
+The screen adds one with `POST /api/watch-add` and `{"aircraft": {"hex", "reg", "nm"}}`
+or `{"aircraft": {"type", "nm"}}`, changes its distance with
+`{"reach": {"id", "nm"}}`, and removes it as a flight. In the answer below
+`aircraft` has a row for each (`id`, `name`, `type`, `hex`, `reg`, `nm`,
+`here`, `shared`), and `sharesAircraft` says whether any phone shows what is
+saved here (`shares` says it of flights, which an older app has alone).
+A list the screen kept by itself before this is handed over once, and dropped
+there only when the service has it. With an older service (an answer with `list`
+and no `aircraft`) the screen goes on keeping its own. With the service away the
+core feed's answer has neither, and the screen leaves the list as it was.
 
 ### The answer
 

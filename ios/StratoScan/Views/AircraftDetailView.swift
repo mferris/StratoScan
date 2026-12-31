@@ -48,7 +48,7 @@ struct AircraftDetailView: View {
                     if viewModel.isHidden(hex), viewModel.followHex != hex {
                         Text(WatchWords.cantBeFollowed).font(.footnote).foregroundColor(.secondary)
                     }
-                    // "This is my flight" and "Keep an eye on this" (#163,
+                    // "Track this flight" and "Alert me when it's near" (#163,
                     // #179): never for a hidden aircraft.
                     if let p, !viewModel.isHidden(hex) { WatchDetailActions(viewModel: viewModel, plane: p) }
                     if let p {
@@ -83,7 +83,7 @@ struct AircraftDetailView: View {
     }
 
     @ViewBuilder private func actions(_ p: PlaneState?) -> some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             // Not one only seen around the phone (Sky view's own list).
             // While it is being looked for it may be in neither, and can
             // still be let go (#147).
@@ -98,7 +98,7 @@ struct AircraftDetailView: View {
                 // aircraft stays marked and followed while the map is zoomed
                 // and moved, and the chip at the top ends it (#147 follow-up,
                 // 2026-12-17).
-                Button(viewModel.followHex == hex ? "Stop following" : "Follow") {
+                LineButton(viewModel.followHex == hex ? "Stop following" : "Follow on map", line: "Just for now, on this screen") {
                     if viewModel.followHex == hex {
                         viewModel.stopFollowing()
                     } else {
@@ -107,17 +107,24 @@ struct AircraftDetailView: View {
                         dismiss()
                     }
                 }
-                .buttonStyle(.bordered)
             }
             if p != nil {
-                // Point the phone at it (roadmap 3.4).
-                Button("Compass") { viewModel.compass = compassHere }
-                    .buttonStyle(.bordered)
-                if let findInSky {
-                    Button { findInSky() } label: { Label("Find in the sky", systemImage: "binoculars") }
-                        .buttonStyle(.bordered)
+                // Side by side where they fit; large text has one above the other.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { looks }
+                    VStack(alignment: .leading, spacing: 8) { looks }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var looks: some View {
+        // Point the phone at it (roadmap 3.4).
+        Button { viewModel.compass = compassHere } label: { Text("Compass").frame(minHeight: 30) }
+            .buttonStyle(.bordered)
+        if let findInSky {
+            Button { findInSky() } label: { Label("Find in the sky", systemImage: "binoculars").frame(minHeight: 30) }
+                .buttonStyle(.bordered)
         }
     }
 

@@ -285,6 +285,20 @@ for (a, b) in [("XX456\"", "\""), ("XX456\"", "XX45612345678\""), ("XXX456", "XX
 }
 func many(_ n: Int) -> String { (0..<n).map { row.replacingOccurrences(of: "000000000002", with: String(format: "%012d", $0 + 100)) }.joined(separator: ",") }
 say(holds(many(20)) && !holds(many(21)), "twenty at most")
+func planes(_ rows: String) -> Bool { holds(row, more: ",\"aircraft\":[\(rows)]") }
+let craft = "{\"id\":\"00000000-0000-4000-8000-000000000009\",\"hex\":\"a00001\",\"reg\":\"N12345\",\"nm\":10}", type = "{\"id\":\"00000000-0000-4000-8000-000000000008\",\"type\":\"A388\",\"nm\":20}"
+say(news?.aircraft == nil && planes("") && planes(craft + "," + type) && planes(craft.replacingOccurrences(of: "\"hex\":\"a00001\",", with: "")), "aircraft and types beside them; and a radar that sends none says nothing of them")
+for (a, b) in [("a00001", "A00001"), ("a00001", "a0001"), ("N12345", ""), ("N12345", "N\\n12"), ("\"nm\":10", "\"nm\":0"), ("\"nm\":10", "\"nm\":51"), ("\"nm\":10", "\"type\":\"A388\",\"nm\":10"),
+               ("\"hex\":\"a00001\",\"reg\":\"N12345\",", "")] {
+    say(craft.contains(a) && !planes(craft.replacingOccurrences(of: a, with: b)), "an aircraft: all of it refused for \(b.isEmpty ? "a field left out" : b.debugDescription)")
+}
+func fleet(_ n: Int) -> String { (0..<n).map { craft.replacingOccurrences(of: "000000000009", with: String(format: "%012d", $0 + 200)) }.joined(separator: ",") }
+say(planes(fleet(20)) && !planes(fleet(21)) && !planes(craft + "," + craft), "twenty of them at most, each once")
+let fullest = readShown(extra["fullest"] as? String ?? "")
+say(extra["fullest"] is NSNull || (fullest?.flights.count == 20 && fullest?.aircraft?.count == 20), "twenty flights and twenty aircraft from deploy/watchbox.py fit, and open here")
+let nears = Box.List(at: 1, alert: keys.to, watches: [], gone: [], nears: [.init(id: id, own: id, secret: Data([1]))])
+say(String(data: try! JSONEncoder().encode(nears), encoding: .utf8)!.contains("\"nears\":[{") && String(data: try! JSONEncoder().encode(Box.List(at: 1, alert: keys.to, watches: [], gone: [])), encoding: .utf8)!.contains("\"nears\":[]") && !String(data: try! JSONEncoder().encode(Box.List(at: 1, alert: keys.to, watches: [])), encoding: .utf8)!.contains("nears"),
+    "what is wanted of the radar's own goes beside the watches, and with none it still says that the app knows of them")
 say(readShown(extra["shown"] as? String ?? "") != nil || extra["shown"] is NSNull, "the fullest deploy/watchbox.py can seal opens here")
 let follows = Box.List(at: 1, alert: keys.to, watches: [], gone: []), coder = JSONEncoder()
 var tied = flight(); tied.own = id
@@ -306,11 +320,15 @@ except ImportError:
 if not swiftc or platform.system() != "Darwin":
     print("skip the compiled checks: no swiftc here (they run on the Mac that builds the app)")
 else:
-    unit, phone, alerts, full = fx["radar"]["unit"], fx["phone"], [], None
+    unit, phone, alerts, full, fullest = fx["radar"]["unit"], fx["phone"], [], None, None
     if X25519PrivateKey:
         full = wb.seal_shown(unit, {"pub": phone["alert_pub"], "auth": phone["auth"]}, phone["id"], 99_999_999_999_000, [
             {"id": "00000000-0000-4000-8000-%012d" % i, "number": '"' * 12, "callsign": "\\" * 12, "date": "2026-01-10",
              "from": {"code": '"' * 12, "pos": [-89.1234, -179.1234]}, "to": {"code": '"' * 12, "pos": [-89.1234, -179.1234]}} for i in range(20)])
+        fullest = wb.seal_shown(unit, {"pub": phone["alert_pub"], "auth": phone["auth"]}, phone["id"], 99_999_999_999_000, [
+            {"id": "00000000-0000-4000-8000-%012d" % i, "number": "XX1234567890", "callsign": "XXX12345", "date": "2026-01-10",
+             "from": {"code": "KRDU", "pos": [-35.8776, -178.7875]}, "to": {"code": "QQAA", "pos": [-35.8776, -178.7875]}} for i in range(20)],
+            [{"id": "00000000-0000-4000-8000-%012d" % (i + 50), "hex": "a%05d" % i, "reg": "N12345-%03d" % i, "nm": 50} for i in range(20)])
         base = {"id": "00000000-0000-4000-8000-000000000001", "at": 1768075200, "sent": 1768075204, "name": "XX123", "hex": "a00001"}
         more = {"took_off": {"timeEstimated": True}, "approach": {"etaS": 900, "origin": "", "home": True}, "landed": {"certain": False, "over": True, "reg": "N12345", "callsign": "XXX123"}}
         for i, m in enumerate(wb.MOMENTS):
@@ -325,7 +343,7 @@ else:
                            "blob": wb.seal_alert(unit, {"pub": phone["alert_pub"], "auth": phone["auth"]}, key, c["alert"])})
     work = pathlib.Path(tempfile.mkdtemp())
     (work / "main.swift").write_text(MAIN)
-    (work / "extra.json").write_text(json.dumps({"lengths": list(wb.LIST_CHARS), "alerts": alerts, "shown": full,
+    (work / "extra.json").write_text(json.dumps({"lengths": list(wb.LIST_CHARS), "alerts": alerts, "shown": full, "fullest": fullest,
                                                  "location": json.loads((ROOT / "tests/fixtures/phone-location.json").read_text())["blob"]}))
     built = subprocess.run([swiftc, "-D", "DEBUG", str(IOS / "Shared/LocationBox.swift"), str(BOX), str(work / "main.swift"), "-o", str(work / "run")], capture_output=True, text=True)
     check(built.returncode == 0, "it compiles for the Mac with LocationBox.swift alone" + ("" if built.returncode == 0 else ": " + built.stderr[-3000:]))

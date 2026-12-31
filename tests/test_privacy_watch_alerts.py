@@ -74,7 +74,7 @@ if "WATCH_SWITCH" in events:
     check("WATCH_LIFE_S = 7 * 86400" in events and "7 days after that list was made" in part, "the radar's note: 7 days")
     check('WATCH_COPY = os.path.join(RUN_DIR, "watches.json")' in events and "The radar, in memory only" in part,
           "the open list is in memory only")
-    check("for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN, SHOWN_AWAY, SHOWN_OWN):" in events and "_events().forget_watches()" in (ROOT / "deploy/pairing.py").read_text()
+    check("for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN, SHOWN_AWAY, SHOWN_OWN, SAVED_OWN):" in events and "_events().forget_watches()" in (ROOT / "deploy/pairing.py").read_text()
           and "Until this is turned off on the radar, or the radar is reset" in part,
           "the accepted phones' ids: until turned off or reset")
 else:
@@ -96,9 +96,9 @@ if listed.exists():
           "the airline's two times go, and the radar drops them after six days")
     screen = flat[flat.index("### Your flights on your radar's screen"):flat.index("### Watch alerts with the app closed")]
     rules = (ROOT / "ios/StratoScan/Models/WatchRules.swift").read_text()
-    check("**every flight you add shows on your radar's screen until you make it private**" in screen
-          and "target.kind == .flight\n    }" in rules and "showFlightsOnce(in: .standard)" in (ROOT / "ios/StratoScan/App/StratoScanApp.swift").read_text()
-          and "Flights already in your list when the app first has this are shown too" in screen,
+    check("**every flight and aircraft you add shows on your radar's screen until you make it private**" in screen
+          and "target.kind == .flight || target.kind == .aircraft\n    }" in rules and "showFlightsOnce(in: .standard)" in (ROOT / "ios/StratoScan/App/StratoScanApp.swift").read_text()
+          and "Those already in your list when the app first has this are shown too" in screen,
           "flights show on the radar until made private, the ones from before too, and the page says so")
     check("var show: Bool? = nil" in box and "show: shows ? true : nil" in listed.read_text() and "without the mark that lets it be shown" in screen,
           "a private flight never says it may be shown")

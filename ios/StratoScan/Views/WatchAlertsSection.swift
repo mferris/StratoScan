@@ -97,7 +97,7 @@ struct WatchAlertsSection: View {
     }
 }
 
-/// Once the main radar is unpaired with others still paired: that no flight
+/// Once the main radar is unpaired with others still paired: that nothing
 /// is shown, and the radars to choose from (#168). In Settings, over the
 /// list and on a flight's page.
 struct WatchRadarPick: View {
@@ -133,7 +133,7 @@ struct WatchClosedSection: View {
     }
 }
 
-/// On a flight's page: whether the radar's screen shows it (#168), and how
+/// On a flight's or an aircraft's page: whether the radar's screen shows it (#168), and how
 /// that stands. Only where it can.
 struct WatchShownSection: View {
     @ObservedObject private var alerts = WatchListReporter.shared

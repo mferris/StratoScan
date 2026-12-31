@@ -838,13 +838,16 @@ enum WatchMatch {
     static func applying(_ alert: Alert, to watch: Watch, hmac: (Data, Data) -> Data) -> Watch? {
         let hex = address(alert.hex), at = alert.at, moment = alert.moment
         guard alert.watch == watch.id, !hex.isEmpty,
-              moment == .near ? watch.target.kind == .aircraft : watch.target.kind == .flight,
+              moment == .near ? watch.target.kind == .aircraft || watch.target.kind == .type : watch.target.kind == .flight,
               momentKey(secret: watch.secret, moment: moment, hex: hex, at: at, hmac: hmac) == alert.key else { return nil }
         var out = watch
         var m = watch.matched ?? Watch.Matched()
 
         if moment == .near {
-            guard address(watch.target.hex) == hex else { return nil }
+            // A type, or a tail number whose address isn't known, was added
+            // at the radar: which aircraft it is, is the radar's word, and
+            // the key's.
+            guard watch.target.kind == .type || ["", hex].contains(address(watch.target.hex)) else { return nil }
             let told = (m.fired ?? []).contains { $0.moment == .near }
             if !told || (m.nearAt.map { at > $0 } ?? true) {
                 m.fired = [Watch.Fired(moment: .near, at: at)]       // only the newest is kept; no visit: it is an alert's
