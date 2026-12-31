@@ -60,8 +60,9 @@ export async function spend(env, request, now, weight = 1) {
 //
 // What a day of real use comes to: a radar sends 4 reports, one box key and
 // its alerts, allowed here at some 100 for a busy day; at EVENTS_PER_HOUR
-// all day long it is 2,885, which `key` still takes (with more than three
-// phones an alert counts for more: alertWeight). A phone leaves its
+// all day long it is 2,885, and 3,317 with its phones on all three
+// approach distances, which `key` still takes (with more than three phones
+// an alert counts for more: alertWeight). A phone leaves its
 // location when it moves about 500 m, allowed here at some 50 a day for each
 // radar, and sends little else. So five busy radars and fifteen phones
 // behind one address come to about 1,300, and twenty busy radars to 2,100.
@@ -97,8 +98,11 @@ export async function spendSettled(env, request, id, now, weight = 1) {
 
 // What a batch of alerts counts as: one each, or one for every three phones
 // it goes to if that is more (twice that for two or more alerts), since each
-// phone's rows are written as well.
-export const alertWeight = (alerts, phones) => Math.max(alerts, Math.ceil(Math.min(alerts, 2) * phones / 3));
+// phone's rows are written as well. `far` more, approaches by a distance
+// (#307), are a second word of a pass already counted and are not stored:
+// ten of them count as one, so a radar at its hourly limit all day still
+// fits with every distance in use.
+export const alertWeight = (alerts, phones, far = 0) => Math.max(alerts, Math.ceil(Math.min(alerts, 2) * phones / 3)) + far / 10;
 
 // What a phone's new name counts as: one more for every five of its pairings
 // it is written to. A name it already has writes nothing.

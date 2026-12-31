@@ -69,6 +69,17 @@ struct AlertsSection: View {
                 .disabled(!push.alertsOn || push.paused(kind))
                 .accessibilityHint(push.alertsOn ? "" : Self.offHint)
             }
+            if push.choosesApproach {
+                Picker("Start the countdown", selection: $push.countdownStart) {
+                    ForEach(PushManager.CountdownStart.allCases) { Text($0.title).tag($0) }
+                }
+                .disabled(!push.alertsOn)
+                .accessibilityHint(push.alertsOn ? "" : Self.offHint)
+                if push.distanceUnknown {
+                    Text("The StratoScan service doesn't know the distance choice yet.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
             if push.syncFailed {
                 // Stays until the relay has the choices: a switch that looks
                 // off while alerts still arrive is the fault this is here for.

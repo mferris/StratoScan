@@ -225,7 +225,8 @@ export function approachStart(e, unit, startToken, nowS) {
   };
 }
 
-export function approachEnd(e, activityToken, nowS) {
+// The card stays `keepS` more, saying the aircraft passed; 0 takes it down now.
+export function approachEnd(e, activityToken, nowS, keepS = 120) {
   return {
     liveActivity: true,
     urgent: false,
@@ -235,7 +236,7 @@ export function approachEnd(e, activityToken, nowS) {
         timestamp: nowS,
         event: 'end',
         'content-state': { etaUnix: nowS, passed: true },
-        'dismissal-date': nowS + 120,
+        'dismissal-date': nowS + keepS,
       },
     },
   };

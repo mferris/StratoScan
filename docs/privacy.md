@@ -259,8 +259,10 @@ it gives the StratoScan relay:
 - a random key it generates (so your radars can recognize your phone);
 - Apple's push-notification address for your phone, and the addresses of
   its lock-screen countdowns;
-- your alert choices: which kinds of alert you want, and whether the nearby
-  ones are about your radar or where you are;
+- your alert choices: which kinds of alert you want, whether the nearby
+  ones are about your radar or where you are, and how far away an approaching
+  aircraft is when its countdown starts, if you chose a distance (your radar
+  is told that distance too);
 - a name for the phone, so a radar can list the phones paired with it: its
   model (for example "iPhone 16 Pro"), or a name you type in Settings.
   iOS doesn't give apps the name you gave the phone itself;

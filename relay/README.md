@@ -81,6 +81,39 @@ phones whose owner turns on "Approaching me"):
   point; the approach event it sends back names the phone (it goes to that
   phone alone) and the aircraft, without distance or direction.
 
+For **when an approach countdown starts** (#307): three minutes before the
+pass, or once the aircraft is within a distance the phone chose.
+- **Phone to relay:** the choice is one more entry in the phone's `kinds`
+  list: `approach_5mi`, `approach_10mi` or `approach_20mi` (statute miles),
+  none for the three minutes. Of several the smallest is kept. It is not an
+  alert: a list with nothing else asks for nothing. A relay from before it
+  answers 400 `unknown alert kind`, and the app sends the list again
+  without it.
+- **Relay to radar:** `GET /v1/unit/locations` answers
+  `{"locations": [...], "approach_mi": {"<phone id>": 5}}`, with each paired
+  phone that chose a distance and wants `approach` or `approach_me`. A radar
+  asks every 10 minutes (every minute while a phone shares its location), so
+  a new choice takes up to that long. An older radar ignores it.
+- **Radar to relay:** the three-minute rule always runs, and each distance
+  chosen is a rule beside it. An `approach` for the radar says which rule
+  raised it, `within_mi` (0 for the three minutes), and which distances the
+  radar runs, `rules` (ascending). Both or neither; one for a phone's own
+  location has neither, since that phone's own choice was used.
+- **Who gets it:** each phone the event of its own choice, or the
+  three-minute one while its distance is not in `rules`, so a new choice
+  never means silence. An event with no `within_mi`, from an older radar,
+  goes to every phone that wants approaches. `approach_end` comes once, after
+  the last rule's pass, whatever the phone's rule.
+- **One countdown for an aircraft.** A phone with one running gets no second
+  one by another rule. One to the phone's own location takes over from one to
+  the radar, and the radar's start and end then leave it alone. The end of an
+  approach to the radar does not go to a phone that takes only those to
+  itself, nor the other way round.
+- **Limits.** An approach by a rule that no phone of the radar goes by is
+  dropped. Each distance the phones chose adds 60 events an hour to the 120.
+  Events with a `within_mi` over 0 are delivered but not stored, and ten of
+  them count as one in the day's budget.
+
 **No locations in the clear.** Reports or events carrying a latitude or
 longitude field are rejected outright. No network addresses are stored
 either (only the network-block fingerprint of an open pairing code, above). An event
@@ -419,16 +452,19 @@ each row deleted later.
 **Rows.** Most changes cost 5 to 9: 4 of them are the replay record, made
 and later deleted. An alert is about 5, and one more for each phone paired
 with the radar, or four for a phone the end of a countdown is kept for.
-(Measured on a local D1, 2026-12-28.)
+(Measured on a local D1, 2026-12-28.) An approach by a distance (#307) is
+not stored: it writes one row, and one for each phone it goes to.
 
 What real use comes to, in changes a day (an alert is one change; a batch
 to more than three phones counts for more, and so does a phone's new name
-written to five or more pairings):
+written to five or more pairings, while ten approaches by a distance count
+as one):
 
 | Who | Changes |
 |---|---|
 | A radar: 4 reports, a box key, 100 alerts on a busy day | 105 |
 | A radar at the relay's limit of 120 alerts an hour, all day | 2,885 |
+| The same, its phones on all three approach distances (#307) | 3,317 |
 | A phone sharing where it is, 50 moves a day, for each radar | 50 |
 | Five busy radars and fifteen such phones behind one address | 1,275 |
 | Twenty busy radars at one site | 2,100 |
@@ -442,7 +478,8 @@ Anyone can mint keys, so:
   2,500 rows, and 4,000 from every other key together, about 20,000 to
   25,000. At the very worst the two come to about 80,000. So one address
   can't use up the day's rows, but a few can. An IPv6 /48 can use twice the
-  4,000.
+  4,000. Approaches by a distance cost more rows than they count for, but a
+  radar can send at most 180 an hour, and only with phones on all three.
 - The wide budget is counted by sampling: one change in ten, picked at
   random, adds ten. Counting costs at most 0.3 of a row a change, and the
   limit holds to within a few hundred.

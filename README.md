@@ -196,7 +196,9 @@ scanning a QR code on its screen:
   kinds you want
 - **Live Activity** (opt-in) — when the radar predicts a close pass (within
   2 miles in the next 3 minutes), a countdown appears on the lock screen and
-  in the Dynamic Island, and closes itself after the pass
+  in the Dynamic Island, and closes itself after the pass. It can start by
+  distance instead: within 5, 10 or 20 miles. While the app is open, a card
+  under its top bar counts down too, until the aircraft is overhead
 - **Home-screen and lock-screen widget** — how many aircraft are overhead and
   the nearest few; a radar widget for StandBy
 - **Every aircraft, not just the ones the antenna hears** — the aircraft a

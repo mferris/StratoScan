@@ -36,3 +36,18 @@ struct ApproachAttributes: ActivityAttributes {
     var route: String? = nil
     var `operator`: String? = nil
 }
+
+extension ApproachAttributes {
+    var symbol: String { reason == "Helicopter" ? "fanblades.fill" : "airplane" }
+
+    /// The line under the callsign, on the lock screen and in the app: type ·
+    /// who flies it. The relay's operator when it sent one, else the airline
+    /// the callsign names. Only the airline in a public build: an operator
+    /// can be a person (#125).
+    var identity: String {
+        var parts = [type].filter { !$0.isEmpty }
+        if !PublicBuild.isOn, let op = self.`operator`, !op.isEmpty { parts.append(op) }
+        else if let airline = AirlineLogos.airline(forCallsign: callsign) { parts.append(airline.name) }
+        return parts.joined(separator: " · ")
+    }
+}

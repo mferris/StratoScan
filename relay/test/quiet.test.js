@@ -56,6 +56,13 @@ function two() {
   return e;
 }
 
+test('a phone whose list is only a countdown distance has its alerts off (#307)', async () => {
+  const e = env();
+  radar(e, 'u1', 'Attic radar', QUIET);
+  phone(e, 'me', 'u1', { mine: true, kinds: '["approach_10mi"]' });
+  assert.deepEqual(await hourly(e), []);
+});
+
 test('quiet is said once, then its return once, to the maintainer alone', async () => {
   const e = two();
   assert.deepEqual(await hourly(e), []);

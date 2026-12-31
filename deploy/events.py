@@ -117,6 +117,14 @@ APPROACH_MIN_S = 20           # closer than this, the ordinary alerts already co
 APPROACH_CPA_NM = LOW_RADIUS_NM
 APPROACH_MIN_GS = 30          # kt; slower than this (hovering, taxiing) a track predicts nothing
 APPROACH_END_AFTER_S = 45
+# A phone can ask to be told by distance instead (#307): the relay says which
+# of these, in statute miles, this radar's phones chose, and each is a rule
+# of its own beside the time rule: now within that far, still outside
+# APPROACH_CPA_NM, and a close pass predicted within APPROACH_MAX_S (the
+# relay takes no longer countdown).
+APPROACH_MILES = (5, 10, 20)
+APPROACH_MAX_S = 600
+NM_PER_MILE = 0.868976
 
 QUEUE_MAX = 50
 EXPIRE_S = 15 * 60            # a stale alert is worse than none
@@ -394,6 +402,24 @@ def closest_approach_to(a, lat0, lon0):
     return math.hypot(x, y), math.degrees(math.atan2(x, y)) % 360, t, math.hypot(x + vx * t, y + vy * t)
 
 
+def approach_miles(said):
+    """{phone id: statute miles} from the relay's approach_mi; whatever is
+    not one of the distances known here is left out."""
+    if not isinstance(said, dict):
+        return {}
+    return {p: mi for p, mi in said.items() if type(mi) is int and mi in APPROACH_MILES}
+
+
+def approach_due(miles, dist, t, miss):
+    """Whether an aircraft `dist` nm off, closest in `t` s at `miss` nm, is an
+    approach by the time rule (`miles` 0) or by that distance."""
+    if dist <= APPROACH_CPA_NM or miss > APPROACH_CPA_NM or t < APPROACH_MIN_S:
+        return False
+    if miles:
+        return dist <= miles * NM_PER_MILE and t <= APPROACH_MAX_S
+    return t <= APPROACH_WARN_S
+
+
 class Detector:
     def __init__(self, types=None, notable=None, hidden=None):
         self.types = types or TypeDb()
@@ -401,7 +427,8 @@ class Detector:
         self.hidden = hidden if hidden is not None else HiddenDb()
         self.flag_source = None                # labels.flag_source, as of the last scan
         self.fired = {}                        # (hex, kind[, detail]) -> ts
-        self.approaching = {}                  # hex -> expected time of the pass
+        self.approaching = {}                  # hex -> expected time of the pass, the last of its rules'
+        self.approach_mi = {}                  # phone id -> how many miles off its countdown starts (#307)
         self.points = {}                       # phone id -> (lat, lon, ts): opted-in phones within reach
         self.home = None                       # (lat, lon) of the antenna, from receiver.json
         self.approaching_me = {}               # (hex, phone) -> expected time of the pass
@@ -460,8 +487,8 @@ class Detector:
             self.sent_times.popleft()
         return len(self.sent_times) < MAX_PER_HOUR
 
-    def _emit(self, out, key, kind, ev, now):
-        if kind != "emergency":
+    def _emit(self, out, key, kind, ev, now, counts=True):
+        if kind != "emergency" and counts:
             if not self._rate_ok(now):
                 return
             self.sent_times.append(now)
@@ -470,32 +497,31 @@ class Detector:
         out.append(ev)
 
     def _check_approach(self, out, a, info, dist, alt, now):
+        """The time rule, and one rule for each distance a phone chose (#307).
+        Each fires once a pass; the relay gives each phone the one it chose."""
         hex_ = a["hex"]
-        if hex_ in self.approaching or dist <= APPROACH_CPA_NM:
+        if dist <= APPROACH_CPA_NM:
             return
         cpa = closest_approach(a)
         if not cpa:
             return
         t, miss = cpa
-        if not (APPROACH_MIN_S <= t <= APPROACH_WARN_S and miss <= APPROACH_CPA_NM):
+        rules = sorted(set(self.approach_mi.values()))
+        keys = {mi: (hex_, "approach", mi) if mi else (hex_, "approach") for mi in [0] + rules}
+        due = [mi for mi, key in keys.items() if approach_due(mi, dist, t, miss) and self._due(key, "approach", now)]
+        reason = self._approach_reason(a, info, alt) if due else None
+        if not reason:
             return
-        why = self._notable(a, info)
-        if why:
-            reason = why[0]
-        elif is_rotorcraft(a, info):
-            reason = "Helicopter"
-        elif alt is not None and 0 < alt <= LOW_MAX_ALT_FT:
-            reason = "Low overhead"
-        else:
-            return
-        if not self._due((hex_, "approach"), "approach", now):
-            return
-        ev = describe(a, info, now)
-        ev["label"] = reason[:60]
-        ev["eta_s"] = int(round(t / 10.0)) * 10
-        self._emit(out, (hex_, "approach"), "approach", ev, now)
-        if self.fired.get((hex_, "approach")) == now:       # not held back by the hourly cap
-            self.approaching[hex_] = now + t
+        for mi in due:
+            ev = describe(a, info, now)
+            ev["label"] = reason[:60]
+            ev["eta_s"] = int(round(t / 10.0)) * 10
+            ev["within_mi"] = mi
+            ev["rules"] = rules
+            # one pass counts once toward the hourly cap, by whichever rule is first
+            self._emit(out, keys[mi], "approach", ev, now, counts=hex_ not in self.approaching)
+            if self.fired.get(keys[mi]) == now:       # not held back by the hourly cap
+                self.approaching[hex_] = max(self.approaching.get(hex_, 0), now + t)
 
     def _approach_reason(self, a, info, alt):
         why = self._notable(a, info)
@@ -509,7 +535,8 @@ class Detector:
 
     def _check_phone_approaches(self, out, a, info, alt, now):
         """The same rule as the radar's approach, against each phone's
-        position. `info` is scan's own database lookup, at any distance: the
+        position, or by the distance that phone chose (#307) in its place.
+        `info` is scan's own database lookup, at any distance: the
         reason must never be decided without the type."""
         hex_ = a["hex"]
         for phone, (lat0, lon0, _) in self.points.items():
@@ -519,7 +546,7 @@ class Detector:
             if not cpa:
                 continue
             dist, _bearing, t, miss = cpa
-            if dist <= APPROACH_CPA_NM or not (APPROACH_MIN_S <= t <= APPROACH_WARN_S and miss <= APPROACH_CPA_NM):
+            if not approach_due(self.approach_mi.get(phone, 0), dist, t, miss):
                 continue
             reason = self._approach_reason(a, info, alt)
             key = (hex_, "approach", phone)
@@ -792,7 +819,8 @@ def relay_call(method, path, payload=None):
 
 
 class PhoneLocations:
-    """Publishes this unit's box key, and collects its phones' positions."""
+    """Publishes this unit's box key, and collects its phones' positions and
+    how far out each wants its approach countdown to start (#307)."""
 
     def __init__(self, call=None):
         self.call = call or relay_call
@@ -839,6 +867,7 @@ class PhoneLocations:
         if status != 200 or not isinstance(reply, dict):
             self.next_poll = now + (3600 if status == 404 else 300)
             return None
+        detector.approach_mi = approach_miles(reply.get("approach_mi"))
         rows = reply.get("locations") or []
         if not rows:
             self.next_poll = now + LOCATION_IDLE_POLL_S

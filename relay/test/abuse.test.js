@@ -1047,6 +1047,12 @@ test('a busy household, a shared address and a radar alerting flat out all fit a
     for (let r = 0; r < 20; r++) await spendAll('198.51.100.75', `site-${r}`, 105);
     // One radar at the relay's limit for it all day, and its phones.
     await spendAll('198.51.100.76', 'loud', 24 * EVENTS_PER_HOUR + 5);
+    // The same with its phones on all three approach distances (#307): 60 passes an hour, three more events each.
+    for (let i = 0; i < 24 * 60; i++) {
+      for (const [stored, far] of [[1, 0], [0, 1], [0, 1], [0, 1], [1, 0]]) {
+        assert.ok(await spendSettled(e, at('198.51.100.78'), 'loud-far', clock, alertWeight(stored, 1, far)), `loud-far: ${i}`);
+      }
+    }
     for (let p = 0; p < 10; p++) await spendAll('198.51.100.76', `loud-phone-${p}`, 50);
     // One under a flight path: 1,500 alerts a day, sent one at a time to six phones.
     for (let i = 0; i < 1500; i++) assert.ok(await spendSettled(e, at('198.51.100.77'), 'near-airport', clock, alertWeight(1, 6)));
