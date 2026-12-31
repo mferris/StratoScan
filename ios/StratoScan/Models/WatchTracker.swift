@@ -895,6 +895,14 @@ final class WatchTracker: ObservableObject {
         return true
     }
 
+    /// Everything the person saved made private, for WatchListReporter. False
+    /// when it was not saved.
+    func keepPrivate() -> Bool {
+        guard list?.keepPrivate() == true else { return false }
+        sync()          // an older copy here would show it again
+        return true
+    }
+
     private func remove(_ id: UUID) {
         list?.remove(id, by: .itself)
         // gone from the list: said once. (A list that cannot be written

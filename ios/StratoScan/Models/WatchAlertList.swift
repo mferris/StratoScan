@@ -384,18 +384,26 @@ enum WatchAlertWords {
     static let notSentYet = "Not sent yet"
     static let waiting = "Waiting for your radar"
     static let stranger = "Not sent while an unknown radar is listed under Paired radars."
-    static let scanAgain = "To share flights with this radar, scan its pairing code again."
+    static let scanAgain = "To share flights and aircraft with this radar, scan its pairing code again."
     static let watchSwitch = "Also while StratoScan is closed"
     static let heard = "With the app closed, your radar can only tell you what its antenna hears."
     /// True of a closed app only: on screen, the public network tells of a
     /// takeoff anywhere (2026-12-27).
     static let flightHeard = "With the app closed, takeoff and landing alerts are only available at radar locations."
     static let kept = "Your radar gets a locked copy. Not in backups."
+    static let keptShown = "Your radar gets a locked copy and shows them on its screen, except private ones. Not in backups."
+    /// Something was removed or made private, and hasn't gone yet.
+    static let changeNotSent = "Your last changes aren't sent to your radar yet."
 
     /// In place of the lines that say "while it is open on screen".
     static let nearAdded = "StratoScan will alert you when it's near your radar."
     // on the radar's screen (#168)
     static func showSwitch(_ radar: String?) -> String { "Show on \(radar ?? "your radar")" }
+    static func showQuestion(_ radar: String?) -> String { "Show your saved flights and aircraft on \(radar.map { $0 + "'s" } ?? "your radar's") screen?" }
+    static let showYes = "Show them"
+    static let showNo = "Keep them private"
+    /// When pairing makes that radar the main one.
+    static let canShow = "Your saved flights and aircraft can show on its screen."
     static let pick = "Your flights and aircraft aren't shown until you choose a radar."
     static let pickLabel = "Show them on"
     static let pickNone = "Choose"

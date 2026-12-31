@@ -39,7 +39,7 @@
 
 import { verifyRequest, sha256Hex, b64urlDecode, headerError, readCapped, MAX_SKEW_S } from './auth.js';
 import { allow, clientIp, netBlock, addressKey, isV6 } from './ratelimit.js';
-import { spend, spendSettled, alertWeight, renameWeight, settledUnit, settledPhone, SETTLED_OFFER_SQL, settledOfferArgs } from './budget.js';
+import { spend, spendSettled, DELETE_ROOM, alertWeight, renameWeight, settledUnit, settledPhone, SETTLED_OFFER_SQL, settledOfferArgs } from './budget.js';
 import { cleanup } from './cleanup.js';
 // Only `default` may be exported from this file: the Workers runtime treats
 // every named export of the main module as an entrypoint and refuses to
@@ -618,7 +618,9 @@ async function signedJson(request, idHeader, env, check, budget, maxBody = MAX_B
   const refused = check ? await check(payload, auth) : null;
   if (refused) return { error: refused };
   const weight = budget ? await budget(env.DB, auth, payload, nowS()) : 0;
-  if (!(await (weight > 0 ? spend(env, request, nowS(), weight) : spendSettled(env, request, auth.unit, nowS(), auth.cost)))) {
+  // `auth.deletes`: it only deletes something that is there (budget.js, DELETE_ROOM).
+  const room = auth.deletes ? DELETE_ROOM : 0;
+  if (!(await (weight > 0 ? spend(env, request, nowS(), weight, room) : spendSettled(env, request, auth.unit, nowS(), auth.cost, room)))) {
     return { error: overBudget() };
   }
   if (!(await firstUse(env, request.headers.get('X-FR-Sig'), nowS()))) {
@@ -691,12 +693,16 @@ async function unitOffer(request, env) {
 
 async function unitCancelOffer(request, env) {
   // No open code: nothing to do, and nothing written.
-  const { auth, error } = await signedJson(request, 'X-FR-Unit', env, async (p, a) =>
+  const { auth, payload, error } = await signedJson(request, 'X-FR-Unit', env, async (p, a) =>
     ((await env.DB.prepare('SELECT 1 FROM pairing_offers WHERE unit = ?').bind(a.unit).first()) ? null : json(200, { ok: true })),
   unitBudget);
   if (error) return error;
-  await env.DB.prepare('DELETE FROM pairing_offers WHERE unit = ?').bind(auth.unit).run();
-  return json(200, { ok: true });
+  // `secret_hash`, from a radar that knows which code it means: that one alone.
+  // A phone that uses a code deletes it, so one found here was not used.
+  const h = typeof payload.secret_hash === 'string' ? payload.secret_hash : null;
+  const row = await env.DB.prepare('DELETE FROM pairing_offers WHERE unit = ?1 AND (?2 IS NULL OR secret_hash = ?2) RETURNING unit')
+    .bind(auth.unit, h).first();
+  return json(200, { ok: true, ...(row ? { unused: true } : {}) });
 }
 
 async function unitPhones(request, env) {
@@ -716,6 +722,7 @@ async function unitUnpair(request, env) {
   const { auth, payload, error } = await signedJson(request, 'X-FR-Unit', env, async (p, a) => {
     if (p.all !== true && !isId(p.phone)) return json(400, { error: 'name a phone, or all: true' });
     // Nothing to remove: the same answer, and nothing written.
+    a.deletes = true;
     const n = await phoneCount(db, a.unit);
     if (p.all === true) {
       const offered = await db.prepare('SELECT 1 FROM pairing_offers WHERE unit = ?').bind(a.unit).first();
@@ -799,8 +806,10 @@ const unitNamed = p => (isId(p.unit) ? null : json(400, { error: 'name a unit' }
 
 async function phoneUnpair(request, env) {
   // Not paired with it: nothing to remove, and nothing written.
-  const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) =>
-    unitNamed(p) || ((await paired(env.DB, p.unit, a.unit)) ? null : json(200, { ok: true })), phoneBudget);
+  const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) => {
+    a.deletes = true;
+    return unitNamed(p) || ((await paired(env.DB, p.unit, a.unit)) ? null : json(200, { ok: true }));
+  }, phoneBudget);
   if (error) return error;
   await env.DB.prepare('DELETE FROM pairings WHERE unit = ? AND phone = ?').bind(payload.unit, auth.unit).run();
   await forgetUnpairedPhones(env.DB);
@@ -865,7 +874,10 @@ async function phoneLocation(request, env) {
     if (bad) return bad;
     if (!(await paired(db, p.unit, a.unit))) return json(403, { error: 'not paired with that unit' });
     last = await db.prepare('SELECT updated FROM phone_locations WHERE phone = ? AND unit = ?').bind(a.unit, p.unit).first();
-    if (p.blob === null) return last ? null : json(200, { ok: true, cleared: true });
+    if (p.blob === null) {
+      a.deletes = true;
+      return last ? null : json(200, { ok: true, cleared: true });
+    }
     return last && nowS() - last.updated < LOCATION_MIN_GAP_S ? json(429, { error: 'too soon' }) : null;
   }, phoneBudget);
   if (error) return error;

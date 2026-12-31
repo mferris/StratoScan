@@ -35,7 +35,7 @@ import * as apns from './apns.js';
 import {
   WATCH_BLOB_LENGTHS, WATCH_BODY_MAX, WATCH_TTL_S, WATCH_MIN_GAP_S, WATCH_ALERT_BLOB,
   WATCH_ALERTS_PER_HOUR, WATCH_ALERTS_PER_HOUR_YOUNG, WATCH_SENT_KEEP_S, WATCH_MISSED_MAX, WATCH_ACK_MAX,
-  YOUNG_PAIRING_S, PUSHES_PER_HOUR_HARD, SHOWN_BLOB, SHOWN_BODY_MAX,
+  YOUNG_PAIRING_S, PUSHES_PER_HOUR_HARD, SHOWN_BLOB, SHOWN_BODY_MAX, MAX_WATCH_LISTS,
 } from './limits.js';
 
 // The hourly trigger, exactly as in wrangler.example.toml's [triggers].
@@ -92,9 +92,20 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
   const prune = (db, phone, now) =>
     db.prepare('DELETE FROM watch_sent WHERE phone = ? AND at < ?').bind(phone, now - WATCH_SENT_KEEP_S);
 
+  // The lists that go first when there are too many (MAX_WATCH_LISTS): those
+  // past their time, then, for a phone whose own pairing is settled, the
+  // oldest of phones paired less than a day.
+  const toMakeRoom = (db, young, n, go) => {
+    const which = `SELECT w.phone FROM phone_watches w WHERE w.expires <= ?1 OR (?2 = 0 AND NOT EXISTS
+      (SELECT 1 FROM pairings p WHERE p.phone = w.phone AND p.unit = w.unit AND p.created <= ?3)) ORDER BY w.expires LIMIT ?4`;
+    const now = nowS();
+    return db.prepare(go ? `DELETE FROM phone_watches WHERE phone IN (${which})` : which)
+      .bind(now, young ? 1 : 0, now - YOUNG_PAIRING_S, n);
+  };
+
   async function phoneWatches(request, env) {
     const db = env.DB;
-    let tooSoon = false, moved = false;
+    let tooSoon = false, moved = false, over = 0, young = false;
     const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) => {
       if (p.blob === null) {
         // Needs no switch, no pairing and no gap. With nothing held and
@@ -111,22 +122,33 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
           if (!noTables(e)) throw e;
           return json(200, { ok: true, cleared: true });
         }
+        a.deletes = !!held;
         return held || mode(env) ? null : json(200, { ok: true, cleared: true });
       }
       if (!mode(env)) return off();
       if (!isId(p.unit)) return bad('name a unit');
       if (!isList(p.blob)) return bad('blob expected');
       const is = await db.prepare(
-        `SELECT EXISTS (SELECT 1 FROM pairings WHERE unit = ?1 AND phone = ?2) AS paired,
+        `SELECT (SELECT created FROM pairings WHERE unit = ?1 AND phone = ?2) AS paired,
                 (SELECT updated FROM phone_watches WHERE phone = ?2) AS updated,
                 EXISTS (SELECT 1 FROM phone_watches WHERE phone = ?2 AND unit <> ?1) AS moved`
       ).bind(p.unit, a.unit).first();
-      if (!is.paired) return json(403, { error: 'not paired with that unit', reason: 'not_paired' });
+      if (is.paired === null) return json(403, { error: 'not paired with that unit', reason: 'not_paired' });
       if (!(await allowed(env, a.unit))) return json(403, { error: 'not available for this phone', reason: 'not_allowed' });
       // Used up too, though refused: repeated once the gap is over, it would
       // put this older list back over a newer one.
       tooSoon = is.updated !== null && nowS() - is.updated < WATCH_MIN_GAP_S;
       moved = !!is.moved;
+      if (is.updated === null) {
+        // One more list than before: is there room, or can some be made?
+        const { n } = await db.prepare('SELECT COUNT(*) AS n FROM phone_watches').first();
+        over = n - MAX_WATCH_LISTS + 1;
+        young = is.paired > nowS() - YOUNG_PAIRING_S;
+        if (over > 0) {
+          const { results } = await toMakeRoom(db, young, over, false).all();
+          if (results.length < over) return json(503, { error: 'no room for another list', reason: 'full' });
+        }
+      }
       return null;
     }, phoneBudget, WATCH_BODY_MAX);
     if (error) return error;
@@ -143,6 +165,7 @@ export function watchRoutes({ json, signedJson, nowS, isId, paired, pushTo, phon
     // `rev` always rises. The pairing is looked at again in the same
     // statement: an unpairing since the check must not leave a list behind.
     const now = nowS();
+    if (over > 0) await toMakeRoom(db, young, over, true).run();
     // What the last radar sealed to this phone goes with that radar's list.
     if (moved) await db.prepare('DELETE FROM phone_watches WHERE phone = ? AND unit <> ?').bind(auth.unit, payload.unit).run();
     const row = await db.prepare(

@@ -302,7 +302,7 @@ of this is logged.
 
 | Request | Body | Answer |
 |---|---|---|
-| `POST /v1/phone/watches` | `{unit, blob}` | `{ok, rev, expires}`. At most every 5 s |
+| `POST /v1/phone/watches` | `{unit, blob}` | `{ok, rev, expires}`. At most every 5 s; 503 `full` when no further list fits |
 | `POST /v1/phone/watches` | `{blob: null}` | `{ok, cleared}`. Withdraws the list and the waiting alerts, and keeps the keys. Works with the switch off and with no pairing |
 | `POST /v1/phone/watches/status` | `{unit, ack: [keys], shown?}`, at most 20 keys | `{allowed, have, unit, rev, expires, collected, missed: [{key, at, blob}], shown?: {rev, blob}}`: clears the acknowledged alerts, then gives the newest 10 left. With the last `shown` version the phone read (0 for none), a newer one too |
 | `GET /v1/unit/watches` | | `{watches: [{phone, rev, expires, blob}]}` |
@@ -460,7 +460,9 @@ Anyone can mint keys, so:
   2,500 rows, and 4,000 from every other key together, about 20,000 to
   25,000. At the very worst the two come to about 80,000. So one address
   can't use up the day's rows, but a few can. An IPv6 /48 can use twice the
-  4,000.
+  4,000. What only deletes something that is there (a list or a location taken
+  back, an unpairing) counts like the rest, and may go a tenth beyond each of
+  these (`DELETE_ROOM`): at the very worst that makes 88,000.
 - The wide budget is counted by sampling: one change in ten, picked at
   random, adds ten. Counting costs at most 0.3 of a row a change, and the
   limit holds to within a few hundred.
@@ -474,7 +476,11 @@ Anyone can mint keys, so:
   too; the month's pace keeps all fetches together to about 10,000 a day.
 - Watch alerts: a list written is about four rows with its index, one when
   the radar first collects it, and an alert about four. A poll or a status
-  with nothing new writes none.
+  with nothing new writes none. At most 5,000 lists are held (`MAX_WATCH_LISTS`),
+  about 155 MB of the plan's 500 MB with every list at its largest. When it is
+  full, an expired list makes room, and for a phone paired a day or more the
+  list of one paired since. Otherwise a further phone is told 503 (`full`). A
+  list that is there can always be renewed or taken back.
 - What is left: someone with several addresses can still use up a day's
   rows. Enrollment (#65) or the paid plan closes that.
 
@@ -573,7 +579,7 @@ fleet page is at `/fleet`. To move radars that already have a relay, cut the
 release with `--new-relay`, and keep the old address answering until every
 radar has the release and has restarted.
 
-The free Cloudflare plan covers a few dozen radars and their phones ("Scale
+The free Cloudflare plan covers about 25 to 35 radars and their phones ("Scale
 test", below).
 
 ## Scale test
@@ -585,8 +591,22 @@ and prints requests, statements, rows and the worst status. Measured
 relay requests a day (1,440 of them location polls, every minute); one with
 none sharing about 175. Five radars and fifteen phones: 8,835 requests and
 19,205 D1 statements a day, every one answered 200. A hundred radars:
-175,308 a day, which is past the Workers free plan's 100,000, so a fleet of
-more than about 50 radars with phones sharing needs the $5 paid plan.
+175,308 a day, which is past the Workers free plan's 100,000.
+
+It leaves out what came later. Worked out, not measured, for a radar a day:
+
+| Asked for | Requests a day |
+|---|---|
+| The simulated day, one phone sharing its location | 1,750 |
+| Lists, with `WATCH_ALERTS = "all"` and a phone paired | 144 (every 10 minutes); 720 (every 2) with a phone it accepts |
+| Areas for flights on its screen | 120 at most |
+| **With all of these** | **about 2,600** |
+| The network's aircraft around it, with health reports on and a page open all day | up to 1,440 more, about 4,000 in all |
+
+So the free plan's 100,000 requests fit about 38 such radars, or 25 when all of
+them also show the network's aircraft all day. With no phone sharing its
+location a radar comes to about 1,000, or 2,500 with those aircraft. What the
+phones ask while the app is open comes on top. A larger fleet needs the $5 paid plan.
 
 ## Test
 

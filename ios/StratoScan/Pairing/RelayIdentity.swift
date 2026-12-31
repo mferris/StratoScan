@@ -98,6 +98,12 @@ enum PairKey {
         return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
     }
 
+    /// All of them: with no radar paired they are an earlier installation's,
+    /// as iOS keeps the keychain when an app is deleted.
+    static func forgetAll() {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+    }
+
     /// The last code's takes the place of any before it; nothing forgets it.
     static func keep(_ key: Data?, for unit: String) {
         SecItemDelete(query(unit) as CFDictionary)

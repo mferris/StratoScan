@@ -3607,6 +3607,9 @@ def updates_held(refuse):
 def start_stores():
     with contextlib.suppress(Exception):
         run([SYSTEMCTL, "start", *STORES], timeout=60)
+    # Apart: it may not be installed here, or not start, and the stores must.
+    with contextlib.suppress(Exception):
+        run([SYSTEMCTL, "start", EVENTS_UNIT], timeout=60)
 
 
 def finish_erase(began):
@@ -3774,6 +3777,16 @@ def _empty_stores():
     return any(os.path.lexists(p) for p in paths)
 
 
+def _empty_events():
+    """The same for the events service: the phones' lists, and the flights and
+    aircraft added at the screen, which it holds in memory too. Leaves it
+    stopped. True if any of it stayed."""
+    with contextlib.suppress(Exception):
+        run([SYSTEMCTL, "stop", EVENTS_UNIT], timeout=60)
+    ev = _events()
+    return bool(ev and ev.forget_watches())
+
+
 def _clear_logs():
     """Delete the system's log, all of it: it names the owner's WiFi, their
     sign-ins and their devices for a month (2026-12-23). The fault history
@@ -3933,6 +3946,10 @@ def _erase_everything():
     # 4a1. phones paired with this unit are the previous owner's. Unpair
     # them, and retire the unit's identity so that even if the relay could
     # not be reached just now, nothing this unit sends can reach them again.
+    # The events service first, stopped until step 4c: it would write what it
+    # holds of the owner's flights and aircraft back.
+    with contextlib.suppress(Exception):
+        _empty_events()
     try:
         pr = _pairing()
         if pr:
@@ -3959,13 +3976,19 @@ def _erase_everything():
     # 4c. what the screen's browser keeps. Only once the receiver no longer
     # gives the old position, or its page would save it again; until then the
     # screen says it is working. It goes dark here, and comes back at 5b.
-    # The stores start only now, emptied once more: nothing that knew the old
-    # place is left to write to them, nor the web tier to save its state.
+    # The stores and the events service start only now, emptied once more:
+    # nothing that knew the old place is left to write to them, nor a page to
+    # hand its saved aircraft over, nor the web tier to save its state.
     location_kept = (not position_gone() or any(
         _holds_position(p) for p in (READSB_ORIG, READSB_BACKUP)) or os.path.lexists(LOCATION_ADDRESS))
     screen_kept = clear_screen_data()
     if _empty_stores() or any(os.path.lexists(OFFLINE_MAP_DIR + e) for e in ("", ".new", ".old")):
         left.append("data")
+    try:
+        if _empty_events():
+            left.append("watches")
+    except Exception:
+        left.append("watches")
     start_stores()
     if _wifi_left():
         left.append("wifi")

@@ -353,6 +353,7 @@ let store = WatchAlertKeychain(group: "TESTTEAM.watch-alerts")
         case "main": mainUnit = s("unit"); reporter.choicesChanged()
         case "look": await reporter.look(unit: s("unit"))
         case "turn": reporter.turn(on: c["on"] as! Bool, unit: c["unit"] as? String)
+        case "show": reporter.answer(show: true, for: s("unit"))
         case "test": reporter.testAgain()
         case "forward": await reporter.cameForward(); tracker.tick(now: Clock.t)
         case "leave":
@@ -647,6 +648,8 @@ try:
     s = phone("turn", on=True, unit=UNIT)
     held = tables()
     check(s["running"] and not s["owes"] and len(held["phone_watches"]) == 1 and held["phone_watches"][0]["unit"] == UNIT, "turned on: the list is signed, sealed and left")
+    phone("show", unit=UNIT)                # what was saved before may show there
+    s = phone("pass", s=10)
     check(s["watches"]["XX123"]["line"] == "Waiting for your radar" and s["test"] == "waiting", "and the app says it waits for the radar")
     phone("leave")
     set_clock(engine.lists.next_poll)       # the hour the radar waits after a 404
@@ -996,7 +999,7 @@ try:
     got = new_pushes()
     check([(x["name"], x["moment"]) for x, _ in got] == [("XXX130", "took_off")], "it takes off: that phone is told, once, and the other is not")
     check(phone("take off", by=second, number="XXX130")["ok"] and "XXX130" not in phone("pass", by=second, s=10.0)["watches"], "the second phone removes it everywhere")
-    tick(n=26)
+    tick(n=36)              # the next look for lists, then both phones, one after the other
     check(not engine.shown.own and not any(w["target"].get("number") == "XXX130" for w in engine.lists.held[PHONE]["watches"]), "the radar has it no more, and tells no phone of it")
     a, b = both()
     check("XXX130" not in a["watches"] and "XXX130" not in b["watches"] and "XX131" in a["watches"], "nor has either phone; the first one's own flight is untouched")

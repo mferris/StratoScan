@@ -8,7 +8,15 @@ seals an alert back. The relay passes both along and can open neither
 
 **It is off** until the relay allows the phone, the radar accepts it, and it is
 switched on in the app, which shows it only when the relay allows that phone.
+Showing flights and aircraft on the radar's screen has no such switch: it needs
+only the relay's leave and the radar's acceptance, and is then on for each item
+until it is made private. Items saved before that radar became the phone's main
+one wait until the person has said, once, that they may show.
 This page is the radar's half: "watch alerts" in `deploy/events.py`.
+
+**What a relay can hold back.** The radar knows only what the relay hands it.
+One that kept back a change could keep an item on the radar's screen for up to
+seven days, a list's longest life, after it was made private or removed.
 
 ## Which phones a radar accepts
 
@@ -22,9 +30,13 @@ radar's own pairing code**, or when root named it (below).
   and sealed to the radar as before, carries `proof`: an HMAC-SHA256 with `k`
   of the radar's id and the phone's (`pair_proof` in `deploy/watchbox.py`).
   The relay can't read it, make one, or use it for another phone or radar.
-- One key confirms one phone, and is then used up. An unused one is good for
-  a year, as a phone may be paired long before the relay lets it share. The
-  newest 20 are kept.
+- One key confirms one phone, and is then used up. One that waits for its
+  proof is good for a year, as a phone may be paired long before the relay lets
+  it share. The newest 20 are kept.
+- The key of a code that nobody used goes when the code is withdrawn, replaced,
+  or seen to have run out. The relay deletes a code when a phone uses it, so
+  one it still had was not used. When the relay can't say so, the key stays:
+  a phone may hold it.
 - A radar set up from the app shows no code. There the phone makes `k` and
   hands it to the radar on the connection they set it up over.
 - **A phone paired before this**: open the pairing code on the radar's screen
@@ -39,10 +51,11 @@ radar's own pairing code**, or when root named it (below).
   An app from before this goes by the relay alone, so with such a radar it can
   say so of a list the radar refused. Updating the app puts that right.
 - **Forgetting.** Unpairing a phone at the radar, "remove all" and a factory
-  reset forget it, and every key not used yet. Only when one phone of several
+  reset forget it, and every key not used yet, and take it out of the phones
+  root named by hand (below). Only when one phone of several
   is unpaired does a key from the last 15 minutes stay, as it may be that of
   the phone taking its place; it is no good to the one unpaired. A phone that unpairs itself is
-  forgotten when the radar next sees its list gone and the relay says it isn't
+  forgotten, though not as one named by hand, when the radar next sees its list gone and the relay says it isn't
   paired, or when somebody opens the radar's list of phones. Paired again, it
   proves itself again. Taking a phone's word away is the most the relay can do.
 
@@ -91,8 +104,8 @@ sudo python3 /opt/stratoscan/events.py watch-alerts off        # or: off <phone 
 
 | File | Holds | Until |
 |---|---|---|
-| `/var/lib/stratoscan-relay/watch-alerts.json` | the accepted phones' ids. Root writes it; the service can only read it | turned off |
-| `/var/lib/stratoscan-relay/pair-keys.json` (0600) | the keys of this radar's pairing codes, and the ids of the phones last listed as paired. Root writes it; the service can only read it | the phone is unpaired; unused, a year |
+| `/var/lib/stratoscan-relay/watch-alerts.json` | the accepted phones' ids. Root writes it; the service can only read it | turned off, or unpaired at the radar |
+| `/var/lib/stratoscan-relay/pair-keys.json` (0600) | the keys of this radar's pairing codes, and the ids of the phones last listed as paired. Root writes it; the service can only read it | the phone is unpaired; its code ends unused; or a year without a proof |
 | `/var/lib/stratoscan-events/proved.json` (0600) | the ids of the phones that proved themselves, and by which key (its name, not the key) | the phone is unpaired |
 | `/run/stratoscan-events/watches.json` (0600, in memory) | the open lists, what the radar has worked out, and alerts waiting | the phone's list goes or ends, or the radar restarts |
 | `/run/stratoscan-events/network-looks.json` (0600, in memory) | how many questions the network was asked today for the screen, and when the last was. No flight | the radar restarts |
@@ -192,8 +205,9 @@ got it too, also when a phone shows it as well.
 
 Saved aircraft are in the same list and go by the same rules (below).
 
-A flight flown by an aircraft that may not be shown is not listed at all, not
-even as one not found.
+A phone's flight flown by an aircraft that may not be shown is not listed at
+all, not even as one not found. One added at the screen (below) stays, and
+looks in everything like one never heard.
 
 `list`, beside `flights`, has a row for each: `id` (what this screen calls it,
 made anew at each start of the service), `hex` (only when it is in `flights`),
@@ -218,7 +232,9 @@ record can't be added: the watch rules find none without one. The airline's
 times are never asked for here. So one that leaves within an hour of midnight
 is taken for this one when it left on its day by the sun at its origin; where
 the clock differs from that, a flight just after midnight can be missed. One
-whose aircraft may not be shown is dropped. While the flight is on the list it is followed as a
+whose aircraft may not be shown stays to its end as not found, with nothing of
+the aircraft: if it went when that aircraft came, that would tell that a hidden
+one flies it. While the flight is on the list it is followed as a
 phone's is, with the same limits on what is asked and shown.
 
 The screen asks `POST /api/watch-add`, answered as `/api/watch-remove` is:
@@ -261,7 +277,7 @@ Nothing typed is kept or logged.
 A flight added at the screen is the radar's, one for all (#212). The radar
 seals all of them to each phone whose list it holds and says `gone`, even an
 empty one: an app that doesn't say it can't show them (`AddedFlights`). That
-is `POST /v1/unit/shown`, 5 to 20 seconds after a change, one phone at a time.
+is `POST /v1/unit/shown`, 5 to 20 seconds after a person's change, one phone at a time.
 The seal is in `deploy/watchbox.py`: number, callsign, day and route, always
 6,144 bytes. Never the aircraft or where it is, and never a phone's own flight.
 The relay keeps the last one beside the phone's list, and the app asks for it
@@ -272,8 +288,9 @@ when it is opened, and every minute while My flights is on screen.
   radar's id for the flight.
 - **Removed on a phone**, its id goes in that list's `gone`. The radar drops
   the flight, and with it every phone's alerts for it.
-- **Removed at the radar**, or over, the alerts stop at once and the phones
-  drop it when they next ask.
+- **Removed at the radar**, the alerts stop at once and the phones drop it when
+  they next ask. One that is over goes with the next copy: a copy sent then
+  would tell the relay when it landed. A phone ends it by itself meanwhile.
 - The person's own flight of the same callsign and day stands for it on that
   phone, and takes over the alerts asked for.
 - A relay without this answers 404: nothing is given for an hour, and the
@@ -294,8 +311,8 @@ between the radar and its own phones only.
   is left out while the radar can't tell who is hidden, and by an older radar;
   that says nothing, and the phone keeps what it has. An older app passes it over.
 - **When a copy goes**: only when a person saves, changes or removes something,
-  and when the service starts. An address the radar learns by hearing an
-  aircraft saved by its tail number, and one it drops because it is hidden, wait
+  and when the service starts. A flight that is over, an address the radar learns by hearing an
+  aircraft saved by its tail number, and one it drops because it is hidden wait
   for the next such copy: else the time of one would tell the relay that the
   aircraft had just come on the air.
 - **Alerts for one saved here**, turned on at a phone, go in that phone's list
@@ -319,7 +336,7 @@ between the radar and its own phones only.
   said it knows: that row stays as it was typed ("Not heard now"), here and on
   the phones, and no address is learned for it. If it went when the aircraft
   came, that would tell that the tail is hidden, and near.
-- **Typed as it is painted**: B16701 is a tail number that could be an address
+- **Typed as it is painted**: A0B0C0 is a tail number that could be an address
   too. It is kept as typed, and matched by tail number first, else by address.
 
 The screen adds one with `POST /api/watch-add` and `{"aircraft": {"hex", "reg", "nm"}}`
@@ -351,7 +368,8 @@ answer's `now`, worked out as the app does.
 Only this radar's own screen is answered. The core feed looks at who is
 calling, as the setup server does, and gives any other device 404. The events
 service, on loopback port 8092, answers only a question signed with the
-radar's own key.
+radar's own key. That is no wall against other programs on the radar: one that
+runs there can ask through the web server and the core feed, as the screen does.
 
 ## Ordinary alerts come first
 

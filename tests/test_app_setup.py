@@ -203,7 +203,9 @@ try:
 except ValueError:
     refused = True
 check("and refuses anything that isn't one", refused)
-check("no secret is written on the radar", not os.path.exists(os.path.join(tmp, "pairing-offer.json")))
+offer = os.path.join(tmp, "pairing-offer.json")
+check("no secret is written on the radar, only its fingerprint and when it runs out",
+      not os.path.exists(offer) or set(json.load(open(offer))) <= {"expires", "key", "hash"})
 
 # ---- no read route swallows a save to the same path ---------------------------------------
 # /setup/api/locale and /setup/api/ota each had an any-method route ahead of

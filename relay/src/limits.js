@@ -259,6 +259,11 @@ export const WATCH_BLOB_LENGTHS = [2898, 5628, 8359, 11090, 13820, 16551, 19282,
 export const WATCH_BODY_MAX = 22_528;        // POST /v1/phone/watches only; everything else keeps MAX_BODY
 export const WATCH_TTL_S = 7 * 86400;        // from each write; a request can't name another
 export const WATCH_MIN_GAP_S = 5;
+// Lists held at once, for everyone: every phone of MAX_UNITS radars. At most
+// about 31 KB each (the longest list and one SHOWN_BLOB), so 155 MB of the
+// free plan's 500 MB. When it is full, expired lists make room, and for a phone
+// paired at least YOUNG_PAIRING_S the oldest of those paired since.
+export const MAX_WATCH_LISTS = 5000;
 export const WATCH_ALERT_BLOB = 764;
 export const WATCH_ALERTS_PER_HOUR = 20;     // per phone, a try Apple didn't accept included
 export const WATCH_ALERTS_PER_HOUR_YOUNG = 5;   // while the pairing is under YOUNG_PAIRING_S

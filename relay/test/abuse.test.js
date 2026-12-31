@@ -681,6 +681,29 @@ test('a day\'s writes from new keys are budgeted per address, and a settled rada
   assert.equal(count(e, 'SELECT COUNT(*) AS n FROM write_budget'), 1, 'yesterday\'s counts are deleted');
 });
 
+test('taking a code back says whether it was still there, and takes that one alone', async () => {
+  const e = env(), u = await newKey();
+  clock += 1000;
+  const back = async body => (await worker.fetch(await signed(u, JSON.stringify(body), { path: '/v1/unit/pairing/cancel' }), e)).json();
+  const hash = await secretHash(CODE);
+  assert.equal((await offer(e, u)).status, 200);
+  clock += 1;
+  assert.deepEqual(await back({ secret_hash: 'ab'.repeat(32) }), { ok: true }, 'another code is open: it stays');
+  assert.equal(count(e, 'SELECT COUNT(*) AS n FROM pairing_offers'), 1);
+  clock += 3600;
+  assert.deepEqual(await back({ secret_hash: hash }), { ok: true, unused: true }, 'also one that ran out');
+  clock += 1;
+  assert.deepEqual(await back({ secret_hash: hash }), { ok: true });
+  assert.equal((await offer(e, u)).status, 200);
+  clock += 1;
+  assert.equal((await pair(e, await newKey(), u)).status, 200);
+  clock += 1;
+  assert.deepEqual(await back({ secret_hash: hash }), { ok: true }, 'a used one is not called unused');
+  assert.equal((await offer(e, u)).status, 200);
+  clock += 1;
+  assert.deepEqual(await back({}), { ok: true, unused: true }, 'an older radar takes back whatever is open');
+});
+
 test('IPv6: the daily budget is per /64 and per /48', async () => {
   const e = env();
   clock += 1000;

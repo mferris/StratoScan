@@ -80,7 +80,8 @@ client = code((IOS / "StratoScan/Pairing/RelayClient.swift").read_text())
 approach = code((IOS / "StratoScan/Location/ApproachReporter.swift").read_text())
 app = code((IOS / "StratoScan/App/StratoScanApp.swift").read_text())
 service = code((IOS / "StratoScanNotificationService/NotificationService.swift").read_text())
-check(re.search(r"if alerts\.saved\.running \{\s*Text\(WatchAlertWords\.kept\)\s*\} else if alerts\.saved\.withdrawal != nil \{\s*Text\(WatchAlertWords\.ending\)"
+check(re.search(r"if alerts\.saved\.running \{\s*Text\(alerts\.showsSaved \? WatchAlertWords\.keptShown : WatchAlertWords\.kept\)"
+                r"\s*if alerts\.changeNotSent \{ Text\(WatchAlertWords\.changeNotSent\) \}\s*\} else if alerts\.saved\.withdrawal != nil \{\s*Text\(WatchAlertWords\.ending\)"
                 r"\s*\} else \{\s*Text\(WatchWords\.keptHere\)", view) is not None,
       "\"Kept on this phone only\" is not said while the relay may still have a copy")
 identity = code((IOS / "StratoScan/Pairing/RelayIdentity.swift").read_text())
@@ -140,7 +141,7 @@ check("var allowed = false" in reporter and "var on = false" in reporter and "va
       "off, and not offered, until the relay says otherwise")
 check("if alerts.offered || alerts.saved.on || (alerts.saved.unit != nil && ending) || alerts.saved.lost == true { section }" in body(section, "struct WatchAlertsSection"),
       "the settings section shows only then, while it is on or being ended, or to say it went off by itself")
-check(".task" not in section and ".onAppear" not in section and "if !pairing" not in body(settings, ".task(id: WatchAlertsSection.onTheMap(pairing))")
+check(".task" not in body(section, "struct WatchAlertsSection") and ".onAppear" not in section and "if !pairing" not in body(settings, ".task(id: WatchAlertsSection.onTheMap(pairing))")
       and re.search(r"\n            \}\s*\.task\(id: WatchAlertsSection\.onTheMap\(pairing\)\) \{\s*if let unit = WatchAlertsSection\.onTheMap\(pairing\) "
                     r"\{ await watchAlerts\.look\(unit: unit\) \}", settings) is not None
       and settings.count("watchAlerts.look(") == 1,
@@ -163,7 +164,7 @@ words = body(builder, "enum WatchAlertWords")
 check("on screen" not in words, "the words used instead never say it")
 check("if alerts.covering," in body(section, "struct WatchClosedSection"), "a watch's own switch shows only while it runs")
 check("if let radar = alerts.showsOn {" in body(section, "struct WatchShownSection")
-      and "guard offered, let unit" in body(reporter, "var showsOn:") and "offered && saved.pick == true" in body(reporter, "var picking:"), "a flight's \"Show on\" switch shows only where the relay allows it")
+      and "guard let unit = saved.unit, offered || saved.running || saved.withdrawal?.unit == unit else { return nil }" in body(reporter, "var showsOn:") and "offered && saved.pick == true" in body(reporter, "var picking:"), "a flight's \"Show on\" switch shows only where the relay allows it, or may still hold a list")
 check(before(app, "watches.becameActive()", "watches.showFlightsOnce(in: .standard)"), "flights from before are shown once the list is read")
 check("PairingStore.main(of: PairingStore.savedRadars())" in glue and "PairingStore.main(of: pairing.radars)" in section,
       "the radar flights are shown on is the one Settings offers")
@@ -189,6 +190,39 @@ check("ApproachReporter.shared.vet(" in glue and "ApproachReporter.shared.boxKey
       and before(body(reporter, "private func attempt()"), "await world.vetted(unit)", "WatchAlertBox.seal("),
       "a list is sealed only to a radar this phone paired itself, its key checked")
 check("WatchFile.corruptName" in glue, "a file set aside is not taken for an emptied list")
+
+# ---- what was saved before a radar became the main one is asked about once ----------------------------
+asks = body(section, "struct ShowSavedQuestion")
+due = body(asks, "private var due:")
+check(".alert(" in asks and ".confirmationDialog(" not in asks and asks.count("alerts.answer(show: true, for: q.unit)") == asks.count("alerts.answer(show: false, for: q.unit)") == 1
+      and "Button(WatchAlertWords.showYes) { alerts.answer(show: true" in asks and "Button(WatchAlertWords.showNo) { alerts.answer(show: false" in asks,
+      "asked in the system's own alert, for one radar by its id: no tap beside it answers it")
+check(all(x in due for x in ("clear", "!pairing.busy", "pairing.pendingLink == nil", "setup.pendingLink == nil", "setup.unprotectedLink == nil", "!setup.active", "return alerts.question")),
+      "never over the pairing question, a pairing under way or a radar being set up")
+up = body(content, "private var nothingUp: Bool")
+check("ShowSavedQuestion(clear: nothingUp && pairing.message == nil)" in content and all(re.search(r"\b%s\b" % x, up) for x in re.findall(r"isPresented: \$(show\w+)", content) + ["showWatches", "showWelcome", "detailsInSheet"])
+      and "ShowSavedQuestion(clear: !scanning)" in settings and "ShowSavedQuestion(clear: asking == nil)" in view,
+      "on the map with nothing else up, in Settings and over the list")
+check('"Show your saved flights and aircraft on ' in builder and 'showYes = "Show them"' in builder and 'showNo = "Keep them private"' in builder, "in these words")
+for where, name in ((body(content, "private var pairingMessage"), "the pairing question"), (body(content, "private var setupMessage"), "the setup question")):
+    check("if WatchListReporter.shared.wouldBeMain { text +=" in where and "WatchAlertWords.canShow }" in where, "%s says that what is saved can show there, when this radar becomes the main one" % name)
+for f in ("func pair(_ link", "func adopt("):
+    b = body(store, f)
+    check(before(b, "let first = WatchListReporter.shared.wouldBeMain", "radars.append(") and "WatchAlertWords.canShow" in b, "%s says so too, going by what was so before it" % f.split("(")[0])
+check('"To share flights and aircraft with this radar, scan its pairing code again."' in builder, "a radar to be scanned again says what for")
+
+# ---- the pairing codes' keys, and a radar the relay no longer lists -----------------------------------
+keys = body(identity, "enum PairKey")
+every = body(keys, "static func forgetAll()")
+check("SecItemDelete(" in every and "kSecAttrService as String: service" in every and "kSecAttrAccount" not in every and "stratoscan.pair.key" in keys, "every key from a pairing code can go at once, and only those")
+left = body(store, "func forgetOldKeys()")
+check(before(left, "guard radars.isEmpty, Self.savedUnits().isEmpty, UIApplication.shared.isProtectedDataAvailable else { return }", "PairKey.forgetAll()")
+      and store.count("PairKey.forgetAll()") == 1 and app.count("pairing.forgetOldKeys()") == 1
+      and before(app[app.index("Endpoint.shared.finder"):], "UIApplication.didBecomeActiveNotification", "pairing.forgetOldKeys()"),
+      "with no radar saved those an earlier installation left go, never while the phone is locked and the radars can't be read")
+check(before(body(store, "func unpair(stranger"), "relay.unpair(unit: unit)", "PairKey.keep(nil, for: unit)"), "and that of a radar this phone never paired with, once unpaired")
+check("!listed.contains(unit) ? .gone" in glue and "unlisted: { await PairingStore.current?.refresh() }" in glue and glue.count(".refresh()") == 1
+      and "Self.current = self" in body(store, "init()"), "a main radar the relay no longer lists has the paired radars read again, and nothing else does")
 
 # ---- one moment, shown once --------------------------------------------------------------------------
 host = body(view, "struct WatchesHost")
@@ -315,7 +349,7 @@ final class World {
     var paired: Set<String>? = [UNIT, UNIT2]
     var may = true
     var shares = false
-    var vetted: Bool? = true
+    var vetted: WatchListReporter.Listing? = .yes
     let box = Curve25519.KeyAgreement.PrivateKey()
     var answers: [WatchListReporter.Answer] = []
     var puts: [(unit: String, blob: String)?] = []
@@ -331,6 +365,10 @@ final class World {
     var main: String?
     /// Runs while a list is on its way.
     var during: (() -> Void)?
+    /// What the person says when asked whether what they saved may show; nothing, when they are yet to.
+    var says: Bool? = true
+    var unlisted = 0
+    var onUnlisted: (() -> Void)?
 
     init(_ name: String, again from: World? = nil, attach: Bool = true) {
         dir = from?.dir ?? work.appendingPathComponent(name, isDirectory: true)
@@ -340,6 +378,9 @@ final class World {
         if let from { inherited = from.sealTo; held = from.held; rev = from.rev; paired = from.paired }
         reporter = make()
         list.changed.sink { [weak self] by in MainActor.assumeIsolated { self?.reporter.listChanged(by) } }.store(in: &bag)
+        reporter.objectWillChange.sink { [weak self] in
+            Task { @MainActor in if let self, let says = self.says, let q = self.reporter.question { self.reporter.answer(show: says, for: q.unit) } }
+        }.store(in: &bag)
         if attach { self.attach() }
     }
     static func tracker(_ dir: URL) -> WatchTracker {
@@ -395,7 +436,8 @@ final class World {
             delivered: { [unowned self] in delivered },
             mainRadar: { [unowned self] in main },
             radarName: { $0 == UNIT ? "Example" : nil },
-            pairKey: { [unowned self] in $0 == UNIT ? code : nil }))
+            pairKey: { [unowned self] in $0 == UNIT ? code : nil },
+            unlisted: { [unowned self] in unlisted += 1; onUnlisted?() }))
     }
 
     @discardableResult
@@ -873,13 +915,13 @@ func object(_ e: WatchAlertBox.List.Entry) -> [String: Any] {
 
     // a strange radar at the relay
     w3.list.load(now: Clock.t)
-    w3.vetted = false
+    w3.vetted = .stranger
     w3.reporter.testAgain()
     w3.reporter.testAgain(); await pass(20)
     let s = w3.puts.count
     w3.list.remove(w3.list.watches[0].id); await pass(20)
     check(w3.puts.count == s && w3.reporter.notVetted && w3.reporter.saved.listOwed, "nothing is sent while the relay lists a radar this phone never paired with")
-    w3.vetted = true; w3.reporter.woken(); await pass(10)
+    w3.vetted = .yes; w3.reporter.woken(); await pass(10)
     check(w3.puts.count == s + 1 && !w3.reporter.notVetted, "and it goes once that is settled")
 }
 
@@ -1581,6 +1623,161 @@ func reconciling() {
     check(!v.reporter.mustScan(UNIT), "an old answer not fetched before the scan is no news either")
 }
 
+/// What was saved before a radar became the main one shows there once the person has said so.
+@MainActor func theQuestion() async {
+    func craft(_ w: World) -> UUID {
+        guard case .added(let a) = w.list.add(target: .init(kind: .aircraft, hex: "a00002", reg: "N12345"), place: .init(kind: .radar), moments: [.near],
+                                              dbFlags: nil, rarePrivate: nil, category: nil, showOnRadar: true, groups: .shared, now: Clock.t) else { fatalError("not added") }
+        return a.id
+    }
+    func said(_ w: World) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: w.lists), as: UTF8.self) }
+    let ids = ["XX123", "XXX123", "N12345", "a00002"]
+
+    let w = World("ask")
+    w.says = nil; w.main = UNIT
+    let f = w.flight(show: true), a = craft(w)
+    await w.reporter.look(unit: UNIT); await pass(20)
+    check(w.reporter.question == .init(unit: UNIT, name: "Example"), "with something saved and a new main radar, the person is asked")
+    check(w.puts.count == 1 && w.lastWatches.isEmpty && !ids.contains { said(w).contains($0) }, "until then its list names nothing of what is saved")
+    check(w.reporter.showLine(w.saved(f)!) == "Not sent yet" && !w.reporter.showsSaved && w.reporter.trackLine(hasRoute: true) == "Saved, with alerts while StratoScan is open", "and no screen says it shows")
+    w.radarHas([theirs(A)]); await w.reporter.look(unit: nil); await pass(20)
+    check(w.imports.count == 1 && w.reporter.question?.unit == UNIT, "the radar's own come in meanwhile")
+    // alerts turned on: still nothing of what is saved but the radar's own
+    w.reporter.turn(on: true, unit: UNIT); await pass(20)
+    var its = w.imports[0]; its.moments = [.landed]
+    check(w.tracker.edited(its), ""); await pass(20)
+    check(w.last["test"] != nil && w.lastWatches.count == 1 && w.lastWatches[0]["own"] as? String == A.uuidString && !ids.contains { said(w).contains($0) } && !w.reporter.asks(w.saved(f)!),
+          "nor with alerts turned on: only what that radar knows of")
+    w.reporter.turn(on: false, unit: nil); await pass(20)
+    let again = World("ask", again: w)
+    again.says = nil; again.main = UNIT
+    await again.reporter.cameForward(); await pass(20)
+    check(again.reporter.question?.unit == UNIT, "not answered, it is asked at the next launch")
+    again.reporter.answer(show: true, for: UNIT2)
+    check(again.reporter.question?.unit == UNIT, "an answer for another radar is none")
+    again.reporter.answer(show: true, for: UNIT); await pass(20)
+    check(again.lastWatches.count == 2 && again.lastWatches.allSatisfy { $0["show"] as? Bool == true } && again.reporter.question == nil && again.reporter.showsSaved, "\"Show them\": they go")
+    let third = World("ask", again: again)
+    third.says = nil; third.main = UNIT
+    await third.reporter.cameForward(); third.flight("XXX124", number: "XX124", show: true); await pass(20)
+    check(third.reporter.question == nil && third.lastWatches.count == 3, "answered, it is not asked again, at a launch or for what is added later")
+    // another main radar, and back
+    third.reporter.choose(UNIT2); await pass(20)
+    check(third.reporter.question?.unit == UNIT2 && third.puts.last!?.unit == UNIT2 && third.lastWatches.isEmpty, "another main radar is another question")
+    third.reporter.choose(UNIT); await pass(20)
+    check(third.reporter.question == nil && third.lastWatches.count == 3, "the first one's answer still stands")
+    third.paired = [UNIT2]; third.reporter.choicesChanged(); await pass(5)
+    third.paired = [UNIT, UNIT2]; third.reporter.choose(UNIT); await pass(20)
+    check(third.reporter.question?.unit == UNIT && third.lastWatches.isEmpty, "unpaired and paired again, it is asked again")
+
+    // "Keep them private"
+    third.reporter.answer(show: false, for: UNIT); await pass(20)
+    check(third.reporter.question == nil && third.list.watches.allSatisfy { !$0.showOnRadar } && third.lastWatches.isEmpty && third.saved(a) != nil, "\"Keep them private\": all that is saved is made private, and none goes")
+    check(WatchFile(directory: third.dir).load().watches == third.list.watches && third.tracker.current(f)?.showOnRadar == false, "in the file and in the tracker's own copy too")
+    let new = third.flight("XXX125", number: "XX125", show: true); await pass(20)
+    check(third.reporter.question == nil && third.lastWatches.count == 1 && third.lastWatches[0]["id"] as? String == new.uuidString, "one added later shows, by its own switch")
+
+    // nothing saved: nothing to ask, then or later
+    let e = World("ask-empty")
+    e.says = nil; e.main = UNIT
+    await e.reporter.look(unit: UNIT); await pass(20)
+    check(e.reporter.question == nil && e.reporter.showsOn?.name == "Example", "with nothing saved nothing is asked, and the switch is there for what is added")
+    e.radarHas([theirs(A)]); await e.reporter.look(unit: nil); e.flight(show: true); await pass(20)
+    check(e.reporter.question == nil && e.lastWatches.count == 1, "which then goes")
+    let r = World("ask-radars")
+    r.says = nil; r.main = UNIT
+    r.memory.items = e.memory.items
+    await r.reporter.look(unit: UNIT); await pass(20)
+    r.radarHas([theirs(A)]); await r.reporter.look(unit: nil); await pass(20)
+    check(r.imports.count == 1 && r.reporter.question == nil, "nor for what was added at the radar itself")
+
+    // not allowed by the relay: nothing is asked; private only: nothing either
+    let n = World("ask-no")
+    n.says = nil; n.main = UNIT; n.held.allowed = false
+    let p = n.flight(show: true); await n.reporter.look(unit: UNIT); await pass(20)
+    check(n.reporter.question == nil && n.puts.isEmpty, "a phone the relay doesn't allow is not asked")
+    var hid = n.saved(p)!; hid.showOnRadar = false; _ = n.tracker.edited(hid)
+    n.held.allowed = true; await n.reporter.look(unit: UNIT); await pass(20)
+    check(n.reporter.question == nil && n.puts.count == 1 && n.lastWatches.isEmpty, "nor is one with everything private")
+    n.reporter.turn(on: true, unit: UNIT); await pass(20)
+    check(n.reporter.question == nil && n.lastWatches.count == 1 && n.lastWatches[0]["show"] == nil, "alerts turned on for private ones need no answer: they were asked for")
+
+    // it can't be saved
+    let u = World("ask-unsaved")
+    u.says = nil; u.main = UNIT
+    let kept = u.flight(show: true); await u.reporter.look(unit: UNIT); await pass(20)
+    try! FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: u.dir.path)
+    u.reporter.answer(show: false, for: UNIT); await pass(20)
+    try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: u.dir.path)
+    check(u.reporter.question == nil && u.saved(kept)!.showOnRadar && u.lastWatches.isEmpty, "an answer that can't be saved sends nothing")
+    await u.reporter.cameForward(); await pass(20)
+    check(u.reporter.question?.unit == UNIT && u.lastWatches.isEmpty, "and is asked for again when the app is next opened")
+
+    // a phone that shared, or had alerts on, before this was asked
+    for (n, fields) in [["running": true], ["on": true]].enumerated() {
+        let old = World("ask-old-\(n)")
+        old.main = UNIT
+        old.flight(show: true); await old.ready(); await pass(20)
+        let file = old.dir.appendingPathComponent("alerts.json")
+        var j = try! JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        check((j["answered"] as? [String]) == [UNIT], "")
+        j["answered"] = nil; j["on"] = false; j["running"] = false
+        j.merge(fields) { $1 }
+        try! JSONSerialization.data(withJSONObject: j).write(to: file)
+        let now = World("ask-old-\(n)", again: old)
+        now.says = nil; now.main = UNIT
+        await now.reporter.cameForward(); now.flight("XXX124", number: "XX124", show: true); await pass(20)
+        check(now.reporter.question == nil && now.lastWatches.count == 2 && now.reporter.saved.answered == [UNIT], "already on for that radar, it goes on and nothing is asked (\(fields.keys.first!))")
+    }
+}
+
+/// The relay's list no longer has the main radar; an item made private before the relay knows.
+@MainActor func unlistedAndPrivate() async {
+    let w = World("unlisted")
+    w.main = UNIT
+    let id = w.flight(show: true); await pass(20)
+    check(w.puts.count == 1 && w.unlisted == 0 && w.reporter.showsSaved && !w.reporter.changeNotSent, "")
+    // the relay stops allowing the phone, and the radar may still have the list
+    w.held.allowed = false; await w.reporter.look(unit: nil)
+    check(!w.reporter.offered && w.reporter.showsOn?.name == "Example", "not allowed any more, with a list out: the switch stays in sight")
+    w.answers = [.init(status: 403, reason: "not_allowed")]
+    var hid = w.saved(id)!; hid.showOnRadar = false
+    check(w.tracker.edited(hid), ""); await pass(20)
+    check(w.reporter.showLine(w.saved(id)!) == "Not sent yet" && w.reporter.changeNotSent, "made private, and not taken by the relay: it says so")
+    w.reporter.woken(); await pass(20)
+    check(w.reporter.showLine(w.saved(id)!) == nil && !w.reporter.changeNotSent && w.lastWatches.isEmpty, "until it is")
+    let b = w.flight("XXX124", number: "XX124", show: true); await pass(20)
+    w.answers = [.init(status: 0)]
+    w.list.remove(b); await pass(3)
+    check(w.reporter.changeNotSent, "the same for one removed")
+    await pass(20)
+    check(!w.reporter.changeNotSent, "")
+    // taken back, and not yet confirmed
+    w.reporter.turn(on: true, unit: UNIT); await pass(20)
+    w.held.allowed = false; await w.reporter.look(unit: nil)
+    w.answers = [.init(status: 0)]
+    w.reporter.turn(on: false, unit: nil); await rest()
+    check(!w.reporter.saved.running && w.reporter.showsOn != nil && w.reporter.showLine(w.saved(id)!) == WatchAlertWords.ending, "being taken back: the switch stays, and it says so")
+    await pass(20)
+    check(w.reporter.showsOn == nil && w.reporter.showLine(w.saved(id)!) == nil, "taken back, it goes")
+
+    // unpaired at the radar
+    let v = World("unlisted-gone")
+    v.main = UNIT
+    v.flight(show: true); await pass(20)
+    let n = v.puts.count
+    v.vetted = .gone
+    v.onUnlisted = { [unowned v] in v.paired = [UNIT2]; v.main = UNIT2; v.reporter.choicesChanged() }
+    v.flight("XXX124", number: "XX124", show: true); await pass(20)
+    check(v.unlisted == 1 && v.reporter.saved.unit == nil && v.reporter.picking && !v.reporter.notVetted, "the relay no longer lists the main radar: the radars are read again, with no word of an unknown one")
+    check(v.puts.count == n + 1 && v.puts.last! == nil, "and no other radar gets the list")
+    let k = World("unlisted-kept")
+    k.main = UNIT
+    k.vetted = .gone
+    k.flight(show: true); await pass(400)
+    check(k.unlisted == 1 && !k.reporter.notVetted && k.lists.isEmpty && k.reporter.saved.listOwed, "they could not be read: nothing goes, and it is not asked over and over")
+}
+
 @MainActor func fromTheRadar() async {
     let w = World("radar")
     w.main = UNIT
@@ -1896,6 +2093,8 @@ Clock.f = Double(START); await showing()
 reconciling()
 reconcilingAircraft()
 Clock.f = Double(START); await theCode()
+Clock.f = Double(START); await theQuestion()
+Clock.f = Double(START); await unlistedAndPrivate()
 Clock.f = Double(START); await fromTheRadar()
 Clock.f = Double(START); await aircraftFromTheRadar()
 print(failed == 0 ? "DONE" : "DONE with \(failed) failed")

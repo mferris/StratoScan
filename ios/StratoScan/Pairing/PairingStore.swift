@@ -34,8 +34,11 @@ final class PairingStore: ObservableObject {
 
     private nonisolated static let storeKey = "radome.pairedRadars"
     private let relay = RelayClient()
+    /// The app's one store, for WatchListReporter.
+    private(set) static weak var current: PairingStore?
 
     init() {
+        Self.current = self
         if let data = UserDefaults.standard.data(forKey: Self.storeKey),
            let saved = try? JSONDecoder().decode([Radar].self, from: data) {
             radars = saved
@@ -61,6 +64,13 @@ final class PairingStore: ObservableObject {
     /// and for the public address learned at home (2026-10-26). The relay
     /// never adds to this list; refresh() only takes from it.
     nonisolated static func savedUnits() -> Set<String> { savedUnitsIfKnown() ?? [] }
+
+    /// With the app on screen, so that the saved radars can be read: with
+    /// none, the keys an earlier installation left in the keychain go.
+    func forgetOldKeys() {
+        guard radars.isEmpty, Self.savedUnits().isEmpty, UIApplication.shared.isProtectedDataAvailable else { return }
+        PairKey.forgetAll()
+    }
 
     /// The same, or nothing when there is no saved list to read: never
     /// paired, or the phone has not been unlocked since a restart. The two
@@ -185,6 +195,7 @@ final class PairingStore: ObservableObject {
         defer { busy = false }
         do {
             try await relay.pair(unit: link.unit, secret: link.secret, name: PhoneName.current)
+            let first = WatchListReporter.shared.wouldBeMain
             PairKey.keep(link.key, for: link.unit)
             let name = link.name ?? "Radar \(radars.count + 1)"
             var withheld = false
@@ -199,6 +210,7 @@ final class PairingStore: ObservableObject {
             save()
             ApproachReporter.shared.forgetStranger(link.unit)
             var said = "Paired. Alerts from this radar will come to this phone."
+            if first { said += " " + WatchAlertWords.canShow }
             if Self.radarViewUnset {
                 if let h = link.host { APIConfig.baseURL = "http://\(h)" }
                 if let p = link.publicURL { APIConfig.awayURL = p }
@@ -226,6 +238,7 @@ final class PairingStore: ObservableObject {
     /// answered, so the owner turns that on for it afterwards, by name.
     /// `key` is the one this phone made and handed to the radar itself.
     func adopt(unit: String, name: String, host: String?, key: Data? = nil) {
+        let first = WatchListReporter.shared.wouldBeMain
         PairKey.keep(key, for: unit)
         if let i = radars.firstIndex(where: { $0.unit == unit }) {
             radars[i].host = host ?? radars[i].host
@@ -237,7 +250,7 @@ final class PairingStore: ObservableObject {
         ApproachReporter.shared.forgetStranger(unit)
         WatchListReporter.shared.choicesChanged()
         WatchListReporter.shared.codeRead(unit)
-        message = "Set up and paired. Alerts from \(name) will come to this phone."
+        message = "Set up and paired. Alerts from \(name) will come to this phone." + (first ? " " + WatchAlertWords.canShow : "")
         if radars.first(where: { $0.unit == unit })?.shareLocation == false {
             message = (message ?? "") + " It doesn't get this phone's location; for alerts about where you are, turn that on under Settings › Paired radars › \(name)."
         }
@@ -258,6 +271,7 @@ final class PairingStore: ObservableObject {
         defer { busy = false }
         do {
             try await relay.unpair(unit: unit)
+            PairKey.keep(nil, for: unit)
             ApproachReporter.shared.forgetStranger(unit)
             message = "Unpaired from that radar."
         } catch {

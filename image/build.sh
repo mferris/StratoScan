@@ -130,14 +130,15 @@ for f in /var/lib/stratoscan-relay/unit.key /var/lib/stratoscan-setup/setup.json
          /var/lib/stratoscan-setup/hotspot-psk /var/lib/tailscale/tailscaled.state \
          /var/lib/stratoscan-setupd/hotspot-psk /var/lib/stratoscan-setupd/readsb.default.orig \
          /var/lib/stratoscan-relay/events.json /var/lib/stratoscan-relay/heartbeat.json \
-         /var/lib/stratoscan-relay/watch-alerts.json /var/lib/stratoscan-events/seen.json \
-         /var/lib/stratoscan-relay/pair-keys.json /var/lib/stratoscan-events/proved.json \
-         /var/lib/stratoscan-events/screen-flights.json /var/lib/stratoscan-events/screen-aircraft.json \
+         /var/lib/stratoscan-relay/watch-alerts.json /var/lib/stratoscan-relay/pair-keys.json \
          /var/lib/stratoscan-setupd/health-default-pending \
          /etc/xdg/autostart/piwiz.desktop /etc/sudoers.d/010_wiz-nopasswd \
          /etc/stratoscan/tls/unit.pem \
          /var/lib/stratoscan-ota/os-update.json \
          /etc/ssh/ssh_host_ed25519_key /etc/ssh/ssh_host_ecdsa_key /etc/ssh/ssh_host_rsa_key; do mustnot "$f"; done
+# All the events service keeps is somebody's: no file of it, whatever its name.
+events_files=$(find "$MNT/var/lib/stratoscan-events" ! -type d 2>/dev/null | sed "s|^$MNT||")
+[ -z "$events_files" ] || { echo "  MUST NOT SHIP" $events_files; fail=1; }
 # Added since the first image (2026-09-28), each checked as it ships:
 # quiet boot (no Raspberry Pi splash, text or desktop; #72), the unused OS
 # services off, speech held to one core (#53), and the control arc on only

@@ -33,13 +33,18 @@ apns = (ROOT / "relay/src/apns.js").read_text()
 # ---- it is off, and the exception is said wherever the list is said to stay ----
 check("WATCH_ALERTS === 'owner' || env.WATCH_ALERTS === 'all' ? env.WATCH_ALERTS : null" in watches
       and re.search(r'^# WATCH_ALERTS = "owner"$', (ROOT / "relay/wrangler.example.toml").read_text(), re.M) is not None
-      and "**This is off, except where the relay's maintainer has turned it on**" in part,
+      and "**This is off until you turn it on in the app, and the app offers it only where the relay allows your phone.** Where it doesn't, the relay refuses it" in part,
       "it is off unless the relay is told otherwise, and the page says so")
+check(not re.search(r"for their own phones|every phone but the maintainer|which must be told your phone's id|only on a radar that has been told|relay's maintainer (allows|has turned)", flat)
+      and "Only where the relay allows your phone**, and only between that phone and its one main radar, once that radar has confirmed the phone: by its pairing code, which the phone scanned, or by the phone's id, entered by hand on the radar." in flat
+      and "the relay allows your phone, the radar has confirmed it (by its pairing code, or by its id entered by hand), and the switch in the app is on" in part
+      and "| Only for a phone the relay allows, with a radar paired: its list" in relay,
+      "for whichever phones the relay allows, and only with a radar that confirmed the phone")
 link = "(#watch-alerts-with-the-app-closed)"
 short = flat[flat.index("## The short version"):flat.index("## The radar ")]
 flights = flat[flat.index("**Flights you watch**"):flat.index("**Flight times.**")]
 shown = "(#your-flights-on-your-radars-screen)"
-check(link in short and shown in short and "on until you make a flight private" in short and "off unless you turn them on" in short
+check(link in short and shown in short and "on until you make a flight or an aircraft private (you are asked first about those you saved before)" in short and "off unless you turn them on" in short
       and link in flights and shown in flights
       and "never leaves your phone" not in flat,
       "the short version and the watched flights both name the exception")
@@ -74,14 +79,22 @@ if "WATCH_SWITCH" in events:
     check("WATCH_LIFE_S = 7 * 86400" in events and "7 days after that list was made" in part, "the radar's note: 7 days")
     check('WATCH_COPY = os.path.join(RUN_DIR, "watches.json")' in events and "The radar, in memory only" in part,
           "the open list is in memory only")
-    check("for path in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN, SHOWN_AWAY, SHOWN_OWN, SAVED_OWN, PAIR_KEYS, PAIR_PROVED):" in events and "_events().forget_watches()" in (ROOT / "deploy/pairing.py").read_text()
-          and "Those that scanned its pairing code: until unpaired. Those named by hand on the radar: until this is turned off there. A factory reset deletes both" in part
-          and "PAIR_KEY_LIFE_S = 365 * 86400" in events and "one never used, a year" in part,
+    check("in (WATCH_SWITCH, WATCH_COPY, WATCH_SEEN, SHOWN_AWAY, SHOWN_OWN, SAVED_OWN, PAIR_KEYS, PAIR_PROVED)" in events[events.index("def forget_watches("):events.index("# ---- who paired")] and "_events().forget_watches()" in (ROOT / "deploy/pairing.py").read_text()
+          and "Those that scanned its pairing code: until unpaired. Those named by hand on the radar: until unpaired there, or this is turned off there. A factory reset deletes both" in part
+          and "PAIR_KEY_LIFE_S = 365 * 86400" in events and "one never used, until the radar learns that its code ran out or was withdrawn, a year at most" in part,
           "the accepted phones' ids and the pairing codes' keys: until unpaired, turned off or reset")
 else:
     print("--   the radar's half is not here yet")
 check("A flight you removed at the radar's screen" in part, "and what was removed at its screen")
 check("The ids of the phones it accepts | The radar's card" in part, "the page says the radar's card keeps the phones' ids")
+check('"phones": sorted(phones)' in events and "The ids of the phones last listed as paired with the radar, whether or not it accepts them | The radar's card, in the same file as those keys" in part,
+      "and those last listed as paired")
+check("stay on the radar's screen for up to seven days after you made it private or removed it: if the relay is dishonest, or simply while your phone or the radar is offline" in part,
+      "what is made private can stay on the screen while the new list can't get there, seven days at most")
+check("Saving an aircraft asks nothing, but if it was found through Search the radar had just asked the relay for it" in part, "an aircraft found through Search was asked about")
+setup = flat[flat.index("### Setting up a radar from the app"):flat.index("### Fleets")]
+check('"pairKey": k' in (ROOT / "ios/StratoScan/Setup/RadarSetup.swift").read_text() and "a second key and hands that to the radar itself, never to the relay" in setup
+      and "keeps that key in its Keychain, not in backups, until the radar is unpaired" in setup, "setting a radar up hands it a second key, which the phone keeps")
 
 # ---- the app ----------------------------------------------------------------------
 listed = ROOT / "ios/StratoScan/Models/WatchAlertList.swift"
@@ -99,8 +112,13 @@ if listed.exists():
     rules = (ROOT / "ios/StratoScan/Models/WatchRules.swift").read_text()
     check("**every flight and aircraft you add shows on your radar's screen until you make it private**" in screen
           and "target.kind == .flight || target.kind == .aircraft\n    }" in rules and "showFlightsOnce(in: .standard)" in (ROOT / "ios/StratoScan/App/StratoScanApp.swift").read_text()
-          and "Those already in your list when the app first has this are shown too" in screen,
-          "flights show on the radar until made private, the ones from before too, and the page says so")
+          and "Those you saved before that radar became your main one show only if you say so" in screen,
+          "flights show on the radar until made private, the ones from before once the person says so, and the page says so")
+    words = listed.read_text()
+    check('"Show your saved flights and aircraft on ' in words and 'showNo = "Keep them private"' in words
+          and '"Show your saved flights and aircraft on" that radar\'s screen? Until you answer, the list for that radar names nothing you saved. "Keep them private" makes all of them private' in screen
+          and "answered: [String]?" in (ROOT / "ios/StratoScan/Location/WatchListReporter.swift").read_text() and "which radars you have answered the question above for" in part,
+          "the question asked first, what goes until it is answered, and that the answer is kept")
     check("var show: Bool? = nil" in box and "show: shows ? true : nil" in listed.read_text() and "without the mark that lets it be shown" in screen,
           "a private flight never says it may be shown")
     check("listMostWatches = 20" in box and "up to 20 at a time" in part, "at most 20 go")

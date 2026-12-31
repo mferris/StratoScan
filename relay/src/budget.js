@@ -33,10 +33,16 @@ const fingerprint = async (kind, key, day) =>
 
 export const budgetDay = now => Math.floor(now / 86400);
 
+// What a request that only deletes (a list or a location taken back, an
+// unpairing) may use beyond each of the budgets here, as a part of them: a day
+// that is used up must not keep what somebody wants gone. It counts like any
+// other, and is let through only for a row that is there, which was paid for.
+export const DELETE_ROOM = 0.1;
+
 // Spends `weight` of the caller's budget. False (and nothing written) when
 // it would go over; true otherwise, and always without an address (tests,
-// local development).
-export async function spend(env, request, now, weight = 1) {
+// local development). `room`: DELETE_ROOM, for a request that only deletes.
+export async function spend(env, request, now, weight = 1, room = 0) {
   const ip = clientIp(request);
   const addr = addressKey(ip) || ip;
   if (!addr || weight <= 0) return true;
@@ -46,7 +52,7 @@ export async function spend(env, request, now, weight = 1) {
   const db = env.DB;
   for (const [tag, cap] of rows) {
     const row = await db.prepare('SELECT n FROM write_budget WHERE tag = ?').bind(tag).first();
-    if ((row ? row.n : 0) + weight > cap) return false;
+    if ((row ? row.n : 0) + weight > cap * (1 + room)) return false;
   }
   await db.batch(rows.map(([tag]) => db.prepare(
     'INSERT INTO write_budget (tag, day, n) VALUES (?1, ?2, ?3) ON CONFLICT(tag) DO UPDATE SET n = n + ?3'
@@ -74,7 +80,8 @@ export const SETTLED_BUDGET = { key: 3500, addr: 4000, net: 8000, step: 10 };
 
 // Counts `weight` changes by `id`. False (and nothing written) when that
 // would go over any of the three. The key's holds without an address too.
-export async function spendSettled(env, request, id, now, weight = 1) {
+// `room` as above.
+export async function spendSettled(env, request, id, now, weight = 1, room = 0) {
   const ip = clientIp(request), addr = addressKey(ip) || ip, day = budgetDay(now);
   const rows = [[await fingerprint('settled-k', id, day), SETTLED_BUDGET.key]];
   if (addr) rows.push([await fingerprint('settled-a', addr, day), SETTLED_BUDGET.addr]);
@@ -84,7 +91,7 @@ export async function spendSettled(env, request, id, now, weight = 1) {
     `SELECT tag, n FROM write_budget WHERE tag IN (${rows.map(() => '?').join(', ')})`
   ).bind(...rows.map(([tag]) => tag)).all();
   const used = new Map(results.map(r => [r.tag, r.n]));
-  if (rows.some(([tag, cap]) => (used.get(tag) || 0) + weight > cap)) return false;
+  if (rows.some(([tag, cap]) => (used.get(tag) || 0) + weight > cap * (1 + room))) return false;
   const { step } = SETTLED_BUDGET;
   const add = weight >= step ? weight : Math.random() * step < weight ? step : 0;
   if (add) {

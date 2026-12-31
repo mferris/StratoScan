@@ -1142,7 +1142,8 @@ private struct WatchesSheet: View {
                         if alerts.covering { Text(WatchAlertWords.flightHeard) } else { Text(WatchWords.foot) }
                         // a new or restored phone starts with an empty list (the #150 review, F14)
                         if alerts.saved.running {
-                            Text(WatchAlertWords.kept)
+                            Text(alerts.showsSaved ? WatchAlertWords.keptShown : WatchAlertWords.kept)
+                            if alerts.changeNotSent { Text(WatchAlertWords.changeNotSent) }
                         } else if alerts.saved.withdrawal != nil {
                             // turned off, and the relay may still have the copy
                             Text(WatchAlertWords.ending)
@@ -1208,6 +1209,7 @@ private struct WatchesSheet: View {
                 try? await Task.sleep(for: .seconds(WatchListReporter.lookEveryS))
             }
         }
+        .modifier(ShowSavedQuestion(clear: asking == nil))
     }
 
     private func askRadar() async {

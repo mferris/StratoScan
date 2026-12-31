@@ -4061,7 +4061,7 @@ const EYE_SAVE_MS = 5 * 60 * 1000;
 const RE_TAIL = /^(?=.*\d|.*-)[A-Z0-9][A-Z0-9-]{2,8}$/, RE_TYPE = /^[A-Z][A-Z0-9]{1,3}$/;
 const plainTail = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const EYE_MOVE_AGAIN_MS = 30 * 1000, EYE_FULL_AGAIN_MS = 10 * 60 * 1000;
-let eyes = [], eyesSavedAt = 0;           // { id, name, hex or tail or type, nm, visits: {hex: ms}, toldAt }, and the service's: { sid, here, shared }
+let eyes = [], eyesSavedAt = 0;           // { id, name, hex or tail or type, nm, visits: {hex: ms}, toldAt }, and the service's: { sid, here, shared }; own: this page's still, though a phone shows the same
 let eyeVisits = {};                       // of those added here that the service keeps, by what they are -> { toldAt, visits }: for a page loaded again
 let eyesShared = false;                   // the service keeps the list
 let eyesPhones = false;                   // and gives what is added here to a paired phone whose app knows of it
@@ -4091,7 +4091,7 @@ function saveEyes() {
   for (const e of eyes) for (const [h, t] of Object.entries(e.visits)) if (Math.abs(now - t) >= EYE_VISIT_MS && eyeSince(e, h) >= EYE_VISIT_MS) { delete e.visits[h]; e.seen?.delete(h); }
   // Not of one that only a phone shows here: that stays off the radar's card.
   eyeVisits = { ...(eyesShared ? {} : eyeVisits), ...Object.fromEntries(eyes.filter(e => e.sid && e.shared).map(e => [eyeKey(e), { toldAt: e.toldAt, visits: { ...e.visits } }])) };
-  try { localStorage.setItem(EYES_KEY, JSON.stringify(eyes.filter(e => !e.sid).map(({ quiet, noted, seen, toldPerf, sent, nmAt, ...e }) => e)));
+  try { localStorage.setItem(EYES_KEY, JSON.stringify(eyes.filter(e => !e.sid || e.own).map(({ quiet, noted, seen, toldPerf, sent, nmAt, sid, here, shared, own, ...e }) => e)));
     localStorage.setItem(EYE_VISITS_KEY, JSON.stringify(eyeVisits));
   } catch (e) {}
 }
@@ -4163,8 +4163,8 @@ function takeEyes(d) {
     // An older service again: what was added here is this page's to keep. The
     // newer one has it still, and what it has when it is back is what counts.
     eyesShared = eyesPhones = false;
-    eyes = eyes.filter(e => !e.sid || e.shared);
-    for (const e of eyes) { if (e.sid) e.had = true; delete e.sid; delete e.shared; delete e.here; }
+    eyes = eyes.filter(e => !e.sid || e.shared || e.own);
+    for (const e of eyes) { if (e.sid && !e.own) e.had = true; delete e.own; delete e.sid; delete e.shared; delete e.here; }
     saveEyes();
     return;
   }
@@ -4180,10 +4180,13 @@ function takeEyes(d) {
     if (r.shared === true && eyesUnwanted.some(e => eyeSame(e, at))) { askEyes(FLIGHT_LIST_URL, { id: r.id }).catch(() => {}); continue; }
     const was = eyes.find(e => eyeSame(e, at) && !next.includes(e));
     if (was) {
-      changed ||= !was.sid;              // the service has it: off this page's own list
-      const wider = nm > was.nm && !(performance.now() - was.nmAt < 4000);
+      // Only a phone's as yet: this page's own is still to be handed over, with its distance.
+      const own = r.shared !== true && (was.own || !was.sid && !was.had);
+      changed ||= !was.sid || !!was.own !== own;      // the service has it: off this page's own list
+      const wider = nm > was.nm && !own && !(performance.now() - was.nmAt < 4000);
       Object.assign(was, more, at);
-      if (!(performance.now() - was.nmAt < 4000)) was.nm = nm;      // just changed here: its own word is on its way
+      if (!own && !(performance.now() - was.nmAt < 4000)) was.nm = nm;      // just changed here: its own word is on its way
+      if (own) was.own = true; else delete was.own;
       delete was.sent;
       delete was.had;
       if (wider) fresh.push(was);
@@ -4195,6 +4198,7 @@ function takeEyes(d) {
     next.push(e);
   }
   eyesUnwanted = eyesUnwanted.filter(e => d.aircraft.some(r => r && eyeSame(e, { type: r.type || undefined, hex: r.hex || undefined, tail: plainTail(r.reg) })));
+  for (const e of eyes) if (e.own && !e.sent && !next.includes(e)) { delete e.own; delete e.sid; delete e.here; delete e.shared; }      // the phone's has left: this page's alone again
   const gone = eyes.filter(e => !next.includes(e) && (e.sid || e.sent || e.had));      // `sent`: it was taken, and is not kept after all (hidden)
   const waiting = eyes.filter(e => !next.includes(e) && !gone.includes(e));
   const before = Object.keys(eyeVisits), after = new Set(next.filter(e => e.shared).map(eyeKey));
@@ -4208,7 +4212,7 @@ function takeEyes(d) {
 // To the service, one after the other: each is this page's until it is on the radar's list.
 async function moveEyes() {
   if (!eyesShared || eyesMoving || performance.now() < eyesMoveAt) return;
-  const left = eyes.filter(e => !e.sid && !e.sent);
+  const left = eyes.filter(e => (!e.sid || e.own) && !e.sent);
   if (!left.length) return;
   eyesMoving = true;
   eyesMoveAt = performance.now() + EYE_MOVE_AGAIN_MS;
@@ -4216,7 +4220,7 @@ async function moveEyes() {
   try {
     for (const e of left) {
       if (!eyes.includes(e)) continue;
-      // One typed goes as it was typed: B16701 is a tail number and could be an address too, and the radar goes by either.
+      // One typed goes as it was typed: A0B0C0 is a tail number and could be an address too, and the radar goes by either.
       const painted = e.name.toUpperCase();
       const tail = plainTail(painted) === e.tail || e.hex && RE_TAIL.test(painted) && painted !== e.hex.toUpperCase() && !/^[A-Z]{3}\d/.test(painted) ? painted : e.tail;    // not a callsign it went by
       const d = await askFlightAdd({ aircraft: e.type ? { type: e.type, nm: e.nm } : { ...(e.hex ? { hex: e.hex } : {}), ...(tail ? { reg: tail } : {}), nm: e.nm } });
@@ -4240,7 +4244,7 @@ function setReach(e, nm) {
   askEyes(FLIGHT_ADD_URL, { reach: { id: e.sid, nm } }).catch(() => { e.nmAt = undefined; });      // the next answer has it as it is
 }
 function addEye(e) {
-  if (eyes.filter(x => !x.sid || x.shared).length >= EYES_MOST) return 'full';
+  if (eyes.filter(x => !x.sid || x.shared || x.own).length >= EYES_MOST) return 'full';
   if (eyes.some(x => eyeSame(x, e.hex ? { ...e, tail: plainTail(e.name) } : e))) return 'there';
   const made = { id: Math.random().toString(36).slice(2, 12).padEnd(8, '0'), nm: 10, toldAt: 0, visits: {}, ...e };
   eyes.push(made);
@@ -5173,7 +5177,7 @@ function flightListAct(act) {
   else if (what === 'cancel') { adding = null; flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2; renderFlightList(true); }
   else if (what === 'save') saveFlight();
   else if (what === 'find') findAct(act.slice(5));
-  else if (what === 'addeye') { adding = { eye: true, note: eyes.filter(x => !x.sid || x.shared).length >= EYES_MOST ? EYE_WORDS.full : '' }; showAdding(); }
+  else if (what === 'addeye') { adding = { eye: true, note: eyes.filter(x => !x.sid || x.shared || x.own).length >= EYES_MOST ? EYE_WORDS.full : '' }; showAdding(); }
   else if (what === 'eye') typeEye(which);
   else if (what === 'reach') {
     const e = eyes.find(x => x.id === which);

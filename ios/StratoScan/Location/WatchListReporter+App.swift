@@ -40,8 +40,9 @@ extension WatchListReporter.World {
             mayAlert: { PushManager.shared.alertsOn && PushManager.shared.permission != .denied },
             sharesLocation: { ApproachReporter.shared.enabled && !PairingStore.locationWithheld().contains($0) },
             vetted: { unit in
-                guard let listed = try? await relay.units() else { return nil }
-                return ApproachReporter.shared.vet(listed.map(\.unit))?.contains(unit) ?? false
+                guard let listed = try? await relay.units().map(\.unit) else { return nil }
+                let mine = ApproachReporter.shared.vet(listed)
+                return !listed.contains(unit) ? .gone : mine?.contains(unit) == true ? .yes : .stranger
             },
             boxKey: { await ApproachReporter.shared.boxKey(for: $0) },
             put: { list in
@@ -92,7 +93,8 @@ extension WatchListReporter.World {
             airports: { NSDataAsset(name: "Airports")?.data },
             mainRadar: { PairingStore.main(of: PairingStore.savedRadars()) },
             radarName: { unit in PairingStore.savedRadars().first { $0.unit == unit }?.name },
-            pairKey: { PairKey.of($0) })
+            pairKey: { PairKey.of($0) },
+            unlisted: { await PairingStore.current?.refresh() })
     }
 }
 

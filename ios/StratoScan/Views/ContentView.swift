@@ -641,6 +641,13 @@ struct ContentView: View {
         // The watched flights and aircraft (#161): their tracker, for every
         // screen above, and their list.
         .modifier(WatchesHost(viewModel: viewModel, showing: $showWatches, added: $addedFlight))
+        .modifier(ShowSavedQuestion(clear: nothingUp && pairing.message == nil))
+    }
+
+    /// No sheet or question of this screen's own is up.
+    private var nothingUp: Bool {
+        let sheets = [showSky, showLogbook, showSettings, showInvite, showWatches, showSearch, showCredits, detailsUp, detailsInSheet]
+        return !sheets.contains(true) && !showWelcome && !showLocationOff
     }
 
     // The two dialogs' messages, built step by step: as one expression they
@@ -666,6 +673,7 @@ struct ContentView: View {
                 text += " You already have a radar by that name: this is a different one."
             }
         }
+        if WatchListReporter.shared.wouldBeMain { text += "\n" + WatchAlertWords.canShow }
         if let host = link.host { text += "\nRadar at \(host)" }
         if link.host != nil || link.publicURL != nil {
             text += PairingStore.radarViewUnset ? "\nThe radar view will read it." : "\nThe radar view stays on the radar it reads now."
@@ -685,6 +693,7 @@ struct ContentView: View {
         // what else a yes does (SR-06, 2026-11-15)
         text += "This phone will pair with that radar and get its alerts. "
         text += "The radar gets this phone's location only if you choose that."
+        if WatchListReporter.shared.wouldBeMain { text += " " + WatchAlertWords.canShow }
         return text
     }
 

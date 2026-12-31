@@ -1134,8 +1134,10 @@ def added(n, callsign="XXX123", **matched):
 
 
 def own(r, *flights):
+    """As a person at the screen left them."""
     with r.e.shown.lock:
         r.e.shown.own = {w["id"]: w for w in flights}
+        r.e.shown.own_turn += 1
         r.e.shown.offer()
     return r
 
@@ -1149,10 +1151,15 @@ want = {"id": uid(51), "number": "XX123", "callsign": "XXX123", "date": "2026-01
 check([g["phone"] for g in r.given] == [a.id] and a.flights(r.given[0])["flights"] == [want], "the phone whose app knows of them is given them, and nothing of where the aircraft is; an older app is sent nothing")
 r.tick(60, 5)
 check(len(r.given) == 1, "once")
+r.e.shown.own[uid(51)] = added(51, state="landed", landedAt=T0)
+r.tick(20, 3)
+check(len(r.given) == 1, "nor again for how one stands")
 own(r, added(51, state="landed", landedAt=T0), added(52, "XXX456")).tick(20, 3)
 first, second = a.flights(r.given[0]), a.flights(r.given[-1])
-check(len(r.given) == 2 and [f["id"] for f in second["flights"]] == [uid(51), uid(52)] and second["at"] > first["at"], "again when one is added, and not for how one stands")
-own(r, added(53, routeUnconfirmed=True)).e.shown.own[uid(53)]["matched"].pop("originPos")
+check(len(r.given) == 2 and [f["id"] for f in second["flights"]] == [uid(51), uid(52)] and second["at"] > first["at"], "again when one is added")
+short = added(53, routeUnconfirmed=True)
+short["matched"].pop("originPos")
+own(r, short)
 r.tick(20, 3)
 check(a.flights(r.given[-1])["flights"] == [] and len(r.given) == 3, "none left is told too; one without a whole route is never sent")
 r.start()
@@ -1168,6 +1175,29 @@ check(a.flights(r.given[-1])["flights"] == [], "and on every phone")
 n = len(r.given)
 r.tick(5, 3)
 check(len(r.given) == n, "the same word again does nothing more")
+
+# one that is over by itself: a copy sent then would say when
+r = own(Rig(a), added(51), added(52, "XXX456", state="landed", landedAt=T0 - 100), added(53, "XXX789"))
+r.hold(a.row(a.list(gone=[])))
+r.tick(20)
+r.e.shown.keep_own(rules, T0 + 7200)
+r.tick(20, 3)
+check(set(r.e.shown.own) == {uid(51), uid(53)} and len(r.given) == 1, "one that ended by itself sends nothing")
+r.e.shown.rows["f3"] = ({uid(53)}, r.now)
+check(r.e.shown.remove("f3"), "(one removed at the screen)")
+r.tick(20, 3)
+check(len(r.given) == 2 and [f["id"] for f in a.flights(r.given[-1])["flights"]] == [uid(51)], "it goes with the next change a person makes")
+r.e.shown.end({uid(51)})
+r.tick(20, 3)
+check(len(r.given) == 3 and a.flights(r.given[-1])["flights"] == [], "one ended on a phone goes by itself")
+own(r, added(54, state="landed", landedAt=T0 - 100)).tick(20, 3)
+r.e.shown.keep_own(rules, T0 + 7200)
+r.e.shown.end({uid(54)})
+r.tick(20, 3)
+check(len(r.given) == 5 and a.flights(r.given[-1])["flights"] == [], "also when it was over here already: the other phones may still show it")
+r.e.shown.end({uid(54)})
+r.tick(20, 3)
+check(len(r.given) == 5, "once")
 
 # an alert asked for on a phone
 r = own(Rig(a), added(51))
@@ -1582,8 +1612,7 @@ check("network=1" not in block and "status()" not in block, "the alerts never as
 check(block.count("/v1/unit/phones") == 1 and '"/v1/unit/phones"' in block[block.index("    def gone(self"):block.index("    def tell(self")],
       "nor the relay which phones to accept: only which to forget")
 image = (ROOT / "image/build.sh").read_text()
-check("/var/lib/stratoscan-relay/watch-alerts.json /var/lib/stratoscan-events/seen.json" in image, "an image ships neither file")
-check("/var/lib/stratoscan-relay/pair-keys.json /var/lib/stratoscan-events/proved.json" in image, "nor who proved itself, nor a key")
+check("/var/lib/stratoscan-relay/watch-alerts.json /var/lib/stratoscan-relay/pair-keys.json" in image, "an image ships neither the accepted phones nor a key")
 
 print("%d checks passed, %d failed" % (passed, fails))
 sys.stdout.flush()

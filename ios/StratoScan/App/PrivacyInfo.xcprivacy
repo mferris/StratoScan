@@ -13,10 +13,12 @@
   - The phone's name as its radars list it: its model ("iPhone 16 Pro"), or
     one its owner typed in Settings, which could be anything, a person's
     name included: Other User Content.
-  - Only with alerts for a closed app turned on (off until then): the flights
-    and aircraft the person watches, sealed so that only the radar they chose
-    can read them, never the relay: Other User Content. Kept until it is
-    turned off, or seven days.
+  - With a radar paired, whenever the relay allows this phone, with or without
+    alerts for a closed app: the flights and aircraft the person saved and
+    hasn't made private (with those alerts on, the private ones they are to be
+    told of too), sealed so that only their main radar can read them, never the
+    relay: Other User Content. An empty list goes too. Kept until the radar is
+    unpaired or another is chosen, or seven days.
   - The alert choices (which kinds of alert, and whether the nearby ones are
     about the radar or where the phone is): Other Usage Data, the nearest
     type Apple has for a saved setting.
@@ -49,8 +51,11 @@
   own setup network, the owner's own device, not to the relay: not collected.
 
   The relay also learns which radars a phone is paired with (against the
-  phone's key, covered by Device ID above), and is asked for the routes of
-  aircraft on screen by callsign only, which is not the owner's data.
+  phone's key, covered by Device ID above). It is asked for the routes of
+  aircraft on screen, and of a flight the person saves or chooses in the
+  search, by callsign only, and where an aircraft is that they search for by
+  its tail number or address. It sees which phone asked and keeps none of it
+  against the phone.
 -->
 <plist version="1.0">
 <dict>

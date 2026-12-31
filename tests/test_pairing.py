@@ -56,7 +56,7 @@ except ImportError:
 
 class FakeRelay:
     def __init__(self):
-        self.calls, self.offer_hash, self.phones, self.down = [], None, [], False
+        self.calls, self.offer_hash, self.phones, self.down, self.old = [], None, [], False, False
 
     def __call__(self, method, path, payload=None):
         self.calls.append((method, path, payload))
@@ -66,11 +66,12 @@ class FakeRelay:
             self.offer_hash = payload["secret_hash"]
             return {"ok": True, "expires": 2_000_000_600}
         if path == "/v1/unit/pairing/cancel":
-            self.offer_hash = None
-            return {"ok": True}
+            open_ = self.offer_hash is not None and payload.get("secret_hash") in (None, self.offer_hash)
+            self.offer_hash = None if open_ else self.offer_hash
+            return {"ok": True, **({"unused": True} if open_ and not self.old else {})}
         if path == "/v1/unit/phones":
             return {"phones": [{"phone": p, "name": "iPhone", "created": 1} for p in self.phones],
-                    "offer": {"expires": 2_000_000_600} if self.offer_hash else None}
+                    "offer": {"expires": 2_000_000_600} if self.offer_hash and pairing.time.time() < 2_000_000_600 else None}
         if path == "/v1/unit/unpair":
             if payload.get("all"):
                 self.phones = []
@@ -98,6 +99,7 @@ class FakeEvents:
     forget_pair_keys = staticmethod(real_events.forget_pair_keys)
     note_pair_phones = staticmethod(real_events.note_pair_phones)
     forget_watches = staticmethod(real_events.forget_watches)
+    unname_phones = staticmethod(real_events.unname_phones)
 
     @staticmethod
     def enabled(): return ev_state["on"]
@@ -228,6 +230,108 @@ if have_crypto:
     pairing.remove_all()
     check("removing all phones forgets every key", kept() == [])
 
+    # A code nobody used, that ran out or was replaced: its key goes. Not one
+    # a phone may have used.
+    now_was = pairing.time.time
+    later = lambda: 2_000_000_601
+    pairing.start()
+    pairing.time.time = later
+    pairing.status()
+    check("a code that ran out unused takes its key along", kept() == [] and relay.offer_hash is None and not os.path.exists(pairing.OFFER))
+    pairing.time.time = now_was
+    pairing.start()
+    pairing.start()
+    check("so does one replaced by the next", len(kept()) == 1)
+    first = kept()
+    relay.phones, relay.offer_hash = [PHONE], None
+    pairing.start()
+    check("one a phone used is kept when the next is shown", len(kept()) == 2 and first[0] in kept())
+    pairing.remove_all()
+    pairing.start()
+    relay.phones, relay.offer_hash = [PHONE], None        # used in its last second
+    pairing.time.time = later
+    pairing.status()
+    check("and when it has run out since", len(kept()) == 1)
+    pairing.time.time = now_was
+    pairing.remove_all()
+    pairing.start()
+    relay.phones, relay.offer_hash, relay.down = [PHONE], None, True
+    for ask in (pairing.cancel, pairing.start, pairing.status):
+        try:
+            ask()
+        except pairing.RelayError:
+            pass
+    check("with the relay out of reach no key goes", len(kept()) == 1)
+    relay.down = False
+    pairing.remove_all()
+    relay.old = True
+    pairing.start()
+    pairing.cancel()
+    check("nor when the relay doesn't say whether it was used", len(kept()) == 1)
+    relay.old = False
+    pairing.remove_all()
+    pairing.offer_hash("cd" * 32, "BBECAwQFBgcICQoLDA0ODw")
+    check("a code only the phone holds is not shown", pairing.status()["offer"] is None and len(kept()) == 1)
+    pairing.time.time = later
+    pairing.status()
+    check("its key goes too once it has run out unused", kept() == [])
+    pairing.time.time = now_was
+    relay.offer_hash = None
+
+    # A code made while a look waits for the relay is not the one it asked about.
+    def meanwhile(path, act, ask):
+        """Ask, with `act` done just after the relay answered `path`."""
+        def slow(method, p, payload=None):
+            r = relay(method, p, payload)
+            if p == path and pairing._call is slow:
+                pairing._call = relay
+                act()
+            return r
+        pairing._call = slow
+        try:
+            return ask()
+        finally:
+            pairing._call = relay
+    HASH = "ef" * 32
+    for path in ("/v1/unit/phones", "/v1/unit/pairing/cancel"):
+        for old in ("run out", "used"):
+            for new in ("shown", "from the app"):
+                pairing.start()
+                made = {}
+                if old == "used":
+                    relay.phones, relay.offer_hash = [PHONE], None
+                else:
+                    pairing.time.time = later
+                def act():
+                    pairing.time.time = now_was
+                    made["offer"] = pairing.start() if new == "shown" else pairing.offer_hash(HASH, "BBECAwQFBgcICQoLDA0ODw") and None
+                    made["hash"], made["key"] = relay.offer_hash, pairing._read_offer()["key"]
+                st = meanwhile(path, act, pairing.status)
+                left = pairing._read_offer() or {}
+                check(f"a code ({new}) made while a look at one {old} waits for {path} is left alone",
+                      made and st["offer"] == made["offer"] and relay.offer_hash == made["hash"] == left.get("hash")
+                      and made["key"] in real_events._pair_keys()[0])
+                pairing.time.time = now_was
+                pairing.remove_all()
+                relay.offer_hash = None
+
+    # A phone root named by hand is accepted no more once it is unpaired here.
+    relay.phones = [PHONE, "Q" * 43]
+    real_events.set_watch_phones([PHONE, "Q" * 43])
+    pairing.remove(PHONE)
+    check("a phone named by hand is taken out when it is unpaired", real_events.named_phones() == {"Q" * 43})
+    relay.down = True
+    try:
+        pairing.remove_all()
+    except pairing.RelayError:
+        pass
+    relay.down = False
+    check("all are, with the relay out of reach too", real_events.named_phones() == frozenset())
+    if os.path.exists(real_events.WATCH_SWITCH):
+        os.remove(real_events.WATCH_SWITCH)
+    pairing.remove_all()
+    check("nothing is written when none is named", not os.path.exists(real_events.WATCH_SWITCH))
+
     # A radar set up from the app: the phone makes both secrets.
     MADE = "AAECAwQFBgcICQoLDA0ODw"
     calls = len(relay.calls)
@@ -272,7 +376,7 @@ if have_crypto:
     check("the unit comes back as a new identity", new_unit != unit)
     pairing.time.time = real_time
 else:
-    skipped += 41
+    skipped += 58
 
 relay.down = True
 try:

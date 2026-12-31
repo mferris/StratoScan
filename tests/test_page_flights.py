@@ -817,6 +817,13 @@ try {
   // nothing marked of one that is private, whoever saved it
   await radar({ saved: [row(5, { hex: 'a000b3', reg: 'N12342', name: 'N12342' })] }); await again(); await W(plane('a000b3', 'N12342', 'GLF6', 5)); await known(['a000b3', 'N12342', 'GLF6']);
   S.private = [await run(`return planes.get('a000b3').eyed`), await said(), await run(`return eyeButtons(planes.get('a000b3'))`), await run(`return trackButton('XXX123', 'a000b3', mayBeEyed(planes.get('a000b3')))`)];
+  // saved in this page alone, and a phone shows the same one at the first answer: it goes over all the same, with its distance
+  const fresh = () => run(`localStorage.setItem(EYES_KEY, JSON.stringify([{ id: 'abcdefgh', hex: 'a000b2', tail: 'N12340', name: 'N12340', nm: 20, toldAt: 0, visits: {} }])); eyes = []; eyesShared = false; loadEyes(); eyesMoveAt = -1e9`);
+  const phones = row(1, { hex: 'a000b2', reg: 'N12340', name: 'N12340', nm: 5 });
+  await radar({ saved: [phones], refuse: 503 }); await fresh(); const had = (await adds()).length; await again(); S.bothHeld = [await names(), await local()];
+  await radar({ saved: [] }); await again(); S.bothLeft = [await names(), await local()];
+  await radar({ saved: [phones], refuse: 0 }); await fresh(); await again(); S.both = [(await adds()).slice(had).pop() ?? null];
+  await radar({ saved: [row(1, { hex: 'a000b2', reg: 'N12340', name: 'N12340', nm: 20, shared: true })] }); await again(); S.both.push(await names(), await local());
   // an older service again: what was added here is this page's, the phones' go
   await radar({ saved: [row(1, { hex: 'a000b2', reg: 'N12340', name: 'N12340' }), row(2, { hex: 'a000b1', reg: 'N12345', here: true, shared: true })] }); await again(); await radar({ saved: null }); await again(); S.back = [await names(), await local()];
   // it is back without that one: what it had is not added again
@@ -836,7 +843,7 @@ try {
   await W(plane('a000b1', 'N12345', 'C172', 6)); await known(['a000b1', 'N12345', 'C172']); await quiet(); await again(); await W(plane('a000b1', 'N12345', 'C172', 6)); S.reloadNear = await said(); await quiet();
   await radar({ saved: [theirs] }); await again(); S.pruned = await run(`return localStorage.getItem(EYE_VISITS_KEY)`);
   // a tail number that could be an address goes as it was typed
-  await radar({ saved: [] }); await run(`eyes = []; planes.clear()`); await run(`addEye({ tail: 'B16701', name: 'B16701' })`); await again(); S.tail = [(await adds()).pop(), await run(`const p = (hex, reg) => eyeFits(eyes[0], { hex, registration: reg, cs: 'XXX1' }); return [eyes[0].name, p('899123', 'B-16701'), p('b16701', null), p('899124', 'B-16702')]`)];
+  await radar({ saved: [] }); await run(`eyes = []; planes.clear()`); await run(`addEye({ tail: 'A0B0C0', name: 'A0B0C0' })`); await again(); S.tail = [(await adds()).pop(), await run(`const p = (hex, reg) => eyeFits(eyes[0], { hex, registration: reg, cs: 'XXX1' }); return [eyes[0].name, p('899123', 'A0-B0C0'), p('a0b0c0', null), p('899124', 'A0-B0C1')]`)];
   // the words: only a phone whose app knows of aircraft gets them, and only alerts that are on are promised
   const form = () => run(`adding = { eye: true, note: '' }; const t = addEyeHtml(adding).replace(/<[^>]*>/g, '|'); adding = null; return t.replace(/&#39;/g, "'")`);
   S.words = { all: await form() }; await radar({ newApp: false }); await again(); S.words.oldApp = [await form(), await run(`return flightsPhones`)]; await radar({ newApp: true }); await again();
@@ -1091,13 +1098,15 @@ def judge(o):
     check(sv["reach"] == ["N12345", 20, True], "the distance goes to the service: %s" % sv["reach"])
     check("N12340" not in [e[0] for e in sv["removed"][0]] and json.loads(sv["removed"][1]) == {"id": "1".zfill(24)} and sv["removed"][2] is None, "Remove goes by the service: %s" % sv["removed"])
     check(sv["private"] == [None, [], "", ""], "a private one is not marked, said or offered: %s" % sv["private"])
+    check(sv["bothHeld"] == [[["N12340", 20, True]], ["N12340"]] and sv["bothLeft"][1] == ["N12340"], "one that a phone shows too stays this page's until the radar has it: %s, %s" % (sv["bothHeld"], sv["bothLeft"]))
+    check(sv["both"][0] == {"hex": "a000b2", "reg": "N12340", "nm": 20} and sv["both"][1:] == [[["N12340", 20, True]], []], "it is handed over all the same, and then is the radar's: %s" % sv["both"])
     check(sv["back"] == [[["N12345", 10, False]], ["N12345"]], "an older service again: what was added here is kept, a phone's goes: %s" % sv["back"])
     check(sv["backAgain"] == [[], [], 0], "the newer one back without it: not added again: %s" % sv["backAgain"])
     check(sv["away"] == [[["N12345", 10, True]], []] and sv["awayAfter"] == [[], [], 0], "the service away: nothing is copied here, and what a phone removed meanwhile doesn't come back: %s, %s" % (sv["away"], sv["awayAfter"]))
     check(sv["notRemoved"] == [[["N12345", 10, True]], "Couldn't remove it. Try again."], "one that couldn't be removed stays in the list: %s" % sv["notRemoved"])
     check("a000b1" in sv["stored"] and "a000b2" not in sv["stored"] and "N12340" not in sv["stored"] and "a000b1" not in sv["pruned"] and "a000b2" not in sv["pruned"], "when a phone's was near is not kept on storage, nor one's no longer saved here: %s, %s" % (sv["stored"], sv["pruned"]))
     check(any("N12345" in x or x.startswith("A saved aircraft") for x in sv["reloadNear"]), "one known before the page was loaded again is announced: %s" % sv["reloadNear"])
-    check(sv["tail"] == [{"reg": "B16701", "nm": 10}, ["B16701", True, True, False]], "a tail number that could be an address goes as typed: %s" % sv["tail"])
+    check(sv["tail"] == [{"reg": "A0B0C0", "nm": 10}, ["A0B0C0", True, True, False]], "a tail number that could be an address goes as typed: %s" % sv["tail"])
     wd = sv["words"]
     check("The radar alerts you when it's near. Saved here and on paired phones." in wd["all"] and "Saved on this radar." in wd["oldApp"][0] and wd["oldApp"][1] is True, "an app from before the aircraft gets flights alone, and the form says no more: %s" % wd)
     check("Stopping removes it from paired phones too" in wd["on"] and wd["toasts"] == ["The radar will alert you when it's near", "Removed here and from paired phones", "Marked on the map. These alerts are off in Settings"]

@@ -139,6 +139,18 @@ final class WatchList: ObservableObject {
         return save(next, by: .itself)
     }
 
+    /// Every flight and aircraft in the list made private, in one write. False
+    /// when it was not saved.
+    func keepPrivate() -> Bool {
+        let next = watches.map { watch -> Watch in
+            var w = watch
+            w.showOnRadar = false
+            return w
+        }
+        guard next != watches else { return !readOnly }
+        return save(next)
+    }
+
     /// Remove a watch, and its secret with it.
     func remove(_ id: UUID, by: By = .person) {
         guard watches.contains(where: { $0.id == id }) else { return }
