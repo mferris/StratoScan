@@ -133,7 +133,7 @@ def px_rule(sel, prop):
 # max(18%, calc(5% + Cpx)): on any stage it starts past their right edge.
 home_left = re.search(r"calc\(5% \+ (\d+)px\)", px_rule("#homeBtn", "left"))
 lock_left = re.search(r"calc\(5% \+ (\d+)px\)", px_rule("#lockBtn", "left"))
-ctrl_w = re.search(r"(\d+)px", px_rule("#zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn", "width"))
+ctrl_w = re.search(r"(\d+)px", px_rule("#zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #findBtn", "width"))
 key_left = re.search(r"left: max\((\d+)%, calc\(5% \+ (\d+)px\)\);", css)
 check(bool(home_left and lock_left and ctrl_w and key_left), "home, lock and the key are placed in pixels from 5%")
 if home_left and lock_left and ctrl_w and key_left:
@@ -144,7 +144,7 @@ if home_left and lock_left and ctrl_w and key_left:
               "a %dpx stage: the key starts at %.0fpx, clear of home and the lock (they end at %.0fpx)"
               % (stage_px, left, 0.05 * stage_px + right))
 btn = between("  #mapKeyBtn {", "  #mapKeyBtn::before {")
-zoom_h = re.search(r"(\d+)px", px_rule("#zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn", "height"))
+zoom_h = re.search(r"(\d+)px", px_rule("#zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #findBtn", "height"))
 key_h = re.search(r"min-height: (\d+)px;", btn)
 check(bool(zoom_h and key_h) and int(key_h.group(1)) >= int(zoom_h.group(1)) >= 44,
       "the chip is as tall a place to tap as zoom and home: %s" % (key_h.group(1) if key_h else None))

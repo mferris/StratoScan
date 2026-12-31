@@ -18,7 +18,8 @@ of Edmonton, an old Nabire, a closed Padang, an airstrip) is left out. Positions
 
 Run after deploy/airports.json changes:
 
-    python3 scripts/app-airports.py            # writes the app's copy
+    python3 scripts/app-airports.py            # writes the app's copy, and KNOWN,
+                                               # ALSO and MAIN into the radar's
     python3 scripts/app-airports.py --check    # says whether it is up to date
 
 tests/test_app_no_fix.py fails when the two differ.
@@ -152,8 +153,20 @@ def table(source=SOURCE):
     return head + "".join("\t".join(r) + "\n" for r in rows)
 
 
+def named(source=SOURCE):
+    """deploy/airports.json with the same names in it (`known`, `also`,
+    `main`), for the search on the radar's screen (#291)."""
+    doc = json.loads(source.read_text(encoding="utf-8"))
+    for a in doc["airports"]:
+        for k in ("known", "also", "main"):
+            a.pop(k, None)
+        code = a["code"]
+        a.update({k: v for k, v in (("known", KNOWN.get(code)), ("also", ALSO.get(code)), ("main", code in MAIN)) if v})
+    return json.dumps(doc, separators=(",", ":"))
+
+
 def main():
-    want = {TABLE: table(), CONTENTS: contents()}
+    want = {TABLE: table(), CONTENTS: contents(), SOURCE: named()}
     if "--check" in sys.argv[1:]:
         old = [p.name for p, text in want.items() if not p.is_file() or p.read_text(encoding="utf-8") != text]
         print("the app's airports match deploy/airports.json" if not old

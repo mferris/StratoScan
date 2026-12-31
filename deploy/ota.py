@@ -182,6 +182,9 @@ DEPLOY_ALLOWED = {
     # Every runway in the world, for /api/runways; core-feed.py looks at the
     # file itself, so no restart mapping (2026-12-29).
     "runways.tsv",
+    # The flights on record between two airports, for the screen's "Search";
+    # events.py opens the file at each search, so no restart mapping (#291).
+    "flight-routes.tsv.gz",
     # Makes a unit's own TLS certificate once (run by its oneshot service).
     "tls-cert.sh",
     # Builds the on-device fallback map; run by setupd and net-watchdog.

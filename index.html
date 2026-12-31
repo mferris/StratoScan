@@ -815,7 +815,7 @@
   /* Zoom in, zoom out and (only while the view is away) home, stacked beside
      the gear: the dependable way to zoom on the panel, whatever its touch
      controller makes of a pinch; a laptop has +, - and 0 as well. */
-  #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn {
+  #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #findBtn {
     position: absolute;
     left: calc(5% + 5px);              /* centered under the gear (58px wide at 5%) */
     width: 48px;
@@ -847,11 +847,14 @@
   /* The eye puts the other aircraft away: under the rewind button, on the right. */
   #eyeBtn     { top: calc(50% + 60px); left: auto; right: calc(5% + 5px); transform: translateY(-50%); }
   #eyeBtn.on { color: var(--follow); border-color: var(--follow); }
+  /* Search (#291): over the rewind button, only on a radar that has it. */
+  #findBtn    { top: calc(50% - 60px); left: auto; right: calc(5% + 5px); transform: translateY(-50%); }
+  #findBtn[hidden] { display: none; }
   #lockBtn.on { color: var(--text); border-color: var(--mid); }
-  :is(#lockBtn, #eyeBtn) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  :is(#lockBtn, #eyeBtn, #findBtn) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   :is(#lockBtn, #eyeBtn) .closed, :is(#lockBtn, #eyeBtn).on .open { display: none; }
   :is(#lockBtn, #eyeBtn).on .closed { display: block; }
-  #zoomInBtn:active, #zoomOutBtn:active, #homeBtn:active, #lockBtn:active, #eyeBtn:active { color: var(--text); }
+  #zoomInBtn:active, #zoomOutBtn:active, #homeBtn:active, #lockBtn:active, #eyeBtn:active, #findBtn:active { color: var(--text); }
   /* The map key (#222): what the colors and marks on the map mean. Inside
      the circle at the lower-left diagonal, the one stretch of the dial no
      control or text uses: the gear and zoom sit at mid-height on the left,
@@ -1098,6 +1101,10 @@
   #flightList .fl-pick button[aria-pressed="true"] { border-color: var(--follow); color: var(--follow); background: color-mix(in srgb, var(--follow) 12%, transparent); }
   #flightList .fl-number { width: 100%; font-size: max(14px, calc(25 * var(--u))); }
   #flightList .fl-again { width: 100%; }
+  /* "Search", in the same box: what was found, a button each */
+  #flightList .fl-found { display: flex; flex-direction: column; gap: calc(10 * var(--u)); }
+  #flightList .fl-found button { flex: none; border-radius: calc(14 * var(--u)); padding: calc(8 * var(--u)) calc(16 * var(--u)); text-align: left; overflow-wrap: anywhere; }
+  #flightList .fl-found span { display: block; font-weight: 400; color: var(--fl-dim); }
   #flightList .fl-route { min-height: 2.7em; margin-top: calc(12 * var(--u)); }
   /* The bands' colors, while one is on the dial: to the right of the key's
      chip, below the middle and inside the rim. The open key says the same. */
@@ -1241,7 +1248,7 @@
      the rewind button closed Settings instead of opening 'What was that?'.
      Only while Settings shows, so they never rise over the start-up logo
      (#splash, 50) or the WiFi row. #nightDim (59) still dims them. */
-  .stage:has(> #settingsPanel.show) > :is(#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #netPill) {
+  .stage:has(> #settingsPanel.show) > :is(#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #findBtn, #netPill) {
     z-index: 58;
   }
   /* The screen's heading. It used to be barely bigger than the setting names
@@ -1858,6 +1865,7 @@
   <div id="zoomOutBtn" title="Zoom out" aria-label="Zoom out">−</div>
   <div id="homeBtn" title="Back to the radar" aria-label="Back to the radar">⌂</div>
   <div id="eyeBtn" title="Hide aircraft" aria-label="Hide aircraft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/><path class="closed" d="M4 20L20 4"/></svg></div>
+  <div id="findBtn" title="Search" aria-label="Search" role="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></div>
   <div id="lockBtn" title="Keep this view" aria-label="Keep this view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="closed" d="M8 11V7a4 4 0 0 1 8 0v4"/><path class="open" d="M8 11V7a4 4 0 0 1 8 0v1"/></svg></div>
   <div id="mapKey"><button type="button" id="mapKeyBtn" aria-label="Color key" aria-expanded="false" aria-controls="mapKeyCard"><span class="mk-dots" aria-hidden="true"></span>Key</button><div id="mapKeyCard" role="region" aria-labelledby="mapKeyHead" hidden><h2 class="mk-head" id="mapKeyHead">What the colors and marks mean</h2><ul id="mapKeyList"></ul><ul class="mk-note" id="mapKeyKinds" aria-label="Kinds of aircraft"></ul><p class="mk-note">Higher aircraft are drawn bigger.</p></div></div>
   <div id="flightListBackdrop" hidden></div>
@@ -4323,6 +4331,7 @@ async function refreshWatchFlights() {
     flightsRemoved = flightNum(d.removed, 0, 1000) || 0;
     flightCanAdd = d.add === true;
     flightRoutes = d.routes;
+    canFind = d.find === true;
     flightsCredit = flightText(d.credit, 200);
     forecastAt = flightNum(d.forecastAt, 1, 1e11);
     const seen = new Set();
@@ -4457,6 +4466,7 @@ const FOLLOW_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const flightCardEl = document.getElementById('flightCard');
 let flightCardDrawn = '';
 function renderFlightCard() {
+  syncFind();
   let html = '';
   const more = flightList !== null && (flightList.length > 0 || flightsRemoved > 0);
   flightCardEl.classList.toggle('fc-only', !flights.length);
@@ -4519,6 +4529,7 @@ const FLIGHT_LIST_STATES = [...FLIGHT_STATES, 'waiting', 'ground', 'elsewhere', 
 const FLIGHT_LIST_CALM_MS = 600;         // presses this soon after the rows moved were meant for what was there before
 const flightListEl = document.getElementById('flightList'), flightListBackdropEl = document.getElementById('flightListBackdrop');
 let flightRoutes = null;                 // 'off' or 'norelay': why no route can be looked up
+let canFind = false;                     // a radar whose service is older has no search
 let flightCanAdd = false;                // a radar whose service is older can't
 let flightListDrawn = '', flightListBusy = false, flightListTimer = null, flightListNote = '';
 
@@ -4624,7 +4635,7 @@ function renderFlightList(now = false) {
   // Written again under a finger, the rows would stop scrolling: it waits.
   if (!now && (flightListFinger || performance.now() - flightListScrolledAt < 250)) { flightListLater = setTimeout(renderFlightList, 250); return; }
   const dis = flightListBusy ? ' disabled' : '';
-  const html = adding ? adding.eye ? addEyeHtml(adding) : addFlightHtml() : '<h2>My flights and aircraft</h2><div class="fl-rows">' + (flightList.length || eyes.length ? '' : '<div class="fl-none">No flights or aircraft on this screen.</div>') + flightListRows().map(r => {
+  const html = finding && !adding ? findHtml() : adding ? adding.eye ? addEyeHtml(adding) : addFlightHtml() : '<h2>My flights and aircraft</h2><div class="fl-rows">' + (flightList.length || eyes.length ? '' : '<div class="fl-none">No flights or aircraft on this screen.</div>') + flightListRows().map(r => {
     const f = r.hex && flightByHex.get(r.hex), on = !!f && f.hex === followHex, name = esc(r.name);
     const route = [r.from, r.to].filter(Boolean).join(' → '), rough = f ? nextRough(f) : '', more = f ? flightListMore(f) : '';
     return `<div class="fl-row${on ? ' on' : ''}"><div class="fl-top"><b>${name}</b><span>${r.here ? 'Added here' : r.shared ? 'Added here and on a phone' : 'From a phone'}</span></div>${route ? `<div>${esc(route)}</div>` : ''}<div>${esc(f ? flightLine(f) : flightListLine(r))}</div>`
@@ -4647,7 +4658,7 @@ function showFlightList() {
   hideWifiNudge();
   flightListEl.hidden = flightListBackdropEl.hidden = false;
   flightListDrawn = flightListNote = '';
-  adding = null;
+  adding = finding = null;
   flightListFinger = false;
   flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2;
   renderFlightList(true);
@@ -4656,7 +4667,7 @@ function showFlightList() {
 }
 function hideFlightList() {
   flightListEl.hidden = flightListBackdropEl.hidden = true;
-  adding = null;
+  adding = finding = null;
   clearTimeout(flightListTimer);
   if (typingFlight) { typingFlight = false; closeKeyboard(null); }
 }
@@ -4719,7 +4730,11 @@ async function typeFlight() {
   if (flightListEl.hidden) return;
   flightListStays();
   if (!typed || !typed.trim()) return;
-  const a = adding = { number: typed.trim().slice(0, 12), choices: [], callsign: null, date: adding?.date || flightDate(flightDay(0)), route: null, stops: [], leg: null, asked: true, note: '', busy: true };
+  startFlight(typed.trim().slice(0, 12));
+}
+// `ends`: the two airports it was searched by, for the part of a flight with stops.
+async function startFlight(number, ends = null) {
+  const a = adding = { number, ends, choices: [], callsign: null, date: adding?.date || flightDate(flightDay(0)), route: null, stops: [], leg: null, asked: true, note: '', busy: true };
   showAdding();
   try {
     const d = await askFlightAdd({ number: a.number });
@@ -4747,6 +4762,8 @@ async function chooseCallsign(callsign) {
   a.asked = !got || got.asked !== false;
   a.stops = (got && Array.isArray(got.stops) ? got.stops : []).map(s => ({ code: flightText(s && s.code, 4), city: flightText(s && s.city, 40) }));
   if (a.stops.length < 2 || a.stops.some(s => !s.code)) a.stops = [];
+  const part = a.ends ? a.stops.findIndex((s, i) => s.code === a.ends[0] && a.stops[i + 1]?.code === a.ends[1]) : -1;
+  if (part >= 0 && a.stops.length > 2) a.leg = part;
   showAdding();
 }
 async function saveFlight() {
@@ -4758,7 +4775,7 @@ async function saveFlight() {
   try {
     const d = await askFlightAdd({ add: { number: a.number, callsign: a.callsign, date: a.date, ...(a.leg === null ? {} : { leg: a.leg }) } });
     if (d.ok !== true) throw d;
-    if (adding === a) adding = null;
+    if (adding === a) adding = finding = null;
     flightsTurn++;
     flightsAsking = false;
     await refreshWatchFlights();
@@ -4806,6 +4823,207 @@ function addFlightHtml() {
   return html + (said || a.callsign ? `<div class="fl-route" role="status">${esc(said)}</div>` : '') + again + '</div><div class="fl-end"><button type="button" data-act="cancel">Cancel</button>'
     + (a.route === 'off' ? setup : `<button type="button" class="fl-follow" data-act="save"${flightAddReady(a) ? '' : ' disabled'}>Add</button>`) + '</div>';
 }
+// ---- "Search": a place, an aircraft, or a flight by its route (#291) ----
+// As in the app, with what a radar may use: the places and the flights on
+// record are in the radar, and only an aircraft's tail number goes to the
+// relay. Nothing typed is kept.
+const FIND_URL = '/api/watch-find';
+const FIND_PLACE_NM = 40;                // the view of a place
+let finding = null;                      // { what, busy, note, places, end, from, to, flights, more, add }
+const findEl = document.getElementById('findBtn');
+const FIND_WORDS = {
+  invalid: "That doesn't look like an aircraft or a flight. Type a tail number, such as N12345, or a flight, such as XX 123.",
+  unseen: "Not seen now. It may be on the ground, out of coverage, or asked not to be shown.",
+  busy: "Can't look for it now. Try again in a minute.",
+  off: "Not on the map now. To look further, this radar needs health reports on (Device setup).",
+  norelay: "Not on the map now. This radar isn't set up with a relay, so it can't look further.",
+  norecords: "This radar doesn't have the route records yet. They come with a later update.",
+  none: 'No flights on record between these two without a stop.',
+  same: 'Those are the same airport. Choose two.',
+  netoff: "Not on the map now. To follow it further away, turn on network aircraft in Settings.",
+  noanswer: 'No answer. Try again.',
+};
+async function askFind(body) {
+  const res = await fetch(FIND_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: timeLimit(LOCAL_TIMEOUT_MS) });
+  if (!res.ok) { drain(res); throw new Error('HTTP ' + res.status); }
+  return res.json();
+}
+function syncFind() { findEl.hidden = !(canFind && flightList && home); }
+findEl.addEventListener('pointerup', (e) => { e.stopPropagation(); showFind(); });
+function showFind() {
+  showFlightList();
+  if (flightListEl.hidden) return;
+  finding = {};
+  showFinding();
+}
+function showFinding() {
+  if (!finding) return;
+  flightListDrawn = '';                  // another page of it: from the top
+  flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2;
+  renderFlightList(true);
+}
+// What was typed, or null: put away, or the search has gone on meanwhile.
+async function typeFind(label) {
+  const f = finding;
+  typingFlight = true;                   // as for a flight's number
+  const typed = await openKeyboard(label, '', { mode: 'upper' });
+  typingFlight = false;
+  flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS;
+  if (flightListEl.hidden || finding !== f) return null;
+  flightListStays();
+  return String(typed || '').trim() || null;
+}
+async function findPlace(end = null, back = finding) {
+  const text = await typeFind(end === 'from' ? 'From: airport code or city' : end === 'to' ? 'To: airport code or city' : 'Airport code, name or city');
+  if (!text) return;
+  const f = finding = { what: 'place', end, back, text: text.slice(0, 60), busy: true };
+  showFinding();
+  try {
+    const d = await askFind({ place: f.text });
+    f.places = (Array.isArray(d.places) ? d.places : []).slice(0, 12).filter(p => p && flightText(p.code, 8) && Number.isFinite(p.lat) && Number.isFinite(p.lon))
+      .map(p => ({ code: flightText(p.code, 8), name: flightText(p.name, 120) || p.code, where: flightText(p.where, 80), lat: p.lat, lon: p.lon }));
+    if (!f.places.length) f.note = `Nothing found for \u201c${f.text}\u201d. The list has the airports with airline service.`;
+  } catch (e) { f.note = FIND_WORDS.noanswer; }
+  f.busy = false;
+  if (finding !== f) return;
+  if (f.places?.length === 1 || f.places?.[0]?.code === f.text.toUpperCase()) choosePlace(0); else showFinding();
+}
+function choosePlace(i) {
+  const f = finding, p = f.places?.[i];
+  if (!p) return;
+  if (f.end) {
+    finding = { ...f.back, [f.end]: p, flights: null, more: 0, note: '' };
+    if (finding.from && finding.to) findRoute(); else showFinding();
+    return;
+  }
+  hideFlightList();
+  followHex = null;
+  together = null;
+  viewLocked = true;                     // it stays, until home
+  setViewAt(p.lat, p.lon, RANGE_NM / FIND_PLACE_NM);
+  showToast(p.name === p.code ? p.code : `${p.name} (${p.code})`, 3000);
+}
+async function findRoute() {
+  const f = finding;
+  if (f.from.code === f.to.code) { f.note = FIND_WORDS.same; showFinding(); return; }
+  f.busy = true;
+  showFinding();
+  try {
+    const d = await askFind({ route: [f.from.code, f.to.code] });
+    f.note = d.problem ? FIND_WORDS[d.problem === 'norecords' ? 'norecords' : 'none'] : '';
+    f.flights = (Array.isArray(d.flights) ? d.flights : []).filter(c => c && /^[A-Z]{3}[0-9A-Z]{1,5}$/.test(c.callsign)).slice(0, 60)
+      .map(c => ({ callsign: c.callsign, airline: flightText(c.airline, 40) }));
+    f.more = flightNum(d.more, 0, 1e5) || 0;
+    if (!f.note && !f.flights.length) f.note = FIND_WORDS.none;
+  } catch (e) { f.note = FIND_WORDS.noanswer; }
+  f.busy = false;
+  if (finding === f) showFinding();
+}
+// One on this radar's map, by any of `callsigns` or by tail number or address.
+// One that may not be shown, or whose tail number isn't cleared yet, is not
+// told of here: that would say whose it is. The radar answers for it. An
+// airline's callsign is on the map for all to read, unless it is a private one.
+const plainCallsign = (c) => String(c || '').toUpperCase().replace(/\s/g, '').replace(/^([A-Z]{3})0+(?=\d)/, '$1');
+function onMapNow(callsigns, tail = '') {
+  const flight = callsigns.filter(c => /^[A-Z]{3}[0-9]/.test(c));
+  const fits = (a, cs) => flight.includes(plainCallsign(cs)) ? mayBeEyed(a) !== false : !!tail && mayBeEyed(a) === true && (plainTail(a.registration || a.reg) === tail || plainTail(cs) === tail);
+  const may = (a) => flagsKnown(a) && !hiddenOf(a);
+  return flights.find(f => callsigns.includes(plainCallsign(f.callsign)))?.hex
+    ?? [...planes.values()].find(p => may(p) && fits(p, p.hasCallsign ? p.cs : ''))?.hex
+    ?? (networkDrawn() ? [...ghostTracks.values()].find(g => may(g) && fits(g, g.flight))?.hex : undefined) ?? null;
+}
+function followFound(hex, name) {
+  hideFlightList();
+  followAircraft(hex);
+  showToast(followHex === hex ? `Following ${name}` : `${name} can\u2019t be followed now`, 2500);
+}
+async function findAircraft() {
+  const text = await typeFind('Tail number or flight, such as N12345');
+  if (!text) return;
+  const f = finding = { what: 'aircraft', text: text.slice(0, 12), busy: true };
+  showFinding();
+  const here = onMapNow([plainCallsign(f.text)], plainTail(f.text));
+  if (here) { followFound(here, f.text); return; }
+  let d = null;
+  try {
+    for (let i = 0; i < 14 && finding === f; i++) {
+      d = await askFind({ aircraft: f.text });
+      if (d.state !== 'asking') break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  } catch (e) { d = { problem: 'noanswer' }; }
+  if (finding !== f) return;
+  const callsigns = (Array.isArray(d.callsigns) ? d.callsigns : []).filter(c => /^[A-Z]{3}[0-9A-Z]{1,5}$/.test(c));
+  const now = onMapNow(callsigns);
+  if (now) { followFound(now, f.text); return; }
+  // Three letters and three digits can be a flight or an address: both are offered.
+  if (d.state === 'found' && !callsigns.length && foundAway(d.aircraft, f.text)) return;
+  if (d.state === 'found' && callsigns.length && canFollowFound(d.aircraft)) f.away = d.aircraft;
+  else if (d.state === 'found') d.state = networkDrawn() || heardPrivate(d.aircraft) ? 'unseen' : 'netoff';
+  f.busy = false;
+  f.add = callsigns.length > 0 && flightCanAdd;
+  f.note = f.away ? 'This is a flight, and an aircraft\u2019s address.' : !d.state && !d.problem ? 'Not on the map now.' + (f.add ? ' Add it as a flight, and this radar looks for it.' : '') : FIND_WORDS[d.problem || d.state] || FIND_WORDS.busy;
+  showFinding();
+}
+// Seen by the network, wherever it is: followed from there.
+const heardPrivate = (a) => !!a && planes.has(a.hex) && mayBeEyed(planes.get(a.hex)) === false;
+function canFollowFound(a) {
+  return !!a && /^[0-9a-f]{6}$/.test(a.hex) && Number.isFinite(a.lat) && Number.isFinite(a.lon) && Number.isFinite(a.seen_pos) && typeof a.dbFlags === 'number'
+    && !heardPrivate(a) && (planes.has(a.hex) || flightByHex.has(a.hex) || canFollowUnheard(a));
+}
+function foundAway(a, name) {
+  if (!canFollowFound(a)) return false;
+  if (planes.has(a.hex) || flightByHex.has(a.hex)) { followFound(a.hex, name); return true; }
+  hideFlightList();
+  followNetwork({ hex: a.hex, flight: a.flight, reg: a.reg, type: a.type, alt: a.alt, gs: a.gs, track: a.track, dbFlags: a.dbFlags, seenPos: a.seen_pos, fixLat: a.lat, fixLon: a.lon, fixAt: performance.now() }, FLIGHT_FOLLOW_NM);
+  showToast(followHex === a.hex ? `Following ${name}` : `${name} can\u2019t be followed now`, 2500);
+  return true;
+}
+function findHtml() {
+  const f = finding, dis = f.busy ? ' disabled' : '';
+  const said = f.busy ? 'Looking.' : f.note || '';
+  const status = said ? `<div class="fl-route" role="status">${esc(said)}</div>` : '';
+  const end = (back) => `</div><div class="fl-end">${back ? '<button type="button" data-act="find menu">Back</button>' : ''}<button type="button" data-act="close">Back to the map</button></div>`;
+  const row = (act, top, under) => `<button type="button" data-act="find ${act}"${dis}>${esc(top)}${under ? `<span>${esc(under)}</span>` : ''}</button>`;
+  if (f.what === 'place') {
+    return `<h2>${f.end === 'from' ? 'From where?' : f.end === 'to' ? 'To where?' : 'Go to a place'}</h2><div class="fl-rows"><div class="fl-found">`
+      + (f.places || []).map((p, i) => row('go ' + i, `${p.code}  ${p.name}`, p.where)).join('') + '</div>' + status
+      + (f.busy ? '' : '<div class="fl-found">' + row(f.end || 'place', 'Search again') + '</div>') + end(true);
+  }
+  if (f.what === 'route') {
+    const side = (k, words) => `<button type="button" data-act="find ${k}" aria-label="${words} ${esc(f[k] ? f[k].name : 'where? Choose an airport')}"${dis}>${words}: ${esc(f[k] ? f[k].code : 'choose')}</button>`;
+    const list = (f.flights || []).map(c => ({ ...c, on: onMapNow([c.callsign]) })).sort((a, b) => !!b.on - !!a.on);
+    return `<h2>A flight by its route</h2><div class="fl-rows"><div class="fl-pick wide">${side('from', 'From')}${side('to', 'To')}</div>${status}`
+      + (list.length ? `<div class="fl-ask">Flight numbers on record. Some may no longer fly.</div><div class="fl-found">`
+        + list.map(c => row('flight ' + c.callsign, `${c.callsign.slice(0, 3)} ${c.callsign.slice(3)}${c.airline ? ', ' + c.airline : ''}`, c.on ? 'On the map now. Follow it' : '')).join('') + '</div>' : '')
+      + (f.more ? `<div class="fl-ask">And ${f.more} more.</div>` : '') + end(true);
+  }
+  if (f.what === 'aircraft') {
+    return `<h2>${esc(f.text)}</h2><div class="fl-rows">${status}<div class="fl-found">` + (f.away ? row('away', 'Follow the aircraft', f.away.reg || f.away.flight || '') : '') + (f.add ? row('add', 'Add it as a flight') : '') + (f.busy ? '' : row('aircraft', 'Search again')) + '</div>' + end(true);
+  }
+  return '<h2>Search</h2><div class="fl-rows"><div class="fl-found">' + row('place', 'A place', 'An airport or a city') + row('aircraft', 'An aircraft', 'By tail number or flight number')
+    + row('route', 'A flight by its route', 'From one airport to another') + '</div>' + end(false);
+}
+function findAct(act) {
+  const [what, which] = act.split(' '), f = finding;
+  if (!f) return;
+  if (what === 'menu') { finding = f.end ? f.back : {}; showFinding(); }
+  else if (what === 'place') findPlace();
+  else if (what === 'aircraft') findAircraft();
+  else if (what === 'route') { finding = { what: 'route', from: null, to: null }; showFinding(); }
+  else if (what === 'from' || what === 'to') findPlace(what, f.end ? f.back : f);
+  else if (what === 'go') choosePlace(Number(which));
+  else if (what === 'away') { if (!foundAway(f.away, f.away.reg || f.text)) { f.away = null; f.note = FIND_WORDS.unseen; showFinding(); } }
+  else if (what === 'add') startFind(f.text);
+  else if (what === 'flight') {
+    const on = onMapNow([which]);
+    if (on) followFound(on, `${which.slice(0, 3)} ${which.slice(3)}`); else startFind(which, [f.from.code, f.to.code]);
+  }
+}
+// The form of "Add a flight", filled in. Cancel comes back to the search.
+function startFind(number, ends) {
+  if (flightRoutes === 'off' || flightRoutes === 'norelay') { adding = { blocked: flightRoutes }; showAdding(); } else startFlight(number, ends);
+}
 function flightListAct(act) {
   const [what, which] = act.split(' ');
   flightListStays();
@@ -4817,6 +5035,7 @@ function flightListAct(act) {
   else if (what === 'add' || what === 'number') typeFlight();
   else if (what === 'cancel') { adding = null; flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS / 2; renderFlightList(true); }
   else if (what === 'save') saveFlight();
+  else if (what === 'find') findAct(act.slice(5));
   else if (what === 'addeye') { adding = { eye: true, note: eyes.length >= EYES_MOST ? EYE_WORDS.full : '' }; showAdding(); }
   else if (what === 'eye') typeEye(which);
   else if (what === 'reach') {
@@ -13121,7 +13340,7 @@ stage.style.touchAction = 'none';
 // The controls drawn over the map. A press on one is never a drag, and a tap
 // on one never reaches the aircraft picking below, whatever label is drawn
 // under it (the lock and the pill were missing, 2026-11-01).
-const OVERLAY_CONTROLS = '#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #netPill, #mapKey, #flightCard, #flightList, #flightListBackdrop';
+const OVERLAY_CONTROLS = '#gearBtn, #rewindBtn, #zoomInBtn, #zoomOutBtn, #homeBtn, #lockBtn, #eyeBtn, #findBtn, #netPill, #mapKey, #flightCard, #flightList, #flightListBackdrop';
 const VIEW_NOT_A_DRAG = OVERLAY_CONTROLS + ', #detailPanel, #detailBackdrop, #settingsPanel, #settingsBackdrop, #onboard, #kbd, #splash';
 const VIEW_STEP = 1.5;              // one tap of + or -
 function syncFingers() {
@@ -13154,9 +13373,9 @@ function followAircraft(hex) {
   followUpdate(true);
 }
 // One the network sees: at the zoom it was found at, or as one heard here from home.
-function followNetwork(g) {
+function followNetwork(g, nm = 0) {
   if (!g || !home || !canFollowUnheard(g)) return;
-  const zoom = viewIsHome() ? 3 : view.scale;
+  const zoom = nm ? RANGE_NM / nm : viewIsHome() ? 3 : view.scale;
   together = null;
   followHex = g.hex;
   followFix = null;

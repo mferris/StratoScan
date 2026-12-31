@@ -55,6 +55,9 @@ alerts use -- and the lookups are made once and cached.
     POST /api/watch-add           the questions of that screen's "Add a
                                   flight" (events.py, ShownFlights.add_flight).
                                   From that screen alone
+    POST /api/watch-find          the questions of that screen's "Search"
+                                  (events.py, ShownFlights.find). From that
+                                  screen alone
     POST /api/watch-remove        {"id": a row's} takes a flight off that
                                   screen, {"putBack": true} brings all of
                                   them back. From that screen alone
@@ -188,6 +191,7 @@ SHOWN_URL = os.environ.get("STRATOSCAN_SHOWN_URL", "http://127.0.0.1:8092/api/wa
 SHOWN_PATH = "/api/watch-positions"
 REMOVE_PATH = "/api/watch-remove"
 ADD_PATH = "/api/watch-add"
+FIND_PATH = "/api/watch-find"
 TELL_BODY_MAX = 512
 SHOWN_READ_MAX = 4 << 20
 SHOWN_GONE_S = 60.0     # the events service away for longer than this: there is nothing to show
@@ -1510,11 +1514,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
-        """Two things can be asked for, by the radar's own screen alone. As
+        """Three things can be asked for, by the radar's own screen alone. As
         JSON: a page from elsewhere can't send that without asking first,
         which nothing here allows."""
         path = urllib.parse.urlsplit(self.path).path
-        if path not in (REMOVE_PATH, ADD_PATH):
+        if path not in (REMOVE_PATH, ADD_PATH, FIND_PATH):
             return self._read_only()
         uid = peer_uid(self.client_address, self.connection.getsockname())
         if self.headers.get(PUBLIC_MARKER) is not None \
