@@ -500,6 +500,12 @@ class NotableDb:
     def __init__(self, path=NOTABLE_JSON):
         self.path, self.mtime, self.ac = path, None, {}
 
+    @property
+    def loaded(self):
+        """Whether the list is there to ask: with none, nobody is known not to be on it."""
+        self.get(None)
+        return bool(self.ac) and os.path.exists(self.path)
+
     def get(self, hex_):
         try:
             m = os.path.getmtime(self.path)

@@ -321,7 +321,7 @@ for f in setupd.py setup-server.py funnel-gateway.py offline-map.py notable-db.p
          os-update.py; do
   install -m 0755 "deploy/$f" "/opt/stratoscan/$f"
 done
-install -m 0644 deploy/setup-ui.html deploy/airports.json deploy/runways.tsv deploy/airlines.json deploy/os-packages.json /opt/stratoscan/
+install -m 0644 deploy/setup-ui.html deploy/airports.json deploy/runways.tsv deploy/flight-routes.tsv.gz deploy/airlines.json deploy/os-packages.json /opt/stratoscan/
 # heartbeat.py goes in with its relay already written in it, and by a rename,
 # so that a run cut off here never leaves the unit with the source's blank one.
 install -m 0755 "$SETTLED/heartbeat.py" /opt/stratoscan/heartbeat.py.new

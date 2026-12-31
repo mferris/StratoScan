@@ -732,6 +732,11 @@ flight's way. This too needs health reports on.
   can see the phone. Only you start it. The app keeps it up to date by
   itself while it is open, and sends nothing to do so.
 
+**Searching at the radar's own screen.** A place, or a flight by its route, is
+looked up in the radar and goes nowhere. An aircraft that isn't on its map is
+asked of the StratoScan relay by its tail number or address, and only with
+health reports on. The radar keeps no record of what was searched for.
+
 **Flights added at the radar's own screen.** On any radar, anyone at its
 screen can add a flight there ("Add a flight"). The radar gives it to each phone
 that is allowed the above and has it as its main radar: number, callsign, day

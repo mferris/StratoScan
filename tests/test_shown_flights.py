@@ -167,7 +167,7 @@ class Rig:
 
 # ---- what may be shown ------------------------------------------------------------------
 r = Rig()
-check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0, "add": True, "routes": "off"}, "nothing watched: an empty answer")
+check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0, "add": True, "routes": "off", "find": True}, "nothing watched: an empty answer")
 r = Rig([flight(show=None, **heard(100, antenna=True)), flight(2, show=False, **heard(100, hex="a00002"))])
 r.air = [rec(90), rec(90, hex="a00002")]
 r.tick(n=3)
@@ -176,7 +176,7 @@ r = Rig([flight(**heard(100))])
 check(r.doc is None, "before the first look there is no answer, not an empty one")
 r.air = [rec(90, seen=2)]
 r.tick()
-check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed", "add", "routes"} and r.doc["v"] == 1, "the answer holds these fields and no others")
+check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed", "add", "routes", "find"} and r.doc["v"] == 1, "the answer holds these fields and no others")
 f = r.rows[0]
 check((f["hex"], f["name"], f["callsign"], f["state"], f["how"], f["at"]) == ("a00001", "XXX 123", "XXX123", "airborne", "antenna", T0 + 3), "heard by the antenna, and when")
 check((f["altFt"], f["gs"], f["track"], f["from"], f["to"], f["dest"], f["path"]) == (34000, 440, 250, "QQA", "RDU", RDU, True) and 700 < f["etaS"] < 1500, "where it goes, and about when")
@@ -1055,8 +1055,8 @@ src = (D / "events.py").read_text()
 part = src[src.index("# ---- the watched flights on the radar's own screen (#168)"):src.index("\ndef write_status(")]
 check('SOURCE_CREDIT = "%s"' % ev.SHOWN_CREDIT in (D / "network-compare.py").read_text(), "the credit is the one network-compare begins with")
 import re
-check("print(" not in part and re.findall(r"/v1/[\w/-]+", part) == ["/v1/net/turbulence", "/v1/routes", "/v1/routes"] and ".queue" not in part,
-      "it logs nothing, asks the relay itself for the forecast and for routes alone, and touches no alert")
+check("print(" not in part and set(re.findall(r"/v1/[\w/-]+", part)) == {"/v1/net/turbulence", "/v1/routes", "/v1/net/find"} and ".queue" not in part,
+      "it logs nothing, asks the relay itself for the forecast, for routes and for an aircraft searched for alone, and touches no alert")
 check(LOG.getvalue() == "", "and nothing was logged here")
 r = Rig([flight(**heard(100))]).tick()
 ev.POLL_S, r.s.clock = 0.05, lambda: r.now

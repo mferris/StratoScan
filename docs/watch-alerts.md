@@ -166,6 +166,32 @@ look up a route: `on`, `off` (health reports are off) or `norelay`. When it
 can't, the screen says why before anything is typed, and with health reports
 off leads to Device setup.
 
+### Search
+
+The magnifier on the radar's screen finds three things (#291). The screen asks
+`POST /api/watch-find`, answered as `/api/watch-remove` is. `find` in the
+answer below says that this radar can.
+
+- **A place**, `{"place": text}`: airports by code, name or city, from
+  `deploy/airports.json`, in the app's order. The map goes there and stays
+  until Home.
+- **An aircraft**, `{"aircraft": text}`: one on the map is followed at once,
+  and the radar isn't asked. Otherwise a tail number or an address is asked of
+  the relay (`GET /v1/net/find`), so it needs health reports on: `state` is
+  `asking`, `found`, `unseen`, `busy`, `off` or `norelay`. One that may not be
+  shown is `unseen`, and so is every one until the radar has its lists of who
+  may not be. A flight's number is only read (`callsigns`), and "AA 1234" is
+  never an address: one not on
+  the map can be added as a flight.
+- **A flight by its route**, `{"route": [from, to]}`: the flight numbers on
+  record without a stop between, from `deploy/flight-routes.tsv.gz`
+  (`scripts/flight-routes.py`, from Virtual Radar Server's standing data).
+  Those on the map come first; any other opens "Add a flight", filled in.
+  The records can be out of date, and the screen says so. A radar without the
+  file answers `norecords`.
+
+Nothing typed is kept or logged.
+
 ### Flights added here, on the phones
 
 A flight added at the screen is the radar's, one for all (#212). The radar

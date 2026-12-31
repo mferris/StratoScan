@@ -54,6 +54,7 @@ import base64
 import collections
 import copy
 import ctypes
+import gzip
 import hmac
 import http.server
 import importlib.util
@@ -66,9 +67,11 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 import uuid
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -2015,6 +2018,16 @@ SHOWN_AWAY = os.path.join(os.path.dirname(WATCH_SEEN), "screen-removed.json")
 # The flights added at the screen itself: what was typed, the day and the route,
 # and once one has landed, when. On storage, or a power cut would lose them.
 SHOWN_ADD_PATH = "/api/watch-add"
+# "Search" on the screen (#291): a place, an aircraft anywhere, or the flights
+# between two airports. The first and the last are looked up on the radar.
+SHOWN_FIND_PATH = "/api/watch-find"
+AIRPORTS_JSON = os.environ.get("STRATOSCAN_AIRPORTS_JSON", os.path.join(os.path.dirname(os.path.abspath(__file__)), "airports.json"))
+# Every flight number on record between two airports (scripts/flight-routes.py).
+ROUTE_TABLE = os.environ.get("STRATOSCAN_ROUTE_TABLE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "flight-routes.tsv.gz"))
+FIND_PLACES_MOST = 12
+FIND_FLIGHTS_MOST = 60
+FIND_KEEP_S = 20                      # as long as the relay keeps one
+FIND_KEPT_MOST = 20
 SHOWN_OWN = os.path.join(os.path.dirname(WATCH_SEEN), "screen-flights.json")
 SHOWN_OWN_MOST = 20
 SHOWN_OWN_LIFE_S = 10 * 86400         # from its day, whatever becomes of it
@@ -2293,6 +2306,169 @@ class RouteBook:
         return "asking", []
 
 
+def fold(text):
+    """Lower case, without accents, its words a space apart (the app's
+    AirportTable.fold): "São Paulo" and "SAO  PAULO" are one."""
+    t = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).casefold()
+    for a, b in (("ø", "o"), ("ł", "l"), ("đ", "d"), ("ð", "d"), ("ı", "i"), ("æ", "ae"), ("œ", "oe"), ("þ", "th"),
+                 ("'", ""), ("\u2019", ""), ("\u2018", "")):
+        t = t.replace(a, b)
+    return " ".join("".join(c if c.isalnum() else " " for c in t).split())
+
+
+class Places:
+    """The airports, by code, name or city, from the radar's own table: what
+    is typed goes nowhere. In the app's order (AirportTable.search)."""
+    TWO_WAYS = {"saint": "st", "st": "saint", "fort": "ft", "ft": "fort", "mount": "mt", "mt": "mount"}
+
+    @staticmethod
+    def rows():
+        try:
+            with open(AIRPORTS_JSON, encoding="utf-8") as f:
+                rows = json.load(f)["airports"]
+            return [a for a in rows if isinstance(a, dict) and isinstance(a.get("code"), str) and _place_on_earth([a.get("lat"), a.get("lon")])]
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            return []
+
+    @classmethod
+    def ways(cls, text):
+        words = fold(text).split()
+        return {" ".join(words), " ".join(cls.TWO_WAYS.get(w, w) for w in words)} - {""}
+
+    @classmethod
+    def rank(cls, a, q):
+        code, icao = a["code"].lower(), str(a.get("icao") or "").lower()
+        if code == q:
+            return 0, 0, 0
+        if icao == q:
+            return 0, 0, 1
+        size = 0 if a.get("size") == "large" else 1
+        cities = set().union(*(cls.ways(c) for c in [a.get("city") or "", a.get("known") or "", *(a.get("also") or "").split("/")]))
+        names = cls.ways(a.get("name") or "")
+        if q in cities:
+            return 1, size, 0
+        if any(c.startswith(q) for c in cities):
+            return 1, size, 1
+        if any(n.startswith(q) for n in names):
+            return 1, size, 2
+        if code.startswith(q) or icao.startswith(q):
+            return 1, size, 3
+        words = {w for t in cities | names for w in t.split()} | {code, icao}
+        rest = [w for w in q.split() if not any(x.startswith(w) for x in words)]
+        if not rest:
+            return 1, size, 4
+        wide = {fold(a.get("state") or ""), fold(a.get("country") or "")}
+        return (2, size, 0) if all(w in wide for w in rest) else None
+
+    @classmethod
+    def search(cls, text):
+        q = fold(text)
+        if len(q) < 2:
+            return []
+        found = [(r, not a.get("main"), a["code"], a) for a in cls.rows() for r in [cls.rank(a, q)] if r]
+        found.sort(key=lambda x: x[:3])
+        return [{"code": a["code"], "name": a.get("name") or a["code"], "where": ", ".join(x for x in (a.get("known") or a.get("city"), a.get("country")) if x),
+                 "lat": a["lat"], "lon": a["lon"]} for _, _, _, a in found[:FIND_PLACES_MOST]]
+
+    @classmethod
+    def icao(cls, code):
+        return next((a.get("icao") or None for a in cls.rows() if a["code"] == code), None)
+
+
+def flights_between(a, b):
+    """The callsigns on record from one airport to another, by their ICAO
+    codes; None when this radar has no table."""
+    want = (a + b + "\t").encode()
+    try:
+        with gzip.open(ROUTE_TABLE) as f:
+            line = next((x for x in f if x.startswith(want)), None)
+    except (OSError, EOFError, zlib.error):
+        return None
+    out = []
+    for group in line.decode().rstrip("\n").split("\t")[1].split(";") if line else []:
+        airline, _, numbers = group.partition(":")
+        out += [airline + n for n in numbers.split(",")]
+    return out
+
+
+class FindBook:
+    """One aircraft anywhere the network sees it, by its tail number or its
+    address, from the relay (GET /v1/net/find), as in the app (#219). Asked
+    for in a thread of its own, one at a time, once for each search."""
+
+    def __init__(self, clock, ask=None, spawn=None):
+        self.clock, self.ask = clock, ask or self.from_relay
+        self.spawn = spawn or (lambda work: threading.Thread(target=work, name="find", daemon=True).start())
+        self.kept = collections.OrderedDict()   # what was asked -> (when, "found" | "unseen" | "busy", the aircraft)
+        self.asking = None
+        self.lock = threading.Lock()
+
+    @staticmethod
+    def from_relay(kind, value):
+        """(what came of it, the aircraft with its place dated `at`)."""
+        status, raw = hb.relay_fetch("GET", f"/v1/net/find?{kind}={value}", timeout=10, limit=1 << 14)
+        if status == 400:
+            return "unseen", None
+        doc = json.loads(raw) if status == 200 and len(raw) <= 1 << 14 else None
+        if not isinstance(doc, dict) or type(doc.get("found")) is not bool:
+            return "busy", None
+        a, at = doc.get("aircraft"), doc.get("at")
+        if not doc["found"]:
+            return "unseen", None
+        if not isinstance(a, dict) or type(at) not in (int, float):
+            return "busy", None
+        return "found", dict(a, at=at / 1000 - (a["seen_pos"] if type(a.get("seen_pos")) in (int, float) else 0))
+
+    def look(self, kind, value):
+        """("found", aircraft), or ("asking" | "unseen" | "busy" | "off" | "norelay", None)."""
+        now, what = self.clock(), (kind, value)
+        with self.lock:
+            when, state, a = self.kept.get(what, (0, None, None))
+            if state and 0 <= now - when < FIND_KEEP_S:
+                return state, a
+            if self.asking:
+                return "asking", None
+            if RouteBook.can() != "on":
+                return RouteBook.can(), None
+            self.asking = what
+
+        def work():
+            got = "busy", None
+            try:
+                got = self.ask(kind, value)
+            except Exception:
+                pass                    # no answer; never a line with an aircraft in it
+            with self.lock:
+                self.kept.pop(what, None)
+                self.kept[what] = (self.clock(), *got)
+                while len(self.kept) > FIND_KEPT_MOST:
+                    self.kept.popitem(last=False)
+                self.asking = None
+        try:
+            self.spawn(work)
+        except RuntimeError:
+            self.asking = None
+        return "asking", None
+
+
+# A tail number or an address, as the app reads one (FlightSearch.aircraftReading).
+RE_US_TAIL = re.compile(r"N[1-9](?:[0-9]{0,4}|[0-9]{0,3}[A-HJ-NP-Z]|[0-9]{0,2}[A-HJ-NP-Z]{2})")
+RE_DASHED_TAIL = re.compile(r"([A-Z][A-Z0-9]?|[0-9][A-Z])\s*-\s*([A-Z0-9]{1,5})")
+RE_UNDASHED_TAIL = re.compile(r"[CDFGIM][A-Z]{4}|(?:VH|ZK|EI|PH|OO|HB|OE|SE|LN|OH|OY|EC|CS|SP|OK|HA|ZS|VT|TC|LX|ES|YL|LY|9H|A6|A7|9V|9M)[A-Z]{3}")
+
+
+def read_aircraft(text):
+    """("reg" | "hex", what to ask for), or None: it is no aircraft."""
+    line = text.upper().strip()
+    s = re.sub(r"[\s-]", "", line)
+    dashed = RE_DASHED_TAIL.fullmatch(line)
+    if RE_US_TAIL.fullmatch(s) or dashed and re.search("[A-Z]", dashed.group(2)) or RE_UNDASHED_TAIL.fullmatch(s):
+        return "reg", s
+    if re.fullmatch(r"[0-9A-F]{6}", s) and re.search("[0-9]", s):
+        return "hex", s.lower()
+    return None
+
+
 class ShownFlights:
     """Where the flights are that the screen may show.
 
@@ -2302,7 +2478,7 @@ class ShownFlights:
     keeps a copy of each flight, by its aircraft, and publishes what is drawn.
     One flight that several phones watch is one flight."""
 
-    def __init__(self, detector, feed, clock=None, unit_key=None, ask=None, trails=None, rough=None, routes=None):
+    def __init__(self, detector, feed, clock=None, unit_key=None, ask=None, trails=None, rough=None, routes=None, finds=None):
         self.detector, self.feed = detector, feed
         self.clock = clock or time.time
         self.unit_key = unit_key or _unit_key
@@ -2315,6 +2491,8 @@ class ShownFlights:
         # whether they are here: not loaded until a flight needs them
         self.can_add = all(importlib.util.find_spec(m) for m in ("watchrules", "watchbox", "cryptography"))
         self.routes = routes or RouteBook(lambda: self.clock())
+        self.finds = finds or FindBook(lambda: self.clock())
+        self.find_lists, self.finding = (TypeDb(), HiddenDb()), threading.Lock()     # the search's own: it is answered in the server's threads
         self.lock = threading.Lock()    # for the next eleven, which three threads touch
         self.phones = []                # every flight the phones' lists would show here
         self.own = self.read_own(self.clock())          # watch id -> a flight added at the screen
@@ -2462,6 +2640,72 @@ class ShownFlights:
             state, stops = self.routes.look(v)
             return {"route": state, "stops": [{"code": s["code"], "city": s["city"]} for s in stops], "asked": self.scheduled(v, rules)}
         return self.add_own(v, rules) if what == "add" else None
+
+    def find(self, d):
+        """What the screen's search asks: {"place"} for airports, {"route"}
+        for the flights on record between two of them, {"aircraft"} for one by
+        its tail number, its address or a flight's callsign. None: it makes no
+        sense. What was typed is neither kept on storage nor logged."""
+        if not isinstance(d, dict) or len(d) != 1:
+            return None
+        what, v = next(iter(d.items()))
+        if what == "place" and isinstance(v, str) and len(v) <= 60:
+            return {"places": Places.search(v)}
+        if what == "route" and isinstance(v, list) and len(v) == 2 and all(isinstance(c, str) and len(c) <= 8 for c in v):
+            return self.find_route(*v)
+        if what == "aircraft" and isinstance(v, str) and len(v) <= 12:
+            return self.find_aircraft(v)
+        return None
+
+    def find_route(self, a, b):
+        modules, ends = _watch_modules(), [Places.icao(c) for c in (a, b)]
+        if modules is None or a == b or not all(ends):
+            return {"problem": "invalid"}
+        got = flights_between(*ends)
+        if got is None:
+            return {"problem": "norecords"}
+        rules = modules[0]
+        got = [c for c in got if rules.read_number(c, {}).get("callsign") == c]
+        # The airlines this radar knows first: theirs the network is asked about.
+        got.sort(key=lambda c: (not self.scheduled(c, rules), c[:3], len(re.match(r"[0-9]*", c[3:]).group()), c))
+        return {"flights": [{"callsign": c, "airline": (AIRLINES.get(c[:3]) or {}).get("name")} for c in got[:FIND_FLIGHTS_MOST]],
+                "more": max(0, len(got) - FIND_FLIGHTS_MOST)}
+
+    def find_aircraft(self, text):
+        modules, asked, out = _watch_modules(), read_aircraft(text), {}
+        if modules:
+            got = modules[0].read_number(text, self.airlines())
+            out["callsigns"] = got.get("callsigns") or ([got["callsign"]] if got.get("callsign") else [])
+            if got["kind"] == "airline" and asked and asked[0] == "hex":
+                asked = None            # "AA 1234" is that flight only, as in the app
+        if asked is None:
+            return out if out.get("callsigns") else {"problem": "invalid"}
+        state, a = self.finds.look(*asked)
+        if state == "found":
+            # One that may not be shown reads as one not in the air.
+            with self.finding:
+                a = self.found(a) if flag_source(*self.find_lists) != "none" and self.detector.notable.loaded else None
+            state = "found" if a else "unseen"
+        return dict(out, state=state, **({"aircraft": a} if a else {}))
+
+    def found(self, a):
+        """What the screen is told of it, or None."""
+        hex_, flags = a.get("hex"), a.get("dbFlags")
+        try:
+            pos = _place_on_earth([a.get("lat"), a.get("lon")])
+        except (ValueError, TypeError):
+            return None
+        age = self.clock() - a["at"]
+        if not isinstance(hex_, str) or not RE_ADDRESS.match(hex_) or not -SHOWN_OLD_S < age < WATCH_FAILED_POLL_S or self.hides(hex_.lower(), flags, *self.find_lists):
+            return None
+        out = {"hex": hex_.lower(), "lat": pos[0], "lon": pos[1], "seen_pos": round(max(0, age), 1), "dbFlags": hidden_flags(hex_, flags)}
+        for k, v in (("flight", a.get("flight")), ("reg", a.get("r")), ("type", a.get("t"))):
+            if isinstance(v, str) and v.strip() and len(v) <= 12 and v.isprintable():
+                out[k] = v.strip()
+        for k, v in (("alt", 0 if a.get("alt_baro") == "ground" else a.get("alt_baro")), ("gs", a.get("gs")), ("track", a.get("track"))):
+            if type(v) in (int, float) and math.isfinite(v):
+                out[k] = v
+        return out
 
     def add_own(self, v, rules):
         if not isinstance(v, dict) or set(v) - {"number", "callsign", "date", "leg"} or not all(isinstance(v.get(k), str) for k in ("number", "callsign", "date")) \
@@ -2690,15 +2934,15 @@ class ShownFlights:
         if not abs(now - at) <= SHOWN_OLD_S:
             credit, flights, forecast_at, listed = None, [], None, []
         return {"v": 1, "now": int(now), "credit": credit, "forecastAt": forecast_at, "flights": flights, "list": listed, "removed": away, "add": self.can_add,
-                "routes": self.routes.can()}
+                "routes": self.routes.can(), "find": True}
 
     # ---- the aircraft records, each with its position dated by this clock
 
-    def hides(self, hex_, flags=None):
+    def hides(self, hex_, flags=None, types=None, hidden=None):
         """Hidden, or in a category about private people: by the aircraft's
         own record and everything this radar has."""
         listed = self.detector.notable.get(hex_)
-        return hidden_flags(hex_, flags, self.types.lookup(hex_, remember=False), self.hidden) != 0 \
+        return hidden_flags(hex_, flags, (types or self.types).lookup(hex_, remember=False), hidden or self.hidden) != 0 \
             or bool(isinstance(listed, list) and listed and listed[0] in self.table["private"])
 
     @staticmethod
@@ -3307,21 +3551,21 @@ class ShownHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         """{"id": a row's} takes that flight off the screen; {"putBack": true}
         brings back all that were taken off. On the other path, the questions
-        of "Add a flight" (ShownFlights.add_flight)."""
+        of "Add a flight" (ShownFlights.add_flight) and of "Search" (find)."""
         shown = self.server.shown
         try:
             size = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             size = -1
         body = self.rfile.read(size) if 0 < size <= SHOWN_BODY_MAX else b""
-        if self.path not in (SHOWN_REMOVE_PATH, SHOWN_ADD_PATH) or not body or not self.server.is_ours(self.headers, "POST", self.path, body):
+        if self.path not in (SHOWN_REMOVE_PATH, SHOWN_ADD_PATH, SHOWN_FIND_PATH) or not body or not self.server.is_ours(self.headers, "POST", self.path, body):
             return self.reply(404, {"error": "not found"})
         try:
             d = json.loads(body)
         except (ValueError, RecursionError):
             d = None
-        if self.path == SHOWN_ADD_PATH:
-            doc = shown.add_flight(d)
+        if self.path in (SHOWN_ADD_PATH, SHOWN_FIND_PATH):
+            doc = shown.add_flight(d) if self.path == SHOWN_ADD_PATH else shown.find(d)
             return self.reply(200 if doc else 400, doc or {"error": "bad request"})
         if d == {"putBack": True}:
             shown.put_back()
