@@ -117,8 +117,8 @@ check(not re.search(r"\bprint\(|\bNSLog\b|\bos_log\b|\bLogger\b|\bdebugPrint\(|\
       "nothing about a watch is logged")
 check(not re.search(r"UNUserNotificationCenter|requestAuthorization|UserNotifications", view),
       "no notification is raised and no permission is asked")
-check("UserDefaults" not in view and re.findall(r"@AppStorage\(([^)]*)\)", view) == ["Palette.storageKey"] * 2,
-      "nothing about a watch is kept in preferences: only the theme is read")
+check("UserDefaults" not in view and re.findall(r"@AppStorage\(([^)]*)\)", view) == ["Palette.storageKey", "Palette.storageKey", "Self.foldedKey"],
+      "nothing about a watch is kept in preferences: only the theme, and whether the card is folded")
 
 # ---- the list (6.3) ------------------------------------------------------------
 check('static let listTitle = "My flights and aircraft"' in words, "the list is My flights and aircraft")
@@ -364,7 +364,7 @@ BANNERS = [
     '"\\(b.name) took off"', '"\\(b.name) has taken off"', '"\\(b.name) is picked up by your radar"',
     '"\\(b.name) is near you"', '"\\(b.name) is near your radar"', '"\\(b.name) is on approach"',
     '"\\(b.name) is on approach, picked up by your radar"', '"\\(b.name) landed"', '"\\(b.name) has landed"',
-    '"\\(b.name) probably landed"', '"\\(b.name) is on the map"',
+    '"\\(b.name) probably landed"', '"\\(b.name) is on the map"', '" and \\(more) more were" : " was") + " added on \\(radar ?? "your radar")"',
     '"Left \\(origin) about \\(time) your time (estimated)."',
     '"\\(miles($0, spoken: spoken)) from your radar."', '"\\(miles($0, spoken: spoken)) away."',
     '"About \\(duration($0, spoken: true)) out (estimated)."',
@@ -386,8 +386,8 @@ check("let over = window.rootViewController?.presentedViewController else { retu
       and ".minY < window.bounds.height / 3" in covered
       and "if let banner = tracker.banner {" in sheet and "Text(WatchWords.bannerTitle(banner))" in sheet,
       "its seconds are not counted under a sheet, and the list shows the same words")
-check("if case .moment = banner.kind { UIImpactFeedbackGenerator(style: .light).impactOccurred() }" in chip
-      and "AudioServices" not in view and "AVAudio" not in view, "a short haptic for a moment, and no sound")
+check("if banner.kind != .onTheMap { UIImpactFeedbackGenerator(style: .light).impactOccurred() }" in chip
+      and "AudioServices" not in view and "AVAudio" not in view, "a short haptic for a moment or a flight added, and no sound")
 check("AccessibilityNotification.Announcement(" in chip
       and '.accessibilityHint(tracker.canOpen(b.watch) ? "Shows it on the map" : "Opens its page")' in chip,
       "the banner is announced, and is a button that shows it on the map, or opens its page when it cannot")
@@ -397,7 +397,7 @@ check("if tracker.open(b.watch) {" in tapped and "tracker.pageAsked = b.watch" i
       "a tap follows it and opens its details; a flight that is over, or cannot be followed, opens its page")
 check(".transition(.opacity)" in chip and ".transition(.move" not in chip, "it fades, as the follow chip does")
 check('"Lands in about \\(duration(eta)) (estimated)"' in words
-      and "ForEach(shown)" in block(chip, "private func card(") and "if !all.isEmpty { card(all)" in chip,
+      and "ForEach(shown)" in block(chip, "private func card(") and "if folded && !wall { badge(all.count).transition(.opacity) } else { card(all)" in chip,
       "a row for each flight in the air, with when it lands (#259)")
 check('"An aircraft was removed from your list because it can no longer be watched."' in words
       and "tracker.dismissRemovedNote()" in chip, "an aircraft removed from the list is said once")

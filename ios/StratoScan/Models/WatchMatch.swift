@@ -1158,6 +1158,7 @@ struct WatchBudget: Equatable {
     private struct FirstLook: Equatable {
         var left: [WatchSearch.Area]
         var began: Int
+        var asked = 0
     }
 
     init(radar: Bool, now: Int, day: Int? = nil, used: Int = 0, last: Int? = nil) {
@@ -1273,7 +1274,9 @@ struct WatchBudget: Equatable {
 
         // What is asked once.
         if let firstAt, now - firstAt < Self.budgetFirstLookEveryS { return nil }
-        for watch in flights {
+        // Each flight's likeliest place before any one's next.
+        let turns = flights.enumerated().sorted { (first[$0.element.id]?.asked ?? 0, $0.offset) < (first[$1.element.id]?.asked ?? 0, $1.offset) }
+        for (_, watch) in turns {
             // Nothing more once it is found, has landed or its time is past.
             if WatchSearch.firstLook(watch, now: now).isEmpty { continue }
             guard var look = first[watch.id] else { continue }
@@ -1290,6 +1293,7 @@ struct WatchBudget: Equatable {
                 return nil
             }
             look.left.removeFirst()
+            look.asked += 1
             first[watch.id] = look
             firstAt = now
             used += 1

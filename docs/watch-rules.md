@@ -825,9 +825,11 @@ question or none:
    is one and the bucket holds a token, it is asked: a token is taken, the
    day's count goes up, and the area is the next of its list in turn.
 5. **What is asked once.** Otherwise, if no first-look question was asked in
-   the last `BUDGET_FIRST_LOOK_EVERY_S`: the first watch in the list with
-   first-look areas left (its `firstLook` list is taken the first time it is
-   not empty) is asked about its next one. It costs no token when fewer
+   the last `BUDGET_FIRST_LOOK_EVERY_S`: of the watches with first-look areas
+   left (a `firstLook` list is taken the first time it is not empty), the one
+   with the fewest first-look questions asked since its list was taken, then
+   the first in the list, is asked about its next one. So several flights
+   added together take turns, and none waits for all of another's. It costs no token when fewer
    than `FIRST_LOOK` first-look questions were free in the last
    `BUDGET_FIRST_LOOK_FREE_S` (those asked at a time `t` with
    `now - t < BUDGET_FIRST_LOOK_FREE_S`), counted for all watches together;

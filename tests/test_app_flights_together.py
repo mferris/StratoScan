@@ -46,7 +46,7 @@ chip = body(view, "struct WatchChip: View {")
 row, tapped, card = body(chip, "private func row("), body(chip, "private func tapped("), body(chip, "private func card(")
 
 check("filter { $0.target.kind == .flight && section($0) == 1 }" in body(view, "static func flying("), "every flight in the air, not the first")
-check("static let maxRows = 4" in chip and "first.dropLast() + [f]" in chip and "more in the air" in card, "four rows at most, the followed one among them; the rest in the list")
+check("static let maxRows = 4" in chip and "first.dropLast() + [f]" in chip and "bar(rest: all.count - shown.count, at: at)" in card, "four rows at most, the followed one among them; the rest in the list")
 check("WatchWords.chip(w, mark: mark)" in row and "turbulence.next(w.id" in row, "each row has its own landing time and turbulence")
 check("tracker.follow(w.id)" in tapped and "model.leaveTogether()" in body(tracker, "    func follow(_ watch: UUID) -> Bool {")
       and "if centred { viewModel.selectedHex = viewModel.followHex; return }" in tapped,
@@ -54,8 +54,14 @@ check("tracker.follow(w.id)" in tapped and "model.leaveTogether()" in body(track
 follow = body(tracker, "    func follow(_ watch: UUID) -> Bool {")
 check("canOpen(watch)" in follow and "selectedHex" not in follow and "guard follow(watch) else" in body(tracker, "func open(_ watch: UUID)"),
       "following from a row leaves the details closed; opening one still shows them")
-check("if followed && !wall { FollowButtons(" in row and "!followHasRow {" in content, "the followed flight's row has the follow's buttons, and no chip of its own")
-check("at.count > 1 && !wall" in card and "show(at, false)" in card and "show(at, true)" in chip, "with two or more, a button shows them all, and the view keeps up")
+bar = body(chip, "private func bar(")
+check("if followed && !wall { StopFollowButton(" in row and "FollowButtons(" not in chip.replace("StopFollowButton(", "") and "!followHasRow {" in content, "the followed flight's row has its cross, and no chip of its own")
+order = [bar.index(x) for x in ('"My flights"', "WatchWords.together(", "viewModel.toggleOthers()", "folded = true")]
+check(order == sorted(order) and "if !wall {" in card, "under them, for all: the list, the view of them all, the eye, the fold; nothing to press on a wall screen")
+check("if folded && !wall { badge(all.count)" in chip and "@AppStorage(Self.foldedKey) private var folded = false" in chip
+      and 'foldedKey = "stratoscan.flightsFolded"' in chip and "{ folded = false }" in body(chip, "private func badge(") and "minHeight: 44 * ui" in body(chip, "private func badge("),
+      "folded, a badge says how many there are and opens the card; kept, and never on a wall screen")
+check("at.count > 1" in bar and "show(at, false)" in bar and "show(at, true)" in chip, "with two or more, a button shows them all, and the view keeps up")
 check("ViewThatFits(in: .horizontal)" in card, "a card is never wider than the screen")
 check("viewModel.endTogether()" in chip and "let size = screenSize" in content, "it ends with one flight left, and follows a turned screen")
 check("in: CGRect" not in chip and "topBox.maxY" in body(content, "private func showTogether(") and "footerBox.minY" in body(content, "private func showTogether("),

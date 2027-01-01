@@ -213,7 +213,9 @@ looks in everything like one never heard.
 made anew at each start of the service), `hex` (only when it is in `flights`),
 `name`, `state` (as below, or `waiting`, `ground`, `elsewhere`, `landed` or
 `probably_landed`), `date`, `landedAt`, `from` and `to`. `removed` is how many
-were removed here. The screen removes one with
+were removed here. `addedAt` is when a phone added one, for a quarter of an
+hour: the screen says so once ("Added from a phone"), unless this radar had it
+too. The screen removes one with
 `POST /api/watch-remove` and `{"id": …}`, and puts all back with
 `{"putBack": true}`. Both answer this radar's own screen alone, as below.
 
@@ -241,6 +243,13 @@ The screen asks `POST /api/watch-add`, answered as `/api/watch-remove` is:
 `{"number": …}` for the callsigns it can mean (`choices`, or a `problem`),
 `{"route": callsign}` for its stops (`route` is `asking`, `known`, `none`,
 `failed`, `off` or `norelay`), then `{"add": {"number", "callsign", "date", "leg"}}`.
+"Track this flight" on an aircraft on the map adds it with that one tap:
+`add` then has `seen` (its `hex`, `lat` and `lon`) in place of `date`, and the
+day is worked out from there. That aircraft is asked for first, where it was
+tapped, and is taken only while it is heard flying that flight; `seen` is kept
+in memory alone, for 3 minutes. The form opens only when there is something to
+choose or it can't be added. One already on the list says "Stop tracking".
+
 `add` in the answer below says that this radar can, and `routes` whether it can
 look up a route: `on`, `off` (health reports are off) or `norelay`. When it
 can't, the screen says why as soon as "Add a flight" is touched, and with health reports
@@ -359,7 +368,7 @@ core feed's answer has neither, and the screen leaves the list as it was.
 ### The answer
 
 It holds, for each flight, `hex`, `name`, `callsign`, `state`, `how`
-(`antenna`, `network` or `estimated`), `lat`, `lon`, `at`, `altFt`, `gs`,
+(`antenna`, `network` or `estimated`), `lat`, `lon`, `at`, `heardAt`, `altFt`, `gs`,
 `track`, `etaS`, `from`, `to`, `dest`, `path`, `trail` (at most 200
 points of `[lat, lon, altFt, at]`), `ahead` and `cover`. `name` is the number
 as typed, spaced as in the app. `ahead` lists the rough stretches on its way:
@@ -368,7 +377,9 @@ as typed, spaced as in the app. `ahead` lists the rough stretches on its way:
 `cover` is how much of the way the forecast covers: `whole`, `part`, `none`,
 `unread`, or null when nothing was worked out. `forecastAt`, beside `flights`,
 is when the forecast was read, or null. `at` is the time of the position given: when
-it was heard, or now for one that is worked out. `etaS` counts from the
+it was heard, or now for one that is worked out; `heardAt` is when it was
+last heard, which is how old `altFt` and `gs` are. What the screen's own view
+of the network has of a flight is drawn when it is newer. `etaS` counts from the
 answer's `now`, worked out as the app does.
 
 Only this radar's own screen is answered. The core feed looks at who is

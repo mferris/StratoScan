@@ -141,6 +141,9 @@ final class WatchListReporter: ObservableObject {
     static let ackMost = 20
     /// While the list is on screen the relay is asked this often.
     static let lookEveryS = 60.0
+    /// Opened with no answer from the relay (the phone is often not on the
+    /// network yet), it is asked again after these.
+    static let againS = [2.0, 5, 10]
     /// The radar's clock may be this far ahead.
     static let shownAheadS = 600
 
@@ -258,6 +261,9 @@ final class WatchListReporter: ObservableObject {
     private var retry: Task<Void, Never>?
     private var failures = 0
     private var catching = false
+    private var askingAgain: Task<Void, Never>?
+    private var inFront = false
+    private var askedAt = 0
     /// What was told has been collected since the app came to the front.
     private var caughtUp = false
     private var holds = 0
@@ -393,6 +399,7 @@ final class WatchListReporter: ObservableObject {
     /// The app is at the front. What the radar told of is taken in first,
     /// then anything owed goes, and a list twelve hours old is renewed.
     func cameForward() async {
+        inFront = true
         guard load() else { release(); return }
         putOff = false
         tidy()
@@ -409,6 +416,7 @@ final class WatchListReporter: ObservableObject {
         if alerting, !caughtUp { holdTracker() }
         await catchUp()
         release()
+        if !caughtUp, inFront { askAgain() }
         guard saved.running else { return await mayShow() }
         if case .none = keys.current(), !saved.rekey { owe() }         // the key is lost: another, and the list again
         // or it was sent before the app could show the radar's own flights: it has no `gone`
@@ -417,10 +425,23 @@ final class WatchListReporter: ObservableObject {
         kick()
     }
 
+    private func askAgain() {
+        askingAgain?.cancel()
+        askingAgain = Task { [weak self] in
+            for s in Self.againS {
+                await self?.world.sleep(s)
+                guard let self, !Task.isCancelled, !self.caughtUp, self.saved.running, self.saved.allowed else { return }
+                await self.catchUp()
+            }
+        }
+    }
+
     /// The app has left the screen: what changed by itself goes now, a few
     /// seconds later or sooner, so that the moment of it says nothing.
     func leftScreen() async {
         caughtUp = false
+        inFront = false
+        askingAgain?.cancel()
         guard load() else { return }
         settle()
         if alerting { tracker?.held = true }
@@ -909,6 +930,7 @@ final class WatchListReporter: ObservableObject {
     private func catchUp() async {
         guard !catching, let unit = saved.unit else { return }
         catching = true
+        askedAt = world.now()
         defer { catching = false }
         tellTracker()
         tracker?.tell(await world.delivered())
@@ -1009,7 +1031,11 @@ final class WatchListReporter: ObservableObject {
                 radar.planes = .init(had: got.had, gone: got.gone, stood: got.stood)
             }
             let tell = out.tell.merging(planes.tell) { a, _ in a }
+            // What is new since the radar was last heard of; the first time, or the first
+            // since it took this phone's code, all of it is old.
+            let news = radar.at == 0 || radar.scan != nil && radar.had.isEmpty ? [] : out.add.filter { w in !radar.stood.contains { $0.id == w.fromRadar?.id } }
             guard tracker?.adopt(add: out.add + planes.add, drop: out.drop.union(planes.drop), tell: tell, change: planes.change) == true else { return }
+            tracker?.tellAdded(news, on: world.radarName(unit))
             radar.at = shown.at
             radar.scan = nil
             radar.had = out.had
@@ -1081,6 +1107,15 @@ final class WatchListReporter: ObservableObject {
         if saved.allowed != held.allowed { change { $0.allowed = held.allowed } }
         settle()
         kick()
+    }
+
+    /// Once a minute while the app is open, on any screen: what was added at
+    /// the radar is told then, not only when the list is opened.
+    func lookWhileOpen() async {
+        // not beside the list's own, nor before a wait the relay's trouble asks for is over
+        guard ready, saved.running, saved.allowed, abs(world.now() - askedAt) >= Int(Self.lookEveryS) * 3 / 4 else { return }
+        await catchUp()
+        if retry == nil { kick() }
     }
 
     private func holdTracker() {

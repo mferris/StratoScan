@@ -1039,11 +1039,17 @@
   #flightCard .rougher .fc-words { line-height: 1.12; padding: calc(4 * var(--u)) 0; }
   #flightCard .rougher .fc-go { padding-right: calc(8 * var(--u)); }
   #flightCard .fc-x { flex: none; justify-content: center; width: max(38px, calc(56 * var(--u))); padding: 0; font-size: max(14px, calc(22 * var(--u))); }
-  #flightCard .fc-foot button { flex: 1 1 auto; justify-content: center; white-space: nowrap; font-size: max(10px, calc(17 * var(--u))); font-weight: 600; }
+  #flightCard .fc-eye svg, #flightCard .fc-fold svg { width: max(17px, calc(26 * var(--u))); height: max(17px, calc(26 * var(--u))); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  #flightCard .fc-foot button { flex: 1 1 auto; justify-content: center; white-space: nowrap; padding: 0 calc(8 * var(--u)); font-size: max(10px, calc(17 * var(--u))); font-weight: 600; }
+  #flightCard .fc-foot .fc-x { flex: 1 0 auto; padding: 0; }
   #flightCard .fc-foot button + button { border-left: 1px solid color-mix(in srgb, var(--follow) 30%, transparent); }
   /* Only the way to the list, with none of them in the air. */
   #flightCard.fc-only { width: max(calc(260 * var(--u)), 150px); border-radius: 999px; }
-  #flightCard.fc-only .fc-foot { border-top: none; }
+  /* Folded: how many there are, and the way back. */
+  #flightCard.fc-folded { width: max(calc(112 * var(--u)), 72px); border-radius: 999px; }
+  #flightCard.fc-folded button { gap: calc(8 * var(--u)); font-size: max(13px, calc(21 * var(--u))); }
+  #flightCard.fc-folded svg { flex: none; width: max(15px, calc(24 * var(--u))); height: max(15px, calc(24 * var(--u))); }
+  #flightCard:is(.fc-only, .fc-folded) .fc-foot { border-top: none; }
   /* On a small stage it is where the empty-sky clock has its logo. */
   @media (max-width: 640px), (max-height: 640px) {
     .stage:has(> #flightCard.fc-only:not([hidden])) > #emptySky .es-brand { display: none; }
@@ -3928,7 +3934,7 @@ function viewFeedWhy(reason) {
   return reason === 'off' ? (ON_DEVICE ? 'HEALTH REPORTS OFF: SEE SETTINGS' : 'HEALTH REPORTS OFF: SEE THE SETUP PAGE') : reason === 'busy' ? 'NETWORK BUSY' : 'NETWORK AWAY';
 }
 async function refreshViewFeed() {
-  const on = networkDrawn() && (viewLooksBeyondRing() || followUnheard());
+  const on = networkDrawn() && (viewLooksBeyondRing() || followFar());
   if (!on) {
     if (viewFeedOn) { for (const [hex, t] of ghostTracks) if (t.fromView) ghostTracks.delete(hex); }
     viewFeedPaused = false;
@@ -3942,7 +3948,7 @@ async function refreshViewFeed() {
   const now0 = performance.now();
   // Followed by the network alone, it is asked about on its own once a minute
   // while the view rests, or is off it (all the flights shown), in a small circle.
-  const own = followUnheard() && (resting || away || !followCentred)
+  const own = followFar() && (resting || away || !followCentred)
     && now0 - followAskedAt >= (away && !resting && followCentred ? VIEW_FEED_SINGLE_MS : VIEW_FEED_TILED_MS) - 500;
   if ((resting || away) && !own) return;
   const c = own ? followTarget(followHex) : viewCentreLatLon();
@@ -3981,6 +3987,7 @@ async function refreshViewFeed() {
     for (const a of (d.ac || [])) {
       if (typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
       noteFollowSeen(a, now);
+      noteFlightSeen(a, now);
       const mine = planes.get(a.hex);
       if (mine && (mine.range <= RANGE_NM || a.hex === followHex) || flightByHex.has(a.hex)) continue;   // drawn as itself
       const prev = ghostTracks.get(a.hex);
@@ -4042,6 +4049,7 @@ function syncEye() {
   eyeEl.setAttribute('aria-label', words);
   eyeEl.classList.toggle('on', othersAway());
   if (home) locEl.textContent = formatLoc();   // the network's note goes, or comes back
+  renderFlightCard();                          // it has an eye of its own
 }
 
 // ---- Saved aircraft and types (#290) ----
@@ -4287,8 +4295,14 @@ const followButton = (hex) => dpAct(`class="dp-follow${followHex === hex ? ' on'
 const NOT_AIRLINES = /^(EJA|LXJ|FDX|UPS|GTI|ABX)/;       // no one's flight to track, as in deploy/events.py
 function trackButton(callsign, hex, may) {
   const cs = plainCallsign(callsign), label = airlineFor(cs, true, hex).label;
-  if (!eyesHere() || networkPublic || !may || !flightList || !flightCanAdd || flightRoutes === 'norelay' || !/^[A-Z]{3}\d[0-9A-Z]{0,4}$/.test(cs) || NOT_AIRLINES.test(cs)
-      || label === PRIVATE_LABEL || label === OTHER_LABEL || flightByHex.has(hex) || flightList.some(r => plainCallsign(r.name) === cs)) return '';
+  if (!eyesHere() || networkPublic || !may || !flightList) return '';
+  // On the list already, found on the map yet or not: how to take it off.
+  const over = (r) => ['landed', 'probably_landed', 'elsewhere'].includes(r.state);      // the same number's last flight
+  const there = flightList.find(r => r.hex === hex) || flightList.find(r => cs && !over(r) && plainCallsign(r.name) === cs);
+  if (there) return dpAct(`class="dp-track" data-untrack="${there.id}"`, true, 'Stop tracking', there.shared ? (flightsPhones ? 'Removes it here and from paired phones' : 'Removes it from this radar') : 'Takes it off this screen. The phone keeps it');
+  if (!flightCanAdd || flightRoutes === 'norelay' || !/^[A-Z]{3}\d[0-9A-Z]{0,4}$/.test(cs) || NOT_AIRLINES.test(cs)
+      || label === PRIVATE_LABEL || label === OTHER_LABEL || flightByHex.has(hex)) return '';
+  if (trackingNow === cs) return dpAct('class="dp-track" disabled', false, 'Adding it', 'Looking up its route');
   return dpAct(`class="dp-track" data-track="${cs}"`, false, 'Track this flight', flightsPhones ? 'Saved here and on paired phones' : 'Saved on this radar');
 }
 const EYES_OFF = 'Marked on the map. These alerts are off in Settings';
@@ -4442,10 +4456,10 @@ function readFlight(a, now, gotAt) {
     ahead: readAhead(a.ahead, perf), cover: ['whole', 'part', 'none', 'unread'].includes(a.cover) ? a.cover : null,
   };
   // When it was last heard. A place worked out for now is dated now, though
-  // nobody has heard it for a while: then it is where the trail ends (the
+  // nobody has heard it for a while. An older radar doesn't say when it was: then it is where the trail ends (the
   // radar keeps a point about every 45 s), or not known.
-  const end = f.trail.length ? Math.min(gotAt, f.trail[f.trail.length - 1].t) : null;
-  f.fixPerf = estimated || at >= now && end !== null && gotAt - end > FLIGHT_FRESH_MS ? end : Math.min(gotAt, perf(at));
+  const end = f.trail.length ? Math.min(gotAt, f.trail[f.trail.length - 1].t) : null, heard = flightNum(a.heardAt, 1, 1e11);
+  f.fixPerf = heard !== null ? Math.min(gotAt, perf(heard)) : estimated || at >= now && end !== null && gotAt - end > FLIGHT_FRESH_MS ? end : Math.min(gotAt, perf(at));
   f.name = flightText(a.name, 12) || f.callsign || f.hex.toUpperCase();
   return f;
 }
@@ -4481,9 +4495,40 @@ async function refreshWatchFlights() {
   }
 }
 
+// The radar asks about a flight it can't hear every few minutes; the view is
+// asked about every few seconds while someone looks. What the view has of one
+// of the flights is used when it is the newer, or the flight would be carried
+// on at a height and speed it has left, and jump.
+const flightSeen = new Map();            // hex -> its newest fix, { lat, lon, alt, gs, track, at, trail }
+function noteFlightSeen(a, now) {
+  const f = flightByHex.get(a.hex);
+  if (!f || planes.has(a.hex) || a.alt === 'ground' || hiddenOf(a)) return;
+  const at = now - (a.seen_pos || 0) * 1000, prev = flightSeen.get(a.hex);
+  if (prev && at <= prev.at + 500) return;                  // the same fix again, or an older one
+  const trail = [...(prev ? prev.trail : []), { ...mercPoint(a.lat, a.lon), t: at }].slice(-FOLLOW_TRAIL_MAX);
+  flightSeen.set(a.hex, { lat: a.lat, lon: a.lon, alt: flightNum(a.alt, -2000, 99999), gs: flightNum(a.gs, 0, 2000), track: flightNum(a.track, 0, 360), at, trail });
+  freshen(f);
+  canvasDirty = true;
+}
+function freshen(f) {
+  const n = flightSeen.get(f.hex);
+  if (!n) return;
+  // every fix the view had is in the trail, also those before the radar's own last one
+  const more = n.trail.filter(q => !f.trail.some(p => Math.abs(p.t - q.t) < 2000));
+  if (more.length) f.trail = unwrapLine([...f.trail, ...more].map(q => ({ ...q })).sort((a, b) => a.t - b.t));
+  const old = performance.now() - n.at;
+  if (old > FLIGHT_CARRY_MAX_S * 1000 || n.at <= f.fixPerf + 500) return;     // by then the radar's own estimate is the better
+  const guess = f.estimated && old > FLIGHT_FRESH_MS;
+  const { lat, lon, alt, gs, track } = n;
+  Object.assign(f, { lat, lon, alt, gs, track, atPerf: n.at, fixPerf: n.at, estimated: guess, how: guess ? 'estimated' : 'network',
+    state: guess ? 'estimated' : f.state === 'estimated' || f.state === 'lost' ? 'airborne' : f.state });
+}
+
 function setFlights(list) {
   const followed = followHex && flightByHex.get(followHex);
   flights = list;
+  for (const hex of flightSeen.keys()) if (!list.some(f => f.hex === hex)) flightSeen.delete(hex);
+  for (const f of list) freshen(f);
   flightByHex.clear();
   for (const f of list) flightByHex.set(f.hex, f);
   // One off the list takes its details with it: the phone stopped showing it.
@@ -4600,8 +4645,21 @@ function flightRows() {
 }
 const FLIGHT_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.9 0 1.5 1.2 1.5 3v4.2l8 4.8v2l-8-2.4v4.6l2.5 1.9V22l-4-1.2L8 22v-1.9l2.5-1.9v-4.6l-8 2.4v-2l8-4.8V5c0-1.8.6-3 1.5-3z"/></svg>';
 const FOLLOW_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>';
+const EYE_OPEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
+const EYE_SHUT = EYE_OPEN.replace('</svg>', '<path d="M4 4l16 16"/></svg>');
+const FOLD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>';
 const flightCardEl = document.getElementById('flightCard');
 let flightCardDrawn = '';
+// Folded, the card is a badge with how many there are; kept until it is opened.
+const FLIGHTS_FOLDED_KEY = 'stratoscan.flightsFolded';
+let flightsFolded = false;
+try { flightsFolded = localStorage.getItem(FLIGHTS_FOLDED_KEY) === '1'; } catch (e) {}
+function foldFlights(on) {
+  flightsFolded = on;
+  try { localStorage.setItem(FLIGHTS_FOLDED_KEY, on ? '1' : '0'); } catch (e) {}
+  renderFlightCard();
+  if (showingTogether()) showTogether(true);   // there is more room for them, or less
+}
 function renderFlightCard() {
   syncFind();
   let html = '';
@@ -4609,7 +4667,11 @@ function renderFlightCard() {
   flightCardEl.classList.toggle('fc-only', !flights.length);
   const listButton = (rest) => `<button type="button" data-act="list" aria-label="My flights${rest ? `, ${rest} more` : ''}">${rest ? `${rest} more` : 'My flights'}</button>`;
   if (!flights.length && more) html = `<div class="fc-foot">${listButton(0)}</div>`;
-  if (flights.length) {
+  const folded = flightsFolded && flights.length > 0;
+  flightCardEl.classList.toggle('fc-folded', folded);
+  if (folded) {
+    html = `<div class="fc-foot"><button type="button" data-act="unfold" aria-expanded="false" aria-label="${flights.length === 1 ? '1 flight' : `${flights.length} flights`} tracked. Show ${flights.length === 1 ? 'it' : 'them'}">${FLIGHT_ICON}<span>${flights.length}</span></button></div>`;
+  } else if (flights.length) {
     const rows = flightRows(), rest = flights.length - rows.length;
     html = `<div class="fc-cap">${flightsFrom(flights)}</div>` + rows.map(f => {
       const on = f.hex === followHex, name = esc(f.name), line = esc(flightLine(f)), rough = esc(nextRough(f));
@@ -4617,8 +4679,11 @@ function renderFlightCard() {
         + `${on ? FOLLOW_ICON : FLIGHT_ICON}<span class="fc-words"><b>${name}</b><span>${line}</span>${rough ? `<span class="fc-rough">${rough}</span>` : ''}</span></button>`
         + (on ? `<button type="button" class="fc-x" data-act="stop" aria-label="Stop following ${name}">✕</button>` : '') + '</div>';
     }).join('');
-    if (more || flights.length > 1) html += '<div class="fc-foot">' + (more ? listButton(rest) : '')
-      + (flights.length > 1 ? `<button type="button" data-act="all" aria-pressed="${showingTogether()}">${togetherWords(flights.length)}</button>` : '') + '</div>';
+    // For all of them, as in the app: the list, the view of them all, the other aircraft away, and the card itself.
+    html += '<div class="fc-foot">' + (more ? listButton(rest) : '')
+      + (flights.length > 1 ? `<button type="button" data-act="all" aria-pressed="${showingTogether()}">${togetherWords(flights.length)}</button>` : '')
+      + `<button type="button" class="fc-x fc-eye" data-act="eye" aria-label="${othersAway() ? 'Show other aircraft' : 'Hide other aircraft'}">${othersAway() ? EYE_SHUT : EYE_OPEN}</button>`
+      + `<button type="button" class="fc-x fc-fold" data-act="fold" aria-expanded="true" aria-label="Make this smaller">${FOLD_ICON}</button></div>`;
   }
   // Written again on a stage of another size, and once it is out from under a panel: it is measured below.
   const key = html && `${stage.clientWidth}|${flightCardEl.offsetHeight > 0}|${html}`;
@@ -4636,6 +4701,8 @@ function renderFlightCard() {
 function flightCardAct(act) {
   if (act === 'list') showFlightList();
   else if (act === 'stop') stopFollowing();
+  else if (act === 'eye') toggleOthers();
+  else if (act === 'fold' || act === 'unfold') foldFlights(act === 'fold');
   else if (act === 'all') { if (showingTogether()) endTogether(); else showTogether(); }
   else {
     const hex = act.slice(3);
@@ -4681,14 +4748,14 @@ function readFlightList(list) {
     if (!r || typeof r.id !== 'string' || !/^[0-9a-f]{8,64}$/.test(r.id) || seen.has(r.id) || !FLIGHT_LIST_STATES.includes(r.state) || !flightText(r.name, 12)) return [];
     seen.add(r.id);
     return [{ id: r.id, hex: typeof r.hex === 'string' && /^[0-9a-f]{6}$/i.test(r.hex) ? r.hex.toLowerCase() : null, name: flightText(r.name, 12), state: r.state,
-      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), news: readNews(r.news), from: flightText(r.from, 4), to: flightText(r.to, 4), here: r.here === true, shared: r.shared === true }];
+      date: typeof r.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : null, landedAt: flightNum(r.landedAt, 1, 1e11), news: readNews(r.news), addedAt: flightNum(r.addedAt, 1, 1e11), from: flightText(r.from, 4), to: flightText(r.to, 4), here: r.here === true, shared: r.shared === true }];
   });
 }
 // ---- What a tracked flight does, told (#168, #203) ----
 // The radar says when one takes off, is picked up here, is on approach or has
 // landed (deploy/events.py, from the rules the phone's alerts use); each is
 // told once, in the alerts' own queue, with the app's words.
-const NEWS_LABELS = { took_off: 'TOOK OFF', heard: 'IN RANGE', approach: 'ON APPROACH', landed: 'LANDED' };
+const NEWS_LABELS = { took_off: 'TOOK OFF', heard: 'IN RANGE', approach: 'ON APPROACH', landed: 'LANDED', added: 'ADDED FROM A PHONE' };
 const NEWS_TOLD_KEY = 'stratoscan.flightNewsTold';
 let newsTold = [];                       // across a reload, not a restart: the radar repeats each for three minutes
 try { const kept = JSON.parse(sessionStorage.getItem(NEWS_TOLD_KEY)); if (Array.isArray(kept)) newsTold = kept.filter(x => typeof x === 'string').slice(-120); } catch (e) {}
@@ -4696,6 +4763,7 @@ function newsLabel(n) { return n.moment === 'landed' && n.guess ? 'PROBABLY LAND
 function newsLine(r, n) {
   if (n.moment === 'took_off') return (n.guess ? 'Has taken off' : 'Took off') + (r.from ? ` from ${r.from}` : '');
   if (n.moment === 'heard') return 'This radar hears it now';
+  if (n.moment === 'added') return 'Now tracked on this screen';
   if (n.moment === 'approach') return 'On approach' + (r.to ? ` to ${r.to}` : '');
   return n.guess ? flightListLine({ ...r, state: 'probably_landed' }) : 'Landed' + (r.to ? ` at ${r.to}` : '');
 }
@@ -4706,10 +4774,12 @@ function newsSpoken(r, n) {
   const eta = f && n.moment === 'approach' ? flightEta(f) : null;
   if (n.moment === 'took_off') return `${name} has taken off.`;
   if (n.moment === 'heard') return `This radar hears ${name} now.`;
+  if (n.moment === 'added') return `${name} was added from a phone.`;
   if (n.moment === 'approach') return `${name} is on approach.` + (eta === null || eta < 60 ? '' : ` It lands in about ${Math.round(eta / 60)} minute${Math.round(eta / 60) === 1 ? '' : 's'}.`);
   return n.guess ? `${name} has probably landed.` : `${name} has landed.`;
 }
 function tellFlightNews(list) {
+  tellAdded(list);
   for (const r of list || []) {
     // by its row and by its name: another phone's word can change the name, and a restart of the service the row's id
     const keys = (n) => [`${r.id}|${n.moment}`, `${r.name}|${r.date}|${n.moment}`];
@@ -4722,6 +4792,19 @@ function tellFlightNews(list) {
     const n = fresh[fresh.length - 1].moment === 'heard' ? fresh[0] : fresh[fresh.length - 1];
     wakeScreenForAlert('flight');
     raiseAlert({ pl: { hex: `flight ${r.id}` }, of: r.hex, minor: n.moment === 'heard', show: () => showFlightNews(r, n), sound: () => playFlightSound(n.moment), speech: () => newsSpoken(r, n) });
+  }
+}
+// One that a phone added is told once, for a few minutes after: not with the
+// screen woken for it, and not when it is this radar's own.
+function tellAdded(list) {
+  for (const r of list || []) {
+    const key = `${r.name}|${r.date}|added`, id = `${r.id}|added`;
+    if (r.addedAt === null || r.here || r.shared || newsTold.includes(key) || newsTold.includes(id)) continue;
+    newsTold = [...newsTold, key, id].slice(-120);
+    try { sessionStorage.setItem(NEWS_TOLD_KEY, JSON.stringify(newsTold.filter(k => /^[0-9a-f]+\|\w+$/.test(k)))); } catch (e) { /* as below */ }
+    if (!alertSettings.flightNews) continue;
+    const n = { moment: 'added' };
+    raiseAlert({ pl: { hex: `flight ${r.id}` }, of: r.hex, minor: true, show: () => showFlightNews(r, n), sound: () => playFlightSound('heard'), speech: () => newsSpoken(r, n) });
   }
 }
 function showFlightNews(r, n) {
@@ -5194,10 +5277,51 @@ function findAct(act) {
 function startFind(number, ends) {
   if (!flightsBlocked()) startFlight(number, ends);
 }
-// From an aircraft's details: the same form, over the list.
-function trackFlight(callsign) {
-  showFlightList();                      // the details go
-  if (!flightListEl.hidden) startFind(callsign);
+// From an aircraft's details: added at once, as in the app, and the radar
+// looks for it first where it is now. The form opens, over the list, when
+// there is something to choose or to say.
+let trackingNow = null;                  // the callsign being added
+const redrawTrack = (hex) => { const b = detailPanelHex === hex && detailPanelEl.querySelector('.dp-track'), p = planes.get(hex) || ghostTracks.get(hex); if (b && p) { const may = planes.has(hex) ? mayBeEyed(p) : !hiddenOf(p); b.outerHTML = trackButton(b.dataset.cs || trackingNow || '', hex, may); } };
+function seenNow(hex) {
+  const p = planes.get(hex), g = !p && (ghostTracks.get(hex) || hex === followHex && followedByNetwork()), at = p && home ? planePlace(p) : g ? { lat: g.fixLat ?? g.lat, lon: g.fixLon ?? g.lon } : null;
+  return at && Number.isFinite(at.lat) && Number.isFinite(at.lon) ? { hex, lat: +at.lat.toFixed(3), lon: +wrapLon(at.lon).toFixed(3) } : null;
+}
+async function trackFlight(callsign, hex) {
+  if (trackingNow) { showToast('Still adding another flight. Try again in a moment.', 2500); return; }
+  const seen = seenNow(hex);
+  const form = () => { showFlightList(); if (!flightListEl.hidden) startFind(callsign); };
+  if (!seen || flightRoutes !== 'on') { form(); return; }
+  trackingNow = callsign;
+  redrawTrack(hex);
+  let d = null;
+  try {
+    for (let i = 0; i < 30; i++) {
+      d = await askFlightAdd({ route: callsign });
+      if (d.route !== 'asking') break;
+      await new Promise(r => setTimeout(r, 400));
+    }
+    d = d.route === 'known' && Array.isArray(d.stops) && d.stops.length === 2 ? await askFlightAdd({ add: { number: callsign, callsign, seen } }) : null;
+  } catch (e) { d = null; }
+  trackingNow = null;
+  if (!d || d.ok !== true) {
+    if (detailPanelHex === hex) form();                     // not over what was opened meanwhile
+    else showToast(`Couldn't add ${callsign.slice(0, 3)} ${callsign.slice(3)}. Try again.`, 2500);
+    return;
+  }
+  flightsTurn++;
+  flightsAsking = false;
+  await refreshWatchFlights();
+  if (detailPanelHex === hex) hideDetailPanel();
+  showToast(`Tracking ${callsign.slice(0, 3)} ${callsign.slice(3)}`, 2500);
+  for (const s of [1500, 3500]) setTimeout(refreshWatchFlights, s);       // found on the map, most often by then
+}
+async function untrackFlight(id, hex) {
+  const r = flightList?.find(x => x.id === id);
+  if (flightListBusy) { showToast('Still removing another flight. Try again in a moment.', 2500); return; }
+  if (detailPanelHex === hex) hideDetailPanel();
+  if (!r) return;
+  await askFlightList({ id });
+  showToast(flightListNote || `Stopped tracking ${r.name}`, 2500);
 }
 function flightListAct(act) {
   const [what, which] = act.split(' ');
@@ -5281,6 +5405,12 @@ const FOLLOW_TRAIL_MAX = 600;
 let followAskedAt = -1e9;                // when it was last asked about on its own
 let followFix = null;                    // { hex, name, callsign, lat, lon, alt, gs, track, at, trail, plane, can }
 const followUnheard = () => !!followHex && !planes.has(followHex) && !flightByHex.has(followHex) && !!followFix && followFix.hex === followHex;
+// Or one of the flights, followed where the antenna can't hear it.
+const followFar = () => {
+  if (followUnheard()) return true;
+  const f = followHex && !planes.has(followHex) && flightByHex.get(followHex);
+  return !!f && f.state !== 'lost' && performance.now() - (f.fixPerf ?? -Infinity) < FOLLOW_GIVE_UP_S * 1000;
+};
 const followAge = () => (performance.now() - followFix.at) / 1000;
 const followMissing = () => followUnheard() && followAge() > FOLLOW_GRACE_S;
 // How wide to look: as far as it may have gone since its last fix, and some more.
@@ -5501,14 +5631,13 @@ function drawMarkBadge(x, y, followed, shape, alpha = 1) {
   ctx.fill(shape, 'evenodd');
   ctx.restore();
 }
-// The way on from where it is now. The path was worked out from the place in
-// the answer, a little behind: what has been flown since is left out, or the
-// dashes ran back past the aircraft and over themselves.
+// The way on, from where it is now and straight to where it is going, as in
+// the app. Joined to the path from where it was thought to be, the dashes went
+// off sideways whenever it turned out to be somewhere else.
 function pathAhead(f, at) {
-  const nm = (p) => haversineBearingRange(p.lat, p.lon, f.dest[0], f.dest[1]).range;
-  const all = nm(f), last = f.path.length - 1;
-  const done = all > 0 ? Math.max(0, 1 - nm(at) / all) * last : 0;
-  return [mercPoint(at.lat, at.lon), ...f.path.slice(Math.min(last, Math.floor(done) + 1))];
+  const was = f.aheadOf;
+  if (!was || was.lat !== at.lat || was.lon !== at.lon) f.aheadOf = { lat: at.lat, lon: at.lon, path: greatCircle(at, f.dest) };
+  return f.aheadOf.path;
 }
 // Turbulence and storms on the paths: wide bands with an edge, under the
 // dashes, the app's (RadarView.drawWatchPath). The worst goes on top, whoever's
@@ -5638,7 +5767,7 @@ function drawWatchFlights() {
   for (const m of flightMarks) {
     const { f, p, x, y } = m, followed = f.hex === followHex;
     if (!m.shown || planeDrawn(p) && (followed || !labelsHidden())) continue;   // its own tag names it
-    const under = f.estimated && !p ? 'estimated' : followed && (p ? p.alt : f.alt) !== null ? formatAltitude(p ? p.alt : f.alt) : '';
+    const under = !p && (f.estimated || performance.now() - f.fixPerf > FLIGHT_FRESH_MS) ? 'estimated' : followed && (p ? p.alt : f.alt) !== null ? formatAltitude(p ? p.alt : f.alt) : '';
     ctx.font = '600 18px Inter, sans-serif';
     let w = ctx.measureText(f.name).width;
     ctx.font = '500 14px Inter, sans-serif';
@@ -5712,7 +5841,7 @@ function showWatchPanel(f, news = '') {
     ${f.callsign && f.callsign.replace(/\s/g, '') !== f.name.replace(/\s/g, '') ? `<div class="dp-type">${esc(f.callsign)}</div>` : ''}
     ${route ? `<div class="dp-route">${esc(route)}</div>` : ''}
     <div class="dp-type">${esc(flightLine(f))}</div>
-    <div class="dp-acts">${followButton(f.hex)}</div>
+    <div class="dp-acts">${followButton(f.hex)}${trackButton(f.callsign, f.hex, true)}</div>
     <div class="dp-grid">
       ${field('Altitude', formatAltitude(f.alt))}
       ${field('Speed', f.gs === null ? '—' : Math.round(f.gs) + ' kt')}
@@ -10732,7 +10861,7 @@ function alertSettingsMeta() { return [
       : `Military and unusual types. First-time visitors once it knows local traffic (${sightingCounts.size}/${RARE_FIRST_MIN_CATALOGUE})`,
   },
   { group: 'alerts', key: 'airportPhase', label: `${AIRPORT.code} landing/takeoff chime`, sub: `Quiet tone when a plane lands or departs at ${AIRPORT.code}` },
-  { group: 'alerts', key: 'flightNews', label: 'Tracked flights', sub: 'Says when one takes off, comes in range, is on approach or lands' },
+  { group: 'alerts', key: 'flightNews', label: 'Tracked flights', sub: 'Says when a phone adds one, and when it takes off, comes in range, is on approach or lands' },
   { group: 'alerts', key: 'eyes', label: 'Saved aircraft', sub: 'Alerts when one is near' },
   { group: 'alerts', key: 'bootSound', label: 'Take-off sound when plugged in', sub: 'Plays once at power-on, not after a restart' },
 
@@ -13039,7 +13168,12 @@ detailPanelEl.addEventListener('pointerup', (e) => {
   }
   if (e.target instanceof Element && e.target.closest('[data-track]') && detailPanelHex) {
     e.stopPropagation();
-    trackFlight(e.target.closest('[data-track]').dataset.track);
+    trackFlight(e.target.closest('[data-track]').dataset.track, detailPanelHex);
+    return;
+  }
+  if (e.target instanceof Element && e.target.closest('[data-untrack]') && detailPanelHex) {
+    e.stopPropagation();
+    untrackFlight(e.target.closest('[data-untrack]').dataset.untrack, detailPanelHex);
     return;
   }
   if (e.target instanceof Element && e.target.closest('.dp-follow') && detailPanelHex) {

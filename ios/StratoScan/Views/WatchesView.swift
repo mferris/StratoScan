@@ -429,7 +429,7 @@ enum WatchWords {
     static func together(_ n: Int, shown: Bool, tooFar: Bool = false) -> String {
         let all = n == 2 ? "both" : "all \(n)"
         if tooFar { return "Too far apart to show \(all)" }
-        return shown ? "Showing \(all) on the map" : "Show \(all) on the map"
+        return shown ? "Showing \(all)" : "Show \(all)"
     }
 
     // ---- banners (#166): on screen only, the flight as typed, never the note ----
@@ -437,6 +437,9 @@ enum WatchWords {
     static func bannerTitle(_ b: WatchTracker.Banner) -> String {
         if let said = b.said { return said }      // the radar's alert, as its notification has it
         if case .onTheMap = b.kind { return "\(b.name) is on the map" }
+        if case .added(let radar, let more) = b.kind {
+            return b.name + (more > 0 ? " and \(more) more were" : " was") + " added on \(radar ?? "your radar")"
+        }
         guard case .moment(let fired) = b.kind else { return b.name }
         switch fired.moment {
         case .tookOff: return fired.timeEstimated == true ? "\(b.name) has taken off" : "\(b.name) took off"
@@ -714,8 +717,9 @@ struct WatchesHost: ViewModifier {
 /// Under the top bar: a banner when a moment is reached, and a row for each
 /// watched flight in the air (#259: there was one, for the first of them,
 /// and nothing to go from one to the other with). A tap on a row follows
-/// that flight; the followed one's row carries the follow's buttons, so it
-/// has no chip of its own. With two or more, a button shows them all.
+/// that flight; the followed one's row carries the cross, so it has no
+/// chip of its own. The line under them is for all of them; the last button
+/// on it folds the card to a badge with how many there are.
 /// Styled as the follow chip, at the HUD's own sizes.
 struct WatchChip: View {
     @ObservedObject var viewModel: RadarViewModel
@@ -731,6 +735,10 @@ struct WatchChip: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AppStorage(Palette.storageKey) private var themeID = Palette.daylight.id
+
+    /// The card made small; kept until it is opened again.
+    @AppStorage(Self.foldedKey) private var folded = false
+    static let foldedKey = "stratoscan.flightsFolded"
 
     /// How long a banner stays, in seconds.
     static let bannerS = 12
@@ -768,11 +776,14 @@ struct WatchChip: View {
                     .transition(.opacity)
             }
             let all = flying
-            if !all.isEmpty { card(all).transition(.opacity) }
+            if !all.isEmpty {
+                if folded && !wall { badge(all.count).transition(.opacity) } else { card(all).transition(.opacity) }
+            }
             if tracker.removedNote { removedLine.transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.2), value: tracker.banner)
         .animation(.easeOut(duration: 0.2), value: tracker.removedNote)
+        .animation(.easeOut(duration: 0.2), value: folded)
         // They fly on: the view of them all goes with them, until it is moved.
         .task(id: viewModel.showingTogether) {
             while !Task.isCancelled, viewModel.showingTogether {
@@ -785,7 +796,7 @@ struct WatchChip: View {
         .task(id: tracker.banner?.id) {
             guard let banner = tracker.banner else { return }
             // a short tap for a moment; "is on the map" is quiet
-            if case .moment = banner.kind { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            if banner.kind != .onTheMap { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
             let detail = WatchWords.bannerDetail(banner, spoken: true)
             AccessibilityNotification.Announcement(WatchWords.bannerTitle(banner) + (detail.isEmpty ? "" : ". " + detail)).post()
             // Its seconds are counted only while it can be seen: under a
@@ -864,6 +875,7 @@ struct WatchChip: View {
     }
 
     private func symbol(_ b: WatchTracker.Banner) -> String {
+        if case .added = b.kind { return "plus.circle" }
         guard case .moment(let fired) = b.kind else { return "scope" }
         switch fired.moment {
         case .tookOff: return "airplane.departure"
@@ -884,20 +896,9 @@ struct WatchChip: View {
                 if w.id != shown.first?.id { line }
                 row(w)
             }
-            if all.count > shown.count {
+            if !wall {
                 line
-                wide("\(all.count - shown.count) more in the air", "list.bullet") { showing = true }
-                    .accessibilityHint("Opens \(WatchWords.listTitle)")
-            }
-            if at.count > 1 && !wall {
-                let far = viewModel.togetherTooFar
-                let on = viewModel.showingTogether && !far
-                line
-                wide(WatchWords.together(at.count, shown: on, tooFar: far), on ? "checkmark" : "arrow.up.left.and.arrow.down.right") {
-                    viewModel.selectedHex = nil
-                    show(at, false)
-                }
-                .accessibilityAddTraits(on ? .isSelected : [])
+                bar(rest: all.count - shown.count, at: at)
             }
         }
         .buttonStyle(.plain)
@@ -919,18 +920,77 @@ struct WatchChip: View {
 
     private var line: some View { pal.follow.opacity(0.3).frame(height: 1) }
 
-    private func wide(_ words: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+    /// For all of them, as on the radar's own screen: the list, the view of
+    /// them all, the other aircraft away, and the card itself.
+    private func bar(rest: Int, at: [Coordinate]) -> some View {
+        let far = viewModel.togetherTooFar
+        let on = viewModel.showingTogether && !far
+        return HStack(spacing: 0) {
+            words(rest > 0 ? "\(rest) more" : "My flights") { showing = true }
+                .accessibilityLabel(rest > 0 ? "My flights, \(rest) more" : "My flights")
+                .accessibilityHint("Opens \(WatchWords.listTitle)")
+            if at.count > 1 {
+                divider
+                words(far ? "Too far apart" : WatchWords.together(at.count, shown: on)) {
+                    viewModel.selectedHex = nil
+                    show(at, false)
+                }
+                .accessibilityLabel(WatchWords.together(at.count, shown: on, tooFar: far))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            divider
+            icon(viewModel.othersHidden ? "eye.slash" : "eye") { viewModel.toggleOthers() }
+                .accessibilityLabel(viewModel.othersHidden ? "Show other aircraft" : "Hide other aircraft")
+            divider
+            icon("chevron.up") { folded = true }
+                .accessibilityLabel("Make this smaller")
+        }
+        .frame(height: 44 * ui)
+    }
+
+    private var divider: some View { pal.follow.opacity(0.3).frame(width: 1) }
+
+    private func words(_ text: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(words, systemImage: symbol)
+            Text(text)
                 .font(.system(size: 12 * ui, weight: .semibold))
-                .padding(.horizontal, 14 * ui)
-                .frame(maxWidth: .infinity, minHeight: 40 * ui)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 12 * ui)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
     }
 
+    private func icon(_ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14 * ui, weight: .semibold))
+                .frame(width: 44 * ui)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+    }
+
+    /// Folded: how many there are, and the way back.
+    private func badge(_ n: Int) -> some View {
+        Button { folded = false } label: {
+            Label("\(n)", systemImage: "airplane")
+                .font(.system(size: 14 * ui, weight: .semibold))
+                .padding(.horizontal, 16 * ui)
+                .frame(minWidth: 64 * ui, minHeight: 44 * ui)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(pal.follow)
+        .background(pal.follow.opacity(0.14), in: Capsule())
+        .background(pal.bg.opacity(0.88), in: Capsule())
+        .overlay(Capsule().stroke(pal.follow.opacity(0.75), lineWidth: 1.2))
+        .accessibilityLabel("\(n == 1 ? "1 flight" : "\(n) flights") tracked")
+        .accessibilityHint(n == 1 ? "Shows it" : "Shows them")
+    }
+
     /// One flight: its name, when it lands, and for the followed one the
-    /// follow's buttons.
+    /// cross that ends the follow.
     private func row(_ w: Watch) -> some View {
         let mark = tracker.mark(of: w.id)
         let followed = WatchWords.isFollowed(w, viewModel.followHex)
@@ -963,7 +1023,7 @@ struct WatchChip: View {
                                  + WatchWords.spoken(w, status: tracker.status[w.id], mark: mark, hasRadar: viewModel.hasRadar, now: now),
                                  turbulence.next(w.id, now: now, spoken: true)].compactMap { $0 }.joined(separator: " "))
             .accessibilityHint(centred ? "Shows its details" : tracker.canOpen(w.id) ? "Follows it on the map" : "Opens its page")
-            if followed && !wall { FollowButtons(viewModel: viewModel, ui: ui, name: WatchWords.name(w)) }
+            if followed && !wall { StopFollowButton(viewModel: viewModel, ui: ui, name: WatchWords.name(w)) }
         }
         .background(followed ? pal.follow.opacity(0.14) : .clear)
     }

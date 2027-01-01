@@ -2503,6 +2503,8 @@ SHOWN_OWN_LIFE_S = 10 * 86400         # from its day, whatever becomes of it
 SHOWN_OWN_AHEAD_S = 8 * 86400         # the farthest day that can be chosen, with room for any time zone
 SHOWN_ROUTE_KEYS = ("origin", "destination", "originPos", "destinationPos")
 SHOWN_TELL_S = (5, 20)                # how long after a change the phones are given it: somewhere between
+SHOWN_TAP_S = 180                     # an aircraft tapped to be tracked is looked for where it was for this long
+SHOWN_ADDED_S = 900                   # how long the screen is told that a phone added a flight
 SHOWN_ROUTES_MOST = 50                # routes kept in memory
 SHOWN_ROUTE_AGAIN_S = 60              # after no answer, when the person asks again
 SHOWN_AWAY_MOST = 400                 # more than every phone's list can hold at once
@@ -2982,6 +2984,7 @@ class ShownFlights:
         self.sharing = self.sharing_aircraft = False    # whether a phone is given the flights added here, and the aircraft
         self.salt = os.urandom(16)      # what a flight is called on the screen says nothing of it
         self.thread = self.server = None
+        self.soon = threading.Event()   # a flight was added: the next look is now
         self.budget = None
         self.saved = SavedAircraft(self)
         self.forget()
@@ -2994,6 +2997,7 @@ class ShownFlights:
         self.shut = {}                  # as `learned` -> when an aircraft flying it was: not on the list as one not found
         self.unsure = {}                # the same -> a watch whose aircraft flies something else just now: listed as not found
         self.flown = set()              # the watches of a flight that is over, once its aircraft flies the next day's
+        self.tapped = {}                # a flight added from an aircraft's details -> that aircraft, and where it was
         self.question = None            # the one being answered
         self.no_network_until = 0
         self.credit = SHOWN_CREDIT
@@ -3203,14 +3207,42 @@ class ShownFlights:
                 out[k] = v
         return out
 
+    @staticmethod
+    def left_on(rules, origin, pos, now):
+        """The day, where it left, that an aircraft in the air there now set
+        out, at cruising speed: one tapped late may have left the day before."""
+        left = now - rules.distance_nm(origin, pos) / rules.MATCH_CRUISE_KT * 3600
+        return time.strftime("%Y-%m-%d", time.gmtime(left + origin[1] * 240))
+
     def add_own(self, v, rules):
-        if not isinstance(v, dict) or set(v) - {"number", "callsign", "date", "leg"} or not all(isinstance(v.get(k), str) for k in ("number", "callsign", "date")) \
-                or len(v["number"]) > 12:
+        """`seen`: the aircraft it was tapped on, and where that was. It is
+        looked for there first, and it says the day: none is given with it."""
+        if not isinstance(v, dict) or set(v) - {"number", "callsign", "date", "leg", "seen"} or "seen" in v and "date" in v:
             return None
-        number, callsign, day, now = v["number"], v["callsign"], rules.day_start(v["date"]), int(self.clock())
+        # Before anything is asked about it, what was typed is a flight.
+        if not all(isinstance(v.get(k), str) for k in ("number", "callsign")) or len(v["number"]) > 12:
+            return None
+        number, callsign = v["number"], v["callsign"]
         got = rules.read_number(number, self.airlines())
         if callsign not in (got.get("callsigns") or [got.get("callsign")]):
             return None
+        seen = v.get("seen")
+        if "seen" in v:
+            if not isinstance(seen, dict) or set(seen) != {"hex", "lat", "lon"} or not isinstance(seen["hex"], str) or not RE_ADDRESS.match(seen["hex"]):
+                return None
+            try:
+                seen = {"hex": seen["hex"].lower(), "pos": _place_on_earth([seen["lat"], seen["lon"]]), "asked": False}
+            except (ValueError, TypeError):
+                return None
+            leg, stops = v.get("leg", 0), self.routes.look(callsign)[1]
+            if len(stops) < 2:
+                return {"problem": "route"}
+            if type(leg) is not int or not 0 <= leg < len(stops):
+                return None
+            v = dict(v, date=self.left_on(rules, stops[leg]["pos"], seen["pos"], self.clock()))
+        if not isinstance(v.get("date"), str):
+            return None
+        day, now = rules.day_start(v["date"]), int(self.clock())
         if day is None or not -3 * 86400 < day - now < SHOWN_OWN_AHEAD_S:
             return {"problem": "date"}
         w = {"id": str(uuid.uuid4()), "created": now, "matched": {}, "until": day + SHOWN_OWN_LIFE_S,
@@ -3227,22 +3259,34 @@ class ShownFlights:
         w["matched"] = {"origin": a["code"], "destination": b["code"], "originPos": a["pos"], "destinationPos": b["pos"]}
         with self.lock:
             there = next((x for x in self.own.values() if x["target"]["callsign"] == callsign and x["target"]["date"] == v["date"]), None)
+            if there and seen and (there["matched"].get("over") is True or there["matched"].get("state") in ("landed", "probably_landed")):
+                # Over, and here it is in the air: it flies again, or had not
+                # landed. It starts afresh, as another one.
+                self.own = {i: x for i, x in self.own.items() if i != there["id"]}
+                self.learned.pop(self.day(there, rules), None)
+                there = None
             if there:
                 same = all(there["matched"].get(k) == w["matched"][k] for k in ("origin", "destination"))
+                if same and seen:
+                    self.tapped[there["id"]] = dict(seen, at=now)
+                    self.soon.set()
                 return {"ok": True} if same else {"problem": "there"}
             if len(self.own) >= SHOWN_OWN_MOST:
                 return {"problem": "full"}
             self.own = {**self.own, w["id"]: w}
+            if seen:
+                self.tapped[w["id"]] = dict(seen, at=now)
             self.person_changed()
             at, credit, flights, forecast_at, listed = self.out or (0, None, [], None, [])
             self.offer()
             key = self.day(w, rules)
             name = self.called(key)
             if name not in self.rows:   # on the list at once, not at the next look
-                row = dict(self.listed(key, w, None, True, rules), here=True, shared=True)
+                row = dict(self.listed(key, w, None, True, rules), here=True, shared=True, addedAt=None)
                 self.out, self.ready = (self.clock(), credit, flights, forecast_at, listed + [row]), True
                 self.rows[name] = ({w["id"]}, now)
         self.save_own()
+        self.soon.set()
         return {"ok": True}
 
     def added(self):
@@ -3384,7 +3428,8 @@ class ShownFlights:
                 self.tick()
             except Exception:
                 pass                    # never a traceback with a flight in it; what is published goes by itself
-            time.sleep(POLL_S)
+            self.soon.wait(POLL_S)
+            self.soon.clear()
 
     def tick(self):
         self.forgotten()
@@ -3432,6 +3477,8 @@ class ShownFlights:
                 for row, ids in listed.values():
                     row["here"] = all(i in self.own for i in ids)       # added here, and no phone shows it too
                     row["shared"] = any(i in self.own for i in ids)     # added here: removed, it goes from every phone
+                    made = min((w["created"] for w in self.given if w["id"].lower() in ids), default=0)
+                    row["addedAt"] = made if not row["shared"] and abs(now - made) < SHOWN_ADDED_S else None       # a phone did, just now
                 self.out, self.ready = (now, credit, flights, forecast_at, [row for row, _ in listed.values()]), True
                 self.rows = {n: x for n, x in self.rows.items() if 0 <= now - x[1] < SHOWN_TOKEN_S}
                 self.rows.update({n: (ids, now) for n, (_, ids) in listed.items()})
@@ -3598,6 +3645,8 @@ class ShownFlights:
             if m.get("hex") and w["id"].lower() not in self.flown:
                 self.next_day((m["hex"], rules.normal_callsign(w["target"].get("callsign"))), m, [w])
         self.flown &= {w["id"].lower() for w in given}
+        with self.lock:
+            self.tapped = {i: t for i, t in self.tapped.items() if 0 <= now - t["at"] < SHOWN_TAP_S}
         found, flights = self.sort(given, rules, now)[0], {}
         for key, watches in found.items():
             f = self.flights.get(key) or next((f for k, f in self.flights.items() if k[0] == key[0] and k not in found
@@ -3621,8 +3670,17 @@ class ShownFlights:
     def settle(self, w, mine, rules, now):
         """One that left within an hour of midnight could be the day before's
         or after's (watch rules, section 3). A phone asks its person; for one
-        added here it is this one if it left on the day itself."""
+        added here it is this one if it left on the day itself. And one added
+        from an aircraft's details is that aircraft, while it flies as this."""
         air = [rules.aircraft_from(r, now, self.table) for r in mine]
+        tap = self.tap(w, now)
+        if tap and not w["matched"].get("hex"):
+            want = rules.normal_callsign(w["target"].get("callsign"))
+            a = next((a for a in air if a["hex"] == tap["hex"] and not a["refused"] and a["pos"] and not a["ground"]
+                      and now - a["at"] <= rules.MATCH_STALE_S and a["flight"] and rules.normal_callsign(a["flight"]) == want), None)
+            if a:
+                w["matched"].update({"hex": a["hex"], "callsign": want, "firstMatchedAt": now}, **({"reg": a["reg"]} if a.get("reg") else {}))
+                return
         try:
             _, found, doubt = rules.candidates(w, air, now)
         except Exception:
@@ -3637,6 +3695,10 @@ class ShownFlights:
         if start <= left < start + 86400:
             w["matched"].update({"hex": a["hex"], "callsign": rules.normal_callsign(a["flight"]), "firstMatchedAt": now},
                                 **({"reg": a["reg"]} if a.get("reg") else {}))
+
+    def tap(self, w, now):
+        """The aircraft this flight was tapped on a moment ago, or None."""
+        return next((t for t in (self.tapped.get(i) for i in w.get("ids") or []) if t and 0 <= now - t["at"] < SHOWN_TAP_S), None)
 
     def next_day(self, key, m, watches):
         """An airline can fly one number with one aircraft day after day.
@@ -3888,7 +3950,7 @@ class ShownFlights:
                 "callsign": m.get("callsign") or key[1] or None,
                 "state": state,
                 "how": "estimated" if state in ("estimated", "lost") else "antenna" if last["antenna"] else "network",
-                "lat": round(pos[0], 4), "lon": round(pos[1], 4), "at": at,
+                "lat": round(pos[0], 4), "lon": round(pos[1], 4), "at": at, "heardAt": last["at"],
                 "altFt": rules.rnd(last["altFt"]) if last.get("altFt") is not None else None,
                 "gs": rules.rnd(gs) if gs is not None and flying else None,
                 "track": rules.rnd(track) % 360 if track is not None else None,
@@ -3978,13 +4040,22 @@ class ShownFlights:
             watches = [f["watch"] for f in self.flights.values()] + list(self.waiting.values())
             flying = [w for w in watches if (w.get("matched") or {}).get("state") in ("airborne", "estimated", "approach")]
             if budget.used >= SHOWN_UNFOUND_MOST and any(self.looked_for(w, rules, now) for w in flying):
-                watches = flying
+                watches = flying + [w for w in watches if w not in flying and any(not t["asked"] for t in [self.tap(w, now)] if t)]
             first_word = {f["watch"]["id"] for f in self.flights.values() if self.held_back(f, rules, now)}
             watches = [self.ahead(w, rules, now) for w in watches if self.due(w, rules, now, w["id"] in first_word)]
             if not watches:
                 return None, None
             before = copy.deepcopy(budget)
-            q = budget.next(watches, now)
+            # One just tapped is asked for where it was: a question of the
+            # day's like any other, but it waits for no turn.
+            tapped = None if budget.cap_reached(now) or now < budget.quiet_until else \
+                next(((w, t) for w in watches for t in [self.tap(w, now)] if t and not t["asked"] and not w["matched"].get("hex")), None)
+            if tapped:
+                w, t = tapped
+                q = {"watch": w["id"], "area": [*t["pos"], "tapped"]}
+                budget.tokens, budget.used, budget.last = max(0, budget.tokens - 1), budget.used + 1, now
+            else:
+                q = budget.next(watches, now)
             if q is None:
                 return None, None
             self.question = {"id": q["watch"], "area": q["area"], "at": now}
@@ -4000,6 +4071,8 @@ class ShownFlights:
             return None, None
         if first:
             self.note_count()
+            if tapped:
+                t["asked"] = True
         if reason and status in (200, 503):
             self.budget.refused("quota" if reason == "quota" else "busy", None, now)
         if status != 200 or not doc or not isinstance(doc.get("ac"), list):

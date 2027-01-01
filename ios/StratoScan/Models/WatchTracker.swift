@@ -47,6 +47,8 @@ final class WatchTracker: ObservableObject {
             /// A watched aircraft the antenna hears is on the map, outside
             /// its near distance. Quiet, and never recorded.
             case onTheMap
+            /// A flight was added at the radar's screen, and this many more with it.
+            case added(on: String?, more: Int)
         }
         /// The moment's once-only key, bare; for `onTheMap`, the watch's id
         /// and ":map".
@@ -893,6 +895,12 @@ final class WatchTracker: ObservableObject {
         guard list?.adopt(add: add, drop: drop, tell: tell, change: change) == true else { return false }
         if !tell.isEmpty || !change.isEmpty { sync() }     // the next list goes by the copies here
         return true
+    }
+
+    /// Flights somebody added at the radar's screen have just come in.
+    func tellAdded(_ added: [Watch], on radar: String?) {
+        guard let w = added.first else { return }
+        raise(Banner(id: w.id.uuidString + ":added", watch: w.id, kind: .added(on: radar, more: added.count - 1), name: name(of: w)))
     }
 
     /// Everything the person saved made private, for WatchListReporter. False
