@@ -4512,13 +4512,16 @@ function noteFlightSeen(a, now) {
 }
 function freshen(f) {
   const n = flightSeen.get(f.hex);
-  const old = n ? performance.now() - n.at : Infinity;
+  if (!n) return;
+  // every fix the view had is in the trail, also those before the radar's own last one
+  const more = n.trail.filter(q => !f.trail.some(p => Math.abs(p.t - q.t) < 2000));
+  if (more.length) f.trail = unwrapLine([...f.trail, ...more].map(q => ({ ...q })).sort((a, b) => a.t - b.t));
+  const old = performance.now() - n.at;
   if (old > FLIGHT_CARRY_MAX_S * 1000 || n.at <= f.fixPerf + 500) return;     // by then the radar's own estimate is the better
   const guess = f.estimated && old > FLIGHT_FRESH_MS;
-  const end = f.trail.length ? f.trail[f.trail.length - 1].t : -Infinity;
   const { lat, lon, alt, gs, track } = n;
   Object.assign(f, { lat, lon, alt, gs, track, atPerf: n.at, fixPerf: n.at, estimated: guess, how: guess ? 'estimated' : 'network',
-    state: guess ? 'estimated' : f.state === 'estimated' || f.state === 'lost' ? 'airborne' : f.state, trail: unwrapLine([...f.trail, ...n.trail.filter(q => q.t > end + 500).map(q => ({ ...q }))]) });
+    state: guess ? 'estimated' : f.state === 'estimated' || f.state === 'lost' ? 'airborne' : f.state });
 }
 
 function setFlights(list) {
@@ -5628,14 +5631,13 @@ function drawMarkBadge(x, y, followed, shape, alpha = 1) {
   ctx.fill(shape, 'evenodd');
   ctx.restore();
 }
-// The way on from where it is now. The path was worked out from the place in
-// the answer, a little behind: what has been flown since is left out, or the
-// dashes ran back past the aircraft and over themselves.
+// The way on, from where it is now and straight to where it is going, as in
+// the app. Joined to the path from where it was thought to be, the dashes went
+// off sideways whenever it turned out to be somewhere else.
 function pathAhead(f, at) {
-  const nm = (p) => haversineBearingRange(p.lat, p.lon, f.dest[0], f.dest[1]).range;
-  const all = nm(f), last = f.path.length - 1;
-  const done = all > 0 ? Math.max(0, 1 - nm(at) / all) * last : 0;
-  return [mercPoint(at.lat, at.lon), ...f.path.slice(Math.min(last, Math.floor(done) + 1))];
+  const was = f.aheadOf;
+  if (!was || was.lat !== at.lat || was.lon !== at.lon) f.aheadOf = { lat: at.lat, lon: at.lon, path: greatCircle(at, f.dest) };
+  return f.aheadOf.path;
 }
 // Turbulence and storms on the paths: wide bands with an edge, under the
 // dashes, the app's (RadarView.drawWatchPath). The worst goes on top, whoever's

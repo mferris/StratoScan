@@ -522,6 +522,11 @@ try {
   // the dashes start at the aircraft: none run back to where the answer had it
   await show({ aircraft: [], flights: [F('a00001', 'XXX101', 40, -90, { gs: 480, track: 90, ago: 60, dest: [40, -88], path: true }), F('a00002', 'XXX102', 40, -88, { state: 'estimated', how: 'estimated', dest: [40, -88], path: true })] });
   out.ahead = await run(`return flights.map(f => { const at = flightPlace(f), p = pathAhead(f, at); return { start: Math.abs(p[0].x - mercX(at.lon)) < 1e-12, back: p.some((q, i) => i && q.x < p[i - 1].x - 1e-9), n: p.length, end: Math.abs(p.at(-1).x - mercX(-88)) < 1e-9, moved: (at.lon - f.lon) * 60 * Math.cos(40 * Math.PI / 180) }; })`);
+  // found well off the line it was thought to be on, they go straight on from there, and never sideways to it
+  await show({ aircraft: [], flights: [F('a00001', 'XXX101', 40, -90, { gs: 480, track: 90, dest: [40, -84], path: true })] });
+  out.aheadOff = await run(`const f = flights[0]; pathAhead(f, { lat: 40, lon: -90 }); const p = pathAhead(f, { lat: 42, lon: -88 });
+    let turn = 0; for (let i = 2; i < p.length; i++) { const d = Math.atan2(p[i].y - p[i - 1].y, p[i].x - p[i - 1].x) - Math.atan2(p[i - 1].y - p[i - 2].y, p[i - 1].x - p[i - 2].x); turn = Math.max(turn, Math.abs(d) * 180 / Math.PI); }
+    return { at: Math.abs(p[0].x - mercX(-88)) < 1e-12, turn, end: Math.abs(p.at(-1).x - mercX(-84)) < 1e-9 }`);
   await reset();
 
   // the count is of what the dial shows, each once, heard and not heard apart
@@ -665,6 +670,7 @@ try {
   await ask(V({ lat: 41, alt: 'ground' })); out.fresh.ground = await fresh();
   await heardAgo(170, { state: 'estimated', how: 'estimated' }); out.fresh.estimated = await fresh();
   await heardAgo(0); out.fresh.newer = await fresh();
+  out.fresh.order = await run(`const t = flightByHex.get('a00001').trail; return { n: t.length, sorted: t.every((q, i) => !i || q.t > t[i - 1].t) }`);
   await heardAgo(30); await run(`toggleOthers()`); const m0 = (await (await fetch(base + '/test/asked')).json()).length; await ask(V({ seen_pos: 0, lat: 40.9 }));
   out.fresh.away = { asked: (await (await fetch(base + '/test/asked')).json()).slice(m0).filter(a => a[1].startsWith('/network/around')).map(a => a[1]), now: await fresh() };
   await run(`toggleOthers()`); await radar({ around: null });
@@ -1074,7 +1080,7 @@ def judge(o):
     check(bar["reopened"]["folded"] and bar["reopened"]["kept"] == "1" and not bar["opened"]["folded"] and bar["opened"]["row"] and bar["opened"]["kept"] == "0", "the choice is kept, and a tap opens it")
     fr = o["fresh"]
     check((fr["old"]["alt"], fr["old"]["age"]) == (31750, 170) and "estimated" in fr["oldTag"] and not any("31" in str(w) for w in fr["oldTag"]), "a height from three minutes ago is not shown as the flight's: %s" % fr["oldTag"])
-    check((fr["seen"]["lat"], fr["seen"]["alt"], fr["seen"]["how"], fr["seen"]["trail"]) == (40.5, 18300, "network", 2) and fr["seen"]["age"] <= 3 and "estimated" not in fr["tag"], "what the view has of it is used when newer: %s" % fr["seen"])
+    check((fr["seen"]["lat"], fr["seen"]["alt"], fr["seen"]["how"], fr["seen"]["trail"]) == (40.5, 18300, "network", 3) and fr["seen"]["age"] <= 3 and "estimated" not in fr["tag"], "what the view has of it is used when newer: %s" % fr["seen"])
     check(all((fr[k]["lat"], fr[k]["alt"]) == (40.5, 18300) for k in ("kept", "hidden", "ground", "estimated")) and not fr["estimated"]["estimated"] and fr["estimated"]["state"] == "airborne", "and kept over the radar's older answers; one hidden or on the ground changes nothing")
     check((fr["newer"]["lat"], fr["newer"]["alt"]) == (40.2, 31750), "the radar's own, newer, is used again")
     check(len(fr["away"]["asked"]) == 1 and "half=25" in fr["away"]["asked"][0] and fr["away"]["now"]["lat"] == 40.9 and fr["forgotten"] == 0, "with the others away the followed one is still asked about, in a small circle: %s" % fr["away"])
@@ -1242,8 +1248,11 @@ def judge(o):
     check(o["tagOff"] == [True, False, "a00001"], "a followed aircraft dragged off the dial takes its tag with it: %s" % o["tagOff"])
     check(not o["tagTap"], "a tag no longer shown takes no tap")
     check(0.3 < o["dashes"] < 0.85, "a short estimated path on a wide view is dashed, not solid (%.2f painted)" % o["dashes"])
+    off = o["aheadOff"]
+    check(off["at"] and off["end"] and off["turn"] < 1, "found off its line, the path goes on from there with no corner: %s" % off)
+    check(o["fresh"]["order"] == {"n": 3, "sorted": True}, "what the view had stays in the trail, in its place, when the radar has a newer fix: %s" % o["fresh"]["order"])
     ah = o["ahead"]
-    check(all(a["start"] and a["end"] and not a["back"] and a["n"] >= 2 for a in ah) and near(ah[0]["moved"], 8, 0.6) and ah[0]["n"] < 62, "the path starts at the aircraft and never runs back behind it: %s" % ah)
+    check(all(a["start"] and a["end"] and not a["back"] and a["n"] >= 2 for a in ah) and near(ah[0]["moved"], 8, 0.6), "the path starts at the aircraft and never runs back behind it: %s" % ah)
     check(o["alertPanel"] == [0, 1], "an alert's panel is as it was; the same aircraft tapped has its turbulence: %s" % o["alertPanel"])
     check(o["lastHeard"] == {"lost": "2 h ago", "silent": "10 min ago", "fresh": "1 min ago", "unknown": "\u2014", "old": "5 min ago"},
           "last heard is when it was heard, never when its place was worked out: %s" % o["lastHeard"])
