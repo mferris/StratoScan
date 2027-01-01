@@ -304,9 +304,9 @@
   /* #compassLayer comes after #tags in the markup, so it paints over the labels
      and under the panels, network pill and buttons that come after it */
   #radarSweep {
-    /* Sized and placed by drawSweep(): the dial at home, larger and centered
-       on the radar while the view is panned, so the wedge is never cut by
-       the canvas's own edge. The clip round it hides the rest. */
+    /* Sized and placed by drawSweep(): centered on the radar, and as large as
+       the 20nm ring, or as what of it the dial can show. The clip round it
+       hides what falls outside the dial. */
     position: absolute;
     left: 0;
     top: 0;
@@ -2362,7 +2362,8 @@ const sweepCtx = sweepEl.getContext('2d');
 const W = canvas.width, H = canvas.height;
 const CX = W / 2, CY = H / 2;
 const R = W * 0.38; // usable radius, leaving a wider outer band for the label ring
-const SWEEP_RADIUS = W / 2; // the sweep wedge/line fills the whole dial, not just the plotted range
+const DIAL_RADIUS = W / 2; // the whole round screen, past the 20nm ring at home
+const SWEEP_GLOW = 8;   // canvas px round the sweep's line
 
 // ---- the view: pan and zoom on the panel (roadmap 2.23) -------------------
 // Everything drawn from the radar -- polarToXY, the dial, the sweep -- goes
@@ -9207,28 +9208,27 @@ function hexToRgba(hex, alpha) {
 // start, line end -- was the angle-0 drawing turned by sweepAngle.
 function drawSweep(ctx) {
   const sweepAngle = 0;
-  // The sweep turns about the radar and fills the VISIBLE dial, whatever the
-  // zoom: a screen-space effect, not a plotted range (zoomed in, release
-  // 2026.10.08.2 drew it at the zoomed radius and the canvas's square edge
-  // cut it, which looked like a sweep too small for its rings). The canvas
-  // is a square centered on the radar, big enough to hold the wedge out to
-  // the dial's far edge; the dial itself at home, up to twice that panned,
-  // and the clip round it hides what falls outside the dial. With the
-  // radar off the dial there is no sensible sweep, so it fades out.
+  // The sweep turns about the radar, out to its 20nm ring at every zoom, as
+  // in the app (RadarView.drawSweep). Zoomed in, the ring can be far outside
+  // the dial: the wedge is then drawn only to the dial's far edge, which
+  // looks the same. The canvas is a square centered on the radar that holds
+  // the wedge and the line's glow, two dials across at most. It is hidden
+  // when none of it reaches the dial, or when it would need more than that:
+  // zoomed in, with the radar off the dial.
   const d = Math.hypot(view.ox, view.oy);
-  const far = d + SWEEP_RADIUS;
-  const S = Math.min(2 * W, Math.ceil(2 * far / 64) * 64);
+  const ring = viewCentre().r;
+  const sr = Math.min(ring, d + DIAL_RADIUS);
+  const S = Math.min(2 * W, Math.ceil(2 * (sr + SWEEP_GLOW) / 64) * 64);
   if (sweepEl.width !== S) { sweepEl.width = S; sweepEl.height = S; }
   sweepEl.style.width = `${S / W * 100}%`;
   sweepEl.style.height = `${S / H * 100}%`;
   sweepEl.style.left = `${(CX + view.ox - S / 2) / W * 100}%`;
   sweepEl.style.top = `${(CY + view.oy - S / 2) / H * 100}%`;
   sweepEl.style.transformOrigin = '50% 50%';
-  sweepEl.style.opacity = d > SWEEP_RADIUS ? '0' : '';
+  sweepEl.style.opacity = d - ring > DIAL_RADIUS || sr > W ? '0' : '';
   ctx.clearRect(0, 0, S, S);
   ctx.save();
   const scx = S / 2, scy = S / 2;
-  const sr = Math.min(far, S / 2);
   const grad = ctx.createConicGradient(sweepAngle - Math.PI / 2, scx, scy);
   grad.addColorStop(0, hexToRgba(COLORS.sweep, 0.35));
   grad.addColorStop(0.06, hexToRgba(COLORS.sweep, 0));
@@ -9246,7 +9246,7 @@ function drawSweep(ctx) {
   ctx.strokeStyle = COLORS.sweep;
   ctx.lineWidth = 2;
   ctx.shadowColor = COLORS.sweep;
-  ctx.shadowBlur = 8;
+  ctx.shadowBlur = SWEEP_GLOW;
   ctx.stroke();
   ctx.restore();
 }
