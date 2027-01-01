@@ -1114,8 +1114,11 @@ final class WatchListReporter: ObservableObject {
     func lookWhileOpen() async {
         // not beside the list's own, nor before a wait the relay's trouble asks for is over
         guard ready, saved.running, saved.allowed, abs(world.now() - askedAt) >= Int(Self.lookEveryS) * 3 / 4 else { return }
+        // only for what that answer itself made owed: a list the relay won't
+        // take until its person does something is not sent again each minute
+        let before = changes
         await catchUp()
-        if retry == nil { kick() }
+        if retry == nil, changes != before { kick() }
     }
 
     private func holdTracker() {

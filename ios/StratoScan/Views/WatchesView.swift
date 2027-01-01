@@ -1270,9 +1270,11 @@ private struct WatchesSheet: View {
         }
         // on the stack, so that it goes on while a flight's page is open
         .task {
+            await askRadar()
+            // then by the app's own minute, which asks once however many ask it
             while !Task.isCancelled {
-                await askRadar()
                 try? await Task.sleep(for: .seconds(WatchListReporter.lookEveryS))
+                if !Task.isCancelled, UIApplication.shared.applicationState != .background { await alerts.lookWhileOpen() }
             }
         }
         .modifier(ShowSavedQuestion(clear: asking == nil))

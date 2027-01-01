@@ -350,6 +350,7 @@ final class World {
     var may = true
     var shares = false
     var vetted: WatchListReporter.Listing? = .yes
+    var vettings = 0
     let box = Curve25519.KeyAgreement.PrivateKey()
     var answers: [WatchListReporter.Answer] = []
     var puts: [(unit: String, blob: String)?] = []
@@ -396,7 +397,7 @@ final class World {
             paired: { [unowned self] in paired },
             mayAlert: { [unowned self] in may },
             sharesLocation: { [unowned self] _ in shares },
-            vetted: { [unowned self] _ in await Task.yield(); return vetted },
+            vetted: { [unowned self] _ in await Task.yield(); vettings += 1; return vetted },
             boxKey: { [unowned self] _ in box.publicKey },
             put: { [unowned self] what in
                 await Task.yield()
@@ -921,6 +922,9 @@ func object(_ e: WatchAlertBox.List.Entry) -> [String: Any] {
     let s = w3.puts.count
     w3.list.remove(w3.list.watches[0].id); await pass(20)
     check(w3.puts.count == s && w3.reporter.notVetted && w3.reporter.saved.listOwed, "nothing is sent while the relay lists a radar this phone never paired with")
+    let v3 = w3.vettings
+    for _ in 0..<5 { Clock.f += 60; await w3.reporter.lookWhileOpen(); await pass(5) }
+    check(w3.vettings == v3 && w3.puts.count == s, "nor is the relay asked about it each minute the app is open: \(w3.vettings - v3)")
     w3.vetted = .yes; w3.reporter.woken(); await pass(10)
     check(w3.puts.count == s + 1 && !w3.reporter.notVetted, "and it goes once that is settled")
 }
