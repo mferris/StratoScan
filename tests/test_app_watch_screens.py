@@ -376,7 +376,7 @@ BANNERS = [
 for b in BANNERS:
     check(b in words, "a banner can say " + b[:70])
 chip = block(view, "struct WatchChip")
-check("static let bannerS = 12" in chip and "var left = Self.bannerS" in chip and "if !Self.covered { left -= 1 }" in chip
+check("static let bannerS = 12" in chip and "var left = tracker.bannerTold?.left ?? Self.bannerS" in chip and "if tracker.bannerTold?.id != banner.id {" in chip and "if !Self.covered { left -= 1 }" in chip
       and "if !Task.isCancelled && !voiceOver && tracker.banner?.id == banner.id { tracker.dismissBanner() }" in chip,
       "a banner stays 12 seconds, and until dismissed while VoiceOver is running")
 covered = block(chip, "private static var covered: Bool")
@@ -406,8 +406,8 @@ check('"An aircraft was removed from your list because it can no longer be watch
 check(content.count(".modifier(WatchesHost(viewModel: viewModel, showing: $showWatches, added: $addedFlight))") == 1,
       "the main screen hangs the watches on with one modifier")
 check(content.count("WatchChip(viewModel: viewModel, showing: watchesOverDetails, wall: inWallMode,") == 1
-      and content.index("followChip\n") < content.index("WatchChip(viewModel:") < content.index("if wantsInvite"),
-      "the chip is one line of the stack under the top bar, after the follow chip")
+      and content.index("private func cards(") < content.index("followChip\n") < content.index("WatchChip(viewModel:") < content.index("ApproachCard(pal:"),
+      "the chip is one line of the cards over the map, after the follow chip")
 bar = content[content.index("HStack(spacing: ContentView.barSpacing)"):content.index(".font(.system(size: 17 * ui))")]
 check(bar.count("Button { overDetails { showWatches = true } }") == 1 and 'Image(systemName: "airplane")' in bar
       and '.accessibilityLabel("My flights and aircraft")' in bar

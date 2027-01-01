@@ -736,6 +736,8 @@ struct WatchChip: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AppStorage(Palette.storageKey) private var themeID = Palette.daylight.id
 
+    @Environment(\.moveCards) private var move
+
     /// The card made small; kept until it is opened again.
     @AppStorage(Self.foldedKey) private var folded = false
     static let foldedKey = "stratoscan.flightsFolded"
@@ -795,17 +797,21 @@ struct WatchChip: View {
         }
         .task(id: tracker.banner?.id) {
             guard let banner = tracker.banner else { return }
-            // a short tap for a moment; "is on the map" is quiet
-            if banner.kind != .onTheMap { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-            let detail = WatchWords.bannerDetail(banner, spoken: true)
-            AccessibilityNotification.Announcement(WatchWords.bannerTitle(banner) + (detail.isEmpty ? "" : ". " + detail)).post()
+            if tracker.bannerTold?.id != banner.id {
+                tracker.bannerTold = (banner.id, Self.bannerS)
+                // a short tap for a moment; "is on the map" is quiet
+                if banner.kind != .onTheMap { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                let detail = WatchWords.bannerDetail(banner, spoken: true)
+                AccessibilityNotification.Announcement(WatchWords.bannerTitle(banner) + (detail.isEmpty ? "" : ". " + detail)).post()
+            }
             // Its seconds are counted only while it can be seen: under a
             // sheet (the list, Settings, the logbook) it waits.
-            var left = Self.bannerS
+            var left = tracker.bannerTold?.left ?? Self.bannerS
             while left > 0 {
                 try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { return }
                 if !Self.covered { left -= 1 }
+                tracker.bannerTold?.left = left
             }
             // With VoiceOver running it stays until dismissed.
             if !Task.isCancelled && !voiceOver && tracker.banner?.id == banner.id { tracker.dismissBanner() }
@@ -944,6 +950,7 @@ struct WatchChip: View {
             divider
             icon("chevron.up") { folded = true }
                 .accessibilityLabel("Make this smaller")
+                .accessibilityAction(named: move.name) { move.act() }
         }
         .frame(height: 44 * ui)
     }
@@ -989,6 +996,7 @@ struct WatchChip: View {
         .foregroundColor(pal.follow)
         .accessibilityLabel("\(n == 1 ? "1 flight" : "\(n) flights") tracked")
         .accessibilityHint(n == 1 ? "Shows it" : "Shows them")
+        .accessibilityAction(named: move.name) { move.act() }
     }
 
     /// One flight: its name, when it lands, and for the followed one the

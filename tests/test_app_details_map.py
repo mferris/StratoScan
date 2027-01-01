@@ -86,7 +86,7 @@ for flag in ("showSky", "showSearch", "showWatches", "showLogbook", "showSetting
 for name, flag in (("private var mapCredit", "showCredits"), ("private var invitePill", "showInvite"),
                    ("private var watchesOverDetails", "showWatches")):
     check("overDetails { %s = true }" % flag in block(content, name), "nor is %s" % name.split()[-1])
-check("showing: watchesOverDetails" in screen, "the watched flight's chip goes the same way")
+check("cards(panelW)" in screen and "showing: watchesOverDetails" in block(content, "private func cards("), "the watched flight's chip goes the same way")
 
 # ---- the aircraft in view -------------------------------------------------------------------
 check("detailsShift == 0 ? keptCentre : Geo.moved(keptCentre, east: 0, north: -detailsShift * rangeNm)" in vm,

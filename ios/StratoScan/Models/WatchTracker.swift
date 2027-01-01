@@ -154,6 +154,9 @@ final class WatchTracker: ObservableObject {
 
     /// The moment now showing.
     @Published private(set) var banner: Banner?
+    /// The banner said aloud, and its seconds left: the cards it is among can
+    /// move, which draws them anew (#321).
+    var bannerTold: (id: Banner.ID, left: Int)?
     /// The aircraft to pick from, for each flight the rules are unsure of.
     @Published private(set) var doubts: [UUID: [WatchAircraft]] = [:]
     @Published private(set) var status: [UUID: Status] = [:]

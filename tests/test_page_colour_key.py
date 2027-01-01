@@ -275,7 +275,7 @@ class El {
   querySelector(sel) { return sel === '.mk-dots' ? this.dots : null; }
 }
 const els = { mapKey: new El('mapKey'), mapKeyBtn: new El('mapKeyBtn'), mapKeyCard: new El('mapKeyCard'), mapKeyList: new El('mapKeyList'), mapKeyKinds: new El('mapKeyKinds') };
-const AIRCRAFT_ART = { outlines: Object.fromEntries(['airliner_narrow', 'business_jet', 'single_piston', 'helicopter', 'military_jet'].map(k => [k, { path: 'M 0 0 Z' }])) };
+const AIRCRAFT_ART = { outlines: Object.fromEntries(['airliner_narrow', 'airliner_wide', 'business_jet', 'turboprop', 'single_piston', 'twin_piston', 'helicopter', 'military_jet', 'glider', 'balloon', 'drone'].map(k => [k, { path: 'M 0 0 Z' }])) };
 els.mapKey.classList = { set: new Set(), toggle(c, on) { on ? this.set.add(c) : this.set.delete(c); }, contains(c) { return this.set.has(c); } };
 els.mapKeyBtn.dots = new El('dots');
 els.mapKeyBtn.attrs['aria-expanded'] = 'false';

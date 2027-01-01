@@ -154,33 +154,10 @@ struct ContentView: View {
                     // the header and its chips (#222).
                     VStack {
                         hud(geo.size.width - corners.leading - corners.trailing, wall: showsWallButton(geo.size.width)).keepsTagsOut()
-                        // One of the flights below has its own row there (#259).
-                        if viewModel.followHex != nil, !followHasRow {
-                            // Clear of the iPad's details panel, which comes
-                            // down over the middle of the top (#147 follow-up).
-                            // Tags keep out of where it is drawn: measured
-                            // before the offset, they kept out of where it was
-                            // not (review, 2026-12-17).
-                            followChip
-                                .keepsTagsOut()
-                                .offset(x: isPad && viewModel.selectedHex != nil ? -(panelW + 16) / 2 : 0)
-                                .padding(.top, 4)
-                                .transition(.opacity)
-                        }
                         if !inWallMode && (santa.riding || viewModel.followHex == nil && viewModel.selectedHex == nil) {
                             SantaChip(santa: santa, viewModel: viewModel, ui: ui).keepsTagsOut().padding(.top, 4)
                         }
-                        // A watched flight's moment, and the flights in the air (#161, #166, #259).
-                        WatchChip(viewModel: viewModel, showing: watchesOverDetails, wall: inWallMode,
-                                  show: { spots, again in showTogether(spots, again: again) })
-                            .keepsTagsOut()
-                            // narrower, beside the iPad's details panel
-                            .padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)
-                            .padding(.top, 4)
-                        // Last, so it moves none of the above (#307).
-                        ApproachCard(pal: pal, ui: ui)
-                            .keepsTagsOut()
-                            .padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)
+                        if !cardsLow { cards(panelW) }
                     }
                     .background(GeometryReader { g in
                         Color.clear.preference(key: TopBoxKey.self, value: g.size == .zero ? .zero : g.frame(in: .global))
@@ -189,6 +166,7 @@ struct ContentView: View {
                     // Measured as one, so the color key sits above these
                     // words wherever it would be over them (#222).
                     VStack {
+                        if cardsLow { cards(panelW) }
                         if wantsInvite { invitePill.keepsTagsOut() }
                         footer(geo).keepsTagsOut()
                     }
@@ -978,6 +956,7 @@ struct ContentView: View {
             Text(countText)
                 .font(.system(size: 15 * ui, design: .monospaced))
                 .tracking(1)
+                .lineLimit(1).minimumScaleFactor(0.6)
                 .foregroundColor(pal.text)
                 .shadow(color: pal.bg.opacity(0.9), radius: 2)
             if let arrowNote {
@@ -1036,6 +1015,7 @@ struct ContentView: View {
             }
             .accessibilityLabel((viewModel.followOutOfCoverage ? "\(name), out of coverage, estimated position, followed"
                                  : searching ? "Looking for \(name), followed" : "Following \(name)") + offScreen)
+            .accessibilityAction(named: mover.name) { mover.act() }
             .accessibilityHint("Shows its details")
             if !viewModel.followCentred && !inWallMode {
                 Button { viewModel.recentreOnFollow() } label: {
@@ -1058,6 +1038,55 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.2), value: viewModel.followCentred)
         .accessibilityElement(children: .contain)
     }
+
+    /// The follow chip, the flights' card and the countdowns: under the
+    /// header, or above the words at the bottom once dragged there, out of
+    /// the way of the aircraft under them.
+    private func cards(_ panelW: CGFloat) -> some View {
+        VStack {
+            // One of the flights below has its own row there (#259).
+            if viewModel.followHex != nil, !followHasRow {
+                // Clear of the iPad's details panel, which comes
+                // down over the middle of the top (#147 follow-up).
+                // Tags keep out of where it is drawn: measured
+                // before the offset, they kept out of where it was
+                // not (review, 2026-12-17).
+                followChip
+                    .keepsTagsOut()
+                    .padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)
+                    .padding(.top, 4)
+                    .transition(.opacity)
+            }
+            // A watched flight's moment, and the flights in the air (#161, #166, #259).
+            WatchChip(viewModel: viewModel, showing: watchesOverDetails, wall: inWallMode,
+                      show: { spots, again in showTogether(spots, again: again) })
+                .keepsTagsOut()
+                // narrower, beside the iPad's details panel
+                .padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)
+                .padding(.top, 4)
+            // Last, so it moves none of the above (#307).
+            ApproachCard(pal: pal, ui: ui, seen: seen)
+                .keepsTagsOut()
+                .padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)
+        }
+        .environment(\.moveCards, mover)
+        .offset(y: cardsDrag)
+        // a tap is still the button's under the finger: this starts at 20 pt
+        .highPriorityGesture(DragGesture(minimumDistance: 20, coordinateSpace: .global)
+            .updating($cardsDrag) { value, drag, _ in drag = value.translation.height }
+            .onEnded { value in
+                let y = value.translation.height
+                guard abs(y) > 60, (y > 0) != cardsAtBottom else { return }
+                withAnimation(.easeOut(duration: 0.2)) { cardsAtBottom = y > 0 }
+            }, including: inWallMode ? .subviews : .all)
+    }
+    @AppStorage("stratoscan.cardsAtBottom") private var cardsAtBottom = false
+    @GestureState private var cardsDrag: CGFloat = 0
+    private var mover: MoveCards {
+        MoveCards(low: cardsAtBottom) { withAnimation(.easeOut(duration: 0.2)) { cardsAtBottom.toggle() } }
+    }
+    /// A phone's details come up over the bottom: the cards go to the top.
+    private var cardsLow: Bool { cardsAtBottom && !inWallMode && (isPad || viewModel.selectedHex == nil) }
 
     @AppStorage(WatchChip.foldedKey) private var flightsFolded = false
     private var followHasRow: Bool {
@@ -1084,12 +1113,27 @@ struct ContentView: View {
         // what is there is the network's, heard by the radar or not.
         let radarGone = !viewModel.connected && viewModel.networkOn && viewModel.planes.isEmpty
         if viewModel.beyondRadar || !viewModel.hasRadar || radarGone {
-            let n = viewModel.networkCount + viewModel.allPlanes.filter { !$0.fromView && viewModel.distanceFromCentre($0) <= viewModel.rangeNm }.count
-            return "\(n) AIRCRAFT"
+            let n = viewModel.allPlanes.filter { viewModel.distanceFromCentre($0) <= viewModel.rangeNm }.count
+            return "\(n) AIRCRAFT WITHIN \(viewModel.rangeNm >= 5 ? String(format: "%.0f", viewModel.rangeNm) : String(format: "%.1f", viewModel.rangeNm)) NM"
         }
-        return viewModel.notHeardCount > 0
-            ? "\(viewModel.aircraftCount) AIRCRAFT · \(viewModel.notHeardCount) NOT HEARD"
-            : "\(viewModel.aircraftCount) AIRCRAFT"
+        // what is drawn outside the ring isn't counted, and it says so (#320)
+        return "\(viewModel.aircraftCount) AIRCRAFT WITHIN \(Int(viewModel.ringNm)) NM"
+            + (viewModel.notHeardCount > 0 ? " · \(viewModel.notHeardCount) NOT HEARD" : "")
+    }
+
+    /// Whether a countdown's aircraft is still coming (#321), as the map has
+    /// it: only from a fresh answer of the radar that sent the countdown.
+    private func seen(_ a: ApproachAttributes, left: TimeInterval) -> ApproachCountdown.Seen {
+        guard viewModel.connected, !viewModel.connecting, !viewModel.isStale, !viewModel.isDemo else { return .coming }
+        if a.about != "you", let main = PairingStore.main(of: pairing.radars), main != a.unit { return .coming }
+        guard let p = viewModel.plane(a.hex.lowercased()), Date().timeIntervalSince(p.lastSeen) < 60 else { return .unseen }
+        var bearing = p.bearing, nm = p.range
+        if a.about == "you" {
+            guard let me = viewModel.me, let lat = p.lat, let lon = p.lon else { return .coming }
+            let br = Geo.haversineBearingRange(lat1: me.lat, lon1: me.lon, lat2: lat, lon2: lon)
+            (bearing, nm) = (br.bearing, br.range)
+        }
+        return ApproachCountdown.seen(bearing: bearing, distanceNm: nm, track: p.realHdg, speedKt: p.speed, left: left)
     }
 
     private var rangeText: String {
@@ -1342,42 +1386,67 @@ struct StopFollowButton: View {
     }
 }
 
+/// What a finger does by dragging the cards over the map, for VoiceOver.
+struct MoveCards {
+    var low = false
+    var act: () -> Void = {}
+    init(low: Bool = false, _ act: @escaping () -> Void = {}) { self.low = low; self.act = act }
+    var name: String { low ? "Move to the top" : "Move to the bottom" }
+}
+private struct MoveCardsKey: EnvironmentKey { static let defaultValue = MoveCards() }
+extension EnvironmentValues {
+    var moveCards: MoveCards { get { self[MoveCardsKey.self] } set { self[MoveCardsKey.self] = newValue } }
+}
+
 /// The countdown to an aircraft about to pass over, while the app is open
-/// (#307): the soonest of those running, until it is overhead. iOS shows its
-/// own banner for a few seconds; an iPad has no Dynamic Island after that.
+/// (#307): the soonest two of those running, each until it is overhead (#321).
+/// iOS shows its own banner for a few seconds; an iPad has no Dynamic Island
+/// after that. The time is the radar's one forecast, from when the aircraft
+/// was still minutes off, so the card also says when it has turned away since
+/// or is no longer on the map.
 struct ApproachCard: View {
     let pal: Palette
     let ui: CGFloat
+    let seen: (ApproachAttributes, TimeInterval) -> ApproachCountdown.Seen
     @ObservedObject private var push = PushManager.shared
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.moveCards) private var move
+    /// The most cards over the map: one with large text, which fills it.
+    private var most: Int { typeSize.isAccessibilitySize ? 1 : 2 }
 
     var body: some View {
         if !push.countdowns.isEmpty {
             TimelineView(.periodic(from: .now, by: 1)) { tick in
                 let up = ApproachCountdown.showing(push.countdowns, hidden: push.hiddenCountdowns, at: tick.date)
-                if let first = up.first { card(first, more: up.count - 1, now: tick.date) }
+                VStack(spacing: 0) {
+                    ForEach(up.prefix(most)) { c in
+                        card(c, more: c.id == up.prefix(most).last?.id ? max(0, up.count - most) : 0, now: tick.date)
+                    }
+                }
             }
         }
     }
 
     private func card(_ c: ApproachCountdown, more: Int, now: Date) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14 * ui, style: .continuous)
+        let seen = now < c.state.eta ? seen(c.attributes, c.state.eta.timeIntervalSince(now)) : .coming
         return HStack(alignment: .top, spacing: 0) {
             Button { push.openHex = c.attributes.hex.lowercased() } label: {
                 // Side by side; at the largest text sizes the time goes below.
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                     : AnyLayout(HStackLayout(spacing: 10))
                 layout {
-                    words(c.attributes, more: more)
+                    words(c.attributes, seen: seen, more: more)
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    time(c.state.eta, now: now)
+                    time(c.state.eta, seen: seen, now: now)
                 }
                 .padding(.leading, 14 * ui).padding(.vertical, 8 * ui)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .accessibilityLabel(spoken(c, more: more, now: now))
+            .accessibilityLabel(spoken(c, seen: seen, more: more, now: now))
             .accessibilityHint("Shows its details")
+            .accessibilityAction(named: move.name) { move.act() }
             Button { push.hideCountdown(c.id) } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 12 * ui, weight: .bold))
@@ -1399,11 +1468,12 @@ struct ApproachCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func words(_ a: ApproachAttributes, more: Int) -> some View {
+    private func words(_ a: ApproachAttributes, seen: ApproachCountdown.Seen, more: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Label(a.callsign, systemImage: a.symbol).font(.headline)
             if !a.identity.isEmpty { Text(a.identity).font(.subheadline) }
             if let route = a.route, !route.isEmpty { Text(route).font(.subheadline.weight(.semibold)) }
+            if seen == .unseen { Text("Not on the map now").font(.caption) }
             if more > 0 { Text("and \(more) more").font(.caption) }
         }
         // large text wraps: cut to one line, a route lost where it goes
@@ -1411,9 +1481,11 @@ struct ApproachCard: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func time(_ eta: Date, now: Date) -> some View {
+    private func time(_ eta: Date, seen: ApproachCountdown.Seen, now: Date) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
-            if now < eta {
+            if seen == .turned {
+                Text("Turned away").font(.subheadline.weight(.semibold))
+            } else if now < eta {
                 // from ten minutes, the longest one: room for its digits, no more
                 Text(timerInterval: min(now, eta.addingTimeInterval(-600))...eta, countsDown: true)
                     .font(.title2.monospacedDigit().weight(.semibold))
@@ -1425,9 +1497,10 @@ struct ApproachCard: View {
         .fixedSize()
     }
 
-    private func spoken(_ c: ApproachCountdown, more: Int, now: Date) -> String {
+    private func spoken(_ c: ApproachCountdown, seen: ApproachCountdown.Seen, more: Int, now: Date) -> String {
         let parts = [c.attributes.callsign, c.attributes.identity, c.attributes.route ?? "",
-                     ApproachCountdown.spoken(c.state.eta.timeIntervalSince(now)), more > 0 ? "and \(more) more" : ""]
+                     seen == .turned ? "turned away" : ApproachCountdown.spoken(c.state.eta.timeIntervalSince(now)),
+                     seen == .unseen ? "not on the map now" : "", more > 0 ? "and \(more) more" : ""]
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
@@ -1591,10 +1664,11 @@ struct ColorKey: View {
     }
     private var cardWidth: CGFloat { 180 * ui + 20 }
 
-    /// The marks' shapes, as the radar's own key has them.
+    /// The marks' shapes, every one the map draws (#319), as the radar's own key has them.
     static let kindNames: [(kind: AircraftKind, name: String)] = [
-        (.airlinerNarrow, "Airliner"), (.businessJet, "Business jet"), (.singlePiston, "Propeller"),
-        (.helicopter, "Helicopter"), (.militaryJet, "Military jet"), (.unknown, "Not known")]
+        (.airlinerNarrow, "Airliner"), (.airlinerWide, "Wide-body"), (.businessJet, "Business jet"), (.turboprop, "Turboprop"),
+        (.singlePiston, "Propeller"), (.twinPiston, "Twin prop"), (.helicopter, "Helicopter"), (.militaryJet, "Military jet"),
+        (.glider, "Glider"), (.balloon, "Balloon"), (.drone, "Drone"), (.unknown, "Not known")]
     private var kinds: some View {
         LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 5 * ui) {
             ForEach(Self.kindNames, id: \.name) { k in

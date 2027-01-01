@@ -186,7 +186,7 @@ check("followCentred = f.centred ?? true" in rs and "if followCentred {\n       
 buttons = body(content, "struct FollowButtons: View") + body(content, "struct StopFollowButton: View")
 chip = body(content, "private var followChip: some View")
 check("if !inWallMode { FollowButtons(viewModel: viewModel, ui: ui, name: name) }" in chip, "with the follow's buttons, but on a wall screen")
-check("if viewModel.followHex != nil, !followHasRow {" in content and "followChip" in content.split("private var followChip")[0],
+check("if viewModel.followHex != nil, !followHasRow {" in content and "followChip" in body(content, "private func cards("),
       "a chip under the header while following")
 check("viewModel.selectedHex = h" in chip, "its name opens the aircraft's details")
 check("if !viewModel.followCentred && !inWallMode {" in chip and "viewModel.recentreOnFollow()" in chip,
@@ -198,15 +198,15 @@ check('"LOOKING FOR \\(name)"' in chip and "dash: searching ? [4, 3] : []" in ch
       "while it is looked for the chip says so, dashed like its mark")
 check("pal.follow" in chip and "in: Capsule()" in chip and "design: .monospaced" in chip,
       "in the follow mark's color, styled as the header's RESET VIEW")
-after = content.split("followChip\n")[1].split("Spacer()")[0]
-check(".keepsTagsOut()" in after and "isPad && viewModel.selectedHex != nil ? -(panelW + 16) / 2 : 0" in after
-      and after.index(".keepsTagsOut()") < after.index(".offset("),
+after = body(content, "private func cards(").split("followChip\n")[1].split("WatchChip(")[0]
+check(".keepsTagsOut()" in after and ".padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)" in after
+      and after.index(".keepsTagsOut()") < after.index(".padding(.trailing"),
       "tags keep out of where it is drawn, and on the iPad it moves clear of the details panel")
 check("if !viewModel.followCentred && !inWallMode {" in chip and "viewModel.stopFollowing()" not in chip,
       "on a wall screen only its name: no recenter or cross with no one there")
 check('", off the screen"' in chip and "viewModel.followPointerRect != nil" in chip and "+ offScreen" in chip,
       "VoiceOver hears when it is off the screen")
-check(".clearOfScreenCorners()" in content.split("followChip\n")[1].split("if inWallMode && nightNow")[0],
+check(".clearOfScreenCorners()" in content.split("if !cardsLow { cards(panelW) }")[1].split("if inWallMode {")[0],
       "in the header's column, clear of the iPhone Duo's corners")
 loc = body(content, "private var locationText: String")
 check("viewModel.followCentred, viewModel.followSearching" in loc and "viewModel.followCentred, let p = viewModel.plane(h)" in loc,
