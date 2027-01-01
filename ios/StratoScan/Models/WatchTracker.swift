@@ -1068,11 +1068,14 @@ final class WatchTracker: ObservableObject {
     /// Whether `open` would show this watch on the map: its aircraft is in
     /// an answer the app has, or it is a scheduled airline's flight still on
     /// its way that the network can be asked about from where it was last
-    /// heard. Any other flight is never searched for (F5).
+    /// heard. Any other flight is never searched for (F5). Nor is one that
+    /// is lost: its follow is given up as any other once quiet, so it ended
+    /// on the next poll, with the buttons on its row (#314).
     func canOpen(_ watch: UUID) -> Bool {
         guard let model, let w = current(watch), let address = address(of: w), !model.isHidden(address) else { return false }
         if model.plane(address) != nil { return true }
-        return isScheduled(w) && !isOver(w) && w.matched?.state != .probablyLanded && followFix(w) != nil
+        return isScheduled(w) && !isOver(w) && w.matched?.state != .probablyLanded && w.matched?.state != .lost
+            && followFix(w) != nil
             && model.networkOn && !model.isDemo
     }
 
