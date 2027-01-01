@@ -1319,6 +1319,10 @@ def hotspot_stop():
 RETRY_JOIN_WAIT_S = 30
 RETRY_POLLS = 3
 RETRY_POLL_S = 5
+RETRY_UNSEEN = b"could not be found"     # nmcli's words for a network no scan saw
+RETRY_TIMED_OUT = 3                     # its exit code when --wait ran out
+WIFI_UNSEEN_MARK = "/run/stratoscan-net/wifi-unseen"     # the radio was last turned off and on for this
+MIN_UNSEEN_RESET_INTERVAL_S = 30 * 60
 RETRY_MAX_PROFILES = 4      # bounds how long the setup network is away
 IW = "/usr/sbin/iw"
 
@@ -1423,14 +1427,24 @@ def wifi_retry_saved(unclaimed=False):
         with contextlib.suppress(Exception):
             nm_delete_profile(HOTSPOT_PROFILE)
     refused = None                      # the first network the chip would not join
+    unseen = None                       # the first it did not see, or got no answer from
     for n, (uuid, name) in enumerate(profiles, 1):
         t0 = time.time()
-        if _bring_up_saved(uuid):
+        how = {}
+        if _bring_up_saved(uuid, how):
             _forget_mark(WIFI_REFUSED_MARK)
             return {"tried": n, "joined": name}
         if refused is None and not unclaimed and wifi_joins_refused(t0):
             refused = (uuid, name)
+        if unseen is None and how.get("unseen"):
+            unseen = (uuid, name)
     reset = {}
+    if unseen and not refused and not unclaimed and _cycle_radio_unseen():
+        # In its first minutes after a start the chip can miss a network that
+        # is there all along (#92, 2026-10-28): raising the setup network,
+        # seven minutes in, used to be what cleared it.
+        if _bring_up_saved(unseen[0]):
+            return {"tried": len(profiles), "joined": unseen[1], "radio": True}
     if refused:
         reset = _reload_refusing_chip()
         if reset.get("reset"):
@@ -1454,20 +1468,48 @@ def wifi_retry_saved(unclaimed=False):
             "refused": bool(refused), **reset}
 
 
-def _bring_up_saved(uuid):
-    """Bring one saved network up; True when its router answers."""
+def _cycle_radio_unseen():
+    """Turn the WiFi radio off and on, for a network that isn't seen. Called
+    with the setup network already down, under the change lock. True when it
+    was done and the radio is back: not while a WiFi change waits to be
+    confirmed, and at most every MIN_UNSEEN_RESET_INTERVAL_S, as a router that
+    is simply off looks the same."""
+    last = _mark_time(WIFI_UNSEEN_MARK)
+    if read_pending() is not None or (
+            last is not None and 0 <= time.time() - last < MIN_UNSEEN_RESET_INTERVAL_S):
+        return False
+    try:
+        _touch_mark(WIFI_UNSEEN_MARK)
+        _touch_mark(wifi_radio_mark())
+        with contextlib.suppress(Err):
+            run([NMCLI, "radio", "wifi", "off"], timeout=20)
+        time.sleep(WIFI_RADIO_OFF_S)
+        if not wifi_radio_on():
+            return False
+        time.sleep(WIFI_SETTLE_S)
+        return True
+    except Exception:
+        return False                # the setup network is still to be brought back
+
+
+def _bring_up_saved(uuid, how=None):
+    """Bring one saved network up; True when its router answers. `how` is
+    told "unseen" when no scan saw it or the wait for it ran out."""
     try:
         up = run([NMCLI, "--wait", str(RETRY_JOIN_WAIT_S), "connection", "up", "uuid", uuid],
                  timeout=RETRY_JOIN_WAIT_S + 15)
     except Err:
         return False
+    if how is not None:
+        how["unseen"] = up.returncode == RETRY_TIMED_OUT or RETRY_UNSEEN in (up.stderr or b"")
     return up.returncode == 0 and _gateway_answers()
 
 
 def wifi_retry_worst_s():
     """The longest wifi_retry_saved can take, every command at its limit: the
-    networks each tried once with the log read after, the driver reloaded,
-    one network tried again and its log read, and the setup network back."""
+    networks each tried once with the log read after, the driver reloaded (or
+    the radio turned off and on, which is quicker), one network tried again
+    and its log read, and the setup network back."""
     one_try = RETRY_JOIN_WAIT_S + 15 + RETRY_POLLS * 30 + (RETRY_POLLS - 1) * RETRY_POLL_S
     return (15 + _radio_on_worst_s() + 20 + 15 + 20 + RETRY_MAX_PROFILES * (one_try + 30)
             + reload_worst_s() + one_try + 30 + hotspot_start_worst_s())
@@ -2697,6 +2739,8 @@ def tailscale_status():
         "hostname": self_.get("HostName"),
         "magicDnsName": name,
         "funnel": funnel_on,
+        # off only because a repair turned it off and could not finish (#90)
+        "funnelOwed": not funnel_on and os.path.lexists(funnel_repair_mark()),
         "publicUrl": f"https://{name}" if (funnel_on and name) else None,
     }
 
@@ -2829,6 +2873,16 @@ def tailscale_login_status():
             "url": None if running else _login_proc["url"]}
 
 
+FUNNEL_AGAIN_S = 3
+
+
+def funnel_repair_mark():
+    """There while a repair has the public address turned off (#90): from
+    before the repair until Funnel is on again, or its owner turns it off. On
+    disk, as Tailscale keeps "off" across a restart too."""
+    return os.path.join(PRIVATE_DIR, "funnel-repair")
+
+
 def tailscale_funnel(enabled):
     """Only ever point Funnel at the filtering gateway, never at lighttpd.
 
@@ -2862,13 +2916,19 @@ def tailscale_funnel(enabled):
         # quietly staying tailnet-only. `funnel --bg <target>` sets up serve
         # and funnel together.
         run([TAILSCALE, "serve", "reset"], timeout=30)
-        p = run([TAILSCALE, "funnel", "--bg", "http://127.0.0.1:8085"], timeout=60)
+        for again in (True, False):
+            p = run([TAILSCALE, "funnel", "--bg", "http://127.0.0.1:8085"], timeout=60)
+            if p.returncode == 0:
+                break
+            if again:                   # the reset has turned it off: once more (#90)
+                time.sleep(FUNNEL_AGAIN_S)
         if p.returncode != 0:
             raise Err("funnel_failed",
                       redact(p.stderr.decode("utf-8", "replace") or
                              p.stdout.decode("utf-8", "replace"))[:300])
     else:
         run([TAILSCALE, "funnel", "reset"], timeout=45)
+    _forget_mark(funnel_repair_mark())      # as it was asked to be: no repair is owed
     st = tailscale_status()
     return {"enabled": st.get("funnel", bool(enabled)),
             "publicUrl": st.get("publicUrl")}
@@ -2880,11 +2940,23 @@ def funnel_repair():
     first. Tailscale can stop publishing a radar's public name (seen during a
     run of restarts) while the radar still has Funnel on and sees nothing
     wrong; re-applying Funnel brings it back. Refused when the public address
-    is off: this never turns one on. net-watchdog calls it when the radar's
-    own check has found the address down for a while."""
-    if not tailscale_status().get("funnel"):
+    is off: this never turns one on, except one that an earlier repair left
+    off (#90). net-watchdog calls it when the radar's own check has found the
+    address down for a while."""
+    st = tailscale_status()
+    if not st.get("funnel") and not st.get("funnelOwed"):
         raise Err("funnel_off", "the public address is not turned on")
-    return tailscale_funnel(True)
+    if st.get("state") != "Running":
+        raise Err("tailscale_not_running", "Tailscale is not connected")
+    _touch_mark(funnel_repair_mark())
+    try:
+        return tailscale_funnel(True)
+    except Exception:
+        # Stopped before it was turned off (the gateway guard): nothing is
+        # owed, or an owner's own "off" later would be undone.
+        if tailscale_status().get("funnel"):
+            _forget_mark(funnel_repair_mark())
+        raise
 
 
 # ----------------------------------------- a managed radar's public address
@@ -3864,6 +3936,7 @@ def _erase_everything():
             p = run(argv, timeout=30)
             if p.returncode != 0:
                 print(f"setupd: erase: {' '.join(argv[1:])} exited {p.returncode}", flush=True)
+    _forget_mark(funnel_repair_mark())
     with contextlib.suppress(Exception):
         tailnet_enrol_forget()
     if not _leave_tailnet():
@@ -4139,7 +4212,7 @@ MUTATING = {"wifi_connect", "wifi_confirm", "wifi_rollback", "hotspot_start",
             # network I/O -- holding the state lock across that would block
             # WiFi operations behind an address lookup.
             "set_timezone", "set_wifi_country", "ota_apply",
-            "tailscale_funnel", "reboot", "reset_settings", "reset_full",
+            "tailscale_funnel", "funnel_repair", "reboot", "reset_settings", "reset_full",
             "tailscale_login_start", "set_health_report", "set_feeding",
             "pair_start", "pair_cancel", "pair_remove", "pair_offer_hash",
             "fleet_join", "fleet_leave", "set_radios"}

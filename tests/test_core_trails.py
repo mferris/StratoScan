@@ -124,6 +124,23 @@ feed = cf.Feed(lookups=type("L", (), {"routes": {}, "owners": {}, "want_route": 
 feed._note_trails([{"hex": "~ABC456", "lat": 35.9, "lon": -78.8, "alt_baro": 9000},
                    {"hex": "abc789"}])
 check(list(feed.trails.d) == ["abc456"], "the antenna's record is keyed as the feed keys it (lower case, no ~)")
+# with no screen asking, old trails go all the same (#91): days with the app
+# closed used to fill them up, and no new aircraft got one
+quiet = cf.Feed(lookups=feed.lookups, uat=feed.uat, sightings=feed.sightings, trails=False)
+most, cf.TRAIL_MAX_AIRCRAFT = cf.TRAIL_MAX_AIRCRAFT, 3
+clock = [10000.0]
+was_now, cf._now = cf._now, lambda: clock[0]
+for i in range(3):
+    quiet.trails.note("old00%d" % i, [clock[0], 35.8, -78.8, 1000])
+    quiet.network_trails.note("old00%d" % i, [clock[0], 35.8, -78.8, 1000])
+quiet._tidy_trails()
+clock[0] += cf.TRAIL_KEEP_S + cf.TRAIL_TIDY_S + 1
+quiet.trails.note("new001", [clock[0], 35.8, -78.8, 1000])
+check("new001" not in quiet.trails.d, "a full store takes no new aircraft")
+quiet._tidy_trails()
+quiet.trails.note("new001", [clock[0], 35.8, -78.8, 1000])
+check(list(quiet.trails.d) == ["new001"] and not quiet.network_trails.d, "   but the old ones go by themselves, so it is not full for long")
+cf._now, cf.TRAIL_MAX_AIRCRAFT = was_now, most
 cf.FEED = feed
 srv = cf.http.server.ThreadingHTTPServer(("127.0.0.1", 0), cf.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
