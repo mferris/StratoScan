@@ -194,10 +194,10 @@ The screen lists every flight it may show, in the air or not: to come, on the
 ground and landed too. One not in the air says the day the person gave and
 how it stands, never the airline's times.
 
-**Remove** takes a flight off this radar's screen, for every phone that shows
+**Hide here** takes a phone's flight off this radar's screen, for every phone that shows
 it, and the radar stops asking the network about it. The phones' lists and
-their alerts stay as they are, and the phones aren't told. **Put back** brings
-back all that were removed. So does switching a flight off and on again in the
+their alerts stay as they are, and the phones aren't told. **Show hidden** brings
+back all that were hidden. So does switching a flight off and on again in the
 app. Another phone that adds the flight later shows it again. An aircraft the
 antenna hears is still on the map, as any other is. A flight added at this
 screen (below) is the exception: Remove ends it for good, on every phone that
@@ -339,7 +339,7 @@ between the radar and its own phones only.
   saved there.
 - **Removed** as flights are: one saved here goes for good, wherever it is
   removed (`gone` carries its id too); a phone's own leaves this screen only,
-  and "Put back" brings it back.
+  and "Show hidden" brings it back.
 - **Saved on both sides**, by address, or by tail number while an address isn't
   known, it is one row here, one entry on that phone, and one alert.
 - **The sealed copy keeps its one size.** Twenty flights and twenty aircraft

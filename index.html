@@ -4306,13 +4306,14 @@ const dpAct = (attrs, on, words, line, say = '') => `<button type="button" ${att
 const followButton = (hex) => dpAct(`class="dp-follow${followHex === hex ? ' on' : ''}"`, followHex === hex, followHex === hex ? 'Stop following' : 'Follow on map', 'Just for now, on this screen');
 // An airline's flight, by its callsign, that can go on this radar's list.
 const NOT_AIRLINES = /^(EJA|LXJ|FDX|UPS|GTI|ABX)/;       // no one's flight to track, as in deploy/events.py
+const STAYS = 'Stays on the phone that added it';       // one a phone alone shows here: it can only be hidden
 function trackButton(callsign, hex, may) {
   const cs = plainCallsign(callsign), label = airlineFor(cs, true, hex).label;
   if (!eyesHere() || networkPublic || !may || !flightList) return '';
   // On the list already, found on the map yet or not: how to take it off.
   const over = (r) => ['landed', 'probably_landed', 'elsewhere'].includes(r.state) || r.state === 'waiting' && r.date > flightDate(new Date());      // the same number's last flight, or a later day's
   const there = flightList.find(r => r.hex === hex) || flightList.find(r => cs && !over(r) && plainCallsign(r.name) === cs);
-  if (there) return dpAct(`class="dp-track" data-untrack="${there.id}"`, true, 'Stop tracking', there.shared ? (flightsPhones ? 'Removes it here and from paired phones' : 'Removes it from this radar') : 'Takes it off this screen. The phone keeps it');
+  if (there) return dpAct(`class="dp-track" data-untrack="${there.id}"`, true, there.shared ? 'Stop tracking' : 'Hide here', !there.shared ? STAYS : flightsPhones ? 'Removes it here and from paired phones' : 'Removes it from this radar');
   if (!flightCanAdd || flightRoutes === 'norelay' || !/^[A-Z]{3}\d[0-9A-Z]{0,4}$/.test(cs) || NOT_AIRLINES.test(cs)
       || label === PRIVATE_LABEL || label === OTHER_LABEL || flightByHex.has(hex)) return '';
   // just landed, and its row says so: there is nothing to look for
@@ -4337,7 +4338,7 @@ function toggleEye(kind, hex) {
   const type = typeCodeOf(p), mine = kind === 'type' ? (e) => e.type === type : (e) => !e.type && eyeFits(e, p);
   let said = null;
   const had = eyes.find(mine);
-  if (had) { dropEyes(mine); said = had.sid && !had.shared ? 'Off this screen. The phone keeps it' : eyeOnPhones(had) ? 'Removed here and from paired phones' : 'Alerts stopped'; }
+  if (had) { dropEyes(mine); said = had.sid && !had.shared ? 'Hidden here. ' + STAYS : eyeOnPhones(had) ? 'Removed here and from paired phones' : 'Alerts stopped'; }
   else if (!mayBeEyed(p)) said = mayBeEyed(p) === null ? 'Not known yet. Try again in a minute.' : null;
   else said = EYE_WORDS[addEye(kind === 'type' ? { type, name: type } : { hex, name: String(p.registration || p.cs || hex).toUpperCase().slice(0, 12) })] || (alertSettings.eyes ? "The radar will alert you when it's near" : EYES_OFF);
   if (said) showToast(said, 3000);
@@ -4354,7 +4355,7 @@ const eyeRows = (dis) => eyes.map(e => {
   const name = esc(e.type ? `Every ${e.type}` : e.name), phones = !!e.sid && !e.shared;     // on a phone alone: how near is that phone's to say
   return `<div class="fl-row"><div class="fl-top"><b>${name}</b><span>${phones ? 'From a phone' : e.sid && !e.here ? 'Added here and on a phone' : 'Added here'}</span></div><div>${esc(eyeLine(e))}${phones ? `. Alerts within ${e.nm} nm` : ''}</div><div class="fl-acts">`
     + (phones ? '' : `<button type="button" class="fl-follow" data-act="reach ${e.id}" aria-label="Alert me within ${e.nm} nautical miles. Change it"${dis}>Within ${e.nm} nm</button>`)
-    + `<button type="button" data-act="unwatch ${e.id}" aria-label="Remove ${name} from ${phones ? 'this screen' : eyesPhones ? 'this radar and every phone' : 'this radar'}"${dis}>Remove</button></div></div>`;
+    + `<button type="button" data-act="unwatch ${e.id}" aria-label="${phones ? `Hide ${name} here. ${STAYS}` : `Remove ${name} from ${eyesPhones ? 'this radar and every phone' : 'this radar'}`}"${dis}>${phones ? 'Hide here' : 'Remove'}</button></div>${phones ? `<div class="fl-more">${STAYS}</div>` : ''}</div>`;
 }).join('');
 function addEyeHtml(a) {
   return '<h2>Add an aircraft</h2><div class="fl-rows"><div class="fl-pick wide"><button type="button" data-act="eye aircraft">One aircraft</button><button type="button" data-act="eye type">A type</button></div>'
@@ -4884,9 +4885,9 @@ function renderFlightList(now = false) {
     return `<div class="fl-row${on ? ' on' : ''}"><div class="fl-top"><b>${name}</b><span>${r.here ? 'Added here' : r.shared ? 'Added here and on a phone' : 'From a phone'}</span></div>${route ? `<div>${esc(route)}</div>` : ''}<div>${esc(f ? flightLine(f) : flightListLine(r))}</div>`
       + `${more ? `<div class="fl-more">${esc(more)}</div>` : ''}${rough ? `<div>${esc(rough)}</div>` : ''}<div class="fl-acts">`
       + (f ? `<button type="button" class="fl-follow" data-act="${on ? 'stop' : 'follow'} ${f.hex}" aria-label="${on ? 'Stop following' : 'Follow on map:'} ${name}"${home ? '' : ' disabled'}>${on ? 'Stop following' : 'Follow on map'}</button>` : '')
-      + `<button type="button" data-act="remove ${r.id}" aria-label="Remove ${name} from ${r.shared ? 'this radar and every phone' : 'this screen'}"${dis}>Remove</button></div></div>`;
+      + `<button type="button" data-act="remove ${r.id}" aria-label="${r.shared ? `Remove ${name} from this radar and every phone` : `Hide ${name} here. ${STAYS}`}"${dis}>${r.shared ? 'Remove' : 'Hide here'}</button></div>${r.shared ? '' : `<div class="fl-more">${STAYS}</div>`}</div>`;
   }).join('') + eyeRows(dis) + `</div>${flightListNote ? `<div class="fl-none" role="status">${esc(flightListNote)}</div>` : ''}<div class="fl-end">`
-    + (flightsRemoved ? `<button type="button" data-act="back"${dis}>Put back ${flightsRemoved} removed</button>` : '')
+    + (flightsRemoved ? `<button type="button" data-act="back"${dis}>Show ${flightsRemoved} hidden</button>` : '')
     + (flightCanAdd ? `<button type="button" class="fl-follow" data-act="add"${dis}>Add a flight</button>` : '') + (eyesHere() ? `<button type="button" class="fl-follow" data-act="addeye"${dis}>Add an aircraft</button>` : '') + '<button type="button" data-act="close">Back to the map</button></div>';
   if (html === flightListDrawn) return;
   const top = !flightListDrawn.startsWith(html.slice(0, 12)) ? 0 : flightListEl.querySelector('.fl-rows')?.scrollTop || 0;
@@ -4929,7 +4930,7 @@ async function askFlightList(body) {
     flightsAsking = false;
     await refreshWatchFlights();
   } catch (e) {
-    flightListNote = body.putBack ? "Couldn't put them back. Try again." : "Couldn't remove it. Try again.";
+    flightListNote = body.putBack ? "Couldn't show them. Try again." : "Couldn't remove it. Try again.";
   } finally {
     flightListBusy = false;
     flightListCalmUntil = performance.now() + FLIGHT_LIST_CALM_MS;
@@ -5344,7 +5345,7 @@ async function untrackFlight(id, hex) {
   if (flightListBusy) { showToast('Still removing another flight. Try again in a moment.', 2500); return; }
   if (detailPanelHex === hex) hideDetailPanel();
   await askFlightList({ id: r ? r.id : id });
-  showToast(flightListNote || (r ? `Stopped tracking ${r.name}` : 'Stopped tracking it'), 2500);
+  showToast(flightListNote || (r ? `${r.shared ? 'Stopped tracking' : 'Hidden here:'} ${r.name}` : 'Stopped tracking it'), 2500);
 }
 function flightListAct(act) {
   const [what, which] = act.split(' ');
