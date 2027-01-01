@@ -444,6 +444,11 @@ struct ContentView: View {
             if wants { location.look(isAway: viewModel.isAway) } else if !viewModel.wantsLocation { location.endLook() }
         }
         .onChange(of: pairing.radars.count) { _, _ in syncHasRadar() }
+        // paired, and the radar view reads it: no demo over it (#117)
+        .onChange(of: pairing.viewGiven) { _, _ in
+            syncHasRadar()
+            if viewModel.isDemo { viewModel.setDemo(false) }
+        }
         // The network's view of the sky around you needs the phone's location.
         .onChange(of: viewModel.wantsLocation) { _, wants in if wants && !showWelcome { location.start() } }
         // "I have a radar" from the welcome, and Settings closed unpaired:

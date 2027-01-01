@@ -17,12 +17,29 @@ enum RadarFinder {
         // Only a home-network address (2026-10-26): the one found becomes the
         // radar view's home address, and anything on the network may answer.
         for host in await browse(timeout: timeout) where RadarSetup.isPrivateHost(host) {
-            if let unit = await helloUnit(host), units.contains(unit) {
+            if let unit = await helloUnit("http://\(host)"), units.contains(unit) {
                 await MainActor.run { pairing.setHost(host, unit: unit) }
                 return "http://\(host)"
             }
         }
         return nil
+    }
+
+    /// The address Settings offers for the radar view (#94, 2026-10-28): that
+    /// of a paired radar which answers there now, by its own id. The one kept
+    /// from the pairing can be long out of date, and taking it sent the app
+    /// away. Nil when the view already reads that radar, or none answers.
+    static func homeToOffer(pairing: PairingStore, reading: String) async -> String? {
+        let radars = await MainActor.run { pairing.radars.map { (unit: $0.unit, host: $0.host) } }
+        guard !radars.isEmpty else { return nil }
+        let base = reading.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        let read = await helloUnit(base.contains("://") ? base : "http://\(base)")
+        for r in radars where r.unit != read {
+            if let h = r.host, await helloUnit("http://\(h)") == r.unit { return h }
+        }
+        // None where it was: look round the network, unless the view has its radar.
+        guard !radars.contains(where: { $0.unit == read }) else { return nil }
+        return await find(pairing: pairing).map { String($0.dropFirst("http://".count)) }
     }
 
     /// The IPv4 address of every `_stratoscan._tcp` service seen within the
@@ -68,9 +85,9 @@ enum RadarFinder {
     }
 
     /// Who answers at this address: the unit id from its LAN-only hello.
-    private static func helloUnit(_ host: String) async -> String? {
+    private static func helloUnit(_ base: String) async -> String? {
         struct Hello: Decodable { let unit: String? }
-        guard let url = URL(string: "http://\(host)/setup/api/hello") else { return nil }
+        guard let url = URL(string: base + "/setup/api/hello") else { return nil }
         let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2)
         guard let (data, resp) = try? await URLSession.radar.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }

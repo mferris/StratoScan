@@ -13,6 +13,8 @@ struct SettingsView: View {
     @AppStorage(SantaRide.enabledKey) private var showSanta = true
     @State private var baseURL: String = APIConfig.baseURL
     @State private var awayURL: String = APIConfig.awayURL ?? ""
+    /// A paired radar's home address, when it answers there now (#94).
+    @State private var homeOffer: String?
 
     var body: some View {
         NavigationView {
@@ -62,7 +64,7 @@ struct SettingsView: View {
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
                     }
-                    if let host = pairedHost, baseURL != "http://\(host)" {
+                    if let host = homeOffer, baseURL != "http://\(host)" {
                         Button("Use this radar's home address (\(host))") { baseURL = "http://\(host)" }
                     }
                     LabeledContent("Away") {
@@ -151,6 +153,7 @@ struct SettingsView: View {
                 awayURL = APIConfig.awayURL ?? ""
             }
             .navigationTitle("Settings")
+            .task { homeOffer = await RadarFinder.homeToOffer(pairing: pairing, reading: APIConfig.baseURL) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -216,9 +219,6 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
-    /// The home address learned when the first radar was paired (its QR code carries it).
-    private var pairedHost: String? { pairing.radars.compactMap(\.host).first }
-
     private func save() {
         let t = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !t.isEmpty {

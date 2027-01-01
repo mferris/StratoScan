@@ -230,7 +230,7 @@ check("w.target.kind == .flight, w.fromRadar == nil, !list.readOnly" in page and
       and "if w.fromRadar != nil { Text(WatchAlertWords.addedNote) }" in page and sheet.count("alerts.addedOn(w)") == 2 and "alerts.addedOn(w)" in page,
       "it has no Edit and no \"Show on\", and says where it was added, spoken too")
 check("applicationState != .background { await alerts.look(unit: nil) }" in sheet and "if back { Task { await askRadar() } }" in sheet
-      and re.search(r"\n        \}\s*\n        \.task \{\n            while !Task\.isCancelled \{\n                await askRadar\(\)", view) and "WatchListReporter.lookEveryS" in sheet and "$0.id == id || ($0.fromRadar == nil && !before" in sheet,
+      and re.search(r"\n        \}\s*\n        \.task \{\n            await askRadar\(\)\n[^}]*while !Task\.isCancelled \{[^}]*await alerts\.lookWhileOpen\(\)", view) and "WatchListReporter.lookEveryS" in sheet and "$0.id == id || ($0.fromRadar == nil && !before" in sheet,
       "the radar's flights are asked for only while the list is on screen, and Undo never takes one of them")
 check(page.count(".disabled(list.readOnly)") == 4 and 'Button("Delete", role: .destructive) { remove(w) }' in page
       and 'Button("Stop alerts for this aircraft", role: .destructive) { remove(w) }' in page

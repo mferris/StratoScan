@@ -1098,7 +1098,10 @@ final class RadarSetup: ObservableObject {
                     // for the Done step's "Choose a password" (#142): only
                     // over the session pinned to the radar's certificate
                     if link?.fingerprint != nil { radarAddress = "\(scheme)://\(host)" }
-                    if APIConfig.baseURL == APIConfig.defaultBaseURL { APIConfig.baseURL = "http://\(host)" }
+                    if APIConfig.baseURL == APIConfig.defaultBaseURL {
+                        APIConfig.baseURL = "http://\(host)"
+                        pairing?.gaveView()
+                    }
                     Endpoint.shared.invalidate()
                     detail = RelayClient.isSet ? "" : "It's on your WiFi. " + RelayClient.missing
                     step = .done
