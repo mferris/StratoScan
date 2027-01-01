@@ -68,6 +68,15 @@
 })();
 </script>
 
+<!-- On the radar's own setup network, once claimed (#114, 2026-12-05): iOS
+     opens this page by itself while the app is still setting the radar up,
+     and a password box there sends its owner looking for one. -->
+<div class="card hide" id="cardInApp">
+  <h2>Carry on in the StratoScan app</h2>
+  <p class="note">The app is setting up this radar. You can close this window.</p>
+  <button class="sec" id="inAppSignIn">Sign in here instead</button>
+</div>
+
 <!-- claim / login -->
 <div class="card" id="cardAuth">
   <h2 id="authTitle">Sign in</h2>
@@ -440,6 +449,16 @@ async function api(path, opts = {}) {
   return body;
 }
 
+// The radar's address on its own setup network; 99-stratoscan-captive.conf
+// sends a phone's sign-in window here.
+const SETUP_NETWORK_HOST = '10.42.0.1';
+
+$('inAppSignIn').onclick = () => {
+  $('cardInApp').classList.add('hide');
+  $('cardAuth').classList.remove('hide');
+  $('sub').textContent = 'Signed out.';
+};
+
 async function boot() {
   try {
     const h = await api('hello');
@@ -462,6 +481,12 @@ async function boot() {
     }
     $('sub').textContent = h.claimed ? 'Signed out.' : 'First-time setup.';
     if (typeof h.hostname === 'string') HOSTNAME = h.hostname;
+    const failed = !!(h.join && h.join.state === 'failed');
+    if (h.claimed && !failed && location.hostname === SETUP_NETWORK_HOST) {
+      $('sub').textContent = 'This radar is set up from a phone.';
+      $('cardAuth').classList.add('hide');
+      $('cardInApp').classList.remove('hide');
+    }
     // Back on the setup network after a join that failed: say why at once,
     // before signing in (#112, 2026-12-05).
     if (h.join && h.join.state === 'failed' && h.join.message) {

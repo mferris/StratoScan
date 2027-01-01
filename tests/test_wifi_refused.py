@@ -365,5 +365,46 @@ src = (ROOT / "deploy" / "setupd.py").read_text()
 check('if code not in WIFI_JOIN_OWN_REASONS or stuck == "refused":' in src,
       "   and if it still refuses, the reason given is the chip, not a missing network")
 
+# ---- a network that is there but isn't seen (#92, 2026-10-28) ---------------------------------
+
+
+class Blind(Radar):
+    """A chip that misses its network until its radio is turned off and on."""
+    blind, cycles, heals = True, 0, True
+
+    def __call__(self, argv, timeout=45, **k):
+        a = list(argv[1:])
+        if a == ["radio", "wifi", "off"]:
+            self.cycles += 1
+            self.blind = not self.heals
+        if a[2:5] == ["connection", "up", "uuid"] and self.blind and WLAN0.exists():
+            self.argvs.append(list(argv))
+            self.timeouts.append(timeout)
+            return subprocess.CompletedProcess(argv, 10, b"", b"Error: The Wi-Fi network could not be found.\n")
+        return super().__call__(argv, timeout=timeout, **k)
+
+
+d.WIFI_UNSEEN_MARK = str(run_net / "wifi-unseen")
+plain, Radar = Radar, Blind
+r = start(refuses=False)
+back = live(3600)
+check(back is not None and back < 4 * 60 and r.cycles == 1 and r.reloads() == 0
+      and not any(v == "hotspot_start" for v, _ in answers),
+      "a network that isn't seen after a start: the radio is turned off and on, and it joins (%s s)" % (back and int(back)))
+r = start(refuses=False)
+r.heals = False
+back = live(6 * 3600)
+check(back is None and 2 <= r.cycles <= 13 and r.reloads() == 0 and not reboots and r.active == HOT,
+      "one that really is away: at most every half hour (%d in six), and the setup network is up" % r.cycles)
+r = start(refuses=False, hotspot=True)
+out = d.wifi_retry_saved(unclaimed=True)
+check(r.cycles == 0 and r.active == HOT, "never on a radar nobody has set up")
+r = start(refuses=False)
+pathlib.Path(d.PENDING).write_text(json.dumps({"kind": "wifi", "ssid": "SomeNet"}))
+d.wifi_retry_saved()
+os.unlink(d.PENDING)
+check(r.cycles == 0, "nor with a WiFi change waiting to be confirmed")
+Radar = plain
+
 print("refused join checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

@@ -43,6 +43,8 @@ def load(name, path):
 d = load("setupd", ROOT / "deploy" / "setupd.py")
 check("funnel_repair" in d.VERBS, "setupd has a funnel_repair verb")
 calls = []
+d.PRIVATE_DIR = tempfile.mkdtemp()
+real = d.tailscale_status, d.tailscale_funnel
 d.tailscale_status = lambda: {"funnel": False}
 d.tailscale_funnel = lambda enabled: calls.append(enabled) or {"enabled": enabled}
 try:
@@ -51,19 +53,77 @@ try:
 except d.Err as e:
     refused = e.code == "funnel_off" if hasattr(e, "code") else True
 check(refused and calls == [], "it refuses when the public address is off: it never turns one on")
-d.tailscale_status = lambda: {"funnel": True}
+d.tailscale_status = lambda: {"funnel": True, "state": "Running"}
 d.VERBS["funnel_repair"]({})
 check(calls == [True], "and re-applies Funnel the way the setup switch does when it is on")
 src = (ROOT / "deploy" / "setupd.py").read_text()
 fr = src[src.index("def funnel_repair("):src.index("# ------------------------------------------------------------------- reset")]
 check("return tailscale_funnel(True)" in fr, "through tailscale_funnel, whose gateway guard runs first")
 
+# ---- a repair that fails does not leave it off for good (#90, 2026-10-27) -------------
+import subprocess
+os.unlink(d.funnel_repair_mark())
+d.tailscale_status, d.tailscale_funnel = real
+check("funnel_repair" in d.MUTATING, "a repair runs under setupd's change lock")
+ts = {"on": True, "guard": b"404", "fails": 0, "state": "Running", "bg": 0}
+
+
+def fake_run(argv, timeout=30, **k):
+    a, out, rc = list(argv[1:]), b"", 0
+    if argv[0].endswith("curl"):
+        out = ts["guard"]
+    elif a[:2] == ["status", "--json"]:
+        out = json.dumps({"BackendState": ts["state"], "Self": {"HostName": "radar", "DNSName": "radar.example.ts.net."}}).encode()
+    elif a[:3] == ["serve", "status", "--json"]:
+        out = json.dumps({"AllowFunnel": {"radar.example.ts.net:443": True} if ts["on"] else None}).encode()
+    elif a[:2] in (["serve", "reset"], ["funnel", "reset"]):
+        ts["on"] = False
+    elif a[:2] == ["funnel", "--bg"]:
+        ts["bg"] += 1
+        if ts["fails"] > 0:
+            ts["fails"] -= 1
+            rc = 1
+        else:
+            ts["on"] = True
+    return subprocess.CompletedProcess(argv, rc, out, b"")
+
+
+d.run, d.time = fake_run, type("T", (), {"sleep": staticmethod(lambda s: None), "time": staticmethod(lambda: 1.0)})
+
+
+def repair():
+    try:
+        d.funnel_repair()
+        return "ok"
+    except d.Err as e:
+        return e.code
+
+
+ts.update(on=True, fails=1, bg=0)
+check(repair() == "ok" and ts["bg"] == 2 and ts["on"], "turning it on again is tried twice")
+check(not d.tailscale_status()["funnelOwed"] and not os.path.exists(d.funnel_repair_mark()), "   and then nothing is owed")
+ts.update(on=True, fails=9)
+check(repair() != "ok" and not ts["on"] and d.tailscale_status()["funnelOwed"], "both tries failing: it is off, and known to be off by the repair")
+ts["fails"] = 0
+check(repair() == "ok" and ts["on"], "   so the next repair may turn it on")
+ts.update(on=True, fails=9)
+repair()
+d.tailscale_funnel(False)
+ts["fails"] = 0
+check(not d.tailscale_status()["funnelOwed"] and repair() == "funnel_off" and not ts["on"],
+      "turned off by its owner after that, it stays off")
+ts.update(on=True, state="NeedsLogin")
+check(repair() == "tailscale_not_running" and ts["on"], "with Tailscale not connected nothing is reset")
+ts.update(state="Running", guard=b"200")
+check(repair() == "funnel_guard_failed" and ts["on"] and not os.path.exists(d.funnel_repair_mark()),
+      "stopped by the gateway guard, before the reset, nothing is owed")
+
 # ---- net-watchdog: when to check, when to repair -----------------------------------
 w = load("netwatchdog", ROOT / "deploy" / "net-watchdog.py")
 tmp = tempfile.mkdtemp()
 w.PUBLIC_STATE = os.path.join(tmp, "public-address.json")
 said, setupd_calls = [], []
-status = {"funnel": True, "magicDnsName": "radar.example.ts.net"}
+status = {"funnel": True, "state": "Running", "magicDnsName": "radar.example.ts.net"}
 dns = {"answer": []}          # [] = no such name; ["203.0.113.7"] = resolves; None = no DoH answered
 page = {"ok": False}
 
@@ -123,6 +183,31 @@ status["funnel"] = False
 dns["answer"] = []
 w.maybe_check_public_address(now=t0 + 201800)
 check(state()["ok"] is None and repairs() == n, "the public address off: nothing to check, nothing repaired")
+
+# off because a repair failed (#90): tried again, within the same limits
+w.maybe_check_public_address(now=t0 + 400000)
+status["funnelOwed"] = True
+n = repairs()
+for k in range(0, 5):
+    w.maybe_check_public_address(now=t0 + 400600 + k * 600)
+check(repairs() == n + 1 and state()["ok"] is False, "left off by a repair: that is down, and repaired after half an hour")
+status["state"] = "Stopped"
+w.maybe_check_public_address(now=t0 + 404000)
+check(state()["ok"] is None and len(state()["repairs"]) == 1, "Tailscale not connected: no check, and the day's count is kept")
+status.update(state="Running", funnelOwed=False)
+busy = [True]
+w.call_setupd = lambda verb, params=None, timeout=120: ({"ok": False, "code": "busy"} if verb == "funnel_repair" and busy[0]
+                                                        else fake_setupd(verb, params, timeout))
+status["funnel"] = True
+for k in range(0, 4):
+    w.maybe_check_public_address(now=t0 + 600000 + k * 600)
+check(state()["repairs"] == [], "setupd busy with another change: not counted as a repair")
+busy[0] = False
+n = repairs()
+w.maybe_check_public_address(now=t0 + 602400)
+check(repairs() == n + 1, "   and asked for again at the next check")
+w.call_setupd = fake_setupd
+check(w.FUNNEL_REPAIR_TIMEOUT_S > 2 * (20 * 3) + 30 + 2 * 60 + 60, "net-watchdog waits longer than a repair takes")
 
 # the DNS-over-HTTPS answer read the way Cloudflare's and Google's JSON give it
 w2 = load("netwatchdog2", ROOT / "deploy" / "net-watchdog.py")
