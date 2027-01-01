@@ -68,6 +68,12 @@ struct StratoScanApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                     WatchListReporter.shared.wentToBackground()
                 }
+                .task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(WatchListReporter.lookEveryS))
+                        if UIApplication.shared.applicationState == .active { await WatchListReporter.shared.lookWhileOpen() }
+                    }
+                }
                 .onReceive(watches.changed) { WatchListReporter.shared.listChanged($0) }
                 // The widget refreshes on iOS's budget; opening the app is a good moment too.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in

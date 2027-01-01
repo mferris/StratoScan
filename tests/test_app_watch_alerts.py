@@ -1563,6 +1563,65 @@ func reconciling() {
     check(RadarFlights.reconcile([theirs(A)], watches: [], had: [], gone: [], unit: UNIT, now: now, secret: { _ in nil }) == nil, "with no secret to be had, nothing is done")
 }
 
+/// What somebody adds at the radar's screen is told here; a question not answered is asked again.
+@MainActor func addedThere() async {
+    func said(_ w: World) -> String? { w.tracker.banner.flatMap { if case .added(let on, let more) = $0.kind { "\($0.name)|\(on ?? "")|\(more)" } else { nil } } }
+    let w = World("added")
+    w.main = UNIT
+    await w.reporter.look(unit: UNIT); await pass(20)
+    w.radarHas([theirs(A)]); await w.reporter.look(unit: nil); await pass(20)
+    check(w.imports.count == 1 && w.tracker.banner == nil, "what the radar had before this phone first asked is no news")
+    Clock.f += 60
+    w.radarHas([theirs(A), theirs(B, "7")]); await w.reporter.lookWhileOpen(); await pass(20)
+    check(w.imports.count == 2 && said(w) == "XX 7|Example|0", "one added there since is told, with the radar's name, without opening the list: \(said(w) ?? "nothing")")
+    w.tracker.dismissBanner()
+    Clock.f += 60
+    let asked = w.shownAsks.count
+    await w.reporter.lookWhileOpen(); await w.reporter.lookWhileOpen(); await pass(20)
+    check(w.tracker.banner == nil && w.shownAsks.count == asked + 1, "once; and two in a row are one question")
+    Clock.f += 60
+    w.radarHas([theirs(A)]); await w.reporter.lookWhileOpen(); await pass(20)
+    check(w.imports.count == 1 && w.tracker.banner == nil, "one removed there is not")
+    Clock.f += 60
+    let C = UUID(), E = UUID()
+    w.radarHas([theirs(A), theirs(C, "8"), theirs(E, "9")]); await w.reporter.lookWhileOpen(); await pass(20)
+    check(said(w)?.hasSuffix("|Example|1") == true, "two together are one line: \(said(w) ?? "nothing")")
+    w.tracker.dismissBanner()
+
+    // opened before the phone is on the network
+    await w.reporter.leftScreen(); await pass(20)
+    Clock.f += 60
+    w.radarHas([theirs(A), theirs(C, "8"), theirs(E, "9"), theirs(B, "7")])
+    w.relayGone = true
+    let n = w.shownAsks.count
+    await w.reporter.cameForward(); await pass(1)
+    check(w.shownAsks.count == n + 1 && w.imports.count == 3, "(no answer)")
+    w.relayGone = false
+    await pass(3)
+    check(w.shownAsks.count == n + 2 && w.imports.count == 4 && said(w) == "XX 7|Example|0", "asked again two seconds later, and there it is")
+    await pass(60)
+    check(w.shownAsks.count == n + 2, "and not again once answered: \(w.shownAsks.count - n)")
+    await w.reporter.leftScreen(); await pass(20)
+    w.relayGone = true
+    await w.reporter.cameForward(); await pass(60)
+    check(w.shownAsks.count == n + 6, "three times at most: \(w.shownAsks.count - n)")
+    await w.reporter.leftScreen(); await pass(20)
+    let m = w.shownAsks.count
+    await w.reporter.cameForward(); await w.reporter.leftScreen(); await pass(60)
+    check(w.shownAsks.count == m + 1, "and not with the app closed: \(w.shownAsks.count - m)")
+
+    // refused until the code is read: what it had all along is no news then either
+    let v = World("added-code")
+    v.main = UNIT
+    v.flight(show: true); await v.reporter.look(unit: UNIT); await pass(20)
+    v.radarHas([], scan: v.last["at"] as? Int); await v.reporter.look(unit: nil); await pass(20)
+    v.code = Data(0..<16)
+    v.reporter.codeRead(UNIT); await pass(20)
+    Clock.f += 60
+    v.radarHas([theirs(A)]); await v.reporter.look(unit: nil); await pass(20)
+    check(v.imports.count == 1 && v.tracker.banner == nil, "nor what a radar had before it took this phone's code")
+}
+
 /// The radar takes a list only from a phone that has read its pairing code.
 @MainActor func theCode() async {
     let w = World("code")
@@ -2092,7 +2151,7 @@ Clock.f = Double(START); await testing()
 Clock.f = Double(START); await showing()
 reconciling()
 reconcilingAircraft()
-Clock.f = Double(START); await theCode()
+Clock.f = Double(START); await theCode(); await addedThere()
 Clock.f = Double(START); await theQuestion()
 Clock.f = Double(START); await unlistedAndPrivate()
 Clock.f = Double(START); await fromTheRadar()

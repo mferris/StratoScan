@@ -1126,7 +1126,7 @@ class Budget:
         self.last_first_look = None
         self.asked = {}                               # watch id: when it was last asked about
         self.turn = {}                                # watch id: which of its areas is next
-        self.looks = {}                               # watch id: {"left": [...], "at": when taken}
+        self.looks = {}                               # watch id: {"left": [...], "at": when taken, "asked": how many}
 
     def rates(self):
         p = "BUDGET_RADAR_" if self.radar else "BUDGET_ALONE_"
@@ -1179,7 +1179,7 @@ class Budget:
         for w in watches:
             look = found[w.get("id")]["firstLook"]
             if look and w.get("id") not in self.looks:
-                self.looks[w.get("id")] = {"left": list(look), "at": now}
+                self.looks[w.get("id")] = {"left": list(look), "at": now, "asked": 0}
 
         for _ in range(1000):                         # each turn asks, gives up, or marks one covered area
             due = []
@@ -1209,7 +1209,8 @@ class Budget:
 
             if self.last_first_look is not None and now - self.last_first_look < BUDGET_FIRST_LOOK_EVERY_S:
                 return None
-            for w in watches:
+            # Each flight's likeliest place before any one's next (the sort keeps the list's order).
+            for w in sorted(watches, key=lambda w: self.looks.get(w.get("id"), {}).get("asked", 0)):
                 wid = w.get("id")
                 look = self.looks.get(wid)
                 if not look or not look["left"] or not found[wid]["firstLook"]:
@@ -1228,6 +1229,7 @@ class Budget:
                 self.used += 1
                 self.last = now
                 self.last_first_look = now
+                look["asked"] += 1
                 return {"watch": wid, "area": look["left"].pop(0), "firstLook": True}
             else:
                 return None

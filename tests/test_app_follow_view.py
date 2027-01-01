@@ -183,7 +183,7 @@ check("followCentred = f.centred ?? true" in rs and "if followCentred {\n       
       "a relaunch puts the view back as it was, on it at its range or off it")
 
 # ---- the chip --------------------------------------------------------------------------------
-buttons = body(content, "struct FollowButtons: View")
+buttons = body(content, "struct FollowButtons: View") + body(content, "struct StopFollowButton: View")
 chip = body(content, "private var followChip: some View")
 check("if !inWallMode { FollowButtons(viewModel: viewModel, ui: ui, name: name) }" in chip, "with the follow's buttons, but on a wall screen")
 check("if viewModel.followHex != nil, !followHasRow {" in content and "followChip" in content.split("private var followChip")[0],

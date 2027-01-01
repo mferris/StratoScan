@@ -67,7 +67,7 @@ def check(ok, what):
 T0 = 1_768_068_000
 RDU, FAR = [35.8776, -78.7875], [51.0, -1.0]
 SECRETS = [base64.b64encode(bytes([i]) * 32).decode() for i in range(9)]       # notsecret
-KEYS = {"hex", "name", "callsign", "state", "how", "lat", "lon", "at", "altFt", "gs", "track", "etaS", "from", "to", "dest", "path", "trail", "ahead", "cover"}
+KEYS = {"hex", "name", "callsign", "state", "how", "lat", "lon", "at", "heardAt", "altFt", "gs", "track", "etaS", "from", "to", "dest", "path", "trail", "ahead", "cover"}
 
 
 def flight(n=1, cs="XXX123", show=True, day="2026-01-10", **matched):
@@ -592,7 +592,7 @@ t = ev.thinned(long)
 check(len(t) == 200 and t[0] == long[0] and t[-1] == long[-1] and max(b[3] - a[3] for a, b in zip(t, t[1:])) <= 90, "at most 200 points, with no gap made that would be drawn as one")
 
 # ---- the whole list, and what is taken off it at the screen ------------------------------------------------
-LISTED = {"news", "here", "shared", "id", "hex", "name", "state", "date", "landedAt", "from", "to"}
+LISTED = {"addedAt", "news", "here", "shared", "id", "hex", "name", "state", "date", "landedAt", "from", "to"}
 
 
 def states(r):
@@ -937,6 +937,99 @@ ev.hb.relay_on = lambda: True
 r = Rig()
 r.routes = {"XXX%d" % n: TWO for n in range(100)}
 check(all(add(r, "XX %d" % n, "XXX%d" % n) == {"ok": True} for n in range(1, ev.SHOWN_OWN_MOST + 1)) and add(r, "XX 99", "XXX99") == {"problem": "full"}, "so many and no more")
+
+# ---- one tapped on the map: looked for where it is, at once ----
+SPOT = rules.toward(RDU, FAR, 1500)
+tapped = lambda hex="a00001", pos=SPOT, **kw: {"add": {"number": "XXX123", "callsign": "XXX123", "seen": {"hex": hex, "lat": pos[0], "lon": pos[1]}, **kw}}
+def waits(*before, body=None, sky=None):
+    """Seconds from the tap until it is on the map, after other flights were added."""
+    r = Rig(net=True)
+    r.routes.update({"XXX%d" % n: TWO for n in range(500, 510)})
+    for n in before:
+        add(r, "XX %d" % n, "XXX%d" % n)
+        r.tick(n=12)
+    far = lambda lat, lon: rules.distance_nm([lat, lon], SPOT) < 80      # the network's answer is of the place asked about
+    r.sky = sky or [rec(1500, source="network")]
+    whole, r.s.around = r.around, lambda lat, lon: whole(lat, lon) if far(lat, lon) else (r.asked.append((r.now, lat, lon)), (200, {"ac": [], "pending": 0, "partial": False}))[1]
+    r.s.add_flight({"route": "XXX123"})
+    got, t0, asked = r.s.add_flight(body or tapped()), r.now, len(r.asked)
+    while not r.rows and r.now - t0 < 3600:
+        r.tick()
+    return got, r.now - t0, len(r.asked) - asked, r
+got, after, questions, r = waits()
+check((got, after, questions) == ({"ok": True}, 5, 1) and r.rows[0]["hex"] == "a00001" and r.rows[0]["to"] == "RDU", "tapped on the map: there at the first look, with one question: %s" % ((got, after, questions),))
+slow = waits(body=new("XXX123"))[1]
+got, after, questions, r = waits(*range(500, 508))
+slower = waits(*range(500, 508), body=new("XXX123"))[1]
+check(after == 5 and questions == 1 and slow >= 60 and slower > slow, "also after eight others; by its number alone it takes %d s, and %d s after them" % (slow, slower))
+check(r.s.budget.used == len(r.asked) and r.s.budget.tokens >= 0, "and it counts as a question of the day's")
+r = waits(sky=[rec(1500, source="network", hex="a00009"), rec(1500, source="network", flight="YYY9")])[3]
+check([f["hex"] for f in r.rows] == ["a00009"] and r.tick(n=40).s.tapped == {}, "only while it flies as that flight, and the place is forgotten after")
+r = Rig(net=True)
+r.answer = [(429, None), (200, {"ac": [rec(1500, source="network")], "pending": 0, "partial": False})]
+r.s.add_flight({"route": "XXX123"})
+r.s.add_flight(tapped())
+r.tick(n=2)
+check([f["hex"] for f in r.rows] == ["a00001"], "busy just then: it is asked again")
+r = Rig(net=True)
+r.listed["a00001"] = [sorted(ev.NOTABLE_GROUPS["private"])[0], "x"]
+r.s.add_flight({"route": "XXX123"}), r.s.add_flight(tapped())
+r.sky = [rec(1500, source="network")]
+r.tick(n=40)
+check(r.rows == [] and list(states(r).values()) == ["waiting"], "one that may not be shown stays as one never heard")
+r = Rig()
+r.s.add_flight({"route": "XXX123"}), r.s.add_flight(tapped())
+r.air = [rec(90)]
+r.tick()
+check([f["hex"] for f in r.rows] == ["a00001"] and r.asked == [], "heard by the antenna: nothing is asked")
+# late in its day's flight: it left the evening before, and that is its day
+at = lambda nm, origin: rules.toward(origin, RDU, nm)
+noon = 1_768_046_400            # 2026-01-10, 12:00 UTC
+check([ev.ShownFlights.left_on(rules, [40.0, 0.0], at(nm, [40.0, 0.0]), noon + h * 3600) for nm, h in ((0, 0), (1800, -10), (0, 13))] == ["2026-01-10", "2026-01-09", "2026-01-11"], "its day is the one it left on, where it left")
+for bad in (dict(hex="zz"), dict(pos=[95, 0]), dict(pos=["1", 2]), dict(pos=[None, 2]), dict(leg=5)):
+    check(say(tapped(**bad)) is None, "refused: %r" % (bad,))
+check(say({"add": {"number": "XXX123", "callsign": "XXX123"}}) is None, "no day, and no aircraft to tell it by")
+check(say(tapped(date="2026-01-10")) is None, "nor a day beside the aircraft, which has its own")
+r = Rig(net=True)
+looked = []
+was, r.s.routes.look = r.s.routes.look, lambda c: looked.append(c) or was(c)
+check(r.s.add_flight({"add": {"number": "x", "callsign": "hello world " * 50, "seen": {"hex": "a00001", "lat": 40, "lon": -90}}}) is None and looked == [], "what is no flight is never looked up")
+# its entry says it has landed, and here it is in the air
+r = Rig(net=True)
+r.s.add_flight({"route": "XXX123"}), r.s.add_flight(tapped())
+r.sky = [rec(1500, source="network")]
+r.tick(n=2)
+first = list(r.s.own)[0]
+r.s.own[first]["matched"].update(state="landed", landedAt=r.now, over=True)
+check(r.s.add_flight(tapped()) == {"ok": True} and len(r.s.own) == 1 and list(r.s.own)[0] != first, "tapped again when it was over, it is another one")
+r.sky = [rec(1500, source="network")]
+r.tick(n=40)
+check([f["hex"] for f in r.rows] == ["a00001"] and list(states(r).values()) == ["airborne"], "and is found: %s" % states(r))
+# late in the day's questions, with another in the air, the tapped one is still asked for
+r = Rig(net=True)
+r.routes["XXX777"] = TWO
+add(r, "XX 777", "XXX777")
+r.sky = [rec(1200, source="network", hex="a00007", flight="XXX777")]
+r.s.add_flight({"route": "XXX123"})
+for _ in range(400):
+    if r.rows: break
+    r.tick()
+r.s.budget.used = ev.SHOWN_UNFOUND_MOST
+r.sky = r.sky + [rec(1500, source="network")]
+r.s.add_flight(tapped()); r.tick(n=3)
+check(sorted(f["hex"] for f in r.rows) == ["a00001", "a00007"], "late in the day's questions, one tapped is still looked for: %s" % [f["hex"] for f in r.rows])
+check("a00001" not in open(ev.SHOWN_OWN).read() and "seen" not in open(ev.SHOWN_OWN).read(), "nothing of the tap is stored")
+
+# ---- added by a phone: the screen is told, for a while ----
+r = Rig()
+r.lists([dict(flight(7), created=T0 - 30)]).tick()
+when = r.doc["list"][0]["addedAt"]
+r.tick(60, 20)
+check(when == T0 - 30 and r.doc["list"][0]["addedAt"] is None, "a phone's new flight says when it was added, for a quarter of an hour")
+r = Rig()
+add(r)
+r.lists([dict(flight(7), created=T0)]).tick()
+check(r.doc["list"][0]["addedAt"] is None and len(r.doc["list"]) == 1, "not one added here, which the phone shows too")
 
 r = Rig()
 add(r)

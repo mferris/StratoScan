@@ -1054,8 +1054,10 @@ struct ContentView: View {
         .accessibilityElement(children: .contain)
     }
 
+    @AppStorage(WatchChip.foldedKey) private var flightsFolded = false
     private var followHasRow: Bool {
-        WatchWords.flying(watchList.watches).contains { WatchWords.isFollowed($0, viewModel.followHex) }
+        // folded, the card has no rows: the follow has its chip, with the cross
+        (inWallMode || !flightsFolded) && WatchWords.flying(watchList.watches).contains { WatchWords.isFollowed($0, viewModel.followHex) }
     }
     /// The owner's flights in the part of the screen between the header with
     /// its rows and the words at the bottom, with room for their tags (#259).
@@ -1300,8 +1302,8 @@ struct ContentView: View {
 }
 
 /// What can be done with a follow: the others hidden or shown (#232), and
-/// the cross that ends it. On the follow chip, or on the followed flight's
-/// own row (#259).
+/// the cross that ends it. On the follow chip; on the followed flight's own
+/// row (#259) the cross alone, its card has the other for all of them.
 struct FollowButtons: View {
     @ObservedObject var viewModel: RadarViewModel
     let ui: CGFloat
@@ -1315,6 +1317,16 @@ struct FollowButtons: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(viewModel.othersHidden ? "Show other aircraft" : "Hide other aircraft")
+        StopFollowButton(viewModel: viewModel, ui: ui, name: name)
+    }
+}
+
+struct StopFollowButton: View {
+    @ObservedObject var viewModel: RadarViewModel
+    let ui: CGFloat
+    let name: String
+
+    var body: some View {
         Button { viewModel.stopFollowing() } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 12 * ui, weight: .bold))
