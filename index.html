@@ -4310,11 +4310,13 @@ function trackButton(callsign, hex, may) {
   const cs = plainCallsign(callsign), label = airlineFor(cs, true, hex).label;
   if (!eyesHere() || networkPublic || !may || !flightList) return '';
   // On the list already, found on the map yet or not: how to take it off.
-  const over = (r) => ['landed', 'probably_landed', 'elsewhere'].includes(r.state);      // the same number's last flight
+  const over = (r) => ['landed', 'probably_landed', 'elsewhere'].includes(r.state) || r.state === 'waiting' && r.date > flightDate(new Date());      // the same number's last flight, or a later day's
   const there = flightList.find(r => r.hex === hex) || flightList.find(r => cs && !over(r) && plainCallsign(r.name) === cs);
   if (there) return dpAct(`class="dp-track" data-untrack="${there.id}"`, true, 'Stop tracking', there.shared ? (flightsPhones ? 'Removes it here and from paired phones' : 'Removes it from this radar') : 'Takes it off this screen. The phone keeps it');
   if (!flightCanAdd || flightRoutes === 'norelay' || !/^[A-Z]{3}\d[0-9A-Z]{0,4}$/.test(cs) || NOT_AIRLINES.test(cs)
       || label === PRIVATE_LABEL || label === OTHER_LABEL || flightByHex.has(hex)) return '';
+  // just landed, and its row says so: there is nothing to look for
+  if ((planes.get(hex) || ghostTracks.get(hex))?.alt === 'ground' && flightList.some(r => over(r) && r.state !== 'waiting' && plainCallsign(r.name) === cs)) return '';
   if (trackingNow === cs) return dpAct('class="dp-track" disabled', false, 'Adding it', 'Looking up its route');
   return dpAct(`class="dp-track" data-track="${cs}"`, false, 'Track this flight', flightsPhones ? 'Saved here and on paired phones' : 'Saved on this radar');
 }
@@ -4535,6 +4537,14 @@ function freshen(f) {
   const { lat, lon, alt, gs, track } = n;
   Object.assign(f, { lat, lon, alt, gs, track, atPerf: n.at, fixPerf: n.at, estimated: guess, how: guess ? 'estimated' : 'network',
     state: guess ? 'estimated' : f.state === 'estimated' || f.state === 'lost' ? 'airborne' : f.state });
+  // Silent since: where it would be by now, as the radar works it out. Straight
+  // on for two minutes, then to its destination, and no further.
+  if (old <= FLIGHT_FRESH_MS || !f.path || !f.dest || gs === null || track === null || gs < DR_MIN_GS_KT) return;
+  const flown = gs * old / 3600000, on = Math.min(flown, gs / 30);
+  const [lon1, lat1] = destinationPoint(lat, lon, track, on), to = haversineBearingRange(lat1, lon1, f.dest[0], f.dest[1]);
+  const there = flown - on >= to.range - 1, bent = flown > on;
+  const [lon2, lat2] = there ? [f.dest[1], f.dest[0]] : bent ? destinationPoint(lat1, lon1, to.bearing, flown - on) : [lon1, lat1];
+  Object.assign(f, { lat: lat2, lon: wrapLon(lon2), atPerf: performance.now(), track: bent ? to.bearing : track, gs: there ? null : gs });
 }
 
 function setFlights(list) {
@@ -5329,12 +5339,12 @@ async function trackFlight(callsign, hex) {
   for (const s of [1500, 3500]) setTimeout(refreshWatchFlights, s);       // found on the map, most often by then
 }
 async function untrackFlight(id, hex) {
-  const r = flightList?.find(x => x.id === id);
+  // its row can have a new id since the button was drawn; the radar knows the old one too
+  const r = flightList?.find(x => x.id === id) || flightList?.find(x => x.hex === hex);
   if (flightListBusy) { showToast('Still removing another flight. Try again in a moment.', 2500); return; }
   if (detailPanelHex === hex) hideDetailPanel();
-  if (!r) return;
-  await askFlightList({ id });
-  showToast(flightListNote || `Stopped tracking ${r.name}`, 2500);
+  await askFlightList({ id: r ? r.id : id });
+  showToast(flightListNote || (r ? `Stopped tracking ${r.name}` : 'Stopped tracking it'), 2500);
 }
 function flightListAct(act) {
   const [what, which] = act.split(' ');
@@ -13179,6 +13189,8 @@ detailPanelEl.addEventListener('pointerup', (e) => {
     toggleEye(e.target.closest('[data-eye]').dataset.eye, detailPanelHex);
     return;
   }
+  // a dimmed button is still a button: a tap on it doesn't close the details
+  if (e.target instanceof Element && e.target.closest('button:disabled')) { e.stopPropagation(); return; }
   if (e.target instanceof Element && e.target.closest('[data-track]') && detailPanelHex) {
     e.stopPropagation();
     trackFlight(e.target.closest('[data-track]').dataset.track, detailPanelHex);

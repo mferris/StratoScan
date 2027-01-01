@@ -1,7 +1,8 @@
 [Unit]
 Description=StratoScan core feed: one labeled aircraft list for every screen (roadmap 1.8)
-After=network-online.target lighttpd.service readsb.service
-Wants=network-online.target
+# Not network-online.target: with no WiFi that is a minute's wait, and the
+# antenna's aircraft need no network. What does is asked for again later (#95).
+After=lighttpd.service readsb.service
 
 [Service]
 ExecStart=/usr/bin/python3 /opt/stratoscan/core-feed.py

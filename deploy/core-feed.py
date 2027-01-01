@@ -755,6 +755,7 @@ TRAIL_LEVEL_FT = 300         # if all three are level within this: the screens c
                              # trail by altitude, so a climb keeps its points
 TRAIL_MAX_POINTS = 400       # per aircraft, whatever it does
 TRAIL_MAX_AIRCRAFT = 3000
+TRAIL_TIDY_S = 60            # what is older than TRAIL_KEEP_S goes this often, asked for or not (#91)
 
 
 def _straight(a, b, c):
@@ -819,18 +820,24 @@ class Trails:
             if len(pts) > TRAIL_MAX_POINTS:
                 del pts[0]
 
+    def _tidy(self, now):
+        for h in list(self.d):
+            pts = [q for q in self.d[h] if now - q[0] <= TRAIL_KEEP_S]
+            if pts:
+                self.d[h] = pts
+            else:
+                del self.d[h]
+
+    def tidy(self, now):
+        """Forget what is older than TRAIL_KEEP_S."""
+        with self.lock:
+            self._tidy(now)
+
     def recent(self, now):
         """{hex: points} for the last TRAIL_KEEP_S, forgetting what is older."""
-        out = {}
         with self.lock:
-            for h in list(self.d):
-                pts = [q for q in self.d[h] if now - q[0] <= TRAIL_KEEP_S]
-                if not pts:
-                    del self.d[h]
-                    continue
-                self.d[h] = pts
-                out[h] = list(pts)
-        return out
+            self._tidy(now)
+            return {h: list(pts) for h, pts in self.d.items()}
 
     def payload(self, now, more=None):
         """{"now", "trails": {hex: [[seconds ago, lat, lon, alt], ...]}} for the
@@ -1034,6 +1041,7 @@ class Feed:
         self.network_trails = Trails()
         self.long_trails = LongTrails()
         self._long_tidied = 0.0
+        self._trails_tidied = 0.0
         self.runways = Runways()
         if trails:
             threading.Thread(target=self._trail_loop, daemon=True).start()
@@ -1044,11 +1052,21 @@ class Feed:
         while True:
             time.sleep(TRAIL_EVERY_S)
             try:
+                self._tidy_trails()
                 records = self._antenna_raw()
                 self._note_trails(records)
                 self._note_long(records)
             except Exception as e:      # never the end of the feed
                 print(f"core: trail sample failed: {e}", flush=True)
+
+    def _tidy_trails(self):
+        """Only a screen asking for the trails used to clear them, so with the
+        app closed for days they filled up and no new aircraft got one (#91)."""
+        now = _now()
+        if not 0 <= now - self._trails_tidied < TRAIL_TIDY_S:
+            self._trails_tidied = now
+            self.trails.tidy(now)
+            self.network_trails.tidy(now)
 
     def _note_trails(self, records, trails=None):
         now = _now()
