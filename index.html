@@ -1044,11 +1044,24 @@
   #flightCard .fc-foot .fc-x { flex: 1 0 auto; padding: 0; }
   #flightCard .fc-foot button + button { border-left: 1px solid color-mix(in srgb, var(--follow) 30%, transparent); }
   /* Only the way to the list, with none of them in the air. */
-  #flightCard.fc-only { width: max(calc(260 * var(--u)), 150px); border-radius: 999px; }
+  #flightCard.fc-only { width: max(calc(132 * var(--u)), 88px); }
   /* Folded: how many there are, and the way back. */
-  #flightCard.fc-folded { width: max(calc(112 * var(--u)), 72px); border-radius: 999px; }
-  #flightCard.fc-folded button { gap: calc(8 * var(--u)); font-size: max(13px, calc(21 * var(--u))); }
-  #flightCard.fc-folded svg { flex: none; width: max(15px, calc(24 * var(--u))); height: max(15px, calc(24 * var(--u))); }
+  #flightCard.fc-folded { width: max(calc(76 * var(--u)), 52px); }
+  #flightCard.fc-folded button { gap: calc(6 * var(--u)); }
+  #flightCard.fc-folded svg { flex: none; width: max(12px, calc(18 * var(--u))); height: max(12px, calc(18 * var(--u))); }
+  /* Both are drawn smaller than they can be tapped. */
+  #flightCard:is(.fc-only, .fc-folded) { border: none; border-radius: 0; background: none; }
+  #flightCard:is(.fc-only, .fc-folded) button { position: relative; isolation: isolate; }
+  #flightCard:is(.fc-only, .fc-folded) button:active { background: none; }
+  #flightCard:is(.fc-only, .fc-folded) button::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: max(6px, calc(10 * var(--u))) 0;
+    border: 1.5px solid color-mix(in srgb, var(--follow) 75%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--follow) 14%, color-mix(in srgb, var(--bg) 90%, transparent));
+  }
   #flightCard:is(.fc-only, .fc-folded) .fc-foot { border-top: none; }
   /* On a small stage it is where the empty-sky clock has its logo. */
   @media (max-width: 640px), (max-height: 640px) {
