@@ -350,6 +350,8 @@ for name in ("stratoscan-network.service", "stratoscan-core.service"):
     svc = open(root / "deploy" / name).read()
     check("DynamicUser=yes" in svc and "SupplementaryGroups=stratoscan-relay" in svc,
           f"{name} may read the unit key, so it can sign for the relay's cache")
+svc = "\n".join(l for l in open(root / "deploy" / "stratoscan-core.service").read().splitlines() if not l.startswith("#"))
+check("network-online" not in svc, "the feed doesn't wait for the network at a start: the antenna needs none (#95)")
 srv.shutdown()
 print("core lookups checks passed" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

@@ -3259,11 +3259,18 @@ class ShownFlights:
         w["matched"] = {"origin": a["code"], "destination": b["code"], "originPos": a["pos"], "destinationPos": b["pos"]}
         with self.lock:
             there = next((x for x in self.own.values() if x["target"]["callsign"] == callsign and x["target"]["date"] == v["date"]), None)
-            if there and seen and (there["matched"].get("over") is True or there["matched"].get("state") in ("landed", "probably_landed")):
+            if there and seen and (there["matched"].get("over") is True or there["matched"].get("elsewhere") is True
+                                   or there["matched"].get("state") in ("landed", "probably_landed")):
+                if self.frame and now - self.frame[0] < 30 and any(
+                        isinstance(a, dict) and a.get("hex") == seen["hex"] and a.get("alt_baro") == "ground"
+                        for a in self.frame[1].get("aircraft") or []):
+                    return {"ok": True}     # it has only just landed: it is over, as its row says
                 # Over, and here it is in the air: it flies again, or had not
-                # landed. It starts afresh, as another one.
-                self.own = {i: x for i, x in self.own.items() if i != there["id"]}
+                # landed. It starts afresh, under the same id: a phone's alerts
+                # for it go by that.
+                w["id"] = there["id"]
                 self.learned.pop(self.day(there, rules), None)
+                self.flights = {k: f for k, f in self.flights.items() if there["id"] not in f["ids"]}
                 there = None
             if there:
                 same = all(there["matched"].get(k) == w["matched"][k] for k in ("origin", "destination"))
@@ -3327,7 +3334,8 @@ class ShownFlights:
             own = {}
             for i, w in self.own.items():
                 route = {k: w["matched"][k] for k in SHOWN_ROUTE_KEYS if k in w["matched"]}
-                if i in known:
+                # (one tapped while that look was under way has just begun afresh)
+                if i in known and i not in self.tapped:
                     w = dict(w, matched=dict(route, **known[i]))
                 # One that is over is no longer followed, and is judged as it was.
                 if now >= w["until"] or rules.expired(w, now) or i in self.flown:
@@ -3565,7 +3573,9 @@ class ShownFlights:
             if now >= w["until"] or rules.expired(w, now) or w["id"].lower() in self.flown:
                 continue
             day = self.day(w, rules)
-            hex_ = m.get("hex") or day and known.get(day)
+            # One tapped a moment ago is the aircraft it was tapped on, not the
+            # one another list of it came in on.
+            hex_ = m.get("hex") or day and not self.tap({"ids": [w["id"].lower()]}, now) and known.get(day)
             if hex_ and hex_ not in (m.get("rejected") or []):
                 if hex_ not in self.refused:
                     aircraft.setdefault(hex_, []).append((day[0] if day else rules.normal_callsign(m.get("callsign")), w))
@@ -3680,6 +3690,8 @@ class ShownFlights:
                       and now - a["at"] <= rules.MATCH_STALE_S and a["flight"] and rules.normal_callsign(a["flight"]) == want), None)
             if a:
                 w["matched"].update({"hex": a["hex"], "callsign": want, "firstMatchedAt": now}, **({"reg": a["reg"]} if a.get("reg") else {}))
+                with self.lock:             # found: the tap has done its work
+                    self.tapped = {i: t for i, t in self.tapped.items() if i not in w["ids"]}
                 return
         try:
             _, found, doubt = rules.candidates(w, air, now)

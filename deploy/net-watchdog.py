@@ -151,6 +151,7 @@ PUBLIC_CHECK_S = 600
 PUBLIC_REPAIR_AFTER_S = 1800
 PUBLIC_REPAIR_GAP_S = 3600
 PUBLIC_REPAIRS_PER_DAY = 4
+FUNNEL_REPAIR_TIMEOUT_S = 400           # longer than setupd's slowest (the test checks)
 PUBLIC_DOH = ("https://cloudflare-dns.com/dns-query", "https://dns.google/resolve")
 PUBLIC_PATH = "/tar1090/data/receiver.json"    # not a page view: never counted as a visit
 LOOP_S = 120                       # the old timer's OnUnitActiveSec
@@ -467,6 +468,8 @@ def retry_known_networks(unclaimed=False):
                   flush=True)
         return None
     res = r.get("result") or {}
+    if res.get("joined") and res.get("radio") and not res.get("reset"):
+        print("net-watchdog: the WiFi wasn't seeing its network; turned the radio off and on (#92)", flush=True)
     if res.get("joined") and res.get("reset"):
         print("net-watchdog: the WiFi chip was refusing to join; reloaded its driver (#240)", flush=True)
     if res.get("joined"):
@@ -1171,16 +1174,21 @@ def maybe_check_public_address(now=None):
     r = call_setupd("tailscale_status", timeout=60)
     ts = (r.get("result") or {}) if r.get("ok") else {}
     name = ts.get("magicDnsName")
-    if not ts.get("funnel") or not name:
+    owed = bool(ts.get("funnelOwed"))       # off, but by a repair that failed (#90)
+    if ts.get("state") != "Running" or not (ts.get("funnel") or owed) or not name:
         # Off, or Tailscale not up: nothing of the owner's to check or repair.
-        _write_public_state({"checkedAt": now, "ok": None})
+        # The repairs made are kept: they count toward the day's most.
+        _write_public_state({"checkedAt": now, "ok": None, "repairs": prev.get("repairs") or [],
+                             "lastRepair": prev.get("lastRepair")})
         return
-    ips = public_name_lookup(name)
+    ips = [] if owed else public_name_lookup(name)
     if ips is None:
         # Neither DNS service answered: say nothing either way.
         _write_public_state(dict(prev, checkedAt=now))
         return
-    if not ips:
+    if owed:
+        ok, why = False, "a repair of it did not finish"
+    elif not ips:
         ok, why = False, "its name is not in public DNS"
     elif public_page_answers(name, ips[0]):
         ok, why = True, ""
@@ -1202,7 +1210,11 @@ def maybe_check_public_address(now=None):
            and (not repairs or now - repairs[-1] >= PUBLIC_REPAIR_GAP_S)
            and len(repairs) < PUBLIC_REPAIRS_PER_DAY)
     if due:
-        res = call_setupd("funnel_repair", timeout=150)
+        res = call_setupd("funnel_repair", timeout=FUNNEL_REPAIR_TIMEOUT_S)
+        if res.get("code") == "busy":
+            # another change is under way: nothing was tried, so the next check asks again
+            _write_public_state(state)
+            return
         state["repairs"] = repairs + [now]
         state["lastRepair"] = now
         if res.get("ok"):

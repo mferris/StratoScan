@@ -472,6 +472,11 @@ for needle, what in (("notable-db.py ensure", "notable-aircraft list"), ("offlin
 for unit, limit in (("stratoscan-ota-auto.service", "30min"), ("stratoscan-ota-check.service", "5min")):
     check(f"TimeoutStartSec={limit}" in (D / unit).read_text(), f"{unit}, a oneshot, has a start limit")
 
+timer = (D / "stratoscan-ota-check.timer").read_text()
+check(re.search(r"^OnCalendar=\*-\*-\* 05,17:00:00$", timer, re.M) and not re.search(r"^On(Boot|UnitActive)Sec=", timer, re.M)
+      and "Persistent=true" in timer and re.search(r"^RandomizedDelaySec=\d+min$", timer, re.M),
+      "the update check goes by the calendar, so a daemon-reload can't drop it for good (#97)")
+
 # ---- the kiosk waits for its page, with a limit (#93, 2026-10-28) ----------------
 # After a boot with no WiFi, lighttpd came up a minute after the kiosk, and the
 # panel showed "This site can't be reached" until the paint watchdog restarted

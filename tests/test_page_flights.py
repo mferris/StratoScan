@@ -910,7 +910,19 @@ try {
   const stopAt = await run(`const b = detailPanelEl.querySelector('[data-untrack]'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`); await sleep(400); await tapAt(...stopAt); await sleep(400);
   S.stop.asked = (await (await fetch(base + '/test/asked')).json()).filter(a => a[0] === 'remove').pop()[1]; S.stop.left = await run(`return flightList.length`);
   await radar({ list: [{ id: 'ce'.repeat(12), hex: null, name: 'XXX 123', state: 'landed', date: '2026-01-09', landedAt: null }] }); await again(); S.track.flown = await run(`return trackButton('XXX123', 'a00001', true).includes('data-track')`);
+  // a later day's flight by the same number is not this one; nor is there one to track where it has just landed
+  await radar({ list: [{ id: 'ce'.repeat(12), hex: null, name: 'XXX 123', state: 'waiting', date: '2099-01-10', landedAt: null }] }); await again(); S.track.later = await run(`return trackButton('XXX123', 'a00001', true).includes('data-track')`);
+  await radar({ list: [{ id: 'ce'.repeat(12), hex: null, name: 'XXX 123', state: 'landed', date: '2026-01-09', landedAt: null }] }); await again(); S.track.down = await run(`const p = planes.get('a00001'), was = p.alt; p.alt = 'ground'; const b = trackButton('XXX123', 'a00001', true); p.alt = was; return b`);
+  // its row has a new id since the button was drawn: what goes is that row
+  await radar({ list: [{ id: 'cf'.repeat(12), hex: 'a00001', name: 'XXX 123', state: 'airborne', date: '2026-01-10', landedAt: null, here: true, shared: true }] }); await again(); await run(`return untrackFlight('${'cd'.repeat(12)}', 'a00001')`);
+  S.stop.moved = (await (await fetch(base + '/test/asked')).json()).filter(a => a[0] === 'remove').pop()[1];
   await radar({ list: [] }); await again();
+  // a tap on the dimmed button leaves the details open
+  const dim = await run(`trackingNow = 'XXX123'; showDetailPanel(planes.get('a00001')); const b = detailPanelEl.querySelector('button:disabled'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`); await sleep(400); await tapAt(...dim); await sleep(200);
+  S.dimmed = await run(`trackingNow = null; const on = detailPanelEl.classList.contains('show'); hideDetailPanel(); return on`);
+  // the view's last fix, gone old: on to its destination and no further
+  S.bent = await run(`const at = (s) => { const f = { hex: 'a0000f', lat: 35.8776, lon: -78.7875, alt: 0, gs: null, track: 90, state: 'estimated', estimated: true, trail: [], fixPerf: performance.now() - 900000, atPerf: performance.now(), path: [[0, 0]], dest: [35.8776, -78.7875] };
+    flightSeen.set('a0000f', { lat: 35.8776, lon: -78.8286, alt: 1500, gs: 140, track: 90, at: performance.now() - s * 1000, trail: [] }); freshen(f); flightSeen.delete('a0000f'); const p = flightPlace(f); return haversineBearingRange(35.8776, -78.7875, p.lat, p.lon).range; }; return [at(300), at(590)]`);
   // one that a phone adds is told once; one added here is not
   const now = Math.floor(Date.now() / 1000), added = (n, more) => ({ id: n.repeat(12), hex: null, name: 'XXX 12' + n[1], state: 'waiting', date: '2026-01-10', from: 'ATL', to: 'RDU', landedAt: null, addedAt: now - 5, here: false, shared: false, ...more });
   const told = () => run(`return alertPanelUp() ? detailPanelEl.innerText.replace(/\\s*\\n\\s*/g, ' | ') : null`);
@@ -1187,11 +1199,14 @@ def judge(o):
           ["Alert me when it's near", "This aircraft, on any flight, until you remove it"], ["Every A20N", "Alert me when one is near, until you remove it"]] and all(a[2] >= 44 and a[3] for a in sv["acts"]) and sv["actsClear"], "each button says what it does: %s" % sv["acts"])
     check([a[0] for a in sv["actsOn"]] == ["Stop following", "Track this flight", "Stop alerts for this aircraft", "Every A20N"] and sv["actsOn"][2][1] == "On, within 10 nm. Stopping removes it from paired phones too" and all(a[2] >= 44 and a[3] for a in sv["actsOn"]), "and when on, how to stop: %s" % sv["actsOn"])
     check(sv["alone"][:2] == ["Track this flight", "Saved on this radar"], "with no phone that takes them the line says so: %s" % sv["alone"])
-    check(sv["track"] == {"XXX123": True, "N12345": False, "UPS123": False, "QQZ123": False, "norelay": False, "there": True, "flown": True}, "only an airline's flight that can be added and is not there: %s" % sv["track"])
+    check(sv["track"] == {"XXX123": True, "N12345": False, "UPS123": False, "QQZ123": False, "norelay": False, "there": True, "flown": True, "later": True, "down": ""}, "only an airline's flight that can be added and is not there: %s" % sv["track"])
     check(sv["form"] == [None, False, True], "with health reports off the form says so: %s" % sv["form"])
     tap, after = sv["oneTap"]
     seen = tap["add"].pop("seen")
     check(tap == {"add": {"number": "XXX123", "callsign": "XXX123"}} and seen["hex"] == "a00001" and abs(seen["lat"]) <= 90 and after == [True, False, None], "one tap adds it, with where it is now: %s, %s" % (sv["oneTap"], seen))
+    check(sv["dimmed"] is True, "a tap on the dimmed button leaves the details open")
+    check(all(d < 0.5 for d in sv["bent"]), "a landing flight's last fix is carried on to its airport and no further: %s nm past it" % sv["bent"])
+    check(json.loads(sv["stop"].pop("moved")) == {"id": "cf" * 12}, "a row whose id changed since is the one that goes")
     st = sv["stop"]
     check(st["here"] == ["Stop tracking", "Removes it here and from paired phones"] and st["phone"] == ["Stop tracking", "Takes it off this screen. The phone keeps it"], "on the list and not found yet: it says so, and how to stop: %s" % st)
     check(json.loads(st["asked"]) == {"id": "cd" * 12} and st["left"] == 0, "and a tap does: %s" % st)

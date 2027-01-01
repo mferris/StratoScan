@@ -1001,10 +1001,34 @@ r.sky = [rec(1500, source="network")]
 r.tick(n=2)
 first = list(r.s.own)[0]
 r.s.own[first]["matched"].update(state="landed", landedAt=r.now, over=True)
-check(r.s.add_flight(tapped()) == {"ok": True} and len(r.s.own) == 1 and list(r.s.own)[0] != first, "tapped again when it was over, it is another one")
+check(r.s.add_flight(tapped()) == {"ok": True} and list(r.s.own) == [first], "tapped again when it was over, it starts afresh, under the id a phone's alerts go by")
 r.sky = [rec(1500, source="network")]
 r.tick(n=40)
 check([f["hex"] for f in r.rows] == ["a00001"] and list(states(r).values()) == ["airborne"], "and is found: %s" % states(r))
+# the same when a phone's list has it as over, alone or beside the one added here; or it stood elsewhere
+for what, phone, own in (("a phone's", dict(state="landed", over=True), None), ("both", dict(state="landed", over=True), dict(state="landed", over=True)),
+                         ("elsewhere", None, dict(state="airborne", elsewhere=True))):
+    r = Rig([flight(hex="a00001", landedAt=T0, **phone)] if phone else [], net=True)
+    r.s.add_flight({"route": "XXX123"})
+    if own:
+        r.s.add_flight(tapped())
+        r.sky = [rec(1500, source="network")]
+        r.tick(n=2)
+        r.s.own[list(r.s.own)[0]]["matched"].update(hex="a00001", **own)
+    check(r.s.add_flight(tapped()) == {"ok": True}, "(tapped)")
+    r.sky = [rec(1500, source="network")]
+    r.tick(n=40)
+    check("airborne" in states(r).values() and [f["hex"] for f in r.rows] == ["a00001"] and r.s.tapped == {}, "over in %s list, and tapped in the air: found: %s" % (what, states(r)))
+# still on the ground where it landed, it is over: nothing is begun again
+r = Rig()
+r.s.add_flight({"route": "XXX123"}), r.s.add_flight(tapped(pos=rules.toward(RDU, FAR, 5)))
+r.air = [rec(5)]
+r.tick(n=2)
+mine = list(r.s.own)[0]
+r.s.own[mine]["matched"].update(state="landed", landedAt=r.now, over=True)
+r.air = [dict(rec(0), alt_baro="ground")]
+r.s.frame = (r.now, {"aircraft": r.air})
+check(r.s.add_flight(tapped(pos=RDU)) == {"ok": True} and r.s.own[mine]["matched"].get("state") == "landed", "just landed and tapped: its row stays as it is")
 # late in the day's questions, with another in the air, the tapped one is still asked for
 r = Rig(net=True)
 r.routes["XXX777"] = TWO
