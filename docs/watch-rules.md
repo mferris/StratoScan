@@ -1,6 +1,6 @@
 # Watch rules
 
-A watch is something a person asked the app to keep an eye on: a flight, one
+A watch is something a person asked the app to look out for: a flight, one
 aircraft, a type, or a notable group. This page is the one statement of the
 rules that decide what a watch matches, where the aircraft is thought to be,
 and which moments it has reached (#154). Each engine that runs them (Swift
@@ -137,13 +137,13 @@ The rules are pure: everything they use is passed in, the time included.
 | `place.kind` | `radar` (with `unit`), `me`, `saved` (with `name`, `lat`, `lon`) or `open` (only while the app is open) |
 | `place.nm` | how near counts as near; `NEAR_DEFAULT_NM` when missing |
 | `moments` | any of `took_off`, `heard`, `near`, `approach`, `landed`; kept in that order, none twice |
-| `showOnRadar` | whether the radar's screen may show it (#168). True for every flight until the person makes it private; always false for a group |
+| `showOnRadar` | whether the radar's screen may show it (#168). True for every flight and aircraft until the person makes it private; always false for a group, and for what was added at the radar itself |
 | `secret` | 32 random bytes in base64, made on the phone, for the once-only key of section 6 |
 | `note` | the person's own words; never leaves the phone |
 | `matched` | what the rules have filled in (below) |
 | `schedule` | a flight: the airline's schedule, from the relay's flight lookup, when the phone has one (section 14). Only `status`, `from.sched`, `from.revised`, `to.sched` and `to.revised` are read by the rules |
 | `scheduleAlerts`, `lookup` | the phone's own: never read by the rules |
-| `fromSearch` | an aircraft made by "Keep an eye on" after a search that did not see it (#219; missing means no). The phone's own: never read by the rules. On the phone a hidden or private aircraft is never seen for it, and the watch is never removed for that (docs/flight-lookups.md) |
+| `fromSearch` | an aircraft made by "Alert me when" after a search that did not see it (#219; missing means no), or typed at the radar's screen and not known to the radar yet. The phone's own: never read by the rules. On the phone a hidden or private aircraft is never seen for it, and the watch is never removed for that (docs/flight-lookups.md) |
 | `alertsClosed` | tell of it with the app closed too, once that is on in Settings (#159; missing means yes). The phone's own: never read by the rules, and never sent; a watch switched off asks the radar for no moment, and is left out of its list unless its screen shows it (section 15) |
 
 `matched`, every key optional:
@@ -616,6 +616,8 @@ nothing more.
    differs, the watch was edited: the alert is ignored.
 2. It is ignored if `hex` is in `matched.rejected`, or the watch already has
    another aircraft.
+   A `near` for a type, or for a tail number with no address yet, is taken at
+   the radar's word: those were added there, and the key is the watch's.
 3. If `matched.hex` is empty it becomes `hex`, with `firstMatchedAt = at`, and
    `reg` and `callsign` (in normal form) if they were sent.
 4. The moment is added to `fired` if it is not there, wanted or not.
@@ -1012,7 +1014,9 @@ them on), it is not switched off (`alertsClosed`), and it is
 A flight goes to be shown on the radar's screen (#168), alerts or none, with
 `show` true, when `showOnRadar` is true, it is not over or landed (certain or
 probable; the airline's word alone doesn't end one whose aircraft is flying),
-and it has either its aircraft's address or a callsign and a destination. One
+and it has either its aircraft's address or a callsign and a destination. An
+aircraft of the person's own goes so too, by its address, but not one that was
+added at the radar. One
 that goes only for that has empty `moments`. A private flight's entry has no
 `show`: a missing one means not shown.
 

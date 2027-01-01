@@ -2420,10 +2420,13 @@ def pair_start():
     return _pairing_call("start")
 
 
-def pair_offer_hash(h):
-    if not isinstance(h, str) or not re.match(r"^[0-9a-f]{64}$", h):
+def pair_offer_hash(h, key=None):
+    if not isinstance(h, str) or not re.match(r"^[0-9a-f]{64}\Z", h):
         raise Err("bad_hash", "not a SHA-256")
-    return _pairing_call("offer_hash", h)
+    # The phone's own key, kept on this radar (pairing.py): older apps send none.
+    if key is not None and (not isinstance(key, str) or not re.match(r"^[A-Za-z0-9_-]{22}\Z", key)):
+        raise Err("bad_hash", "not a key")
+    return _pairing_call("offer_hash", h, key)
 
 
 def unit_id():
@@ -3604,6 +3607,9 @@ def updates_held(refuse):
 def start_stores():
     with contextlib.suppress(Exception):
         run([SYSTEMCTL, "start", *STORES], timeout=60)
+    # Apart: it may not be installed here, or not start, and the stores must.
+    with contextlib.suppress(Exception):
+        run([SYSTEMCTL, "start", EVENTS_UNIT], timeout=60)
 
 
 def finish_erase(began):
@@ -3771,6 +3777,16 @@ def _empty_stores():
     return any(os.path.lexists(p) for p in paths)
 
 
+def _empty_events():
+    """The same for the events service: the phones' lists, and the flights and
+    aircraft added at the screen, which it holds in memory too. Leaves it
+    stopped. True if any of it stayed."""
+    with contextlib.suppress(Exception):
+        run([SYSTEMCTL, "stop", EVENTS_UNIT], timeout=60)
+    ev = _events()
+    return bool(ev and ev.forget_watches())
+
+
 def _clear_logs():
     """Delete the system's log, all of it: it names the owner's WiFi, their
     sign-ins and their devices for a month (2026-12-23). The fault history
@@ -3930,6 +3946,10 @@ def _erase_everything():
     # 4a1. phones paired with this unit are the previous owner's. Unpair
     # them, and retire the unit's identity so that even if the relay could
     # not be reached just now, nothing this unit sends can reach them again.
+    # The events service first, stopped until step 4c: it would write what it
+    # holds of the owner's flights and aircraft back.
+    with contextlib.suppress(Exception):
+        _empty_events()
     try:
         pr = _pairing()
         if pr:
@@ -3956,13 +3976,19 @@ def _erase_everything():
     # 4c. what the screen's browser keeps. Only once the receiver no longer
     # gives the old position, or its page would save it again; until then the
     # screen says it is working. It goes dark here, and comes back at 5b.
-    # The stores start only now, emptied once more: nothing that knew the old
-    # place is left to write to them, nor the web tier to save its state.
+    # The stores and the events service start only now, emptied once more:
+    # nothing that knew the old place is left to write to them, nor a page to
+    # hand its saved aircraft over, nor the web tier to save its state.
     location_kept = (not position_gone() or any(
         _holds_position(p) for p in (READSB_ORIG, READSB_BACKUP)) or os.path.lexists(LOCATION_ADDRESS))
     screen_kept = clear_screen_data()
     if _empty_stores() or any(os.path.lexists(OFFLINE_MAP_DIR + e) for e in ("", ".new", ".old")):
         left.append("data")
+    try:
+        if _empty_events():
+            left.append("watches")
+    except Exception:
+        left.append("watches")
     start_stores()
     if _wifi_left():
         left.append("wifi")
@@ -4091,7 +4117,7 @@ VERBS = {
     "pair_status": lambda p: pair_status(),
     "pair_start": lambda p: pair_start(),
     "pair_cancel": lambda p: pair_cancel(),
-    "pair_offer_hash": lambda p: pair_offer_hash(p.get("hash")),
+    "pair_offer_hash": lambda p: pair_offer_hash(p.get("hash"), p.get("key")),
     "fleet_status": lambda p: fleet_status(),
     "fleet_join": lambda p: fleet_join(p.get("code")),
     "fleet_leave": lambda p: _fleet_call("fleet_leave"),
@@ -4270,6 +4296,65 @@ def take_private_files():
         atomic_write(carried, "", mode=0o600)
 
 
+# What the events service needs that its unit did not say before watch alerts
+# (#157): a directory of its own for its few small files, and the right to keep
+# itself out of swap. An update can't bring unit files (ota.py), so a radar
+# installed before them gets these lines from here, as a drop-in. They are
+# fixed, nothing read or received goes into them, and a line whose name the
+# unit has already is left to the unit. The user, the sandbox and every other
+# limit stay as the unit has them.
+SYSTEMD_DIR = "/etc/systemd/system"
+EVENTS_UNIT = "stratoscan-events.service"
+EVENTS_NEEDS = ("StateDirectory=stratoscan-events", "StateDirectoryMode=0700", "LimitMEMLOCK=infinity", "MemorySwapMax=0")
+EVENTS_DROPIN = "50-stratoscan-watch-alerts.conf"      # the installer takes it away again
+EVENTS_PENDING = os.path.join(PRIVATE_DIR, "events-unit-pending")
+
+
+def repair_events_unit():
+    """At start: whether the events service was given what its unit lacks.
+
+    Written once; then one reload and one restart. The mark is there from
+    before the write until systemd has taken the restart, so a power cut in
+    between is made good at the next start, and nothing here ever waits,
+    repeats or stops the service. `try-restart` leaves one that is not running
+    alone: it reads its unit when it does start."""
+    unit = os.path.join(SYSTEMD_DIR, EVENTS_UNIT)
+    try:
+        with open(unit) as f:
+            has = {line.split("=", 1)[0].strip() for line in f if "=" in line and not line.lstrip().startswith(("#", ";"))}
+    except OSError:
+        return False                    # not installed here
+    lacks = [line for line in EVENTS_NEEDS if line.split("=", 1)[0] not in has]
+    if not lacks:
+        return False
+    want = "# Written by setupd.py: the unit here is from before these.\n[Service]\n" + "\n".join(lacks) + "\n"
+    path = os.path.join(SYSTEMD_DIR, EVENTS_UNIT + ".d", EVENTS_DROPIN)
+    try:
+        with open(path) as f:
+            there = f.read() == want
+    except (OSError, UnicodeDecodeError):
+        there = False
+    if there and not os.path.exists(EVENTS_PENDING):
+        return False
+    atomic_write(EVENTS_PENDING, "", mode=0o600)
+    if not there:
+        atomic_write(path, want, mode=0o644)
+    run([SYSTEMCTL, "daemon-reload"], timeout=90, check=True)
+    run([SYSTEMCTL, "--no-block", "try-restart", EVENTS_UNIT], timeout=30, check=True)
+    os.unlink(EVENTS_PENDING)
+    print("setupd: the events service's unit was from before watch alerts; it has what it needs now", flush=True)
+    return True
+
+
+def repair_in_background():
+    """Beside the socket, never before it: this service is the way back onto
+    the network."""
+    try:
+        repair_events_unit()
+    except Exception as e:
+        print(f"<4>setupd: the events service's unit could not be completed: {e or type(e).__name__}", flush=True)
+
+
 def main():
     os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
@@ -4321,6 +4406,7 @@ def main():
         with contextlib.suppress(Exception):
             os.chmod(RUN_DIR, 0o750)
             os.chown(RUN_DIR, 0, gid)
+    threading.Thread(target=repair_in_background, daemon=True).start()
     srv.serve_forever()
 
 

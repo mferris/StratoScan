@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS event_senders (
   unit          TEXT PRIMARY KEY,   -- same id as units.id; a unit may send events without health reports
   last_ts       INTEGER NOT NULL,   -- last accepted signed timestamp (replay guard)
   window_start  INTEGER NOT NULL,   -- rate-limit window
-  window_count  INTEGER NOT NULL
+  window_count  INTEGER NOT NULL    -- alerts, plus a thousandth for each approach by a distance (limits.js DISTANCE_COUNT)
 );
 
 CREATE TABLE IF NOT EXISTS events (

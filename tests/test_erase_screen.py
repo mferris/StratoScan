@@ -245,6 +245,61 @@ check("stratoscan-funnel-gateway.service" in d.STORES and "/var/lib/stratoscan-v
 order = [x for x in log if x.startswith("stores") or x in ("stop stratoscan-kiosk.service", "readsb restarted", "screen started")]
 check(order == ["stores stop", "readsb restarted", "stop stratoscan-kiosk.service", "stores stop", "stores start", "screen started"],
       "the stores stay stopped until the old page is gone, so it can't fill them again: %s" % order)
+
+# the events service holds the last owner's flights and aircraft in memory
+radar = r = Radar()
+owned = r.tmp / "screen-aircraft.json"
+
+
+class Events:
+    stuck = False
+
+    def forget_watches(self):
+        log.append("events' files")
+        if owned.exists() and not self.stuck:
+            owned.unlink()
+        return owned.exists()
+
+    def set_enabled(self, on):
+        pass
+
+
+owned.write_text("[]")
+real_ev, real_pr, real_clear, stock_run = d._events, d._pairing, d.clear_screen_data, r.run
+d._events = lambda: Events()
+d._pairing = lambda: types.SimpleNamespace(forget_everything=lambda: log.append("phones forgotten"))
+
+
+def page_hands_over():
+    owned.write_text("[1]")             # and one that would not stop writes what it holds
+    return real_clear()
+
+
+def events_run(argv, **k):
+    if argv[-1] == d.EVENTS_UNIT:
+        log.append("events " + argv[1])
+        if argv[1] == "stop" and r.stop_fails:
+            raise OSError("no systemctl")
+    return stock_run(argv, **k)
+
+
+d.clear_screen_data, d.run = page_hands_over, events_run
+r.stop_fails = False
+out = d.reset_full()
+order = [x for x in log if x.startswith("events") or x in ("phones forgotten", "stop stratoscan-kiosk.service", "screen started")]
+check(order == ["events stop", "events' files", "phones forgotten", "stop stratoscan-kiosk.service", "events stop", "events' files", "events start", "screen started"]
+      and not owned.exists() and "left" not in out, "the events service is stopped before its files go, and starts once the old page is gone: %s" % order)
+for fails_to_stop, stuck in ((True, False), (False, True)):
+    radar = r = Radar()
+    owned, stock_run, r.stop_fails, Events.stuck = r.tmp / "screen-aircraft.json", r.run, fails_to_stop, stuck
+    d.run = events_run
+    out = d.reset_full()
+    check(out["reset"] == "full" and out.get("left") == (["watches"] if stuck else None) and "events start" in log,
+          "one that won't stop holds nothing up; what won't go is reported: %s" % out)
+d._events, d._pairing, d.clear_screen_data = real_ev, real_pr, real_clear
+
+radar = r = Radar()
+d.reset_full()
 check(log.index("logout") < log.index("wifi deleted"), "Tailscale is told while there is still a network to tell it over")
 
 check(r.text_left("XX123 WiFi") == [] and (r.tmp / "journal/m/system.journal").exists(),

@@ -94,11 +94,11 @@ enum FlightScreens {
     /// Not in the air, not seen, or not to be shown: one answer for all
     /// three, so a search never says that a hidden aircraft exists.
     static func notSeen(_ name: String) -> String { "\(name) isn't being seen right now." }
-    static func keepAnEye(_ name: String) -> String { "Keep an eye on \(name)" }
+    static func keepAnEye(_ name: String) -> String { "Alert me when \(name) is near" }
     static let netUnavailable = "The network can't be asked just now. Try again shortly."
     static let networkOff = "Finding an aircraft uses the public network, which is switched off in Settings."
     static let findAircraft = "Find an aircraft"
-    static let watchNear = "StratoScan will tell you when it is near your radar, while it is open on screen."
+    static let watchNear = "StratoScan will alert you when it's near your radar, while StratoScan is open."
     static let watchNoRadar = "Added to your list. Only a radar can say when it is near, so there are no alerts for it without one."
 
     /// "3,000 ft", "On the ground", nothing when unknown.
@@ -385,7 +385,7 @@ struct FlightSearchView: View {
     /// What was searched for, when it is a flight's number too: it can be
     /// added as one, whatever the field says by then.
     @State private var alsoFlight: String?
-    /// What "Keep an eye on" came to, said under it.
+    /// What "Alert me when it is near" came to, said under it.
     @State private var watchSaid: String?
 
     init(viewModel: RadarViewModel, initial: String = "", initialDay: String? = nil,
@@ -1241,7 +1241,7 @@ struct FlightSearchView: View {
         }
     }
 
-    /// "Keep an eye on N12345": an aircraft watch by its tail number (or
+    /// "Alert me when N12345 is near": an aircraft watch by its tail number (or
     /// address), through the list's own rules. Nothing the phone knows of
     /// the aircraft is passed, so the reply is the same whether or not it is
     /// a hidden one: the search already said it is not seen, and this must

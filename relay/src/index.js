@@ -39,7 +39,7 @@
 
 import { verifyRequest, sha256Hex, b64urlDecode, headerError, readCapped, MAX_SKEW_S } from './auth.js';
 import { allow, clientIp, netBlock, addressKey, isV6 } from './ratelimit.js';
-import { spend, spendSettled, alertWeight, renameWeight, settledUnit, settledPhone, SETTLED_OFFER_SQL, settledOfferArgs } from './budget.js';
+import { spend, spendSettled, DELETE_ROOM, alertWeight, farRows, renameWeight, settledUnit, settledPhone, SETTLED_OFFER_SQL, settledOfferArgs } from './budget.js';
 import { cleanup } from './cleanup.js';
 // Only `default` may be exported from this file: the Workers runtime treats
 // every named export of the main module as an entrypoint and refuses to
@@ -52,6 +52,7 @@ import {
   MAX_OFFERS_PER_NET, MAX_OPEN_OFFERS, YOUNG_PAIRING_S, YOUNG_PAIRING_URGENT_PER_HOUR,
   PUSHES_PER_HOUR, PUSHES_PER_HOUR_HARD, PUSHES_PER_BATCH, cleanKinds,
   LOCATION_TTL_S, LOCATION_MIN_GAP_S, LOCATION_BLOB_MAX, BOX_KEY_CONTEXT, NEARBY_KINDS,
+  approachMiles, wantsAnything, itsRule, takesRadarApproach, DISTANCE_EVENTS_PER_HOUR, DISTANCE_COUNT,
 } from './limits.js';
 import * as apns from './apns.js';
 import { fleetRoutes } from './fleets.js';
@@ -174,7 +175,7 @@ async function events(request, env, ctx) {
   const bad = clean.indexOf(null);
   if (bad !== -1) return json(400, { error: 'bad event', index: bad });
   // An old radar's events of a retired kind (#132) are dropped, not refused.
-  const kept = clean.filter(Boolean);
+  let kept = clean.filter(Boolean);
   if (kept.length === 0) return json(200, { ok: true, stored: 0, phones: await phoneCount(env.DB, auth.unit) });
 
   const db = env.DB;
@@ -182,6 +183,15 @@ async function events(request, env, ctx) {
   // events off when it hears this, so an unpaired unit stops sending.
   const phones = await phoneCount(db, auth.unit);
   if (phones === 0) return json(200, { ok: true, stored: 0, phones: 0 });
+
+  // The radar runs a rule for each distance its phones chose (#307). An
+  // approach by a rule no phone here goes by is dropped the same way.
+  let miles = [];                                       // of each phone that takes them
+  if (kept.some(e => e.within_mi !== undefined)) {
+    miles = (await pairedKinds(db, auth.unit)).filter(p => takesRadarApproach(p.kinds)).map(p => approachMiles(p.kinds));
+    kept = kept.filter(e => e.within_mi === undefined || miles.some(mi => itsRule(e, mi)));
+    if (kept.length === 0) return json(200, { ok: true, stored: 0, phones });
+  }
 
   const state = await db.prepare('SELECT * FROM event_senders WHERE unit = ?').bind(auth.unit).first();
   if (state) {
@@ -192,21 +202,32 @@ async function events(request, env, ctx) {
     if (n >= MAX_UNITS) return json(503, { error: 'fleet full' });
   }
   let start = state ? state.window_start : auth.ts;
-  let count = state ? state.window_count : 0;
-  if (auth.ts - start >= 3600) { start = auth.ts; count = 0; }
-  if (count + kept.length > EVENTS_PER_HOUR) return json(429, { error: 'too many events' });
+  let count = state ? Math.floor(state.window_count) : 0;
+  let farCount = state ? Math.round((state.window_count % 1) * DISTANCE_COUNT) : 0;
+  if (auth.ts - start >= 3600) { start = auth.ts; count = farCount = 0; }
+  const lasting = kept.filter(e => !e.within_mi);       // those by a distance are delivered, not kept
+  if (count + lasting.length > EVENTS_PER_HOUR) return json(429, { error: 'too many events' });
+  // Those by a distance never use the ordinary room. Past their own they are
+  // dropped, not refused: a refusal would hold back the alerts sent with them.
+  const room = DISTANCE_EVENTS_PER_HOUR * new Set(miles.filter(Boolean)).size - farCount;
+  const far = kept.filter(e => e.within_mi).slice(0, Math.max(0, room));
+  kept = kept.filter(e => !e.within_mi || far.includes(e));
+  if (kept.length === 0) return json(200, { ok: true, stored: 0, phones });
   // A new radar's events count toward its address's daily budget, one each
-  // (SR-04), a settled one's toward the wide one.
-  if (!(await ((await settledUnit(db, auth.unit, nowS())) ? spendSettled(env, request, auth.unit, nowS(), alertWeight(kept.length, phones))
-    : spend(env, request, nowS(), kept.length)))) return overBudget();
+  // (SR-04), a settled one's toward the wide one. Those by a distance count
+  // for the rows they write.
+  const settled = await settledUnit(db, auth.unit, nowS());
+  const rows = farRows(far.map(e => miles.filter(mi => itsRule(e, mi)).length), settled);
+  if (!(await (settled ? spendSettled(env, request, auth.unit, nowS(), alertWeight(lasting.length, phones, rows))
+    : spend(env, request, nowS(), alertWeight(lasting.length, 0, rows))))) return overBudget();
 
   const received = nowS();
   await db.batch([
     db.prepare(
       `INSERT INTO event_senders (unit, last_ts, window_start, window_count) VALUES (?1, ?2, ?3, ?4)
        ON CONFLICT(unit) DO UPDATE SET last_ts = ?2, window_start = ?3, window_count = ?4`
-    ).bind(auth.unit, auth.ts, start, count + kept.length),
-    ...kept.map(e => db.prepare('INSERT INTO events (unit, ts, received, kind, payload) VALUES (?, ?, ?, ?, ?)')
+    ).bind(auth.unit, auth.ts, start, count + lasting.length + (farCount + far.length) / DISTANCE_COUNT),
+    ...lasting.map(e => db.prepare('INSERT INTO events (unit, ts, received, kind, payload) VALUES (?, ?, ?, ?, ?)')
       .bind(auth.unit, e.ts, received, e.kind, JSON.stringify(e))),
     db.prepare('DELETE FROM events WHERE unit = ? AND received < ?').bind(auth.unit, received - EVENT_RETENTION_S),
     db.prepare(
@@ -217,7 +238,7 @@ async function events(request, env, ctx) {
   // Delivery must never hold up, or fail, the unit's request.
   const delivery = deliver(env, auth.unit, kept).catch(() => {});
   if (ctx && ctx.waitUntil) ctx.waitUntil(delivery); else await delivery;
-  return json(200, { ok: true, stored: kept.length, phones });
+  return json(200, { ok: true, stored: lasting.length, phones });
 }
 
 // ---- push delivery (roadmap 2.1) --------------------------------------------
@@ -247,20 +268,25 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
   try { wants = JSON.parse(phone.kinds); } catch { /* none */ }
   // Approaches start and end Live Activities, handled apart from alerts. An
   // approach to a phone's own location (roadmap 2.7) goes to that phone only.
-  // A phone near its radar can get both for the same aircraft in one batch
-  // (the radar's approach and its own); one countdown per aircraft is
-  // enough, so the first that it wants wins.
+  // A phone near its radar can get both for the same aircraft (the radar's
+  // approach and its own); one countdown per aircraft is enough, and the one
+  // about where the phone is wins, in one batch or a later one (#307).
   // A phone whose nearby alerts are about where it is alone gets no
   // countdown for its radar either (2026-12-20): far from the radar, "Where
   // I am" still brought the radar's countdowns.
   const aboutRadar = wants.includes('near_radar') || !wants.includes('near_me');
   const aboutMe = wants.includes('near_me');
+  const miles = approachMiles(wants);
+  const takesRadar = takesRadarApproach(wants), takesMine = wants.includes('approach_me');
   const seenHex = new Set();
-  const approaches = ordered.filter(x => {
+  const approaches = ordered.filter(x => x.phone).concat(ordered.filter(x => !x.phone)).filter(x => {
     if (x.kind !== 'approach' && x.kind !== 'approach_end') return false;
     if (x.phone && x.phone !== phone.id) return false;
-    if (x.kind === 'approach' && !wants.includes(x.phone ? 'approach_me' : 'approach')) return false;
-    if (x.kind === 'approach' && !x.phone && !aboutRadar) return false;
+    const [takes, takesOther] = x.phone ? [takesMine, takesRadar] : [takesRadar, takesMine];
+    if (x.kind === 'approach' && !(takes && (x.phone || itsRule(x, miles)))) return false;
+    // The end of an approach to the one place is not that of a countdown to
+    // the other (#307). A phone that now takes neither gets any end.
+    if (x.kind === 'approach_end' && !takes && takesOther) return false;
     const k = x.kind + ':' + x.hex;
     if (seenHex.has(k)) return false;
     seenHex.add(k);
@@ -274,7 +300,7 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
     if (e.kind === 'approach' || e.kind === 'approach_end') return false;
     // A radar's test goes to any phone that takes alerts, whatever kinds;
     // one that asked for nothing gets nothing, a test included.
-    if (e.kind === 'test') return wants.length > 0;
+    if (e.kind === 'test') return wantsAnything(wants);
     if (!wants.includes(e.kind)) return false;
     // Emergencies follow the place too (2026-12-20): the radar's go to a
     // phone that wants alerts about it; one sent to a phone, which the radar
@@ -287,6 +313,7 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
     seenNearby.add(k);
     return true;
   });
+  if (!approaches.length && !mine.length) return;       // nothing for this phone, nothing to write
   // Live Activities and alerts go side by side (#86): a countdown push Apple
   // sits on no longer holds back this phone's emergency. Each push takes its
   // place in the hourly allowance before it waits, so the count stays right,
@@ -298,7 +325,7 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
   const urgentCap = young ? { start: phone.urgent_start || 0, count: phone.urgent_count || 0, used: false } : true;
   await Promise.allSettled([
     (async () => {
-      for (const e of approaches.slice(0, 2)) await liveActivity(env, phone, unit, e, wants, deadline);
+      for (const e of approaches.slice(0, 2)) await liveActivity(env, phone, unit, e, takesRadar && takesMine, deadline);
     })(),
     (async () => {
       let dead = false;
@@ -322,22 +349,52 @@ async function deliverTo(env, unit, phone, ordered, deadline) {
 
 // Writes back a phone's push count, and forgets its token if Apple called it
 // dead -- that token only (SR-21): a phone that registered a new one while
-// this delivery was under way keeps it.
-const savePhone = (db, phone) => (phone.dead
+// this delivery was under way keeps it. With no push counted there is
+// nothing to write.
+const savePhone = async (db, phone) => phone.counted && (phone.dead
   ? db.prepare('UPDATE phones SET window_start = ?, window_count = ?, token = CASE WHEN token = ? THEN NULL ELSE token END WHERE id = ?')
     .bind(phone.window_start, phone.window_count, phone.token, phone.id)
   : db.prepare('UPDATE phones SET window_start = ?, window_count = ? WHERE id = ?')
     .bind(phone.window_start, phone.window_count, phone.id)).run();
 
-async function liveActivity(env, phone, unit, e, wants, deadline) {
+// Whether the aircraft is still on its way to where this phone is, by the
+// last its radar said of that: then the countdown the phone has is that one.
+async function comingToPhone(db, unit, phone, hex, now) {
+  const row = await db.prepare(
+    `SELECT kind, payload FROM events
+      WHERE unit = ?1 AND received > ?2 AND kind IN ('approach', 'approach_end')
+        AND json_extract(payload, '$.hex') = ?3 AND json_extract(payload, '$.phone') = ?4
+      ORDER BY received DESC, rowid DESC LIMIT 1`
+  ).bind(unit, now - 900, hex, phone).first();
+  if (!row || row.kind !== 'approach') return false;
+  const e = JSON.parse(row.payload);
+  return now < e.ts + e.eta_s + 120;                    // an end that never came holds up nothing for long
+}
+
+// `both`: this phone takes approaches to its radar and to itself.
+async function liveActivity(env, phone, unit, e, both, deadline) {
   const db = env.DB, now = nowS();
+  // The radar's approach leaves a countdown to the phone itself alone, both
+  // its start and its end (#307).
+  if (both && !e.phone && await comingToPhone(db, unit, phone.id, e.hex, now)) return;
   if (e.kind === 'approach') {
-    if (!wants.includes(e.phone ? 'approach_me' : 'approach')) return;
-    if (!e.phone && wants.includes('near_me') && !wants.includes('near_radar')) return;
     const la = await db.prepare('SELECT start_token FROM live_activity_phones WHERE phone = ?').bind(phone.id).first();
     if (!la) return;                                    // this phone cannot start one (older iOS, or not allowed)
+    // One countdown per aircraft (#307): the radar's other rule can come a
+    // request later. The phone's own takes over from the radar's.
+    const running = await db.prepare('SELECT token FROM live_activities WHERE phone = ? AND hex = ? AND created > ?')
+      .bind(phone.id, e.hex, now - 900).first();
+    if (running && !e.phone) return;
+    // An end kept from before belongs to a pass this phone had no countdown
+    // for; it would end this one as soon as the phone reports it.
+    await db.prepare('DELETE FROM live_activity_ends WHERE phone = ? AND hex = ?').bind(phone.id, e.hex).run();
     const r = await pushTo(env, phone, apns.approachStart(e, unit, la.start_token, now), false, deadline);
     if (r.dead) await db.prepare('DELETE FROM live_activity_phones WHERE phone = ?').bind(phone.id).run();
+    if (r.ok && running) {
+      await pushTo(env, phone, apns.approachEnd(e, running.token, now, 0), true, deadline);
+      // by its token: the phone may have reported the new one already
+      await db.prepare('DELETE FROM live_activities WHERE phone = ? AND hex = ? AND token = ?').bind(phone.id, e.hex, running.token).run();
+    }
     return;
   }
   // approach_end: only if the phone told us about the activity it started.
@@ -375,6 +432,7 @@ async function pushTo(env, phone, notification, exempt, deadline = Infinity) {
   if (own && own.count >= YOUNG_PAIRING_URGENT_PER_HOUR) return { ok: false, reason: 'rate limited' };
   if (own) { own.count += 1; own.used = true; }
   phone.window_count += 1;
+  phone.counted = true;                                 // savePhone has something to write
   const r = await apns.send(env, phone, notification, now, env.APNS_FETCH || fetch, timeoutMs);
   // A dead Live Activity token says nothing about the phone's alert token.
   if (r.dead && !notification.token) phone.dead = true;
@@ -567,6 +625,16 @@ async function phoneTest(request, env) {
 const phoneCount = async (db, unit) =>
   (await db.prepare('SELECT COUNT(*) AS n FROM pairings WHERE unit = ?').bind(unit).first()).n;
 
+// The phones paired with a radar, and what each wants.
+const pairedKinds = async (db, unit) => {
+  const { results } = await db.prepare(
+    'SELECT p.id, p.kinds FROM pairings x JOIN phones p ON p.id = x.phone WHERE x.unit = ?'
+  ).bind(unit).all();
+  return (results || []).map(({ id, kinds }) => {
+    try { return { id, kinds: JSON.parse(kinds) }; } catch { return { id, kinds: [] }; }
+  });
+};
+
 // A signed request that changes something is accepted once (audit
 // 2026-10-12, from Codex's scan). The signature binds the time, method,
 // path and body, but for the five minutes it stays fresh an identical copy
@@ -618,7 +686,9 @@ async function signedJson(request, idHeader, env, check, budget, maxBody = MAX_B
   const refused = check ? await check(payload, auth) : null;
   if (refused) return { error: refused };
   const weight = budget ? await budget(env.DB, auth, payload, nowS()) : 0;
-  if (!(await (weight > 0 ? spend(env, request, nowS(), weight) : spendSettled(env, request, auth.unit, nowS(), auth.cost)))) {
+  // `auth.deletes`: it only deletes something that is there (budget.js, DELETE_ROOM).
+  const room = auth.deletes ? DELETE_ROOM : 0;
+  if (!(await (weight > 0 ? spend(env, request, nowS(), weight, room) : spendSettled(env, request, auth.unit, nowS(), auth.cost, room)))) {
     return { error: overBudget() };
   }
   if (!(await firstUse(env, request.headers.get('X-FR-Sig'), nowS()))) {
@@ -691,12 +761,16 @@ async function unitOffer(request, env) {
 
 async function unitCancelOffer(request, env) {
   // No open code: nothing to do, and nothing written.
-  const { auth, error } = await signedJson(request, 'X-FR-Unit', env, async (p, a) =>
+  const { auth, payload, error } = await signedJson(request, 'X-FR-Unit', env, async (p, a) =>
     ((await env.DB.prepare('SELECT 1 FROM pairing_offers WHERE unit = ?').bind(a.unit).first()) ? null : json(200, { ok: true })),
   unitBudget);
   if (error) return error;
-  await env.DB.prepare('DELETE FROM pairing_offers WHERE unit = ?').bind(auth.unit).run();
-  return json(200, { ok: true });
+  // `secret_hash`, from a radar that knows which code it means: that one alone.
+  // A phone that uses a code deletes it, so one found here was not used.
+  const h = typeof payload.secret_hash === 'string' ? payload.secret_hash : null;
+  const row = await env.DB.prepare('DELETE FROM pairing_offers WHERE unit = ?1 AND (?2 IS NULL OR secret_hash = ?2) RETURNING unit')
+    .bind(auth.unit, h).first();
+  return json(200, { ok: true, ...(row ? { unused: true } : {}) });
 }
 
 async function unitPhones(request, env) {
@@ -716,6 +790,7 @@ async function unitUnpair(request, env) {
   const { auth, payload, error } = await signedJson(request, 'X-FR-Unit', env, async (p, a) => {
     if (p.all !== true && !isId(p.phone)) return json(400, { error: 'name a phone, or all: true' });
     // Nothing to remove: the same answer, and nothing written.
+    a.deletes = true;
     const n = await phoneCount(db, a.unit);
     if (p.all === true) {
       const offered = await db.prepare('SELECT 1 FROM pairing_offers WHERE unit = ?').bind(a.unit).first();
@@ -799,8 +874,10 @@ const unitNamed = p => (isId(p.unit) ? null : json(400, { error: 'name a unit' }
 
 async function phoneUnpair(request, env) {
   // Not paired with it: nothing to remove, and nothing written.
-  const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) =>
-    unitNamed(p) || ((await paired(env.DB, p.unit, a.unit)) ? null : json(200, { ok: true })), phoneBudget);
+  const { auth, payload, error } = await signedJson(request, 'X-FR-Phone', env, async (p, a) => {
+    a.deletes = true;
+    return unitNamed(p) || ((await paired(env.DB, p.unit, a.unit)) ? null : json(200, { ok: true }));
+  }, phoneBudget);
   if (error) return error;
   await env.DB.prepare('DELETE FROM pairings WHERE unit = ? AND phone = ?').bind(payload.unit, auth.unit).run();
   await forgetUnpairedPhones(env.DB);
@@ -865,7 +942,10 @@ async function phoneLocation(request, env) {
     if (bad) return bad;
     if (!(await paired(db, p.unit, a.unit))) return json(403, { error: 'not paired with that unit' });
     last = await db.prepare('SELECT updated FROM phone_locations WHERE phone = ? AND unit = ?').bind(a.unit, p.unit).first();
-    if (p.blob === null) return last ? null : json(200, { ok: true, cleared: true });
+    if (p.blob === null) {
+      a.deletes = true;
+      return last ? null : json(200, { ok: true, cleared: true });
+    }
     return last && nowS() - last.updated < LOCATION_MIN_GAP_S ? json(429, { error: 'too soon' }) : null;
   }, phoneBudget);
   if (error) return error;
@@ -896,7 +976,14 @@ async function unitLocations(request, env) {
        JOIN pairings p ON p.phone = l.phone AND p.unit = l.unit
       WHERE l.unit = ?`
   ).bind(auth.unit).all();
-  return json(200, { locations: results || [] });
+  // How far out its phones want the approach countdown to start (#307); an
+  // older radar ignores it.
+  const approachMi = {};
+  for (const { id, kinds } of await pairedKinds(db, auth.unit)) {
+    const miles = approachMiles(kinds);
+    if (miles && wantsApproach(kinds)) approachMi[id] = miles;
+  }
+  return json(200, { locations: results || [], approach_mi: approachMi });
 }
 
 function timingSafeEqual(a, b) {

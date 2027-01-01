@@ -8,7 +8,7 @@ import worker, { withSecurityHeaders } from '../src/index.js';
 import {
   assess, HISTORY_PER_UNIT, MAX_UNITS, ACTIVE_UNIT_S, YOUNG_UNIT_S, MIN_INTERVAL_S, STALE_AFTER_S,
   EVENTS_PER_HOUR, EVENTS_PER_UNIT, EVENT_RETENTION_S, MAX_EVENTS_PER_REQUEST,
-  PAIRING_TTL_S, MAX_PHONES_PER_UNIT, YOUNG_PAIRING_S, cleanEvent } from '../src/limits.js';
+  PAIRING_TTL_S, MAX_PHONES_PER_UNIT, YOUNG_PAIRING_S, cleanEvent, cleanKinds, wantsAnything } from '../src/limits.js';
 import { sha256Hex, signedMessage } from '../src/auth.js';
 import { makeD1 } from './d1-sqlite.js';
 
@@ -489,6 +489,7 @@ test('a request signed by the iOS app verifies', async () => {
 
 import { PUSHES_PER_HOUR, PUSHES_PER_HOUR_HARD, PUSHES_PER_BATCH } from '../src/limits.js';
 import * as apns from '../src/apns.js';
+import { SETTLED_BUDGET } from '../src/budget.js';
 
 async function apnsKey() {
   const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
@@ -1182,4 +1183,329 @@ test('only a paired phone, signing for itself, with kinds the relay knows, can c
   assert.equal(old.status, 200, 'an old app naming lightning (#132) is not refused');
   assert.deepEqual((await old.json()).kinds, ['helicopter'], 'lightning is left out of its list');
   assert.equal(phoneRow(e, phone).kinds, '["helicopter"]');
+});
+
+// ---- the approach countdown by distance (#307) ------------------------------------
+
+const countdownPhone = async (e, u, kinds) => {
+  const phone = await pairedPhone(e, u, { kinds });
+  clock += 1;
+  // a start token of its own, to tell whose countdown a push starts
+  phone.la = Buffer.from(crypto.getRandomValues(new Uint8Array(40))).toString('hex');
+  assert.equal((await register(e, phone, { token: TOKEN, env: 'sandbox', kinds, la_start_token: phone.la })).status, 200);
+  clock += 1;
+  return phone;
+};
+const startsFor = (a, phone) => a.sent.filter(s => s.url.endsWith('/' + phone.la)).map(s => s.body.aps.attributes.hex);
+
+test('the distance is an entry in the kinds list, never an alert of its own', async () => {
+  assert.deepEqual(cleanKinds(['approach', 'approach_10mi']), ['approach', 'approach_10mi']);
+  assert.deepEqual(cleanKinds(['approach_20mi', 'approach_5mi', 'approach', 'approach_10mi']), ['approach_5mi', 'approach'], 'one at most: the smallest');
+  assert.equal(cleanKinds(['approach', 'approach_7mi']), null);
+  assert.equal(cleanKinds(['approach', 'toString']), null);
+  assert.ok(!cleanKinds(undefined).some(k => /mi$/.test(k)), 'a phone that names no kinds has chosen no distance');
+  assert.equal(wantsAnything(['approach_5mi']), false);
+  assert.equal(wantsAnything([]), false);
+  assert.equal(wantsAnything(['approach', 'approach_5mi']), true);
+
+  const { e, a } = await pushEnv();
+  const u = await newUnit();
+  clock += 1000;
+  await pairedPhone(e, u, { kinds: ['approach_5mi'] });
+  clock += 1;
+  await postEvents(e, u, [{ kind: 'test', ts: clock }]);
+  assert.equal(a.sent.length, 0, 'a list of nothing but a distance wants nothing, a test included');
+});
+
+test('a radar is told which of its phones chose a distance, and nobody else is', async () => {
+  const e = env(), u = await newUnit(), other = await newUnit();
+  clock += 1000;
+  const five = await pairedPhone(e, u, { kinds: ['approach', 'approach_5mi'] });
+  const twenty = await pairedPhone(e, u, { kinds: ['approach_me', 'approach_20mi', 'near_me'] });
+  await pairedPhone(e, u, { kinds: ['approach'] });
+  await pairedPhone(e, u, { kinds: ['helicopter', 'approach_10mi'] });       // wants no approaches
+  await pairedPhone(e, other, { kinds: ['approach', 'approach_10mi'] });
+  clock += 1;
+  assert.deepEqual(await getAs(e, u, '/v1/unit/locations'), { locations: [], approach_mi: { [five.id]: 5, [twenty.id]: 20 } });
+  clock += 1;
+  assert.deepEqual((await getAs(e, await newUnit(), '/v1/unit/locations')).approach_mi, {});
+  assert.equal((await setKinds(e, five, { kinds: ['approach'] })).status, 200);
+  clock += 1;
+  assert.deepEqual((await getAs(e, u, '/v1/unit/locations')).approach_mi, { [twenty.id]: 20 }, 'back to the time: gone from the list');
+});
+
+test('the rule an approach came by is checked strictly', () => {
+  const at = 1_800_000_000;
+  const clean = extra => cleanEvent({ kind: 'approach', ts: at, hex: 'a90002', eta_s: 300, ...extra }, at);
+  assert.deepEqual(clean({}), { kind: 'approach', ts: at, hex: 'a90002', eta_s: 300 }, 'an older radar names no rule');
+  for (const [within_mi, rules] of [[0, []], [0, [5, 20]], [5, [5]], [20, [5, 10, 20]]]) {
+    const got = clean({ within_mi, rules });
+    assert.deepEqual([got.within_mi, got.rules], [within_mi, rules]);
+  }
+  for (const bad of [{ within_mi: 0 }, { rules: [5] }, { within_mi: 7, rules: [7] }, { within_mi: 5, rules: [10] }, { within_mi: 5, rules: [] },
+    { within_mi: '5', rules: [5] }, { within_mi: 5, rules: '5' }, { within_mi: 5, rules: [5, 5] }, { within_mi: 5, rules: [10, 5] },
+    { within_mi: 0, rules: [5, null] }, { within_mi: null, rules: [] }, { within_mi: 5, rules: [5], phone: 'A'.repeat(43) }]) {
+    assert.equal(clean(bad), null, JSON.stringify(bad));
+  }
+  assert.deepEqual(cleanEvent({ kind: 'approach_end', ts: at, hex: 'a90002', within_mi: 5, rules: [5] }, at),
+    { kind: 'approach_end', ts: at, hex: 'a90002' }, 'an end is for every rule');
+});
+
+test('each phone gets the approach by the rule it chose', async () => {
+  const { e, a } = await pushEnv();
+  const u = await newUnit();
+  clock += 1000;
+  const byTime = await countdownPhone(e, u, ['approach']);
+  const five = await countdownPhone(e, u, ['approach', 'approach_5mi']);
+  const ten = await countdownPhone(e, u, ['approach', 'approach_10mi']);     // chosen since the radar last asked
+  const send = async (hex, extra) => { clock += 5; assert.equal((await postEvents(e, u, [evt({ kind: 'approach', hex, eta_s: 120, ...extra })])).status, 200); };
+
+  await send('a90001', { within_mi: 0, rules: [5, 20] });
+  assert.deepEqual([byTime, five, ten].map(p => startsFor(a, p)), [['a90001'], [], ['a90001']],
+    'a distance the radar does not run yet falls back to the time rule');
+  await send('a90001', { within_mi: 20, rules: [5, 20] });
+  await send('a90001', { within_mi: 5, rules: [5, 20] });
+  assert.deepEqual([byTime, five, ten].map(p => startsFor(a, p)), [['a90001'], ['a90001'], ['a90001']]);
+  await send('a90002', {});
+  assert.deepEqual([byTime, five, ten].map(p => startsFor(a, p).at(-1)), ['a90002', 'a90002', 'a90002'], 'an older radar: everyone');
+
+  // every rule met at once, in one request
+  clock += 5;
+  await postEvents(e, u, [0, 5, 20].map(within_mi => evt({ kind: 'approach', hex: 'a90003', eta_s: 100, within_mi, rules: [5, 20] })));
+  assert.deepEqual([byTime, five, ten].map(p => startsFor(a, p).filter(h => h === 'a90003').length), [1, 1, 1]);
+});
+
+// The countdown pushes a phone got, in order: 'radar' or 'you' for a start, and which activity an end was for.
+const story = a => a.sent.map(s => (s.body.aps.event === 'start' ? s.body.aps.attributes.about : 'end ' + s.url.slice(-2)));
+const RADAR_CARD = 'a1'.repeat(40), OWN_CARD = 'b2'.repeat(40);
+
+async function onePhone(kinds, replies) {
+  const { e, a } = await pushEnv(replies);
+  const u = await newUnit();
+  clock += 1000;
+  const phone = await countdownPhone(e, u, kinds);
+  return {
+    e, a, phone,
+    send: async (...evs) => { clock += 5; assert.equal((await postEvents(e, u, evs.map(x => evt({ hex: 'a90002', ...x })))).status, 200); },
+    report: async token => { clock += 1; return (await asPhone(e, phone, '/v1/phone/activity', { unit: u.id, hex: 'a90002', token })).json(); },
+  };
+}
+
+test('one countdown per aircraft, whatever rule comes a request later (#307)', async () => {
+  const { a, phone, send, report } = await onePhone(['approach', 'approach_10mi']);
+  await send({ kind: 'approach', eta_s: 170, within_mi: 0, rules: [] });      // the radar had no distances yet
+  assert.deepEqual(await report(RADAR_CARD), { ok: true });
+  await send({ kind: 'approach', eta_s: 150, within_mi: 10, rules: [10] });
+  assert.equal(startsFor(a, phone).length, 1);
+  await send({ kind: 'approach_end' });
+  assert.deepEqual(story(a), ['radar', 'end a1'], 'the end reaches it whatever its rule');
+  // An end for a pass this phone had no countdown for must not end the next one.
+  await send({ kind: 'approach_end' });
+  await send({ kind: 'approach', eta_s: 150, within_mi: 10, rules: [10] });
+  assert.equal(startsFor(a, phone).length, 2);
+  assert.deepEqual(await report(RADAR_CARD), { ok: true }, 'the new countdown runs on');
+});
+
+test('the end of the radar\'s approach is not that of a countdown to the phone (#307)', async () => {
+  for (const kinds of [['approach_me', 'near_me', 'approach_20mi'], ['approach', 'approach_me', 'near_me']]) {
+    const { e, a, phone, send, report } = await onePhone(kinds);
+    await send({ kind: 'approach', eta_s: 520, phone: phone.id });
+    await report(OWN_CARD);
+    clock += 180;
+    await send({ kind: 'approach_end' });
+    assert.deepEqual(story(a), ['you'], 'it takes nothing about the radar');
+    assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM live_activity_ends').get().n, 0, 'nor is it kept for later');
+    clock += 390;
+    await send({ kind: 'approach_end', phone: phone.id });
+    assert.deepEqual(story(a), ['you', 'end b2']);
+  }
+  // and the other way round: a phone that shares its location for other alerts
+  const { a, phone, send, report } = await onePhone(['approach', 'helicopter', 'near_radar', 'near_me']);
+  await send({ kind: 'approach', eta_s: 170 });
+  await report(RADAR_CARD);
+  await send({ kind: 'approach_end', phone: phone.id });
+  assert.deepEqual(story(a), ['radar']);
+  await send({ kind: 'approach_end' });
+  assert.deepEqual(story(a), ['radar', 'end a1']);
+});
+
+test('a countdown to the phone takes over from the radar\'s, and runs to its own end (#307)', async () => {
+  const { e, a, phone, send, report } = await onePhone(['approach', 'approach_me']);
+  await send({ kind: 'approach', eta_s: 180, within_mi: 0, rules: [] });
+  await report(RADAR_CARD);
+  clock += 150;
+  await send({ kind: 'approach', eta_s: 170, phone: phone.id });
+  assert.deepEqual(story(a), ['radar', 'you', 'end a1'], 'the new one starts, and the old one comes down');
+  assert.equal(a.sent.at(-1).body.aps['dismissal-date'], clock, 'at once');
+  clock += 5;
+  await send({ kind: 'approach_end' });                                        // before the phone reported the new one
+  assert.deepEqual(await report(OWN_CARD), { ok: true });
+  await send({ kind: 'approach_end' });
+  assert.equal(a.sent.length, 3, 'the radar\'s end leaves it alone, reported or not');
+  await send({ kind: 'approach', eta_s: 100, within_mi: 0, rules: [] });
+  assert.equal(a.sent.length, 3, 'and so does its approach');
+  clock += 100;
+  await send({ kind: 'approach_end' }, { kind: 'approach_end', phone: phone.id });
+  assert.deepEqual(story(a), ['radar', 'you', 'end a1', 'end b2'], 'its own end ends it, the radar\'s in the same request or not');
+  assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM live_activities').get().n, 0);
+
+  // that pass over, the radar's countdowns start and end as ever
+  await send({ kind: 'approach', eta_s: 100, within_mi: 0, rules: [] });
+  await report(RADAR_CARD);
+  await send({ kind: 'approach_end' });
+  assert.deepEqual(story(a).slice(4), ['radar', 'end a1']);
+});
+
+test('both in one request: the countdown to the phone', async () => {
+  const { a, phone, send, report } = await onePhone(['approach', 'approach_me']);
+  await send({ kind: 'approach', eta_s: 60 }, { kind: 'approach', eta_s: 170, phone: phone.id });
+  await report(OWN_CARD);
+  clock += 110;
+  await send({ kind: 'approach_end' });
+  assert.deepEqual(story(a), ['you']);
+});
+
+test('a countdown to the phone that could not start leaves the radar\'s running', async () => {
+  const { a, phone, send, report } = await onePhone(['approach', 'approach_me'], [[200], [500, 'InternalServerError']]);
+  await send({ kind: 'approach', eta_s: 180 });
+  await report(RADAR_CARD);
+  await send({ kind: 'approach', eta_s: 170, phone: phone.id });
+  assert.deepEqual(story(a), ['radar', 'you'], 'refused by Apple, so nothing was ended');
+});
+
+const DISTANCES = [5, 10, 20];
+const pass = i => [0, ...DISTANCES].map(within_mi => evt({ kind: 'approach', hex: (0xa90000 + i).toString(16), eta_s: 120, within_mi, rules: DISTANCES }));
+// [ordinary events, those by a distance] so far this hour
+const hourCounts = e => {
+  const { window_count: n } = e.DB.raw.prepare('SELECT window_count FROM event_senders').get() || { window_count: 0 };
+  return [Math.floor(n), Math.round((n % 1) * 1000)];
+};
+
+test('a radar at its own hourly cap is not refused, whatever distances its phones chose', async () => {
+  const e = env(), u = await newUnit();
+  clock += 4000;
+  for (const at of [[], ['approach_5mi'], ['approach_10mi'], ['approach_20mi']]) await pairedPhone(e, u, { kinds: ['approach', ...at] });
+  // 60 passes: four rules and an end each, 300 events in the hour
+  for (let i = 0; i < 60; i += 4) {
+    clock += 5;
+    assert.equal((await postEvents(e, u, [0, 1, 2, 3].flatMap(k => [...pass(i + k), evt({ kind: 'approach_end', hex: (0xa90000 + i + k).toString(16) })]))).status, 200);
+  }
+  assert.deepEqual(hourCounts(e), [120, 180]);
+  assert.equal(stored(e, u).length, 120, 'those by a distance are not kept');
+  clock += 5;
+  assert.equal((await postEvents(e, u, [pass(99)[0]])).status, 429, 'and that is the limit');
+  await postEvents(e, u, [pass(99)[1]]);
+  assert.deepEqual(hourCounts(e), [120, 180], 'by a distance too');
+});
+
+test('approaches by a distance and the other events never use each other\'s hourly room', async () => {
+  const { e, a } = await pushEnv();
+  const u = await newUnit();
+  clock += 4000;
+  const phone = await countdownPhone(e, u, ['approach', 'approach_5mi', 'emergency']);
+  const far = (n, from) => Array.from({ length: n }, (_, k) => pass(from + k)[1]);
+  const send = async evs => { clock += 5; return postEvents(e, u, evs); };
+  for (let i = 0; i < 60; i += 20) assert.equal((await send(far(20, i))).status, 200);
+  assert.deepEqual(hourCounts(e), [0, 60]);
+  const { window_count: plain } = e.DB.raw.prepare('SELECT window_count FROM event_senders').get();
+  assert.ok(plain < 1, `an older relay, after a rollback, reads ${plain} as the ordinary count`);
+  const r = await send([...far(19, 60), evt({ kind: 'emergency', hex: 'a90fff' })]);
+  assert.deepEqual([r.status, (await r.json()).stored], [200, 1], 'those past their room do not hold back an emergency');
+  assert.deepEqual(hourCounts(e), [1, 60]);
+  const pushes = a.sent.length, starts = startsFor(a, phone).length;
+  assert.deepEqual(await (await send(far(1, 90))).json(), { ok: true, stored: 0, phones: 1 });
+  assert.equal(a.sent.length, pushes, 'dropped, so not delivered');
+  assert.ok(starts > 0);
+  // all the ordinary room, still there
+  for (let i = 0; i < 119; i += 17) assert.equal((await send(Array.from({ length: 17 }, () => evt({ kind: 'helicopter' })))).status, 200);
+  assert.equal((await send([evt({ kind: 'helicopter' })])).status, 429);
+  // and the other way round: a new hour, the ordinary room used up first
+  clock += 3600;
+  for (let i = 0; i < 120; i += 20) assert.equal((await send(Array.from({ length: 20 }, () => evt({ kind: 'helicopter' })))).status, 200);
+  assert.equal((await send(far(5, 200))).status, 200);
+  assert.deepEqual(hourCounts(e), [120, 5]);
+});
+
+test('approaches by a distance are charged for at least the rows they write', async () => {
+  const was = SETTLED_BUDGET.step;
+  SETTLED_BUDGET.step = 0.1;                            // counts every change, none by chance
+  try {
+    for (const settled of [true, false]) {
+      const { e } = await pushEnv();
+      const u = await newUnit();
+      clock += 4000;
+      for (const at of ['5mi', '5mi', '5mi', '5mi', '10mi', '20mi']) await countdownPhone(e, u, ['approach', `approach_${at}`]);
+      if (settled) e.DB.raw.prepare('UPDATE pairings SET created = ?').run(clock - 2 * YOUNG_PAIRING_S);
+      const n = sql => e.DB.raw.prepare(sql).get().n;
+      const charged = () => n(`SELECT COALESCE(MAX(n), 0) AS n FROM write_budget`);
+      const send = async evs => {
+        clock += 5;
+        const before = [n('SELECT total_changes() AS n'), charged()];
+        const req = await signed(u, evBody(evs), { path: '/v1/events' });
+        const r = await worker.fetch(new Request(req, { headers: { ...Object.fromEntries(req.headers), 'CF-Connecting-IP': '2001:db8:7::1' } }), e);
+        assert.equal(r.status, 200);
+        // a settled key's counts are sampled in real use, so they are left out (three here, with IPv6)
+        return { rows: n('SELECT total_changes() AS n') - before[0] - (settled ? 3 : 0), charge: Math.round((charged() - before[1]) * 10) };
+      };
+      const own = settled ? 1 : 3;                      // the radar's row, and a new key's two counts
+      for (const [i, phones] of [[1, 4], [2, 1], [3, 1]]) {
+        assert.deepEqual(await send([pass(i)[i]]), { rows: own + phones, charge: own + phones }, `settled ${settled}, ${DISTANCES[i - 1]} miles`);
+      }
+      const together = await send([4, 5, 6].flatMap(k => pass(k).slice(1)));
+      assert.ok(together.rows <= together.charge, `${together.rows} rows, charged for ${together.charge}`);
+    }
+  } finally { SETTLED_BUDGET.step = was; }
+});
+
+test('a phone past its hourly pushes has nothing written to it', async () => {
+  const { e, a } = await pushEnv();
+  const u = await newUnit();
+  clock += 4000;
+  const phone = await countdownPhone(e, u, ['approach', 'approach_5mi']);
+  const send = async i => {
+    clock += 5;
+    const before = e.DB.raw.prepare('SELECT total_changes() AS n').get().n;
+    await postEvents(e, u, [pass(i)[1]]);
+    return e.DB.raw.prepare('SELECT total_changes() AS n').get().n - before;
+  };
+  for (let i = 0; i < PUSHES_PER_HOUR; i++) assert.equal(await send(i), 2, 'the radar\'s row and the phone\'s');
+  assert.equal(await send(50), 1, 'the radar\'s alone');
+  assert.equal(startsFor(a, phone).length, PUSHES_PER_HOUR);
+  assert.equal(e.DB.raw.prepare('SELECT window_count FROM phones WHERE id = ?').get(phone.id).window_count, PUSHES_PER_HOUR);
+});
+
+test('an approach by a rule no phone goes by is dropped, and gives no way round the limit', async () => {
+  const e = env(), u = await newUnit();
+  clock += 4000;
+  await pairedPhone(e, u, { kinds: ['approach', 'approach_10mi'] });
+  await pairedPhone(e, u, { kinds: ['approach_me', 'near_me', 'approach_5mi'] });       // nothing of the radar's
+  clock += 5;
+  const r = await postEvents(e, u, pass(0));
+  assert.deepEqual(await r.json(), { ok: true, stored: 0, phones: 2 });
+  assert.deepEqual(hourCounts(e), [0, 1], 'the 10 mile one alone');
+  clock += 5;
+  assert.equal((await postEvents(e, u, [pass(1)[1]])).status, 200);
+  assert.deepEqual(hourCounts(e), [0, 1], 'the 5 mile one is nobody\'s');
+  clock += 5;
+  await postEvents(e, u, [evt({ kind: 'approach', hex: 'a90009', eta_s: 120, within_mi: 0, rules: [5] })]);
+  assert.deepEqual(stored(e, u).map(x => JSON.parse(x.payload).hex), ['a90009'], 'the time rule\'s, while the radar does not run 10 miles');
+  // a flood of the distance a phone did choose
+  for (let sent = 0; sent < 400; sent += 20) {
+    clock += 5;
+    await postEvents(e, u, Array.from({ length: 20 }, (_, k) => pass(sent + k)[2]));
+  }
+  assert.deepEqual(hourCounts(e), [1, 60], 'one distance, one distance\'s room');
+});
+
+test('approaches by a distance use little of the day\'s budget', async () => {
+  const e = env(), u = await newUnit();
+  clock += 4000;
+  await pairedPhone(e, u, { kinds: ['approach', 'approach_5mi'] });
+  const from = { headers: { 'CF-Connecting-IP': '198.51.100.90' } };
+  clock += 5;
+  const body = JSON.stringify({ v: 1, events: [pass(0)[1], pass(1)[1], evt({ kind: 'approach_end' })] });
+  const req = await signed(u, body, { path: '/v1/events' });
+  const r = await worker.fetch(new Request(req, { headers: { ...Object.fromEntries(req.headers), ...from.headers } }), e);
+  assert.equal(r.status, 200);
+  assert.deepEqual(e.DB.raw.prepare('SELECT n FROM write_budget').all().map(x => x.n), [1.8], 'one alert, and two of four rows: the radar\'s, the phone\'s and a new key\'s two counts');
 });

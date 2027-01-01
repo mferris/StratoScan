@@ -105,7 +105,7 @@ OFF_WORDS = {
 ON_WORDS = {
     "routeLookupForAbsentFlights": "asks the relay for that flight's route",
     "asksNetwork": "areas the map isn't showing",
-    "tailWatches": "An aircraft you keep an eye on",
+    "tailWatches": "An aircraft you want alerts for",
     "timedLandingNotice": "The app sets one notification for a watched flight",
 }
 check("**Flights you watch**" in privacy and "left out of the iPhone's backups" in privacy,
@@ -170,9 +170,9 @@ check("guard routesAsked(for: cs)" in body(src, "func askRoute(") and "guard rou
       and "guard Self.routeLookupForAbsentFlights" in body(src, "private func routesAsked("),
       "both behind the switch and the scheduled-airline rule")
 check("queueLookup" not in body(src, "func routeAnswer(") and "queueLookup" not in body(src, "func myFlight("),
-      "reading an answer asks nothing, and 'This is my flight' sends no lookup")
+      "reading an answer asks nothing, and 'Track this flight' sends no lookup")
 check("model.routeClient.answer(for: plane)" in body(src, "func myFlight(") and "routeClient.cache[plane.cs]" not in src,
-      "'This is my flight' takes the route as judged against the aircraft's own position, never an unjudged answer as fitting")
+      "'Track this flight' takes the route as judged against the aircraft's own position, never an unjudged answer as fitting")
 for fn in ("private func planNotices(", "private func clearNotices(", "private func dropNotice("):
     check(re.search(r"\{\s*guard Self\.timedLandingNotice", body(src, fn)) is not None, "%s does nothing while its switch is off" % fn.split("(")[0])
 check(src.count("UNUserNotificationCenter") == len(re.findall("UNUserNotificationCenter", body(src, "private func planNotices(") + body(src, "private func clearNotices("))),
@@ -1049,7 +1049,7 @@ func fromDetails() async {
     airliner.feedRoute = FeedRoute(text: "A to B", plausible: false,
                                    stops: [FeedRouteStop(code: "QQA", city: nil, name: nil), FeedRouteStop(code: "RDU", city: nil, name: nil)])
     w.model.viewNetwork["a00001"] = airliner
-    check(w.tracker.canBeMyFlight(airliner), "'This is my flight' is offered for a scheduled airline's callsign")
+    check(w.tracker.canBeMyFlight(airliner), "'Track this flight' is offered for a scheduled airline's callsign")
     let tail = plane("a00002", "N12345", at: mid, alt: .feet(5000), gs: 140, track: 0)
     let fractional = plane("a00003", "EJA123", at: mid, alt: .feet(40000), gs: 440, track: 0)
     let unknown = plane("a00004", "ZZZ123", at: mid, alt: .feet(40000), gs: 440, track: 0)
@@ -1065,12 +1065,13 @@ func fromDetails() async {
     bare.dbFlags = nil
     let flagged = plane("a00010", "", at: mid, alt: .feet(30000), gs: 440, track: 0)
     flagged.dbFlags = 8
+    check(w.tracker.knowsWhereTo(airliner) && !w.tracker.knowsWhereTo(bare), "and whether it is known where one goes, on which its alerts with the app closed hang")
     check(w.tracker.canBeMyFlight(bare), "(an aircraft nobody says is hidden can be a flight)")
     w.model.nearMe["a00010"] = flagged
     check(!w.tracker.canBeMyFlight(bare), "nor for one that any answer the app has says is hidden, whatever the record tapped says")
     check(w.tracker.myFlight(fractional) == .failed && w.list.watches.isEmpty, "and asking anyway makes nothing")
 
-    guard case .added(let made) = w.tracker.myFlight(airliner) else { check(false, "'This is my flight' makes a watch"); return }
+    guard case .added(let made) = w.tracker.myFlight(airliner) else { check(false, "'Track this flight' makes a watch"); return }
     let f = DateFormatter()
     f.dateFormat = "yyyy-MM-dd"
     f.locale = Locale(identifier: "en_US_POSIX")
@@ -1106,15 +1107,15 @@ func fromDetails() async {
     w.model.planes["a00008"] = heard
     if !ON {
         check(w.tracker.tailOffer(heard) == .none && w.tracker.keepAnEye(on: heard) == .failed && w.list.watches.count == 2,
-              "'Keep an eye on this' is not offered, and makes nothing, while its switch is off")
+              "'Alert me when it is near' is not offered, and makes nothing, while its switch is off")
         return
     }
-    check(w.tracker.tailOffer(heard) == .watch, "'Keep an eye on this' is offered for an aircraft the radar has identified")
+    check(w.tracker.tailOffer(heard) == .watch, "'Alert me when it is near' is offered for an aircraft the radar has identified")
     check(w.tracker.tailOffer(tail) == .notIdentified, "one the radar has not identified cannot be watched yet")
     check(w.tracker.tailOffer(hidden) == .none, "a hidden one is offered nothing")
     check(w.tracker.tailOffer(bare) == .none, "nor one another answer says is hidden")
     check(w.tracker.tailOffer(personal) == .refused && w.tracker.keepAnEye(on: personal) == .failed, "a private person's is refused")
-    guard case .added(let eye) = w.tracker.keepAnEye(on: heard) else { check(false, "'Keep an eye on this' makes a watch"); return }
+    guard case .added(let eye) = w.tracker.keepAnEye(on: heard) else { check(false, "'Alert me when it is near' makes a watch"); return }
     check(eye.target.kind == .aircraft && eye.target.hex == "a00008" && eye.target.reg == "N12345" && eye.place.kind == .radar
           && eye.moments == [.near] && eye.matched?.nearAt == Clock.t && eye.matched?.visit == 0 && eye.matched?.last == nil,
           "an aircraft watch near the radar; made inside the distance, it starts as already near")
@@ -1127,6 +1128,29 @@ func fromDetails() async {
     await w.tick()
     check(w.tracker.banner == nil && w.saved(eye.id)?.matched?.visit == 0,
           "nothing is said of an aircraft that was already near when the watch was made")
+    // one saved at the radar's screen: told of only when asked, and stopping leaves it there
+    var its = WatchRules.make(target: .init(kind: .aircraft, hex: "a00031", reg: "N12346"), place: .init(kind: .radar, nm: 5), moments: [], showOnRadar: false,
+                              now: Clock.t, secret: WatchList.randomBytes)!
+    its.fromRadar = .init(unit: "unit", id: UUID())
+    check(w.tracker.adopt(add: [its], drop: []), "")
+    let there = plane("a00031", "N12346", at: WatchMatch.destination(from: D, bearing: 0, nm: 30), alt: .feet(3000), gs: 120, track: 180, network: false, fromFeed: true)
+    there.reg = "N12346"
+    w.model.planes["a00031"] = there
+    await w.tick()
+    check(w.tracker.banner == nil && w.tracker.tailOffer(there) == .watch, "saved at the radar: no word of it here, and its details offer the alert")
+    let n = w.list.watches.count
+    guard case .added(let same) = w.tracker.keepAnEye(on: there) else { return check(false, "the alert is turned on") }
+    check(same.id == its.id && w.list.watches.count == n && w.saved(its.id)?.moments == [.near] && w.saved(its.id)?.place.nm == 5 && w.tracker.tailOffer(there) == .stop(its.id),
+          "asked for, it is the same entry, at the radar's own distance")
+    Clock.t += 30
+    w.model.planes["a00031"] = plane("a00031", "N12346", at: WatchMatch.destination(from: D, bearing: 0, nm: 4), alt: .feet(3000), gs: 120, track: 180, network: false, fromFeed: true)
+    await w.tick()
+    check(moment(w.tracker.banner)?.moment == .near && w.tracker.banner?.watch == its.id, "and it is told of when near")
+    while w.tracker.banner != nil { w.tracker.dismissBanner() }
+    check(w.tracker.stopAlerts(its.id) && w.saved(its.id)?.moments == [] && w.list.watches.count == n, "stopped, it stays in the list, as it stays on the radar")
+    guard case .added(let again) = w.tracker.keepAnEye(reg: "N12346", hex: "a00031") else { return check(false, "from a search too") }
+    check(again.id == its.id && w.saved(its.id)?.moments == [.near] && w.list.watches.count == n, "from a search too")
+    check(w.tracker.stopAlerts(eye.id) && w.saved(eye.id) == nil, "the person's own goes from the list")
 }
 
 // ---- when the radar last heard an aircraft ------------------------------------------------------------
@@ -2512,7 +2536,7 @@ func flightTimes() async {
     }
 }
 
-// ---- "Keep an eye on" from a search that did not see it (#219) -------------------------------------
+// ---- "Alert me when" from a search that did not see it (#219) -------------------------------------
 // A watch made from a search is never removed, and nothing is said, when its
 // aircraft turns out hidden or private: that would tell that it exists and
 // is near. A visible one still matches.

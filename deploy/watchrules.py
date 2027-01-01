@@ -913,15 +913,17 @@ def apply_alert(watch, alert, key):
     address = _address(alert.get("hex"))
     if str(alert.get("id")).lower() != str(watch.get("id")).lower() or not address:
         return None
-    if moment not in (MOMENT_ORDER if kind == "flight" else ("near",) if kind == "aircraft" else ()):
+    if moment not in (MOMENT_ORDER if kind == "flight" else ("near",) if kind in ("aircraft", "type") else ()):
         return None
     if not hmac.compare_digest(moment_key(watch["secret"], moment, address, at).encode(), str(key).encode()):
         return None
     out = copy.deepcopy(watch)
     m = out.get("matched") or {}
 
-    if kind == "aircraft":
-        if _address(target.get("hex")) != address:
+    if kind != "flight":
+        # A type, or a tail number whose address isn't known, was added at the
+        # radar: which aircraft it is, is the radar's word, and the key's.
+        if kind == "aircraft" and _address(target.get("hex")) not in ("", address):
             return None
         near_at = _num(m.get("nearAt"))
         told = any(f.get("moment") == "near" for f in m.get("fired") or [])

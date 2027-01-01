@@ -16,7 +16,7 @@ import {
   EVENT_RETENTION_S, EVENTS_PER_HOUR, HEARTBEAT_STORED_MAX, cleanHeartbeat, BOX_KEY_CONTEXT, PAIRING_IDLE_S, MEMBER_MIN_AGE_S,
 } from '../src/limits.js';
 import { RATES, resetLocalLimits, netBlock, addressKey, allow, localSize, LOCAL_MAX_KEYS } from '../src/ratelimit.js';
-import { NEW_KEY_BUDGET, SETTLED_BUDGET, spendSettled, alertWeight } from '../src/budget.js';
+import { NEW_KEY_BUDGET, SETTLED_BUDGET, spendSettled, alertWeight, farRows } from '../src/budget.js';
 import { checkedDisc, nearOf, latticeCentre } from '../src/netcache.js';
 import { sha256Hex, signedMessage, b64urlDecode } from '../src/auth.js';
 import { makeD1 } from './d1-sqlite.js';
@@ -681,6 +681,29 @@ test('a day\'s writes from new keys are budgeted per address, and a settled rada
   assert.equal(count(e, 'SELECT COUNT(*) AS n FROM write_budget'), 1, 'yesterday\'s counts are deleted');
 });
 
+test('taking a code back says whether it was still there, and takes that one alone', async () => {
+  const e = env(), u = await newKey();
+  clock += 1000;
+  const back = async body => (await worker.fetch(await signed(u, JSON.stringify(body), { path: '/v1/unit/pairing/cancel' }), e)).json();
+  const hash = await secretHash(CODE);
+  assert.equal((await offer(e, u)).status, 200);
+  clock += 1;
+  assert.deepEqual(await back({ secret_hash: 'ab'.repeat(32) }), { ok: true }, 'another code is open: it stays');
+  assert.equal(count(e, 'SELECT COUNT(*) AS n FROM pairing_offers'), 1);
+  clock += 3600;
+  assert.deepEqual(await back({ secret_hash: hash }), { ok: true, unused: true }, 'also one that ran out');
+  clock += 1;
+  assert.deepEqual(await back({ secret_hash: hash }), { ok: true });
+  assert.equal((await offer(e, u)).status, 200);
+  clock += 1;
+  assert.equal((await pair(e, await newKey(), u)).status, 200);
+  clock += 1;
+  assert.deepEqual(await back({ secret_hash: hash }), { ok: true }, 'a used one is not called unused');
+  assert.equal((await offer(e, u)).status, 200);
+  clock += 1;
+  assert.deepEqual(await back({}), { ok: true, unused: true }, 'an older radar takes back whatever is open');
+});
+
 test('IPv6: the daily budget is per /64 and per /48', async () => {
   const e = env();
   clock += 1000;
@@ -878,6 +901,18 @@ const INVITE = 'ABCD-EFGH-JKMN';       // notsecret: made for this test
 const makeFleet = async e => e.DB.raw.prepare('INSERT INTO fleets (id, name, invite_hash, created) VALUES (?, ?, ?, ?)')
   .run('f1', 'Neighbors', await secretHash(INVITE.replace(/-/g, '')), clock);
 
+// Runs `f` with a repeatable stand-in for chance (mulberry32), so a test never fails by luck.
+async function withChance(seed, f) {
+  const chance = Math.random;
+  Math.random = () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  try { await f(); } finally { Math.random = chance; }
+}
+
 // Runs `f` with the settled keys' budget set to `limits`.
 async function withSettled(limits, f) {
   const was = { ...SETTLED_BUDGET };
@@ -1015,16 +1050,7 @@ test('a phone\'s new name counts by how many pairings it is written to', async (
 
 test('counting settled keys writes about one change in ten, and still holds near the limit', async () => {
   const e = env();
-  // A repeatable stand-in for chance (mulberry32), so this never fails by luck.
-  const chance = Math.random;
-  let seed = 28;
-  Math.random = () => {
-    seed = (seed + 0x6D2B79F5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  try {
+  await withChance(28, async () => {
     const req = new Request(BASE, { headers: { 'CF-Connecting-IP': '198.51.100.73' } });
     const before = changed(e);
     let ok = 0;
@@ -1032,11 +1058,30 @@ test('counting settled keys writes about one change in ten, and still holds near
     assert.ok(ok > SETTLED_BUDGET.addr * 0.8 && ok < SETTLED_BUDGET.addr * 1.2, `${ok} allowed`);
     // Two rows a time without IPv6: the key's and the address's.
     assert.ok(changed(e) - before < ok * 0.25, `${changed(e) - before} rows for ${ok} changes`);
-  } finally { Math.random = chance; }
+  });
+});
+
+test('a radar at every limit all day, and its phones, fit a day\'s limits, counted by chance too', async () => {
+  await withChance(307, async () => {
+    const e = env();
+    const req = new Request(BASE, { headers: { 'CF-Connecting-IP': '198.51.100.79' } });
+    const far = alertWeight(0, 3, farRows([1], true));
+    let refused = 0;
+    for (let day = 0; day < 6; day++) {
+      const now = clock + day * 86400;
+      const send = async (who, weight) => { if (!(await spendSettled(e, req, who, now, weight))) refused++; };
+      for (let i = 0; i < 24 * EVENTS_PER_HOUR + 5; i++) await send('loud', 1);
+      for (let i = 0; i < 24 * 180; i++) await send('loud', far);
+      for (let i = 0; i < 150; i++) await send(`phone-${i % 3}`, 1);
+    }
+    assert.equal(refused, 0);
+  });
+  // And one radar that uses up its own day leaves its phones theirs.
+  assert.ok(SETTLED_BUDGET.addr - SETTLED_BUDGET.key >= 200);
 });
 
 test('a busy household, a shared address and a radar alerting flat out all fit a day\'s limits', async () => {
-  await withSettled({ step: 1 }, async () => {
+  await withSettled({ step: 0.1 }, async () => {
     const e = env();
     const at = ip => new Request(BASE, { headers: { 'CF-Connecting-IP': ip } });
     const spendAll = async (ip, who, n) => { for (let i = 0; i < n; i++) assert.ok(await spendSettled(e, at(ip), who, clock), `${who}: ${i}`); };
@@ -1047,6 +1092,13 @@ test('a busy household, a shared address and a radar alerting flat out all fit a
     for (let r = 0; r < 20; r++) await spendAll('198.51.100.75', `site-${r}`, 105);
     // One radar at the relay's limit for it all day, and its phones.
     await spendAll('198.51.100.76', 'loud', 24 * EVENTS_PER_HOUR + 5);
+    // The same with three phones, one on each approach distance (#307): 60 passes an hour, three more events each.
+    for (let i = 0; i < 24 * 60; i++) {
+      for (const [stored, far] of [[1, 0], [0, 1], [0, 1], [0, 1], [1, 0]]) {
+        assert.ok(await spendSettled(e, at('198.51.100.78'), 'loud-far', clock, alertWeight(stored, 3, farRows(far ? [1] : [], true))), `loud-far: ${i}`);
+      }
+    }
+    for (let p = 0; p < 3; p++) await spendAll('198.51.100.78', `loud-far-phone-${p}`, 50);
     for (let p = 0; p < 10; p++) await spendAll('198.51.100.76', `loud-phone-${p}`, 50);
     // One under a flight path: 1,500 alerts a day, sent one at a time to six phones.
     for (let i = 0; i < 1500; i++) assert.ok(await spendSettled(e, at('198.51.100.77'), 'near-airport', clock, alertWeight(1, 6)));

@@ -32,7 +32,7 @@ struct ApproachLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(context.attributes.callsign, systemImage: icon(context.attributes))
+                    Label(context.attributes.callsign, systemImage: context.attributes.symbol)
                         .font(.headline).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -49,17 +49,13 @@ struct ApproachLiveActivity: Widget {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                Image(systemName: icon(context.attributes)).foregroundColor(teal)
+                Image(systemName: context.attributes.symbol).foregroundColor(teal)
             } compactTrailing: {
                 countdown(context).monospacedDigit().frame(maxWidth: 44)
             } minimal: {
-                Image(systemName: icon(context.attributes)).foregroundColor(teal)
+                Image(systemName: context.attributes.symbol).foregroundColor(teal)
             }
         }
-    }
-
-    private func icon(_ a: ApproachAttributes) -> String {
-        a.reason == "Helicopter" ? "fanblades.fill" : "airplane"
     }
 
     @ViewBuilder
@@ -79,16 +75,6 @@ struct ApproachLiveActivity: Widget {
             Text(route).font(.subheadline.weight(.semibold)).foregroundColor(.white)
                 .lineLimit(1).minimumScaleFactor(0.7)
         }
-    }
-
-    /// The line under the callsign: type · who flies it. The relay's
-    /// operator when it sent one, else the airline the callsign names. Only
-    /// the airline in a public build: an operator can be a person (#125).
-    private func identity(_ a: ApproachAttributes) -> String {
-        var parts = [a.type].filter { !$0.isEmpty }
-        if !PublicBuild.isOn, let op = a.`operator`, !op.isEmpty { parts.append(op) }
-        else if let airline = AirlineLogos.airline(forCallsign: a.callsign) { parts.append(airline.name) }
-        return parts.joined(separator: " · ")
     }
 
     /// Why it's on the card and where it is. The type is on the line above
@@ -129,7 +115,7 @@ struct ApproachLiveActivity: Widget {
     private func small(_ context: ActivityViewContext<ApproachAttributes>) -> some View {
         HStack(spacing: 8) {
             if context.state.trk != nil { dial(context) } else {
-                Image(systemName: icon(context.attributes)).foregroundColor(teal)
+                Image(systemName: context.attributes.symbol).foregroundColor(teal)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(context.attributes.callsign).font(.headline).lineLimit(1)
@@ -162,13 +148,13 @@ struct ApproachLiveActivity: Widget {
             if context.state.trk != nil {
                 dial(context)
             } else {
-                Image(systemName: icon(context.attributes))
+                Image(systemName: context.attributes.symbol)
                     .font(.title2).foregroundColor(teal)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(context.attributes.callsign).font(.headline)
-                if !identity(context.attributes).isEmpty {
-                    Text(identity(context.attributes)).font(.subheadline).foregroundColor(.white).lineLimit(1)
+                if !context.attributes.identity.isEmpty {
+                    Text(context.attributes.identity).font(.subheadline).foregroundColor(.white).lineLimit(1)
                 }
                 Text(detail(context)).font(.caption).foregroundColor(dim).lineLimit(2)
             }

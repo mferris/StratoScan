@@ -68,6 +68,25 @@ check("rollout ring: $RING" in BUILD and "RTC cell charging:" in BUILD, "MANIFES
 check(re.search(r"printf '\\n\[all\]\\n# StratoScan: trickle-charge", INSTALL) is not None,
       "the installer puts RTC charging under its own [all], as the fan steps and USB current")
 
+# ---- nothing the events service keeps may ship ---------------------------------
+part = re.search(r"^events_files=.*\n.*fail=1; \}$", BUILD, re.M)
+check(part is not None and "/var/lib/stratoscan-events/" not in BUILD, "build.sh looks at every file of the events service, by no list of names")
+
+
+def ships(*names, folder=True):
+    with tempfile.TemporaryDirectory() as mnt:
+        d = pathlib.Path(mnt) / "var/lib/stratoscan-events"
+        if folder:
+            (d / "sub").mkdir(parents=True)
+        for n in names:
+            (d / n).write_text("x")
+        r = subprocess.run(["sh", "-c", "set -eu\nMNT=\"$1\"\nfail=0\n" + part.group(0) + "\necho $fail", "sh", mnt], capture_output=True, text=True)
+        return r.stdout.split()[-1:] == ["0"]
+
+
+check(ships() and ships(folder=False), "an empty folder, or none, is fine")
+check(not any(ships(n) for n in ("seen.json", "anything-new.json", "sub/x.tmp", ".hidden")), "any file stops the build")
+
 # ---- build.sh's config.txt reader, on sample files -----------------------------
 m = re.search(r"^section_of\(\) \{.*\}$", BUILD, re.M)
 check(m is not None, "build.sh has its section_of reader")

@@ -97,7 +97,7 @@ struct WatchAlertsSection: View {
     }
 }
 
-/// Once the main radar is unpaired with others still paired: that no flight
+/// Once the main radar is unpaired with others still paired: that nothing
 /// is shown, and the radars to choose from (#168). In Settings, over the
 /// list and on a flight's page.
 struct WatchRadarPick: View {
@@ -109,6 +109,36 @@ struct WatchRadarPick: View {
             Text(WatchAlertWords.pickNone).tag("")
             ForEach(pairing.radars) { Text($0.name).tag($0.unit) }
         }
+    }
+}
+
+/// Asked once for each main radar, before anything saved shows there. Never
+/// over another question: `clear` is that this screen has none up.
+struct ShowSavedQuestion: ViewModifier {
+    let clear: Bool
+    @ObservedObject private var alerts = WatchListReporter.shared
+    @EnvironmentObject private var pairing: PairingStore
+    @EnvironmentObject private var setup: RadarSetup
+    @State private var up: WatchListReporter.Question?
+
+    private var due: WatchListReporter.Question? {
+        guard clear, !pairing.busy, pairing.pendingLink == nil, setup.pendingLink == nil, setup.unprotectedLink == nil, !setup.active else { return nil }
+        return alerts.question
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: due) {
+                up = nil
+                guard let due else { return }
+                // after whatever was there has gone: one presentation at a time
+                try? await Task.sleep(for: .seconds(0.6))
+                if !Task.isCancelled { up = due }
+            }
+            .alert(WatchAlertWords.showQuestion(up?.name), isPresented: Binding(get: { up != nil }, set: { if !$0 { up = nil } }), presenting: up) { q in
+                Button(WatchAlertWords.showYes) { alerts.answer(show: true, for: q.unit) }
+                Button(WatchAlertWords.showNo) { alerts.answer(show: false, for: q.unit) }
+            }
     }
 }
 
@@ -133,7 +163,7 @@ struct WatchClosedSection: View {
     }
 }
 
-/// On a flight's page: whether the radar's screen shows it (#168), and how
+/// On a flight's or an aircraft's page: whether the radar's screen shows it (#168), and how
 /// that stands. Only where it can.
 struct WatchShownSection: View {
     @ObservedObject private var alerts = WatchListReporter.shared

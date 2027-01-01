@@ -81,6 +81,41 @@ phones whose owner turns on "Approaching me"):
   point; the approach event it sends back names the phone (it goes to that
   phone alone) and the aircraft, without distance or direction.
 
+For **when an approach countdown starts** (#307): three minutes before the
+pass, or once the aircraft is within a distance the phone chose.
+- **Phone to relay:** the choice is one more entry in the phone's `kinds`
+  list: `approach_5mi`, `approach_10mi` or `approach_20mi` (statute miles),
+  none for the three minutes. Of several the smallest is kept. It is not an
+  alert: a list with nothing else asks for nothing. A relay from before it
+  answers 400 `unknown alert kind`, and the app sends the list again
+  without it.
+- **Relay to radar:** `GET /v1/unit/locations` answers
+  `{"locations": [...], "approach_mi": {"<phone id>": 5}}`, with each paired
+  phone that chose a distance and wants `approach` or `approach_me`. A radar
+  asks every 10 minutes (every minute while a phone shares its location), so
+  a new choice takes up to that long. An older radar ignores it.
+- **Radar to relay:** the three-minute rule always runs, and each distance
+  chosen is a rule beside it. An `approach` for the radar says which rule
+  raised it, `within_mi` (0 for the three minutes), and which distances the
+  radar runs, `rules` (ascending). Both or neither; one for a phone's own
+  location has neither, since that phone's own choice was used.
+- **Who gets it:** each phone the event of its own choice, or the
+  three-minute one while its distance is not in `rules`, so a new choice
+  never means silence. An event with no `within_mi`, from an older radar,
+  goes to every phone that wants approaches. `approach_end` comes once, after
+  the last rule's pass, whatever the phone's rule.
+- **One countdown for an aircraft.** A phone with one running gets no second
+  one by another rule. One to the phone's own location takes over from one to
+  the radar, and the radar's start and end then leave it alone. The end of an
+  approach to the radar does not go to a phone that takes only those to
+  itself, nor the other way round.
+- **Limits.** An approach by a rule that no phone of the radar goes by is
+  dropped. Those by a distance have room of their own, 60 an hour for each
+  distance the phones chose, and never use the 120 of the other events. Past
+  it they are dropped and the rest of the request goes through. They are
+  delivered but not stored, and count in the day's budget for the rows they
+  write.
+
 **No locations in the clear.** Reports or events carrying a latitude or
 longitude field are rejected outright. No network addresses are stored
 either (only the network-block fingerprint of an open pairing code, above). An event
@@ -244,7 +279,7 @@ Setting it up: `docs/flight-lookups.md`, "Turning it on".
 Alerts for the flights and aircraft a phone watches, while the app is closed
 (#156, `src/watches.js`). The phone signs its watch list and seals it to one
 of its radars. That radar follows the list with its own antenna, seals each
-alert to the phone, and shows on its own screen the flights the phone marked
+alert to the phone, and shows on its own screen the flights and aircraft the phone marked
 for it. The relay can't tell which those are, or that there are any. The relay passes both along and can open neither.
 
 **Off unless `WATCH_ALERTS` is set** under `[vars]`:
@@ -253,7 +288,25 @@ for it. The relay can't tell which those are, or that there are any. The relay p
 |---|---|
 | unset, or anything else | nobody: every path below answers 404, except a withdrawal |
 | `owner` | only the maintainer's own phones (marked "Mine" at `/fleet`), still paired |
-| `all` | any paired phone. **Don't use it yet**: a radar can't yet check for itself who paired with it |
+| `all` | any paired phone. Only once the radars run a version that checks for itself who paired with it (below) |
+
+**Before `all`.** A radar never takes this relay's word that a phone is
+paired. It accepts a phone's list only when the list proves that the phone
+read the radar's own pairing code, or when root named the phone on the radar
+([docs/watch-alerts.md](../docs/watch-alerts.md), "Which phones a radar
+accepts"). The code's key for this is not sent here, and nothing here changes
+for it. The radars need the version that does this; one installed before watch
+alerts needs two updates. With `all` set, an older radar accepts no list but
+those of phones named on it, and nothing else about it changes: the app offers
+the switch, and says it waits for the radar. A radar that has this version
+looks at every list left for it, so `collected` means only that it looked, not
+that it took the list. An app from before this version still says "Sent to
+your radar" then; the app of this version waits for the radar's own sealed
+answer. So the phones need the new app too. A phone paired before its radar
+had this version scans the pairing code once more, and the app asks for that
+only when the radar has said so. Every radar with a paired phone now asks for
+lists: every ten minutes, or two with a phone it accepts, and hourly while
+the switch is off.
 
 **What it stores**, in two tables:
 
@@ -261,7 +314,7 @@ for it. The relay can't tell which those are, or that there are any. The relay p
   last write, whatever is in it, then deleted within the hour. The relay is never told when a watch ends. Lists
   are padded to one of eight sizes. It also holds which radar the list is
   for, when it was written and when the radar collected it. Beside it lies
-  the last sealed copy of the flights added at that radar's own screen
+  the last sealed copy of the flights and aircraft added at that radar's own screen
   (`shown`, `shown_rev`; #212), of one size, gone when the list is.
 - `watch_sent`: for each alert an opaque key, so that one moment is sent
   once, and the sealed alert until the phone says it has it. After **24
@@ -284,7 +337,7 @@ of this is logged.
 
 | Request | Body | Answer |
 |---|---|---|
-| `POST /v1/phone/watches` | `{unit, blob}` | `{ok, rev, expires}`. At most every 5 s |
+| `POST /v1/phone/watches` | `{unit, blob}` | `{ok, rev, expires}`. At most every 5 s; 503 `full` when no further list fits |
 | `POST /v1/phone/watches` | `{blob: null}` | `{ok, cleared}`. Withdraws the list and the waiting alerts, and keeps the keys. Works with the switch off and with no pairing |
 | `POST /v1/phone/watches/status` | `{unit, ack: [keys], shown?}`, at most 20 keys | `{allowed, have, unit, rev, expires, collected, missed: [{key, at, blob}], shown?: {rev, blob}}`: clears the acknowledged alerts, then gives the newest 10 left. With the last `shown` version the phone read (0 for none), a newer one too |
 | `GET /v1/unit/watches` | | `{watches: [{phone, rev, expires, blob}]}` |
@@ -388,7 +441,7 @@ It never shows a location (health reports carry none), phones or alerts. An admi
   headers look right.
 - What keys write is also budgeted for the whole UTC day (`src/budget.js`).
   New keys: 250 changes per IPv4 address or IPv6 /64, 1,000 per /48.
-  Everything else (`SETTLED_BUDGET`): 3,500 changes per key, 4,000 per
+  Everything else (`SETTLED_BUDGET`): 4,300 changes per key, 4,500 per
   address or /64, 8,000 per /48. No signed change is outside both. Counts
   are kept under fingerprints that change daily, never the address. (The
   network's aircraft have their own budget in the same table, above.) A key
@@ -419,30 +472,44 @@ each row deleted later.
 **Rows.** Most changes cost 5 to 9: 4 of them are the replay record, made
 and later deleted. An alert is about 5, and one more for each phone paired
 with the radar, or four for a phone the end of a countdown is kept for.
-(Measured on a local D1, 2026-12-28.)
+(Measured on a local D1, 2026-12-28.) An approach by a distance (#307) is
+not stored: it writes one row, and one for each phone it goes to. A phone
+past its hourly pushes gets none, and its row is not written.
 
 What real use comes to, in changes a day (an alert is one change; a batch
 to more than three phones counts for more, and so does a phone's new name
-written to five or more pairings):
+written to five or more pairings, while approaches by a distance count one
+for every ten rows they write):
 
 | Who | Changes |
 |---|---|
 | A radar: 4 reports, a box key, 100 alerts on a busy day | 105 |
 | A radar at the relay's limit of 120 alerts an hour, all day | 2,885 |
+| The same, with three phones, one on each approach distance (#307) | 3,749 |
 | A phone sharing where it is, 50 moves a day, for each radar | 50 |
 | Five busy radars and fifteen such phones behind one address | 1,275 |
 | Twenty busy radars at one site | 2,100 |
 | A radar under a flight path, 1,500 alerts sent singly to six phones | 3,000 |
 
-The alerts and moves a day are estimates, not measurements.
+The alerts and moves a day are estimates, not measurements. The 3,749 is the
+2,885 and 60 events more an hour for each distance: 4,320 a day, at two rows
+and so 0.2 of a change each, 864. With the 150 moves of its three phones,
+one address comes to 3,899. Counting is by sampling, give or take about 200,
+so the limits leave more room than that: 4,300 for a key, 4,500 for an
+address.
 
 Anyone can mint keys, so:
 
 - From one address in a day: 250 changes from new keys, about 1,500 to
-  2,500 rows, and 4,000 from every other key together, about 20,000 to
-  25,000. At the very worst the two come to about 80,000. So one address
-  can't use up the day's rows, but a few can. An IPv6 /48 can use twice the
-  4,000.
+  2,500 rows, and 4,500 from every other key together, about 22,000 to
+  28,000. At the very worst the two come to about 90,000. So one address
+  can't use up the day's rows, but a few can. An IPv6 /48 can use
+  8,000. Approaches by a distance are part of that: ten rows count as one
+  change, and for a new key those of its own budget counts are included.
+  What only deletes something that is there (a list or a location taken back,
+  an unpairing) counts like the rest, and may go a tenth beyond each of these
+  (`DELETE_ROOM`): at the very worst that makes 99,000, just inside the day's
+  100,000.
 - The wide budget is counted by sampling: one change in ten, picked at
   random, adds ten. Counting costs at most 0.3 of a row a change, and the
   limit holds to within a few hundred.
@@ -456,7 +523,11 @@ Anyone can mint keys, so:
   too; the month's pace keeps all fetches together to about 10,000 a day.
 - Watch alerts: a list written is about four rows with its index, one when
   the radar first collects it, and an alert about four. A poll or a status
-  with nothing new writes none.
+  with nothing new writes none. At most 5,000 lists are held (`MAX_WATCH_LISTS`),
+  about 155 MB of the plan's 500 MB with every list at its largest. When it is
+  full, an expired list makes room, and for a phone paired a day or more the
+  list of one paired since. Otherwise a further phone is told 503 (`full`). A
+  list that is there can always be renewed or taken back.
 - What is left: someone with several addresses can still use up a day's
   rows. Enrollment (#65) or the paid plan closes that.
 
@@ -555,7 +626,7 @@ fleet page is at `/fleet`. To move radars that already have a relay, cut the
 release with `--new-relay`, and keep the old address answering until every
 radar has the release and has restarted.
 
-The free Cloudflare plan covers a few dozen radars and their phones ("Scale
+The free Cloudflare plan covers about 25 to 35 radars and their phones ("Scale
 test", below).
 
 ## Scale test
@@ -567,8 +638,22 @@ and prints requests, statements, rows and the worst status. Measured
 relay requests a day (1,440 of them location polls, every minute); one with
 none sharing about 175. Five radars and fifteen phones: 8,835 requests and
 19,205 D1 statements a day, every one answered 200. A hundred radars:
-175,308 a day, which is past the Workers free plan's 100,000, so a fleet of
-more than about 50 radars with phones sharing needs the $5 paid plan.
+175,308 a day, which is past the Workers free plan's 100,000.
+
+It leaves out what came later. Worked out, not measured, for a radar a day:
+
+| Asked for | Requests a day |
+|---|---|
+| The simulated day, one phone sharing its location | 1,750 |
+| Lists, with `WATCH_ALERTS = "all"` and a phone paired | 144 (every 10 minutes); 720 (every 2) with a phone it accepts |
+| Areas for flights on its screen | 120 at most |
+| **With all of these** | **about 2,600** |
+| The network's aircraft around it, with health reports on and a page open all day | up to 1,440 more, about 4,000 in all |
+
+So the free plan's 100,000 requests fit about 38 such radars, or 25 when all of
+them also show the network's aircraft all day. With no phone sharing its
+location a radar comes to about 1,000, or 2,500 with those aircraft. What the
+phones ask while the app is open comes on top. A larger fleet needs the $5 paid plan.
 
 ## Test
 

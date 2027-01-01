@@ -59,6 +59,38 @@ final class PushManager: ObservableObject {
         }
     }
 
+    /// When the approach countdown starts, for the radar and for the phone
+    /// itself (#307): three minutes before, or within a distance. The raw
+    /// value is the entry the relay takes in the list of kinds; none for the
+    /// first, which is what every radar and relay does anyway.
+    enum CountdownStart: String, CaseIterable, Identifiable {
+        case time = "", mi5 = "approach_5mi", mi10 = "approach_10mi", mi20 = "approach_20mi"
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .time: return "3 minutes before"
+            case .mi5: return "Within 5 miles"
+            case .mi10: return "Within 10 miles"
+            case .mi20: return "Within 20 miles"
+            }
+        }
+    }
+
+    @Published var countdownStart: CountdownStart {
+        didSet {
+            UserDefaults.standard.set(countdownStart.rawValue, forKey: Self.countdownStartKey)
+            distanceUnknown = false      // asked again
+            effectiveChanged()
+        }
+    }
+    /// The relay is from before the distances: it has the other choices, and
+    /// counts down by the time. Not kept: each opening of the app asks once
+    /// more.
+    @Published private(set) var distanceUnknown = false
+
+    /// Either approach countdown is chosen, so when it starts matters.
+    var choosesApproach: Bool { kinds.contains(.approach) || kinds.contains(.approach_me) }
+
     @Published var place: Place {
         didSet {
             UserDefaults.standard.set(place.rawValue, forKey: "stratoscan.alertPlace")
@@ -84,7 +116,8 @@ final class PushManager: ObservableObject {
     var effectiveKinds: [String] {
         guard alertsOn, permission != .denied else { return [] }
         let where_: [String] = place == .radar ? ["near_radar"] : place == .me ? ["near_me"] : ["near_radar", "near_me"]
-        return (kinds.map(\.rawValue) + where_).sorted()
+        let start = choosesApproach && countdownStart != .time ? [countdownStart.rawValue] : []
+        return (kinds.map(\.rawValue) + where_ + start).sorted()
     }
 
     /// A kind that is kept but not sent for now: the radar's countdown while
@@ -98,6 +131,10 @@ final class PushManager: ObservableObject {
     func detail(_ kind: Kind) -> String {
         if paused(kind) { return "Not sent while nearby alerts are about where you are." }
         if kind == .emergency, place == .me { return "Squawk 7500, 7600 or 7700, while you're within about 100 nm of your radar" }
+        // An iPad has no Dynamic Island to keep it in sight (#307).
+        if kind == .approach, UIDevice.current.userInterfaceIdiom == .pad {
+            return kind.detail + ". It stays in the app and on the Lock Screen"
+        }
         return kind.detail
     }
 
@@ -131,6 +168,7 @@ final class PushManager: ObservableObject {
     }
 
     private let kindsKey = "radome.alertKinds"
+    private static let countdownStartKey = "stratoscan.countdownStart"
     private static let alertsOnKey = "stratoscan.alertsOn"
     /// What the relay last accepted: the kinds, and whether they went with a
     /// push token. Kept across launches, so a change that never arrived is
@@ -157,6 +195,7 @@ final class PushManager: ObservableObject {
         // Approaching aircraft is opt-in: near an airport it can be frequent.
         kinds = Set((saved ?? Kind.allCases.filter { $0 != .approach && $0 != .approach_me }.map(\.rawValue)).compactMap(Kind.init(rawValue:)))
         place = Place(rawValue: UserDefaults.standard.string(forKey: "stratoscan.alertPlace") ?? "") ?? .radar
+        countdownStart = CountdownStart(rawValue: UserDefaults.standard.string(forKey: Self.countdownStartKey) ?? "") ?? .time
         alertsOn = UserDefaults.standard.object(forKey: Self.alertsOnKey) as? Bool ?? true
     }
 
@@ -188,6 +227,7 @@ final class PushManager: ObservableObject {
         ApproachReporter.shared.retryWithdrawal()
         guard !PairingStore.savedUnits().isEmpty else { return }
         if token == nil, allowed { askForToken() }
+        distanceUnknown = false      // the relay may know it by now (#307)
         sync()
     }
 
@@ -286,12 +326,16 @@ final class PushManager: ObservableObject {
     /// just because the app started (a launch in the background for a
     /// location change never asks for one). A new token sends the
     /// registration again by itself (resend).
-    private var desired: String { effectiveKinds.joined(separator: ",") + (token != nil || allowed ? "|token" : "|kinds") }
+    private var desired: String { asked(effectiveKinds) }
+    private func asked(_ kinds: [String]) -> String { kinds.joined(separator: ",") + (token != nil || allowed ? "|token" : "|kinds") }
+    private func withoutDistance(_ kinds: [String]) -> [String] { kinds.filter { CountdownStart(rawValue: $0) == nil } }
 
     /// The relay doesn't have the current choices yet.
     var pending: Bool {
         guard RelayClient.isSet, !PairingStore.savedUnits().isEmpty else { return false }
         let want = desired
+        // all but the distance, from a relay that doesn't know it (#307)
+        if distanceUnknown, accepted == asked(withoutDistance(effectiveKinds)) { return false }
         return want != accepted && want != refused
     }
 
@@ -345,19 +389,22 @@ final class PushManager: ObservableObject {
         // kinds alone and then the registration, two requests for one.
         if token == nil, allowed, !askedForToken { askForToken() }
         if token == nil, awaitingToken { return }
-        let sent = effectiveKinds, want = desired, at = revision, name = PhoneName.current
+        let sent = effectiveKinds, want = desired, at = revision
         do {
-            if let token {
-                try await relay.register(token: token, environment: environment, kinds: sent,
-                                         liveActivityToken: liveActivityToken, name: PhoneName.current)
-                UserDefaults.standard.set(name, forKey: Self.sentNameKey)
-                registered = true
-            } else {
-                // No token (notifications off in iOS): the kinds alone, so
-                // "nothing" still reaches the relay.
-                registered = try await relay.setKinds(sent)
+            var took = want
+            do {
+                try await tell(sent)
+                distanceUnknown = false
+            } catch let no as RelayClient.Failure where no.status == 400 && no.message == "unknown alert kind" && withoutDistance(sent) != sent {
+                // An older relay refuses the whole list for the distance:
+                // once more without it, so the other choices still arrive.
+                let rest = withoutDistance(sent)
+                took = asked(rest)
+                try await tell(rest)
+                // the choice may have gone back to the time meanwhile
+                distanceUnknown = withoutDistance(effectiveKinds) != effectiveKinds
             }
-            if at == revision { accepted = want }
+            if at == revision { accepted = took }
             syncFailed = false
             syncError = nil
         } catch let no as RelayClient.Failure where no.status == 403 && no.message == "pair with a radar first" {
@@ -372,6 +419,20 @@ final class PushManager: ObservableObject {
             // A relay from before this route answers 404; that says nothing
             // the owner can use.
             syncError = (error as? RelayClient.Failure)?.status == 404 ? nil : error.localizedDescription
+        }
+    }
+
+    private func tell(_ sent: [String]) async throws {
+        let name = PhoneName.current
+        if let token {
+            try await relay.register(token: token, environment: environment, kinds: sent,
+                                     liveActivityToken: liveActivityToken, name: PhoneName.current)
+            UserDefaults.standard.set(name, forKey: Self.sentNameKey)
+            registered = true
+        } else {
+            // No token (notifications off in iOS): the kinds alone, so
+            // "nothing" still reaches the relay.
+            registered = try await relay.setKinds(sent)
         }
     }
 
@@ -436,7 +497,24 @@ final class PushManager: ObservableObject {
         endFinishedActivities()
     }
 
+    /// The countdowns running now, for the card on the main screen (#307):
+    /// iOS shows its own banner for a few seconds and no app can keep it up.
+    @Published private(set) var countdowns: [ApproachCountdown] = []
+    /// Those closed in the app. Their lock-screen cards stay.
+    @Published private(set) var hiddenCountdowns: Set<String> = []
+
+    func hideCountdown(_ id: String) { hiddenCountdowns.insert(id) }
+
+    private func readCountdowns() {
+        countdowns = Activity<ApproachAttributes>.activities.filter { $0.activityState == .active }
+            .map { ApproachCountdown(id: $0.id, attributes: $0.attributes, state: $0.content.state) }
+        hiddenCountdowns.formIntersection(countdowns.map(\.id))
+    }
+
     private func report(_ activity: Activity<ApproachAttributes>) {
+        readCountdowns()
+        // ended by the relay, by iOS or on the lock screen: read again
+        Task { for await _ in activity.activityStateUpdates { readCountdowns() } }
         Task {
             for await data in activity.pushTokenUpdates {
                 let hex = data.map { String(format: "%02x", $0) }.joined()
@@ -449,6 +527,8 @@ final class PushManager: ObservableObject {
     /// A backstop for the relay's end: any card whose pass is over by more
     /// than two minutes is taken down whenever the app runs.
     func endFinishedActivities() {
+        // and what ended or began while the app was away is on its card, or off it
+        readCountdowns()
         let cutoff = Date().addingTimeInterval(-120)
         for activity in Activity<ApproachAttributes>.activities where activity.content.state.eta < cutoff {
             Task {
@@ -474,6 +554,31 @@ final class PushManager: ObservableObject {
         } catch {
             message = error.localizedDescription
         }
+    }
+}
+
+/// One approach countdown, as the app's own card shows it (#307).
+struct ApproachCountdown: Identifiable {
+    let id: String
+    let attributes: ApproachAttributes
+    let state: ApproachAttributes.ContentState
+
+    /// How long "Overhead" stays, in seconds.
+    static let overheadS: TimeInterval = 5
+
+    /// Those to show at `now`, the soonest first: not one closed here, nor
+    /// one whose aircraft has passed.
+    static func showing(_ all: [ApproachCountdown], hidden: Set<String>, at now: Date) -> [ApproachCountdown] {
+        all.filter { !$0.state.passed && !hidden.contains($0.id) && now < $0.state.eta.addingTimeInterval(overheadS) }
+            .sorted { ($0.state.etaUnix, $0.id) < ($1.state.etaUnix, $1.id) }
+    }
+
+    /// The time left, for VoiceOver.
+    static func spoken(_ seconds: TimeInterval) -> String {
+        let s = Int(seconds.rounded(.up))
+        guard s > 0 else { return "overhead now" }
+        let parts = [(s / 60, "minute"), (s % 60, "second")].filter { $0.0 > 0 }
+        return "overhead in " + parts.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }.joined(separator: " ")
     }
 }
 

@@ -50,18 +50,18 @@ check("init(from" not in shared, "no hand-written decoder that could demand the 
 
 live = code("ios/StratoScanWidget/ApproachLiveActivity.swift")
 row = live[live.index("func approachRow"):]
-check(re.search(r"callsign\)\.font\(\.headline\)\s*\n\s*if !identity\(context\.attributes\)\.isEmpty", row) is not None,
+check(re.search(r"callsign\)\.font\(\.headline\)\s*\n\s*if !context\.attributes\.identity\.isEmpty", row) is not None,
       "the lock screen card has a type · operator line right under the callsign")
 lock = live[live.index("func lockScreen("):live.index("func approachRow")]
 check(re.search(r"approachRow\(context\)\s*\n\s*routeLine\(context\.attributes\)", lock) is not None,
       "and the route on its own line across the card, so its end isn't cut off (#267)")
-check("a.route" in live and "a.`operator`" in live, "the card reads the route and operator")
-check("AirlineLogos.airline(forCallsign:" in live, "with no operator, the airline the callsign names")
+check("a.route" in live and "self.`operator`" in shared, "the card reads the route and operator")
+check("AirlineLogos.airline(forCallsign:" in shared, "with no operator, the airline the callsign names")
 bottom = live[live.index("DynamicIslandExpandedRegion(.bottom)"):live.index("compactLeading")]
 check("routeLine(context.attributes)" in bottom and bottom.index("routeLine") < bottom.index("detail(context)"),
       "the Dynamic Island leads with the route on its own line, then type and reason")
 small = live[live.index("private func small("):live.index("private func lockScreen(")]
-check("identity(" not in small and "route" not in small, "the small view (Watch, CarPlay) is unchanged")
+check("identity" not in small and "route" not in small, "the small view (Watch, CarPlay) is unchanged")
 
 events = (ROOT / "deploy/events.py").read_text()
 test_approach = events[events.index('if cmd == "test-approach"'):]

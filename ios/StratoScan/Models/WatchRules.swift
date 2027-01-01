@@ -64,10 +64,10 @@ enum WatchRules {
 
     // ---- a new watch ----------------------------------------------------------
 
-    /// Every flight is shown on the radar until the person makes it private
-    /// (#168), whatever the role.
+    /// Every flight (#168), whatever the role, and every aircraft is shown on
+    /// the radar until the person makes it private.
     static func defaultShowOnRadar(target: Watch.Target) -> Bool {
-        target.kind == .flight
+        target.kind == .flight || target.kind == .aircraft
     }
 
     /// What a new watch asks to be told, until the person says otherwise

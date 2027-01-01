@@ -75,6 +75,7 @@ struct StratoScanApp: App {
                     PushManager.shared.endFinishedActivities()
                     WatchSync.shared.push()
                     // Flights that are over are dropped from the watches.
+                    pairing.forgetOldKeys()
                     watches.becameActive()
                     watches.showFlightsOnce(in: .standard)
                     // Where the phone is, sent again if it is old: the radar

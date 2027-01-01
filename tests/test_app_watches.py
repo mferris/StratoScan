@@ -327,7 +327,7 @@ for k in Watch.Target.Kind.allCases {
         shows.append("\(k.rawValue)/\(r?.rawValue ?? "-")")
     }
 }
-say("DEFAULT_SHOW", shows == ["flight/-", "flight/on_it", "flight/meeting", "flight/following"], shows.joined(separator: " "))
+say("DEFAULT_SHOW", shows == ["flight/-", "flight/on_it", "flight/meeting", "flight/following", "aircraft/-", "aircraft/on_it", "aircraft/meeting", "aircraft/following"], shows.joined(separator: " "))
 let forced = WatchRules.make(target: target(.group), place: me, moments: [.near], showOnRadar: true, now: now, secret: random)!
 var g = fx.expiry.last!.watch; g.showOnRadar = true
 say("GROUP_NEVER_ON_RADAR", !forced.showOnRadar && g.target.kind == .group && !WatchRules.normalized(g).showOnRadar)
@@ -668,7 +668,7 @@ MainActor.assumeIsolated { listChecks() }     // main.swift runs on the main thr
                 ("MOMENTS_SORTED", "moments are kept in order with no repeats"),
                 ("ROLE_FLIGHT_ONLY", "a role is kept on a flight only"),
                 ("CREATED_NOW", "made at the time passed in, unmatched, with its note"),
-                ("DEFAULT_SHOW", "shown on the radar by default: every flight, whatever the role, and nothing else"),
+                ("DEFAULT_SHOW", "shown on the radar by default: every flight, whatever the role, every aircraft, and nothing else"),
                 ("GROUP_NEVER_ON_RADAR", "a group is never shown on the radar, asked for or not"),
                 ("OTHERS_AS_ASKED", "an aircraft is shown when asked"),
                 ("NEW_ROUND_TRIP", "new watches of every kind come back equal from the file"),

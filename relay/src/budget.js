@@ -33,10 +33,16 @@ const fingerprint = async (kind, key, day) =>
 
 export const budgetDay = now => Math.floor(now / 86400);
 
+// What a request that only deletes (a list or a location taken back, an
+// unpairing) may use beyond each of the budgets here, as a part of them: a day
+// that is used up must not keep what somebody wants gone. It counts like any
+// other, and is let through only for a row that is there, which was paid for.
+export const DELETE_ROOM = 0.1;
+
 // Spends `weight` of the caller's budget. False (and nothing written) when
 // it would go over; true otherwise, and always without an address (tests,
-// local development).
-export async function spend(env, request, now, weight = 1) {
+// local development). `room`: DELETE_ROOM, for a request that only deletes.
+export async function spend(env, request, now, weight = 1, room = 0) {
   const ip = clientIp(request);
   const addr = addressKey(ip) || ip;
   if (!addr || weight <= 0) return true;
@@ -46,7 +52,7 @@ export async function spend(env, request, now, weight = 1) {
   const db = env.DB;
   for (const [tag, cap] of rows) {
     const row = await db.prepare('SELECT n FROM write_budget WHERE tag = ?').bind(tag).first();
-    if ((row ? row.n : 0) + weight > cap) return false;
+    if ((row ? row.n : 0) + weight > cap * (1 + room)) return false;
   }
   await db.batch(rows.map(([tag]) => db.prepare(
     'INSERT INTO write_budget (tag, day, n) VALUES (?1, ?2, ?3) ON CONFLICT(tag) DO UPDATE SET n = n + ?3'
@@ -60,21 +66,25 @@ export async function spend(env, request, now, weight = 1) {
 //
 // What a day of real use comes to: a radar sends 4 reports, one box key and
 // its alerts, allowed here at some 100 for a busy day; at EVENTS_PER_HOUR
-// all day long it is 2,885, which `key` still takes (with more than three
-// phones an alert counts for more: alertWeight). A phone leaves its
+// all day long it is 2,885, and 3,749 with three phones, one on each
+// approach distance: 60 events more an hour for each distance, 4,320 a day,
+// at two rows and so 0.2 each (864). `key` takes that with room for chance
+// (below), and `addr` still has room for its phones' 150 when one radar uses
+// all of `key`. More phones count for more: alertWeight. A phone leaves its
 // location when it moves about 500 m, allowed here at some 50 a day for each
 // radar, and sends little else. So five busy radars and fifteen phones
 // behind one address come to about 1,300, and twenty busy radars to 2,100.
 //
 // Counted by sampling, so that counting costs next to nothing: one change in
 // `step`, picked at random, adds `step`. The count is right on average (give
-// or take about 200 at 4,000), and no caller can tell which one is picked.
-// Tests lower them.
-export const SETTLED_BUDGET = { key: 3500, addr: 4000, net: 8000, step: 10 };
+// or take about 200 at 4,000: keep that much and more between a real day and
+// its limit), and no caller can tell which one is picked. Tests lower them.
+export const SETTLED_BUDGET = { key: 4300, addr: 4500, net: 8000, step: 10 };
 
 // Counts `weight` changes by `id`. False (and nothing written) when that
 // would go over any of the three. The key's holds without an address too.
-export async function spendSettled(env, request, id, now, weight = 1) {
+// `room` as above.
+export async function spendSettled(env, request, id, now, weight = 1, room = 0) {
   const ip = clientIp(request), addr = addressKey(ip) || ip, day = budgetDay(now);
   const rows = [[await fingerprint('settled-k', id, day), SETTLED_BUDGET.key]];
   if (addr) rows.push([await fingerprint('settled-a', addr, day), SETTLED_BUDGET.addr]);
@@ -84,7 +94,7 @@ export async function spendSettled(env, request, id, now, weight = 1) {
     `SELECT tag, n FROM write_budget WHERE tag IN (${rows.map(() => '?').join(', ')})`
   ).bind(...rows.map(([tag]) => tag)).all();
   const used = new Map(results.map(r => [r.tag, r.n]));
-  if (rows.some(([tag, cap]) => (used.get(tag) || 0) + weight > cap)) return false;
+  if (rows.some(([tag, cap]) => (used.get(tag) || 0) + weight > cap * (1 + room))) return false;
   const { step } = SETTLED_BUDGET;
   const add = weight >= step ? weight : Math.random() * step < weight ? step : 0;
   if (add) {
@@ -97,8 +107,16 @@ export async function spendSettled(env, request, id, now, weight = 1) {
 
 // What a batch of alerts counts as: one each, or one for every three phones
 // it goes to if that is more (twice that for two or more alerts), since each
-// phone's rows are written as well.
-export const alertWeight = (alerts, phones) => Math.max(alerts, Math.ceil(Math.min(alerts, 2) * phones / 3));
+// phone's rows are written as well. `farRows` are the rows that approaches by
+// a distance (#307) write (farRows below): not being stored, they cost far
+// less than an alert, so ten rows count as one.
+export const alertWeight = (alerts, phones, farRows = 0) => Math.max(alerts, Math.ceil(Math.min(alerts, 2) * phones / 3)) + farRows / 10;
+
+// The rows approaches by a distance write, given how many phones each goes
+// to: the radar's own and each phone's, and for a new key the two counts in
+// `spend`, which are not sampled. As if each came in a request of its own;
+// several in one write fewer.
+export const farRows = (phones, settled) => phones.reduce((sum, n) => sum + (settled ? 1 : 3) + n, 0);
 
 // What a phone's new name counts as: one more for every five of its pairings
 // it is written to. A name it already has writes nothing.

@@ -177,6 +177,10 @@ struct ContentView: View {
                             // narrower, beside the iPad's details panel
                             .padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)
                             .padding(.top, 4)
+                        // Last, so it moves none of the above (#307).
+                        ApproachCard(pal: pal, ui: ui)
+                            .keepsTagsOut()
+                            .padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)
                     }
                     .background(GeometryReader { g in
                         Color.clear.preference(key: TopBoxKey.self, value: g.size == .zero ? .zero : g.frame(in: .global))
@@ -641,6 +645,13 @@ struct ContentView: View {
         // The watched flights and aircraft (#161): their tracker, for every
         // screen above, and their list.
         .modifier(WatchesHost(viewModel: viewModel, showing: $showWatches, added: $addedFlight))
+        .modifier(ShowSavedQuestion(clear: nothingUp && pairing.message == nil))
+    }
+
+    /// No sheet or question of this screen's own is up.
+    private var nothingUp: Bool {
+        let sheets = [showSky, showLogbook, showSettings, showInvite, showWatches, showSearch, showCredits, detailsUp, detailsInSheet]
+        return !sheets.contains(true) && !showWelcome && !showLocationOff
     }
 
     // The two dialogs' messages, built step by step: as one expression they
@@ -666,6 +677,7 @@ struct ContentView: View {
                 text += " You already have a radar by that name: this is a different one."
             }
         }
+        if WatchListReporter.shared.wouldBeMain { text += "\n" + WatchAlertWords.canShow }
         if let host = link.host { text += "\nRadar at \(host)" }
         if link.host != nil || link.publicURL != nil {
             text += PairingStore.radarViewUnset ? "\nThe radar view will read it." : "\nThe radar view stays on the radar it reads now."
@@ -685,6 +697,7 @@ struct ContentView: View {
         // what else a yes does (SR-06, 2026-11-15)
         text += "This phone will pair with that radar and get its alerts. "
         text += "The radar gets this phone's location only if you choose that."
+        if WatchListReporter.shared.wouldBeMain { text += " " + WatchAlertWords.canShow }
         return text
     }
 
@@ -1309,6 +1322,96 @@ struct FollowButtons: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Stop following \(name)")
+    }
+}
+
+/// The countdown to an aircraft about to pass over, while the app is open
+/// (#307): the soonest of those running, until it is overhead. iOS shows its
+/// own banner for a few seconds; an iPad has no Dynamic Island after that.
+struct ApproachCard: View {
+    let pal: Palette
+    let ui: CGFloat
+    @ObservedObject private var push = PushManager.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if !push.countdowns.isEmpty {
+            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                let up = ApproachCountdown.showing(push.countdowns, hidden: push.hiddenCountdowns, at: tick.date)
+                if let first = up.first { card(first, more: up.count - 1, now: tick.date) }
+            }
+        }
+    }
+
+    private func card(_ c: ApproachCountdown, more: Int, now: Date) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14 * ui, style: .continuous)
+        return HStack(alignment: .top, spacing: 0) {
+            Button { push.openHex = c.attributes.hex.lowercased() } label: {
+                // Side by side; at the largest text sizes the time goes below.
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                    : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    words(c.attributes, more: more)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    time(c.state.eta, now: now)
+                }
+                .padding(.leading, 14 * ui).padding(.vertical, 8 * ui)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(spoken(c, more: more, now: now))
+            .accessibilityHint("Shows its details")
+            Button { push.hideCountdown(c.id) } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12 * ui, weight: .bold))
+                    .frame(minWidth: 44 * ui, minHeight: 44 * ui)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Close the countdown for \(c.attributes.callsign)")
+            .accessibilityHint("It stays on the Lock Screen")
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(pal.text)
+        .background(pal.mid.opacity(0.14), in: shape)
+        .background(pal.bg.opacity(0.92), in: shape)
+        .overlay(shape.stroke(pal.mid.opacity(0.75), lineWidth: 1.2))
+        // the map stays in sight at any text size
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .frame(maxWidth: 380 * ui)
+        .padding(.horizontal, 16).padding(.top, 4)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func words(_ a: ApproachAttributes, more: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(a.callsign, systemImage: a.symbol).font(.headline)
+            if !a.identity.isEmpty { Text(a.identity).font(.subheadline) }
+            if let route = a.route, !route.isEmpty { Text(route).font(.subheadline.weight(.semibold)) }
+            if more > 0 { Text("and \(more) more").font(.caption) }
+        }
+        // large text wraps: cut to one line, a route lost where it goes
+        .lineLimit(2).minimumScaleFactor(0.7)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func time(_ eta: Date, now: Date) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if now < eta {
+                // from ten minutes, the longest one: room for its digits, no more
+                Text(timerInterval: min(now, eta.addingTimeInterval(-600))...eta, countsDown: true)
+                    .font(.title2.monospacedDigit().weight(.semibold))
+                Text("to overhead").font(.caption2)
+            } else {
+                Text("Overhead").font(.title3.weight(.semibold))
+            }
+        }
+        .fixedSize()
+    }
+
+    private func spoken(_ c: ApproachCountdown, more: Int, now: Date) -> String {
+        let parts = [c.attributes.callsign, c.attributes.identity, c.attributes.route ?? "",
+                     ApproachCountdown.spoken(c.state.eta.timeIntervalSince(now)), more > 0 ? "and \(more) more" : ""]
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

@@ -102,7 +102,7 @@ TWO = [stop("QQA", FAR), stop("RDU", RDU)]
 
 class Rig:
     def __init__(self, *lists, net=False):
-        for path in (ev.SHOWN_BOOK, ev.SHOWN_AWAY, ev.SHOWN_OWN):
+        for path in (ev.SHOWN_BOOK, ev.SHOWN_AWAY, ev.SHOWN_OWN, ev.SAVED_OWN):
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
         self.now, self.air, self.flags = float(T0), [], "installed"
@@ -114,7 +114,7 @@ class Rig:
 
     def start(self):
         det = ev.Detector()
-        det.notable = type("N", (), {"get": lambda s, h: self.listed.get(h)})()
+        det.notable = type("N", (), {"get": lambda s, h: self.listed.get(h), "loaded": True})()
         self.s = ev.ShownFlights(det, self.feed, clock=lambda: self.now, unit_key=lambda: None, ask=self.around,
                                  trails=lambda prefix: self.trails)
         self.s.network_on = lambda: self.net
@@ -167,7 +167,7 @@ class Rig:
 
 # ---- what may be shown ------------------------------------------------------------------
 r = Rig()
-check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0, "add": True, "routes": "off", "find": True}, "nothing watched: an empty answer")
+check(r.s.answer() == {"v": 1, "now": T0, "credit": None, "forecastAt": None, "flights": [], "list": [], "removed": 0, "add": True, "routes": "off", "find": True, "aircraft": [], "shares": False, "sharesAircraft": False}, "nothing watched: an empty answer")
 r = Rig([flight(show=None, **heard(100, antenna=True)), flight(2, show=False, **heard(100, hex="a00002"))])
 r.air = [rec(90), rec(90, hex="a00002")]
 r.tick(n=3)
@@ -176,7 +176,7 @@ r = Rig([flight(**heard(100))])
 check(r.doc is None, "before the first look there is no answer, not an empty one")
 r.air = [rec(90, seen=2)]
 r.tick()
-check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed", "add", "routes", "find"} and r.doc["v"] == 1, "the answer holds these fields and no others")
+check(len(r.rows) == 1 and set(r.rows[0]) == KEYS and set(r.doc) == {"v", "now", "credit", "forecastAt", "flights", "list", "removed", "add", "routes", "find", "aircraft", "shares", "sharesAircraft"} and r.doc["v"] == 1, "the answer holds these fields and no others")
 f = r.rows[0]
 check((f["hex"], f["name"], f["callsign"], f["state"], f["how"], f["at"]) == ("a00001", "XXX 123", "XXX123", "airborne", "antenna", T0 + 3), "heard by the antenna, and when")
 check((f["altFt"], f["gs"], f["track"], f["from"], f["to"], f["dest"], f["path"]) == (34000, 440, 250, "QQA", "RDU", RDU, True) and 700 < f["etaS"] < 1500, "where it goes, and about when")
@@ -788,6 +788,8 @@ with contextlib.redirect_stdout(LOG), contextlib.redirect_stderr(LOG):
     check(get(url, {"X-Forwarded-For": "127.0.0.1"})[0] == 503, "the events service just gone: no answer, so the screen keeps what it has for a minute")
     cf.SHOWN.last = None
     check(get(url, {"X-Forwarded-For": "127.0.0.1"})[1]["flights"] == [], "nothing there at all: nothing is watched")
+    there, stub = r.s.answer(), get(url, {"X-Forwarded-For": "127.0.0.1"})[1]
+    check({"list", "aircraft"} <= set(there) and not {"list", "aircraft"} & set(stub), "and the screen can tell that from a service with an empty list")
     front.shutdown()
 
     # taking one off: from the same screen alone
@@ -966,15 +968,54 @@ add(r)
 ev.forget_watches()
 check(not os.path.exists(ev.SHOWN_OWN), "a factory reset takes the file")
 
+# one added here whose aircraft may not be shown looks as one never heard: gone, it would tell that a hidden aircraft flies it
+def story(net, before, *air, phone=False):
+    """All that can be read of it, look by look, to its end."""
+    r = Rig(*([[flight(7)]] if phone else []), net=net)
+    r.air = before
+    if phone:
+        r.tick()
+    r.s.add_flight({"route": "XXX123"})
+    got = r.s.add_flight(new())
+    assert got.get("ok") is True, got
+    out, i, ids = [], next(iter(r.s.own)), {}
+    def look():
+        d = copy.deepcopy(r.s.answer())
+        for x in d["list"]:
+            x["id"] = ids.setdefault(x["id"], len(ids))
+        kept = pathlib.Path(ev.SHOWN_OWN).read_text() if os.path.exists(ev.SHOWN_OWN) else ""
+        return json.loads(json.dumps([d, [dict(x, id=0) for x in r.s.added()], len(r.asked), r.looked]).replace(i, "ours")), kept.replace(i, "ours")
+    out.append(look())
+    for step in (*air, *[[]] * 6):
+        r.air = step
+        r.tick(60, 3)
+        out.append(look())
+    for _ in range(80):
+        r.tick(3600)
+        out.append(look())
+    return out, r
+hidden = [rec(90, dbFlags=8)]
+for net in (False, True):
+    for phone in (False, True):
+        never, r0 = story(net, [], [], [], phone=phone)
+        met, r = story(net, [], hidden, hidden, phone=phone)
+        check([x[0] for x in met] == [x[0] for x in never], "flown by a hidden aircraft, it looks as one never heard, to its end (%s, %s)" % (net, phone))
+        check([x[1] for x in met] == [x[1] for x in never] and "a00001" not in json.dumps(met), "and what is kept of it says no more (%s, %s)" % (net, phone))
+        there, _ = story(net, hidden, hidden, hidden, phone=phone)
+        check([x[0] for x in there[1:]] == [x[0] for x in never[1:]] and "a00001" not in json.dumps(there), "nor when it is added while that one flies (%s, %s)" % (net, phone))
+        check([x["state"] for x in never[1][0][0]["list"]] == ["waiting"] and never[-1][0][0]["list"] == [] and not r.s.own, "(listed, and ended)")
 r = Rig()
 add(r)
-r.air = [rec(90, dbFlags=8)]
+r.air = [rec(90)]
+r.tick(n=2)
+check(states(r) == {"XX 123": "airborne"}, "(shown, then found hidden)")
+r.air = [rec(80, dbFlags=8)]
 r.tick(n=3)
-check(r.doc["list"] == [] and not r.s.own and not os.path.exists(ev.SHOWN_OWN), "and it isn't kept")
-add(r)
-r.tick()
-check(r.doc["list"] == [] and not r.s.own, "nor added again meanwhile")
-check(r.rows == [] and "a00001" not in json.dumps(r.doc), "a hidden aircraft is no more shown for having been added here: %s" % r.doc)
+check(list(r.s.own) and r.rows == [] and "a00001" not in json.dumps(r.doc) and "a00001" not in pathlib.Path(ev.SHOWN_OWN).read_text() and len(r.doc["list"]) == 1, "one found hidden later stays, without its aircraft: %s" % r.doc)
+r = Rig([flight(7)])
+r.air = hidden
+r.tick(n=3)
+check(r.doc["list"] == [], "one that only a phone asks about is still not listed: %s" % r.doc["list"])
 for junk in ("", "[", "{}", "[5]", '[{"id": "x"}]', json.dumps([{"id": "00000000-0000-4000-8000-000000000001", "created": T0, "target": {"kind": "aircraft", "hex": "a00001"}}]), "[" * 5000):
     pathlib.Path(ev.SHOWN_OWN).write_text(junk)
     r.start()
@@ -1049,6 +1090,165 @@ check(relay(200, {"routes": {"XXX123": None}}) == [] and relay(200, {"routes": {
       and relay(200, b"{") == "bad", "no route, no answer, and nonsense")
 ev.hb.relay_fetch, ev.hb.relay_on = was, relay_was
 ev.AIRLINES = {"XXX": {}, "YYY": {}}
+
+# ---- the aircraft and types saved at the screen and on the phones ------------------------------------------------
+def craft(n=30, hex="a00011", reg="N12345", show=True, nm=10, **more):
+    w = {"id": "00000000-0000-4000-8000-%012d" % n, "created": T0 - 100, "secret": SECRETS[n % 9], "moments": [], "place": {"kind": "radar", "nm": nm},
+         "target": {"kind": "aircraft", "hex": hex, "reg": reg}, **more}
+    return {**w, "show": show} if show is not None else w
+
+
+def saved(r):
+    r.s.saved.tick()
+    return r.s.answer()["aircraft"]
+
+
+def put(r, **a):
+    return r.s.add_flight({"aircraft": a})
+
+
+FIELDS = {"id", "name", "type", "hex", "reg", "nm", "here", "shared"}
+r = Rig([craft(), craft(31, "a00012", "N12346", show=None), craft(32, "a00013", "N12347", show=False)])
+check(r.s.answer()["aircraft"] == [], "until the radar has looked at who is hidden, a phone's is not listed")
+got = saved(r)
+check([(x["name"], x["hex"], x["nm"], x["here"], x["shared"]) for x in got] == [("N12345", "a00011", 10, False, False)] and set(got[0]) == FIELDS, "only what the phone marked for this screen is listed: %s" % got)
+check("00000000" not in json.dumps(got) and "phone" not in json.dumps(got), "with nothing of whose it is")
+check(not os.path.exists(ev.SAVED_OWN) and "a00011" not in "".join(p.read_text() for p in pathlib.Path(tmp).glob("*.json")), "and is on no storage")
+r.lists([craft(show=False)])
+check(saved(r) == [], "turned off on the phone, it leaves")
+r = Rig([craft(50, "a00031", "N12349"), craft(51, "a00032", "N12341")], [craft(52, "a00033", "N12345"), craft(53, "a00034", "N12340")])
+put(r, reg="N12348")
+put(r, reg="N12342")
+check([x["name"] for x in saved(r)] == ["N12348", "N12342", "N12340", "N12341", "N12345", "N12349"], "the phones' are listed by name, not phone by phone: that would tell whose go together")
+# one row for one aircraft
+r = Rig([craft(nm=20)], [craft(40, nm=30)])
+check([(x["nm"], x["shared"]) for x in saved(r)] == [(30, False)], "on two phones it is one row")
+check(put(r, hex="a00011", reg="N12345", nm=5) == {"ok": True} and [(x["nm"], x["here"], x["shared"]) for x in saved(r)] == [(5, False, True)], "added here too, still one, by the distance set here")
+check(put(r, hex="a00011") == {"problem": "there"} == put(r, reg="N12345"), "not twice")
+check(put(r, type="A388", nm=10) == {"ok": True} and saved(r)[1]["name"] == "A388" and saved(r)[1]["here"] and saved(r)[1]["type"] == "A388", "and a type")
+check(put(r, type="A388") == {"problem": "there"}, "not twice either")
+for bad in ({}, {"nm": 10}, {"hex": "a00011", "type": "A388"}, {"hex": "xyz"}, {"type": "a388"}, {"reg": "n12345"}, {"reg": "N1", "lat": 1}, {"reg": "N12349", "nm": 7}, {"reg": "N12349", "nm": True}, {"reg": "<b>"}, [], "N12345", None):
+    check(r.s.add_flight({"aircraft": bad}) is None, "makes no sense: %r" % (bad,))
+# storage
+kept = json.loads(pathlib.Path(ev.SAVED_OWN).read_text())
+check(oct(os.stat(ev.SAVED_OWN).st_mode & 0o777) == "0o600" and [set(x) - {"hex", "reg", "type"} for x in kept] == [{"id", "created", "nm"}] * 2, "kept in a file of this service's alone, with no place and no phone: %s" % kept)
+written = os.stat(ev.SAVED_OWN).st_mtime_ns
+r.tick(60, 20)
+check(os.stat(ev.SAVED_OWN).st_mtime_ns == written, "written when it changes, and not by the clock")
+who = saved(r)[1]["id"]
+check([r.s.add_flight({"reach": {"id": who, "nm": n}}) for n in (20, 50, 5)] == [{"ok": True}] * 3 and os.stat(ev.SAVED_OWN).st_mtime_ns == written, "another distance is not written at every tap")
+check(saved(r)[1]["nm"] == 5 and json.loads(pathlib.Path(ev.SAVED_OWN).read_text())[1]["nm"] == 5, "but once, a little later")
+check(r.s.add_flight({"reach": {"id": who, "nm": 7}}) is None and r.s.add_flight({"reach": {"id": "no", "nm": 5}}) == {"problem": "gone"}, "and only one of the four, of one that is there")
+r.start()
+r.lists_again()
+check([(x["name"], x["nm"], x["here"]) for x in saved(r)] == [("N12345", 5, False), ("A388", 5, True)], "a restart keeps them")
+# removed: an own one for good, a phone's from this screen
+rows = saved(r)
+check(r.s.remove(rows[1]["id"]) and [x["name"] for x in saved(r)] == ["N12345"] and r.s.answer()["removed"] == 0, "one added here is gone for good, with nothing to put back")
+check(r.s.remove(rows[0]["id"]) and saved(r) == [] and not r.s.saved.own and r.s.answer()["removed"] == 1, "one on a phone too: gone here, and the phones' leave this screen")
+r.start()
+r.lists_again()
+check(saved(r) == [] and not os.path.exists(ev.SAVED_OWN), "and a restart brings neither back")
+r.lists([], [])                         # the phones' lists without it for a moment, then as they were
+r.lists([craft(show=False)], [craft(40, nm=30, show=False)])
+check(r.s.answer()["removed"] == 0, "no longer marked on the phones: there is nothing to put back")
+r.lists([craft(nm=20)], [craft(40, nm=30)])
+check(len(saved(r)) == 1, "marked again there, it is back")
+r.s.remove(saved(r)[0]["id"])
+r.s.put_back()
+check(len(saved(r)) == 1, "and so by the way there is for flights")
+check(r.s.remove("nothing") is False, "one that is not there")
+# unpaired: what that phone brought is gone, what was added here stays
+r = Rig([craft()], [craft(41, "a00012", "N12346")])
+put(r, reg="N12347", nm=10)
+check([x["name"] for x in saved(r)] == ["N12347", "N12345", "N12346"], "(two phones and the screen)")
+r.lists([craft()])
+check([x["name"] for x in saved(r)] == ["N12347", "N12345"], "a phone unpaired takes its aircraft off the screen")
+r.s.give({})
+check([x["name"] for x in saved(r)] == ["N12347"], "with none left, what was added here is still there")
+# the radar gives the phones what was added here, and nothing of another phone
+r = Rig([craft()], [craft(41, "a00012", "N12346")])
+put(r, reg="N12347", nm=20)
+check(r.s.saved.for_phones() is None, "not told of before the radar has looked at who is hidden")
+saved(r)
+out = r.s.saved.for_phones()
+check([{k: v for k, v in x.items() if k != "id"} for x in out] == [{"reg": "N12347", "nm": 20}], "a phone's aircraft is never in what the others are given: %s" % out)
+# its address is learned when it is heard
+r.air = [rec(30, hex="a00014", flight="N12347", reg="N12347")]
+r.now += 61
+r.tick()
+check(saved(r)[0]["hex"] == "a00014" and r.s.saved.for_phones()[0]["hex"] == "a00014", "heard, its address is known")
+r.lists([craft(hex="a00014", reg="N12347")])
+check(len(saved(r)) == 1 and saved(r)[0]["shared"] and not saved(r)[0]["here"], "and it is one with a phone's of that address")
+# hidden, or on the list under a private person
+for how in ("flag", "list", "record"):
+    r = Rig([craft()])
+    put(r, reg="N12345", hex="a00011")
+    put(r, type="A388")
+    check(len(saved(r)) == 2, "(%s: shown so far)" % how)
+    if how == "list":
+        r.listed = {"a00011": [sorted(r.s.table["private"])[0], "", "", ""]}
+    else:
+        r.air = [rec(20, hex="a00011", flight="N12345", reg="N12345", **({"dbFlags": 8} if how == "flag" else {"rare": {"private": True}}))]
+    r.now += 61
+    r.tick()
+    check([x["name"] for x in r.s.answer()["aircraft"]] == ["A388"] and [set(x) - {"id"} for x in r.s.saved.for_phones()] == [{"type", "nm"}] and "a00011" not in pathlib.Path(ev.SAVED_OWN).read_text(),
+          "one that becomes hidden (%s) leaves the screen, the file and the phones" % how)
+# one only typed, never told which it is: hidden, its row neither goes nor changes, or it would tell that the tail is hidden and near
+for how in ("flag", "list", "record", "address"):
+    r = Rig()
+    typed = "A00011" if how == "address" else "N12345"
+    put(r, reg=typed)
+    put(r, reg="N12346")
+    before, given = next(x for x in saved(r) if x["name"] == typed), r.s.saved.for_phones()
+    if how == "list":
+        r.listed = {"a00011": [sorted(r.s.table["private"])[0], "", "", ""]}
+    r.air = [rec(20, hex="a00011", flight="N12345", reg="N12345", **({"dbFlags": 8} if how in ("flag", "address") else {"rare": {"private": True}} if how == "record" else {})),
+             rec(30, hex="a00012", flight="N12346", reg="N12346")]
+    r.now += 61
+    r.tick()
+    after = sorted(r.s.answer()["aircraft"], key=lambda x: x["name"] != typed)
+    check(len(after) == 2 and after[0] == before and [x for x in r.s.saved.for_phones() if x.get("reg") == typed] == [x for x in given if x["reg"] == typed]
+          and "a00011" not in pathlib.Path(ev.SAVED_OWN).read_text(), "a typed one that is hidden (%s) stays a row that says nothing: %s" % (how, after))
+    check(after[1]["hex"] == "a00012", "(an ordinary one's address is learned)")
+r.air = [rec(30, hex="a00012", flight="N12346", reg="N12346", dbFlags=8)]
+r.now += 61
+r.tick()
+check([x["name"] for x in r.s.answer()["aircraft"]] == ["A00011"], "one this radar had said it knew goes once it is hidden")
+# a tail number that could be an address is a tail number first
+r = Rig()
+put(r, reg="A0B0C0")
+saved(r)
+r.air = [rec(30, hex="899123", flight="XXX1", reg="A0-B0C0"), rec(30, hex="a0b0c0", flight="XXX2", reg="N12349")]
+r.now += 61
+r.tick()
+check(r.s.answer()["aircraft"][0]["hex"] == "899123", "by its tail number")
+r = Rig()
+put(r, reg="A00014")
+saved(r)
+r.air = [rec(30, hex="a00014", flight="N12347", reg="N12347")]
+r.now += 61
+r.tick()
+check((r.s.answer()["aircraft"][0]["hex"], r.s.answer()["aircraft"][0]["reg"]) == ("a00014", "A00014"), "else by the address, still under what was typed")
+r = Rig([craft()])
+put(r, reg="N12347")
+r.flags = "none"
+check([x["name"] for x in saved(r)] == ["N12347"] and r.s.saved.for_phones() is None, "a radar that can't tell who is hidden shows no phone's and tells the phones nothing")
+# as many as can be, spoilt files, and an erased radar
+r = Rig()
+check([put(r, reg="N%d" % (12300 + i)) for i in range(ev.SAVED_MOST)] == [{"ok": True}] * 20 and put(r, reg="N12399") == {"problem": "full"}, "twenty at most")
+os.unlink(ev.SAVED_OWN)
+r.s.tick()
+check(r.s.saved.own == {} and not os.path.exists(ev.SAVED_OWN), "erased while it runs: gone, and not written again")
+put(r, type="A388")
+ev.forget_watches()
+check(not os.path.exists(ev.SAVED_OWN), "a factory reset takes the file")
+for junk in ("", "[", "{}", "[5]", '[{"id": "x"}]', "[" * 5000, json.dumps([{"id": "00000000-0000-4000-8000-000000000001", "created": T0, "nm": 10}])):
+    pathlib.Path(ev.SAVED_OWN).write_text(junk)
+    r.start()
+    r.lists_again()
+    check(saved(r) == [], "a spoilt file is no aircraft: %r" % junk[:30])
+Rig()
 
 # ---- the thread, and the log ----------------------------------------------------------------------------------
 src = (D / "events.py").read_text()

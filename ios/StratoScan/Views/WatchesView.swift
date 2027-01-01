@@ -54,7 +54,7 @@ enum WatchWords {
     static let notANumber = "That doesn't look like a flight number. Type the airline's code and the number, such as XX 123."
     static let notACallsign = "A callsign is three letters and then the number, such as XXX123."
     static let routeNoAnswer = "Can't reach the network right now. Choose the airports, or save and StratoScan will try again."
-    static let notIdentified = "To keep an eye on it, your radar must hear it first."
+    static let notIdentified = "For alerts when it's near, your radar must hear it first."
     /// In place of Follow, for an aircraft on the FAA's LADD list or with a
     /// privacy address (#152).
     static let cantBeFollowed = "Can't follow: the owner opted out of tracking."
@@ -171,7 +171,7 @@ enum WatchWords {
     }
 
     static func routeNotFound(_ callsign: String) -> String {
-        "We couldn't find a route for \(callsign). The flight may use a different callsign. You can choose the airports, or tap the aircraft on the map and choose 'This is my flight'."
+        "We couldn't find a route for \(callsign). The flight may use a different callsign. You can choose the airports, or tap the aircraft on the map and choose 'Track this flight'."
     }
 
     /// A flight as it was typed, spaced ("XX 123"); an aircraft by its
@@ -182,7 +182,7 @@ enum WatchWords {
             if let n = w.target.number, !n.isEmpty { return WatchFlightNumber.display(n) }
             return w.target.callsign ?? "Flight"
         case .aircraft: return w.target.reg ?? w.target.callsign ?? (w.target.hex ?? "Aircraft").uppercased()
-        case .type: return w.target.typeCode ?? "Type"
+        case .type: return w.target.typeCode.map { "Every \($0)" } ?? "Type"
         case .group: return w.target.group.map { NotableGroups.shared.label(for: $0) ?? $0 } ?? "Group"
         }
     }
@@ -281,10 +281,11 @@ enum WatchWords {
         return m.over == true || m.state == .landed || m.state == .probablyLanded
     }
 
-    /// The row's line under the name.
+    /// The row's line under the name. `asked`: the radar is asked to tell of
+    /// it (WatchListReporter.asks), which is all there is for a type.
     static func line(_ w: Watch, status: WatchTracker.Status?, mark: WatchMark?, hasRadar: Bool, now: Int,
-                     spoken: Bool = false) -> String {
-        guard w.target.kind == .flight else { return aircraftLine(w, mark: mark) }
+                     asked: Bool = false, spoken: Bool = false) -> String {
+        guard w.target.kind == .flight else { return aircraftLine(w, mark: mark, asked: asked) }
         if case .doubtful = status { return askPick }
         if cancelled(w) { return cancelledByAirline }
         guard let m = w.matched, m.hex != nil else {
@@ -374,8 +375,13 @@ enum WatchWords {
         }
     }
 
-    private static func aircraftLine(_ w: Watch, mark: WatchMark?) -> String {
-        guard w.target.kind == .aircraft else { return "Not looked for yet in this version." }
+    private static func aircraftLine(_ w: Watch, mark: WatchMark?, asked: Bool) -> String {
+        guard w.target.kind == .aircraft else {
+            if let at = w.matched?.nearAt { return "Last near your radar on \(dayAndClock(at)) your time." }
+            if w.fromRadar == nil { return "Not looked for yet in this version." }
+            if !w.moments.contains(.near) { return "Alerts are off on this phone." }
+            return asked ? "Your radar alerts you when one is near." : "No alerts while alerts with the app closed are off."
+        }
         if mark?.position != nil { return "On the map now." }
         if let at = w.heardAt, at > (w.matched?.nearAt ?? 0) { return "Last heard by your radar on \(dayAndClock(at)) your time." }
         if let at = w.matched?.nearAt { return "Last near your radar on \(dayAndClock(at)) your time." }
@@ -383,8 +389,8 @@ enum WatchWords {
     }
 
     /// The whole row as one sentence, for VoiceOver.
-    static func spoken(_ w: Watch, status: WatchTracker.Status?, mark: WatchMark?, hasRadar: Bool, now: Int) -> String {
-        title(w) + ", " + line(w, status: status, mark: mark, hasRadar: hasRadar, now: now, spoken: true)
+    static func spoken(_ w: Watch, status: WatchTracker.Status?, mark: WatchMark?, hasRadar: Bool, now: Int, asked: Bool = false) -> String {
+        title(w) + ", " + line(w, status: status, mark: mark, hasRadar: hasRadar, now: now, asked: asked, spoken: true)
     }
 
     /// A flight's row over the map, under its name: "Lands in about 1 h 20
@@ -1138,7 +1144,8 @@ private struct WatchesSheet: View {
                         if alerts.covering { Text(WatchAlertWords.flightHeard) } else { Text(WatchWords.foot) }
                         // a new or restored phone starts with an empty list (the #150 review, F14)
                         if alerts.saved.running {
-                            Text(WatchAlertWords.kept)
+                            Text(alerts.showsSaved ? WatchAlertWords.keptShown : WatchAlertWords.kept)
+                            if alerts.changeNotSent { Text(WatchAlertWords.changeNotSent) }
                         } else if alerts.saved.withdrawal != nil {
                             // turned off, and the relay may still have the copy
                             Text(WatchAlertWords.ending)
@@ -1208,6 +1215,7 @@ private struct WatchesSheet: View {
                 try? await Task.sleep(for: .seconds(WatchListReporter.lookEveryS))
             }
         }
+        .modifier(ShowSavedQuestion(clear: asking == nil))
     }
 
     private func askRadar() async {
@@ -1347,7 +1355,7 @@ private struct WatchesSheet: View {
                 let now = WatchList.now()
                 VStack(alignment: .leading, spacing: 3) {
                     Text(WatchWords.title(w)).font(.headline).foregroundColor(.primary)
-                    Text(WatchWords.line(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now))
+                    Text(WatchWords.line(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now, asked: alerts.asks(w)))
                         .font(.subheadline).foregroundColor(.secondary)
                         .multilineTextAlignment(.leading)
                     if let added = alerts.addedOn(w) { Text(added).font(.subheadline).foregroundColor(.secondary) }
@@ -1358,7 +1366,7 @@ private struct WatchesSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([WatchWords.spoken(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now), alerts.addedOn(w),
+                .accessibilityLabel([WatchWords.spoken(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now, asked: alerts.asks(w)), alerts.addedOn(w),
                                      turbulence.next(w.id, now: now, spoken: true)].compactMap { $0 }.joined(separator: " "))
             }
         }
@@ -1386,7 +1394,7 @@ private struct WatchesSheet: View {
     }
 }
 
-/// Asked before a flight added at the radar is taken off: it goes from the
+/// Asked before a flight or an aircraft added at the radar is taken off: it goes from the
 /// radar and every phone (#212).
 private struct RemoveEverywhere: ViewModifier {
     @Binding var asking: Watch?
@@ -1417,7 +1425,7 @@ private struct WatchPage: View {
     @EnvironmentObject private var list: WatchList
     @EnvironmentObject private var tracker: WatchTracker
     @State private var confirmDelete = false
-    /// Set when it is the radar's flight that is about to be taken off.
+    /// Set when it is the radar's own that is about to be taken off.
     @State private var asking: Watch?
     /// What the last tap on this page came to, when that needs saying.
     @State private var failed: String?
@@ -1521,7 +1529,7 @@ private struct WatchPage: View {
         let now = WatchList.now()
         List {
             Section {
-                Text(WatchWords.line(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now))
+                Text(WatchWords.line(w, status: status, mark: mark, hasRadar: viewModel.hasRadar, now: now, asked: alerts.asks(w)))
                 if case .beforeWindow(let t) = status {
                     LabeledContent("Looking starts", value: WatchWords.dayAndClock(t) + " your time")
                 }
@@ -1712,16 +1720,29 @@ private struct WatchPage: View {
     @ViewBuilder private func aircraft(_ w: Watch) -> some View {
         Section {
             if let reg = w.target.reg { LabeledContent("Registration", value: reg) }
-            if w.target.kind == .aircraft {
-                LabeledContent("Tell me when it", value: "is near your radar, within \(WatchWords.miles(w.place.nm ?? WatchMatch.nearDefaultNm))")
+            if w.fromRadar != nil {
+                // the radar's own: this phone says only whether it is told too
+                Toggle(w.target.kind == .type ? "Alert me when one is near" : "Alert me when it's near",
+                       isOn: Binding(get: { w.moments.contains(.near) }, set: { turn(.near, on: $0) }))
+                    .disabled(list.readOnly)
             }
+            LabeledContent("Near is", value: "within \(WatchWords.miles(w.place.nm ?? WatchMatch.nearDefaultNm)) of \(w.place.kind == .me ? "you" : "your radar")")
+            if let added = alerts.addedOn(w) { Text(added).foregroundColor(.secondary) }
         } footer: {
-            if !alerts.covering { Text(WatchWords.onScreenOnly) }
+            VStack(alignment: .leading, spacing: 6) {
+                if w.fromRadar != nil { Text(WatchAlertWords.addedNote) }
+                if w.target.kind == .type {
+                    // the radar's to tell of: the app alone looks for none
+                    if !alerts.covering { Text(WatchAlertWords.typeNeeds) }
+                } else if !alerts.covering { Text(WatchWords.onScreenOnly) }
+                if let switchFailed { Text(switchFailed).foregroundColor(.red) }
+            }
         }
         WatchClosedSection(watch: w, locked: list.readOnly, turn: { turnClosed(on: $0) })
-        if w.target.kind == .aircraft {
+        if w.fromRadar == nil, w.target.kind == .aircraft {
+            WatchShownSection(watch: w, locked: list.readOnly, turn: { turnShown(on: $0) })
             Section {
-                Button("Stop keeping an eye on this", role: .destructive) { remove(w) }
+                Button("Stop alerts for this aircraft", role: .destructive) { remove(w) }
                     .disabled(list.readOnly)
             }
         }
@@ -2447,13 +2468,41 @@ struct WatchAirportPicker: View {
 
 // ---- in an aircraft's details ----------------------------------------------------
 
-/// The watch buttons of an aircraft's details (#163, #179): "This is my
-/// flight" and "Keep an eye on this". A hidden aircraft is offered neither.
+/// A button that says what it does in a short line under its name, as the
+/// radar's own screen has it (index.html, dpAct).
+struct LineButton: View {
+    let title: String
+    let line: String
+    let action: () -> Void
+    init(_ title: String, line: String, action: @escaping () -> Void) { self.title = title; self.line = line; self.action = action }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold))
+                Text(line).font(.footnote).foregroundColor(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(title)
+        .accessibilityHint(line)
+        .accessibilityAction { action() }
+    }
+}
+
+/// The watch buttons of an aircraft's details (#163, #179): "Track this
+/// flight" and "Alert me when it's near". A hidden aircraft is offered neither.
 struct WatchDetailActions: View {
     @ObservedObject var viewModel: RadarViewModel
     let plane: PlaneState
     @Environment(\.watchTracker) private var tracker
     @Environment(\.watchList) private var list
+    @ObservedObject private var alerts = WatchListReporter.shared
     /// What the last tap came to, said under the buttons.
     @State private var said: String?
 
@@ -2465,30 +2514,26 @@ struct WatchDetailActions: View {
     var body: some View {
         if let tracker, !viewModel.isHidden(plane.hex) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
+                Group {
                     if let mine {
                         Label("In \(WatchWords.listTitle) as \(WatchWords.name(mine))", systemImage: "airplane")
                             .font(.callout).foregroundColor(.secondary)
                     } else if tracker.canBeMyFlight(plane) {
                         // an airline's callsign, on an aircraft that is not hidden
-                        Button("This is my flight") { say(tracker.myFlight(plane), added: "Added to \(WatchWords.listTitle).") }
-                            .buttonStyle(.bordered)
+                        LineButton("Track this flight", line: alerts.trackLine(hasRoute: tracker.knowsWhereTo(plane))) { say(tracker.myFlight(plane), added: "Added to \(WatchWords.listTitle).") }
                     }
                     if WatchTracker.tailWatches {
                         switch tracker.tailOffer(plane) {
                         case .watch where plane.fromFeed:
                             // only a record the radar itself has identified
-                            Button("Keep an eye on this") {
-                                say(tracker.keepAnEye(on: plane), added: WatchListReporter.shared.covering ? WatchAlertWords.nearAdded : FlightScreens.watchNear)
+                            LineButton("Alert me when it's near", line: "This aircraft, on any flight, until you remove it") {
+                                say(tracker.keepAnEye(on: plane), added: alerts.covering ? WatchAlertWords.nearAdded : FlightScreens.watchNear)
                             }
-                            .buttonStyle(.bordered)
                         case .stop(let id):
-                            Button("Stop keeping an eye on this") {
-                                list?.remove(id)
-                                let still = list?.watches.contains { $0.id == id } == true
-                                said = still ? (list?.readOnly == true ? WatchWords.newerFile : WatchWords.notSaved) : nil
+                            let nm = list?.watches.first { $0.id == id }?.place.nm ?? WatchMatch.nearDefaultNm
+                            LineButton("Stop alerts for this aircraft", line: "On, within \(Int(nm.rounded())) nm") {
+                                said = tracker.stopAlerts(id) ? nil : list?.readOnly == true ? WatchWords.newerFile : WatchWords.notSaved
                             }
-                                .buttonStyle(.bordered)
                         default: EmptyView()
                         }
                     }

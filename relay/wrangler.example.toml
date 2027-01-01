@@ -63,7 +63,7 @@ APNS_TOPIC = "com.example.stratoscan"
 # Watch alerts with the app closed (#156; src/watches.js, README "Watch
 # alerts"). Off unless set. Run migrations/2026-12-23-watch-alerts.sql first.
 # "owner": only your own phones (marked "Mine" at /fleet). "all" is any paired
-# phone: do not use it yet, a radar can't check for itself who paired with it.
+# phone: only once the radars check for themselves who paired (README).
 # Removing the line stops the alerts at once.
 # WATCH_ALERTS = "owner"
 

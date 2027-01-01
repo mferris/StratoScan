@@ -291,7 +291,7 @@ check(all(w in hid for w in ("planes[hex]", "viewNetwork[hex]", "nearMe[hex]")),
       "hidden by the radar's word, the network's, or Sky view's own list")
 acts = body(detail, "private func actions(")
 check("if !viewModel.isHidden(hex) || viewModel.followHex == hex," in acts
-      and acts.index("!viewModel.isHidden(hex)") < acts.index('"Stop following" : "Follow"'),
+      and acts.index("!viewModel.isHidden(hex)") < acts.index('"Stop following" : "Follow on map", line: "Just for now, on this screen"'),
       "the details offer no Follow for a hidden aircraft; one already followed can be let go")
 words = (IOS / "StratoScan/Views/WatchesView.swift").read_text()
 check("if viewModel.isHidden(hex), viewModel.followHex != hex {\n                        Text(WatchWords.cantBeFollowed)" in detail

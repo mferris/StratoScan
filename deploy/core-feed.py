@@ -34,7 +34,7 @@ alerts use -- and the lookups are made once and cached.
     GET /api/watch-heard?prefix=a2
                                   when the antenna last heard each aircraft
                                   whose address starts so, for the app's list
-                                  of aircraft to keep an eye on. A block of
+                                  of saved aircraft. A block of
                                   65,536 addresses, never one, so the question
                                   doesn't say which aircraft is on the list.
                                   Hidden aircraft and those in a category
@@ -1387,6 +1387,8 @@ class Shown:
         except urllib.error.URLError as e:
             if isinstance(e.reason, ConnectionRefusedError) \
                     and (self.last is None or time.monotonic() - self.last > SHOWN_GONE_S):
+                # With no "list" and no "aircraft", which every answer of that
+                # service has: the page can tell it from "there are none".
                 return {"v": 1, "now": int(_now()), "credit": None, "flights": []}
         except Exception:
             pass

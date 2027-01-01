@@ -844,10 +844,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/setup/api/setup/offer" and self.command == "POST":
             # Already online (Ethernet, or WiFi set some other way): offer the
             # phone's code now rather than after a join.
-            h = (self._body() or {}).get("secretHash")
-            if not (isinstance(h, str) and RE_SECRET_HASH.match(h)):
+            b = self._body() or {}
+            h, k = b.get("secretHash"), b.get("pairKey")
+            if not (isinstance(h, str) and RE_SECRET_HASH.match(h)) or not pair_key_ok(k):
                 return self._err(400, "bad_request", "That pairing code is not usable.")
-            return self._proxy_verb("pair_offer_hash", {"hash": h})
+            return self._proxy_verb("pair_offer_hash", {"hash": h, **({"key": k} if k else {})})
         if path == "/setup/api/name" and self.command == "POST":
             r = set_name((self._body() or {}).get("name"))
             if r is None:
@@ -1017,12 +1018,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _setup_join(self, st):
         b = self._body() or {}
-        ssid, psk, h = b.get("ssid"), b.get("psk") or "", b.get("secretHash")
+        ssid, psk, h, k = b.get("ssid"), b.get("psk") or "", b.get("secretHash"), b.get("pairKey")
         if not isinstance(ssid, str) or not ssid.strip() or not isinstance(psk, str):
             return self._err(400, "bad_request", "Pick a network first.")
-        if h is not None and not (isinstance(h, str) and RE_SECRET_HASH.match(h)):
+        if h is not None and not (isinstance(h, str) and RE_SECRET_HASH.match(h)) or not pair_key_ok(k):
             return self._err(400, "bad_request", "That pairing code is not usable.")
-        why = start_join(ssid, psk, h, hidden=bool(b.get("hidden")))
+        why = start_join(ssid, psk, h, hidden=bool(b.get("hidden")), **({"pair_key": k} if k else {}))
         if why:
             return self._err(409, why, friendly(why))
         # 202: the answer has to leave before the setup network does.
@@ -1568,7 +1569,17 @@ def unit_id():
     return _unit["id"]
 
 
-RE_SECRET_HASH = re.compile(r"^[0-9a-f]{64}$")
+RE_SECRET_HASH = re.compile(r"^[0-9a-f]{64}\Z")
+# The phone's own key, by which this radar knows it later (pairing.py). It is
+# handed over here and goes to setupd alone: never on to the relay, never into
+# the state or a log. Older apps send none.
+RE_PAIR_KEY = re.compile(r"^[A-Za-z0-9_-]{22}\Z")
+
+
+def pair_key_ok(k):
+    return k is None or isinstance(k, str) and RE_PAIR_KEY.match(k) is not None
+
+
 JOIN_DELAY_S = 3
 JOIN_OFFER_TRIES = 12
 JOIN_OFFER_GAP_S = 10
@@ -1636,7 +1647,7 @@ def join_for_owner(st, net=None):
     return dict(pub, ssid=ssid if isinstance(ssid, str) else None)
 
 
-def start_join(ssid, psk, secret_hash=None, hidden=False, delay=JOIN_DELAY_S):
+def start_join(ssid, psk, secret_hash=None, hidden=False, delay=JOIN_DELAY_S, pair_key=None):
     """Record the join as started and run it in the background. None when it
     started, else the reason it was refused (another join is running)."""
     with _state_mutex:
@@ -1648,7 +1659,7 @@ def start_join(ssid, psk, secret_hash=None, hidden=False, delay=JOIN_DELAY_S):
         st["join"] = {"ssid": ssid, "state": "joining", "code": None, "at": int(time.time())}
         save_state(st)
     threading.Thread(target=join_in_background, args=(ssid, psk, secret_hash),
-                     kwargs={"delay": delay, "hidden": hidden}, daemon=True).start()
+                     kwargs={"delay": delay, "hidden": hidden, "pair_key": pair_key}, daemon=True).start()
     return None
 
 
@@ -1723,7 +1734,7 @@ def forget_interrupted_join(setupd=None, sleep=time.sleep, background=True):
     _finish_interrupted_join(ssid, where == "ok")
 
 
-def join_in_background(ssid, psk, secret_hash, delay=JOIN_DELAY_S, sleep=time.sleep, hidden=False):
+def join_in_background(ssid, psk, secret_hash, delay=JOIN_DELAY_S, sleep=time.sleep, hidden=False, pair_key=None):
     """Join a WiFi network and keep it once it works, then offer the phone's
     code when there is one.
 
@@ -1748,7 +1759,7 @@ def join_in_background(ssid, psk, secret_hash, delay=JOIN_DELAY_S, sleep=time.sl
     if ok and secret_hash:
         # The relay can take a moment to reach on a network just joined.
         for _ in range(JOIN_OFFER_TRIES):
-            if call_setupd("pair_offer_hash", {"hash": secret_hash}, timeout=30).get("ok"):
+            if call_setupd("pair_offer_hash", {"hash": secret_hash, **({"key": pair_key} if pair_key else {})}, timeout=30).get("ok"):
                 break
             sleep(JOIN_OFFER_GAP_S)
 

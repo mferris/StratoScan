@@ -13,9 +13,9 @@ import * as apns from '../src/apns.js';
 import {
   WATCH_BLOB_LENGTHS, WATCH_BODY_MAX, WATCH_TTL_S, WATCH_MIN_GAP_S, WATCH_ALERT_BLOB, WATCH_ALERTS_PER_HOUR,
   WATCH_ALERTS_PER_HOUR_YOUNG, WATCH_SENT_KEEP_S, WATCH_MISSED_MAX, WATCH_PUSH_TTL_S,
-  SHOWN_BLOB, YOUNG_PAIRING_S, PUSHES_PER_HOUR_HARD, MAX_BODY, MAX_PHONES_PER_UNIT,
+  SHOWN_BLOB, YOUNG_PAIRING_S, PUSHES_PER_HOUR_HARD, MAX_BODY, MAX_PHONES_PER_UNIT, MAX_WATCH_LISTS,
 } from '../src/limits.js';
-import { NEW_KEY_BUDGET } from '../src/budget.js';
+import { NEW_KEY_BUDGET, SETTLED_BUDGET, DELETE_ROOM } from '../src/budget.js';
 import { sha256Hex, signedMessage } from '../src/auth.js';
 import { makeD1 } from './d1-sqlite.js';
 
@@ -286,6 +286,80 @@ test('withdrawing works with the switch off, unpaired and at once; it clears blo
   assert.ok(again > rev);
   assert.deepEqual(await alert(e, unit, phone, again, key), { status: 200, body: { sent: false, reason: 'repeat' } });
   assert.equal(apple.sent.length, 1);
+});
+
+// The day's budget of every address here, as used up as it can be.
+const useUp = (e, n) => {
+  for (const { tag } of e.DB.raw.prepare('SELECT tag FROM write_budget').all()) e.DB.raw.prepare('UPDATE write_budget SET n = ? WHERE tag = ?').run(n, tag);
+};
+
+test('with the day\'s budget used up, what deletes something still works, counts, and has an end', async () => {
+  const ip = '198.51.100.90', step = SETTLED_BUDGET.step;
+  SETTLED_BUDGET.step = 1;
+  try {
+    for (const age of [60, YOUNG_PAIRING_S + 60]) {
+      const cap = age === 60 ? NEW_KEY_BUDGET.addr : SETTLED_BUDGET.key, { e, unit, phone } = await world({}, { age });
+      const post = (who, p, body) => call(e, who, 'POST', p, body, { ip });
+      const list = () => post(phone, '/v1/phone/watches', { unit: unit.id, blob: listBlob() });
+      const place = blob => post(phone, '/v1/phone/location', { unit: unit.id, blob });
+      const used = () => e.DB.raw.prepare('SELECT MAX(n) AS n FROM write_budget').get().n;
+      const other = await newKey();
+      pair(e, unit, other, { age });
+      assert.equal((await list()).status, 200);
+      assert.equal((await place(rnd(150))).status, 200);
+      assert.equal((await post(other, '/v1/phone/register', { token: TOKEN, env: 'sandbox' })).status, 200);
+      assert.equal((await post(unit, '/v1/unit/unpair', { phone: (await newKey()).id })).status, 200);
+      clock += WATCH_MIN_GAP_S;
+      useUp(e, cap);
+      assert.equal((await list()).status, 429, 'a new list waits for tomorrow');
+      assert.equal((await place(rnd(150))).status, 429);
+      const guard = count(e, 'replay_guard');
+      assert.equal((await post(other, '/v1/phone/watches', { blob: null })).status, 429, 'nothing held: nothing let through');
+      assert.equal(count(e, 'replay_guard'), guard);
+      assert.deepEqual(await post(phone, '/v1/phone/watches', { blob: null }), { status: 200, body: { ok: true, cleared: true } });
+      assert.equal(count(e, 'phone_watches'), 0);
+      assert.equal(used(), cap + 1, 'it counts');
+      assert.equal((await place(null)).status, 200);
+      assert.equal(count(e, 'phone_locations'), 0);
+      assert.equal((await post(phone, '/v1/phone/unpair', { unit: unit.id })).status, 200);
+      useUp(e, cap * (1 + DELETE_ROOM));
+      assert.equal((await post(other, '/v1/phone/unpair', { unit: unit.id })).status, 429, 'to an end');
+      useUp(e, cap);
+      const r = await post(unit, '/v1/unit/unpair', { phone: other.id });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(count(e, 'pairings'), 0);
+    }
+  } finally { SETTLED_BUDGET.step = step; }
+});
+
+test('lists have a number: one more waits or takes an expired or a new phone\'s place; a renewal and a withdrawal never do', async () => {
+  const { e, unit, phone } = await world();
+  assert.equal((await write(e, phone, unit)).status, 200);
+  const far = await newKey(), put = e.DB.raw.prepare('INSERT INTO phone_watches (phone, unit, blob, updated, expires, rev) VALUES (?, ?, ?, ?, ?, 1)');
+  const settle = e.DB.raw.prepare('INSERT INTO pairings (unit, phone, name, created) VALUES (?, ?, NULL, ?)');
+  e.DB.raw.exec('BEGIN');
+  for (let i = 1; i < MAX_WATCH_LISTS; i++) {
+    const id = String(i).padStart(43, 'q');
+    put.run(id, far.id, 'x', clock, clock + WATCH_TTL_S);
+    settle.run(far.id, id, clock - YOUNG_PAIRING_S - 60);
+  }
+  e.DB.raw.exec('COMMIT');
+  const has = p => e.DB.raw.prepare('SELECT COUNT(*) AS n FROM phone_watches WHERE phone = ?').get(p).n === 1;
+  const settled = await newKey(), young = await newKey();
+  pair(e, unit, settled);
+  pair(e, unit, young, { age: 60 });
+  const guard = count(e, 'replay_guard');
+  for (const p of [settled, young]) assert.deepEqual([(await write(e, p, unit)).status, has(p.id)], [503, false]);
+  assert.equal(count(e, 'replay_guard'), guard, 'a refusal writes nothing');
+  clock += WATCH_MIN_GAP_S;
+  assert.equal((await write(e, phone, unit)).status, 200, 'a renewal');
+  assert.equal((await withdraw(e, phone)).status, 200, 'a withdrawal');
+  assert.equal((await write(e, young, unit)).status, 200, 'the free place goes to anyone');
+  assert.equal((await write(e, settled, unit)).status, 200, 'a settled pairing comes before a new one');
+  assert.deepEqual([has(young.id), has(settled.id), count(e, 'phone_watches')], [false, true, MAX_WATCH_LISTS]);
+  e.DB.raw.prepare('UPDATE phone_watches SET expires = ? WHERE phone = ?').run(clock, '1'.padStart(43, 'q'));
+  assert.equal((await write(e, young, unit)).status, 200, 'one past its time makes room for anyone');
+  assert.deepEqual([has(young.id), has('1'.padStart(43, 'q')), count(e, 'phone_watches')], [true, false, MAX_WATCH_LISTS]);
 });
 
 test('a withdrawal takes nothing of another phone\'s, and a used request is refused', async () => {

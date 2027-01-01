@@ -123,18 +123,32 @@ final class WatchList: ObservableObject {
         return save(next, by: .itself)
     }
 
-    /// The flights added at the radar's screen, as it now has them (#212):
-    /// new ones in and ended ones out, in one write, and what was asked of
-    /// one asked of the person's own in its place (`tell`). False when it was
-    /// not saved: the list is then as it was.
-    func adopt(add: [Watch], drop: Set<UUID>, tell: [UUID: [Watch.Moment]] = [:]) -> Bool {
+    /// The flights and aircraft added at the radar's screen, as it now has
+    /// them (#212): new ones in and ended ones out, in one write, and what was
+    /// asked of one asked of the person's own in its place (`tell`). `change`:
+    /// what the radar says anew of one, its aircraft and distance alone. False
+    /// when it was not saved: the list is then as it was.
+    func adopt(add: [Watch], drop: Set<UUID>, tell: [UUID: [Watch.Moment]] = [:], change: [Watch] = []) -> Bool {
         let next = watches.filter { !drop.contains($0.id) }.map { watch -> Watch in
             var w = watch
+            if let new = change.first(where: { $0.id == w.id }) { w.target = new.target; w.place = new.place; w.fromSearch = new.fromSearch }
             w.moments += (tell[w.id] ?? []).filter { !w.moments.contains($0) }
             return w
         } + add
         guard next != watches else { return !readOnly }
         return save(next, by: .itself)
+    }
+
+    /// Every flight and aircraft in the list made private, in one write. False
+    /// when it was not saved.
+    func keepPrivate() -> Bool {
+        let next = watches.map { watch -> Watch in
+            var w = watch
+            w.showOnRadar = false
+            return w
+        }
+        guard next != watches else { return !readOnly }
+        return save(next)
     }
 
     /// Remove a watch, and its secret with it.
@@ -165,25 +179,34 @@ final class WatchList: ObservableObject {
     }
 
     static let shownOnceKey = "stratoscan.flights.showOnRadar"
+    /// The same for the aircraft, which came to the radar's screen later.
+    static let aircraftOnceKey = "stratoscan.aircraft.showOnRadar"
 
     /// Once on each phone: the flights already in the list are shown on the
-    /// radar, as a new one is (#168). Until then `showOnRadar` was kept but
-    /// no screen offered it, so none of them was ever made private.
+    /// radar, as a new one is (#168), and once the aircraft. Until then
+    /// `showOnRadar` was kept but no screen offered it, so none of them was
+    /// ever made private.
     ///
     /// When it can't be saved the screens still say what will be so, and the
     /// next save of anything finishes it, with a flight made private
     /// meanwhile left private; else this is tried again. Nothing is shown on
     /// a radar before it is saved: what goes there is read from the file.
     func showFlightsOnce(in defaults: UserDefaults) {
-        guard !readOnly, !defaults.bool(forKey: Self.shownOnceKey) else { return }
+        let flights = !defaults.bool(forKey: Self.shownOnceKey), aircraft = !defaults.bool(forKey: Self.aircraftOnceKey)
+        guard !readOnly, flights || aircraft else { return }
         let next = watches.map { watch -> Watch in
             var w = watch
-            if w.target.kind == .flight, w.fromRadar == nil { w.showOnRadar = true }
+            if w.fromRadar == nil, (flights && w.target.kind == .flight) || (aircraft && w.target.kind == .aircraft) { w.showOnRadar = true }
             return w
         }
-        if next == watches, showing == nil { return defaults.set(true, forKey: Self.shownOnceKey) }
+        if next == watches, showing == nil { return Self.shownOnce(defaults) }
         showing = defaults
         if !save(next, by: .itself), !readOnly { watches = next }
+    }
+
+    private static func shownOnce(_ defaults: UserDefaults) {
+        defaults.set(true, forKey: shownOnceKey)
+        defaults.set(true, forKey: aircraftOnceKey)
     }
 
     /// The list as it is shown is only ever what was saved, but for `prune`
@@ -194,7 +217,7 @@ final class WatchList: ObservableObject {
         do {
             try file.save(next)
             watches = next
-            showing?.set(true, forKey: Self.shownOnceKey)
+            showing.map(Self.shownOnce)
             showing = nil
             changed.send(by)
             return true

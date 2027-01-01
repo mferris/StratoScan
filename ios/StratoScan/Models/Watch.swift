@@ -18,8 +18,8 @@ struct Watch: Codable, Identifiable, Equatable {
     /// Kept sorted, in the order of `Moment.allCases`, with no repeats
     /// (WatchRules.normalized).
     var moments: [Moment]
-    /// Flights: whether the screen of this phone's radar shows it (#168).
-    /// Yes, until the person makes the flight private.
+    /// Flights and aircraft: whether the screen of this phone's radar shows
+    /// it (#168). Yes, until the person makes it private.
     var showOnRadar: Bool
     /// 32 random bytes, base64 in the file. Kept with the watch so that
     /// removing a watch removes its secret. Never logged.
@@ -47,8 +47,9 @@ struct Watch: Codable, Identifiable, Equatable {
     /// nothing to show does not ask on every tick. Deleted six days after it
     /// came, as the schedule is.
     var lookup: Lookup? = nil
-    /// Aircraft only: made by "Keep an eye on" after a search that did not
-    /// see it (#219), so nothing was known of it then. Such a watch is never
+    /// Aircraft only: made by "Alert me when" after a search that did not
+    /// see it (#219), or typed at the radar's screen and not known to the
+    /// radar yet, so nothing was known of it then. Such a watch is never
     /// removed, and nothing is said, because its aircraft turns out hidden or
     /// private: that would tell the person the aircraft exists and is near.
     /// It is treated as never seen instead. Missing in older files: no.
@@ -63,8 +64,8 @@ struct Watch: Codable, Identifiable, Equatable {
     /// by the rules and never sent: a watch switched off asks the radar for
     /// no alert, and is left out of its list unless its screen shows it.
     var alertsClosed: Bool? = nil
-    /// Flights only: added at the screen of that radar, not on this phone
-    /// (#212). The radar's own flight: it goes when the radar's does, and
+    /// Added at the screen of that radar, not on this phone (#212): a flight,
+    /// an aircraft or a type. The radar's own: it goes when the radar's does, and
     /// taking it off here takes it off everywhere (RadarFlights).
     var fromRadar: FromRadar? = nil
 
