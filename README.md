@@ -52,7 +52,7 @@ too.
   a grid of up to nine circles). The radar asks the StratoScan relay for
   them, and only for its own screens and the owner's app at home: the
   radar's public address shows the antenna's aircraft and nothing else. The map
-  follows, the sweep turns about the radar wherever it is, and after 45
+  follows, the sweep turns about the radar out to its 20 nm ring, and after 45
   seconds without a touch the view comes home by itself. The antenna's
   picture ends at its ring, and the display says so when you look past it
 - **Flights and aircraft, on the radar and its phones** — tap an aircraft for
