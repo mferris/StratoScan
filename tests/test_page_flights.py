@@ -1032,18 +1032,18 @@ def judge(o):
     names = [x[0] for x in li["all"]["rows"]]
     check(li["all"]["open"] and names == ["XXX103", "XXX101", "XXX700", "XXX800", "XXX400", "<b>x</b>", "XXX500", "XXX600"], "the list: in the air, soonest landing first; to come; over: %s" % names)
     lines = {x[0]: x[1:] for x in li["all"]["rows"]}
-    check(lines["XXX101"][:3] == ["From a phone", "ATL → RDU", "Lands in about 2 h 10 min (estimated)"] and re.fullmatch(r"34,000 ft, \d+ nm to go", lines["XXX101"][3]) and lines["XXX101"][-2:] == ["Follow on map", "Remove"], "one in the air: %s" % lines["XXX101"])
+    check(lines["XXX101"][:3] == ["From a phone", "ATL → RDU", "Lands in about 2 h 10 min (estimated)"] and re.fullmatch(r"34,000 ft, \d+ nm to go", lines["XXX101"][3]) and lines["XXX101"][-3:] == ["Follow on map", "Hide here", "Stays on the phone that added it"], "one in the air: %s" % lines["XXX101"])
     said = {k: v[1 if k == "<b>x</b>" else 2] for k, v in lines.items()}
     check(said["XXX400"] == "Sat, Jan 10" and said["XXX700"] == "Looking for it" and said["XXX800"] == "On the ground" and said["<b>x</b>"] == "On the ground, not at its destination"
           and re.match(r"Landed \d+:\d\d", said["XXX500"]) and re.fullmatch(r"Probably landed about \d+:\d\d.*\(estimated\)", said["XXX600"]), "how each of the others stands: %s" % said)
-    check(all(("Follow on map" in v) == (k in ("XXX101", "XXX103")) and v[-1] == "Remove" for k, v in lines.items()), "Follow for one in the air, Remove for all")
+    check(all(("Follow on map" in v) == (k in ("XXX101", "XXX103")) and (v[-2:] == ["Hide here", "Stays on the phone that added it"] if v[0] == "From a phone" else v[-1] == "Remove") for k, v in lines.items()), "Follow for one in the air; a phone's own can only be hidden, the others removed: %s" % lines)
     check(li["all"]["end"] == ["Add a flight", "Add an aircraft", "Back to the map"] and li["followed"]["follow"] == "a00001" and li["followed"]["centred"] and not li["followed"]["open"], "Follow follows it and closes the list")
     check(li["on"]["on"] == 1 and any("Stop following" in x for x in li["on"]["rows"]), "the followed one is marked, and can be let go")
     check(li["sent"] == [["remove", '{"id":"%s"}' % ("a1" * 12), "application/json"]], "Remove tells the radar which, once: %s" % li["sent"])
-    check(len(li["removed"]["rows"]) == 7 and li["removed"]["end"] == ["Put back 1 removed", "Add a flight", "Add an aircraft", "Back to the map"], "it is gone, and can be put back: %s" % li["removed"]["end"])
+    check(len(li["removed"]["rows"]) == 7 and li["removed"]["end"] == ["Show 1 hidden", "Add a flight", "Add an aircraft", "Back to the map"], "it is gone, and can be put back: %s" % li["removed"]["end"])
     check(len(li["refused"]["rows"]) == 7 and li["refused"]["note"] == "Couldn't remove it. Try again.", "when it can't be done it says so")
     check(li["gone"]["follow"] is None and len(li["gone"]["list"]["rows"]) == 6 and li["gone"]["list"]["note"] is None and "XXX101" not in str(li["gone"]["card"]), "the followed one removed: let go, and off the card")
-    check(len(li["back"]["rows"]) == 8 and li["back"]["end"] == ["Add a flight", "Add an aircraft", "Back to the map"] and not li["closed"]["open"], "Put back brings all of them back")
+    check(len(li["back"]["rows"]) == 8 and li["back"]["end"] == ["Add a flight", "Add an aircraft", "Back to the map"] and not li["closed"]["open"], "Show hidden brings all of them back")
     check(not (li["under"] or li["settings"] or li["beside"]), "an aircraft's details and the settings take its place; a tap beside it closes it")
     check(li["twiceOpen"] and li["twiceGone"] == 1 and not li["zoomed"], "a quick second tap does not close it, remove the next flight or zoom the map: %s" % [li["twiceOpen"], li["twiceGone"], li["zoomed"]])
     check(li["scrolled"][0] > 20 and li["scrolled"][1] > li["scrolled"][0] + 60 and li["scrolled"][2], "an answer while a finger scrolls does not stop it, and shows after: %s" % li["scrolled"])
@@ -1054,7 +1054,7 @@ def judge(o):
         check(max(((x - n / 2) ** 2 + (y - n / 2) ** 2) ** 0.5 for x in (x0, x1) for y in (y0, y1)) < n / 2 and b["small"] >= 37 and not b["cut"] and b["rows"] > 0.3 * n,
               "%s px: the list is inside the round dial, its buttons big enough: %s" % (size, b))
     check(li["only"]["card"] == [] and li["only"]["foot"] == ["My flights"] and li["only"]["clock"] and min(li["only"]["apart"].values()) > 0, "none in the air: the way to the list alone, clear of the clock: %s" % li["only"]["apart"])
-    check([x[0] for x in li["onlyOpen"]["rows"]] == ["XXX400"] and li["empty"]["rows"] == [] and li["empty"]["end"][0] == "Put back 2 removed", "and with all removed, the way back")
+    check([x[0] for x in li["onlyOpen"]["rows"]] == ["XXX400"] and li["empty"]["rows"] == [] and li["empty"]["end"][0] == "Show 2 hidden", "and with all removed, the way back")
     check(li["nothing"]["card"] is None and not li["older"], "nothing at all: no card; an older radar: no list")
     add = o["add"]
     check(not add["olderRow"], "an older radar's service: nothing offers to add one")
@@ -1177,7 +1177,7 @@ def judge(o):
     check(["N12347", 10, False] in sv["full"][0] and sv["full"][1] == ["N12347"], "full there: it stays here: %s" % sv["full"])
     check(sv["phones"][0] == "aircraft" and len(sv["phones"][1]) == 1 and sv["phones"][1][0].startswith("A saved aircraft, ") and "N12340 IS NEAR" in sv["phones"][2], "a phone's is marked and announced: %s" % sv["phones"])
     listed = {r[0].split(" | ")[0]: r for r in sv["rows"]}
-    check("From a phone" in listed["N12340"][0] and "Alerts within 25 nm" in listed["N12340"][0] and listed["N12340"][1] == "Remove N12340 from this screen" and "Added here |" in listed["N12345"][0]
+    check("From a phone" in listed["N12340"][0] and "Alerts within 25 nm" in listed["N12340"][0] and listed["N12340"][1] == "Hide N12340 here. Stays on the phone that added it" and "Added here |" in listed["N12345"][0]
           and listed["N12345"][1] == "Remove N12345 from this radar and every phone" and "Added here and on a phone" in listed["N12341"][0] and "Every A388" in listed, "each row says where it was added: %s" % sv["rows"])
     check(sv["reach"] == ["N12345", 20, True], "the distance goes to the service: %s" % sv["reach"])
     check("N12340" not in [e[0] for e in sv["removed"][0]] and json.loads(sv["removed"][1]) == {"id": "1".zfill(24)} and sv["removed"][2] is None, "Remove goes by the service: %s" % sv["removed"])
@@ -1208,7 +1208,7 @@ def judge(o):
     check(all(d < 0.5 for d in sv["bent"]), "a landing flight's last fix is carried on to its airport and no further: %s nm past it" % sv["bent"])
     check(json.loads(sv["stop"].pop("moved")) == {"id": "cf" * 12}, "a row whose id changed since is the one that goes")
     st = sv["stop"]
-    check(st["here"] == ["Stop tracking", "Removes it here and from paired phones"] and st["phone"] == ["Stop tracking", "Takes it off this screen. The phone keeps it"], "on the list and not found yet: it says so, and how to stop: %s" % st)
+    check(st["here"] == ["Stop tracking", "Removes it here and from paired phones"] and st["phone"] == ["Hide here", "Stays on the phone that added it"], "on the list and not found yet: it says so, and how to stop: %s" % st)
     check(json.loads(st["asked"]) == {"id": "cd" * 12} and st["left"] == 0, "and a tap does: %s" % st)
     check(sv["addedHere"] is None and "ADDED FROM A PHONE" in (sv["added"] or "") and "ATL → RDU" in sv["added"] and sv["addedOnce"] is None and sv["addedOff"] is None, "a flight a phone adds is told once: %s" % [sv["addedHere"], sv["added"], sv["addedOnce"], sv["addedOff"]])
     app = "".join((ROOT / "ios/StratoScan" / n).read_text() for n in ("Views/AircraftDetailView.swift", "Views/WatchesView.swift", "Models/WatchTracker.swift"))

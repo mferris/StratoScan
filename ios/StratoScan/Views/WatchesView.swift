@@ -975,16 +975,18 @@ struct WatchChip: View {
     private func badge(_ n: Int) -> some View {
         Button { folded = false } label: {
             Label("\(n)", systemImage: "airplane")
-                .font(.system(size: 14 * ui, weight: .semibold))
-                .padding(.horizontal, 16 * ui)
-                .frame(minWidth: 64 * ui, minHeight: 44 * ui)
-                .contentShape(Capsule())
+                .font(.system(size: 12 * ui, weight: .semibold))
+                .padding(.horizontal, 10 * ui)
+                .frame(minWidth: 48 * ui, minHeight: 28 * ui)
+                .background(pal.follow.opacity(0.14), in: Capsule())
+                .background(pal.bg.opacity(0.88), in: Capsule())
+                .overlay(Capsule().stroke(pal.follow.opacity(0.75), lineWidth: 1.2))
+                // drawn smaller than it can be tapped
+                .frame(minWidth: 48 * ui, minHeight: 44 * ui)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundColor(pal.follow)
-        .background(pal.follow.opacity(0.14), in: Capsule())
-        .background(pal.bg.opacity(0.88), in: Capsule())
-        .overlay(Capsule().stroke(pal.follow.opacity(0.75), lineWidth: 1.2))
         .accessibilityLabel("\(n == 1 ? "1 flight" : "\(n) flights") tracked")
         .accessibilityHint(n == 1 ? "Shows it" : "Shows them")
     }
