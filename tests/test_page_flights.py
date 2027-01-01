@@ -965,7 +965,7 @@ try {
   for (const s of [1080, 720, 480]) {
     await size(s); await run(`window.dispatchEvent(new Event('resize'))`); await show({ flights: FAR }); const plain = await run(`return flightCardEl.offsetHeight`);
     await show({ flights: FAR.map(long) });
-    await tap('go a00001'); await tap('all'); await run(`showToast('XXX'); setMapKeyOpen(true)`); await sleep(300); await frame();
+    await tap('go a00001'); await tap('all'); await run(`showToast('XXX'); setMapKeyOpen(true)`); await sleep(300); await frame(); await shoot('radar-key-' + s);
     const keyOpen = await run(`const b = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }; return { card: b(mapKeyCardEl), flights: b(flightCardEl), strip: roughKeyEl.hidden, squeezed: mapKeyCardSqueezed }`);
     await run(`setMapKeyOpen(false)`); await frame();
     out.boxes[s] = await run(`const b = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
@@ -1294,16 +1294,16 @@ def judge(o):
     check(o["idleOver"]["asked"] >= 1 and "TOUCH FOR OTHERS" not in o["idleOver"]["hud"], "a touch starts it again")
     check(o["idlePlain"] >= 1, "a view nobody is following in asks as before")
     c = o["count"]
-    check(c["home"][0] == "2 AIRCRAFT \u00b7 1 ON 978 \u00b7 1 NOT HEARD", "the count, home: two heard, a phone's flight not heard told apart, the far one not counted: %s" % c["home"][0])
-    check(c["homeNetwork"][0] == "2 AIRCRAFT \u00b7 1 ON 978 \u00b7 2 NOT HEARD", "with the network's: that flight still once: %s" % c["homeNetwork"][0])
+    check(c["home"][0] == "2 AIRCRAFT WITHIN 20 NM \u00b7 1 ON 978 \u00b7 1 NOT HEARD", "the count, home: two heard, a phone's flight not heard told apart, the far one not counted: %s" % c["home"][0])
+    check(c["homeNetwork"][0] == "2 AIRCRAFT WITHIN 20 NM \u00b7 1 ON 978 \u00b7 2 NOT HEARD", "with the network's: that flight still once: %s" % c["homeNetwork"][0])
     check(c["zoomedIn"][0] == c["homeNetwork"][0], "zoomed in: the ring's, whose tags still show: %s" % c["zoomedIn"][0])
     check(c["followHeard"][0].startswith("2 AIRCRAFT") and not c["followHeard"][1], "following one heard here: %s" % c["followHeard"][0])
     check(c["followFar"] == ["1 AIRCRAFT", False], "following one far off: it alone, never '0', and no 'no local data': %s" % c["followFar"])
     check(c["followFarNetwork"][0] == "2 AIRCRAFT", "with one of the network's beside it, and none off the dial: %s" % c["followFarNetwork"][0])
     check(c["draggedOff"] == ["0 AIRCRAFT", True], "dragged off the dial: none, and no local data there: %s" % c["draggedOff"])
     check(c["all"] == ["4 AIRCRAFT \u00b7 1 ON 978", False], "all of them: every one on the dial, once: %s" % c["all"])
-    check(c["noneHeard"][0] == "0 AIRCRAFT" and c["allFar"] == ["2 AIRCRAFT", False], "a pair over the ocean: %s, then %s" % (c["noneHeard"][0], c["allFar"]))
-    check(c["beyondRing"][0] == "2 AIRCRAFT" and c["deaf"][0] == "0 AIRCRAFT \u00b7 1 NOT HEARD" and "NETWORK TO 60NM" in c["reach"], "past the ring the count is one number, as in the app, each once; home with none heard it still says so; how far the network's go is said: %s, %s, %s" % (c["beyondRing"][0], c["deaf"][0], c["reach"]))
+    check(c["noneHeard"][0] == "0 AIRCRAFT WITHIN 20 NM" and c["allFar"] == ["2 AIRCRAFT", False], "a pair over the ocean: %s, then %s" % (c["noneHeard"][0], c["allFar"]))
+    check(c["beyondRing"][0] == "2 AIRCRAFT" and c["deaf"][0] == "0 AIRCRAFT WITHIN 20 NM \u00b7 1 NOT HEARD" and "NETWORK TO 60NM" in c["reach"], "past the ring the count is one number, as in the app, each once; home with none heard it still says so; how far the network's go is said: %s, %s, %s" % (c["beyondRing"][0], c["deaf"][0], c["reach"]))
     r = o["rough"]
     check(r["older"]["row"] == [None] and r["older"]["details"] == [] and r["older"]["key"] and "Turbulence" not in (r["older"]["credit"] or ""), "an older radar, that sends no forecast: nothing of turbulence")
     check(r["older"]["callsign"] == 1, "'XXX 101' is not followed by its callsign XXX101")

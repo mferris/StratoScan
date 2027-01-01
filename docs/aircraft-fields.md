@@ -58,8 +58,9 @@ reads, in the theme in use. They list only what the page draws:
   in the follow color: the app's, no altitude's (Classic `#ff4fd8`, Daylight
   `#d4127a`, High Contrast `#f0e442`, Retro Radar white). The followed
   aircraft's ring and its tag's outline are drawn in it too;
-- the shapes: airliner, business jet, propeller, helicopter, military jet,
-  and the arrow for a kind not known; and a note that higher aircraft are
+- the shapes, every one the map draws: airliner, wide-body, business jet,
+  turboprop, propeller, twin prop, helicopter, military jet, glider, balloon,
+  drone, and the arrow for a kind not known; and a note that higher aircraft are
   drawn bigger (both left out on a small screen).
 
 While a phone's flights are on the screen a row says how they are drawn: a
@@ -93,15 +94,17 @@ scrolls.
 ### The count at the top
 
 It counts what the dial shows, each aircraft once, whether the antenna, the
-network or a phone tells of it. `2 AIRCRAFT` are heard by this radar's
-antenna; `1 NOT HEARD` is drawn but not heard, one of the network's or a
+network or a phone tells of it. `2 AIRCRAFT WITHIN 20 NM` are heard by this
+radar's antenna; `1 NOT HEARD` is drawn but not heard, one of the network's or a
 phone's flight. `ON 978` says how many of the heard came in on 978 MHz.
 
 - Round the radar it counts everything inside the ring, also what a zoom has
   put off the dial, since the tags still name it.
 - Beyond the ring (following a flight far off, `Show all`, a view moved away
   or zoomed out) it counts only what is on the dial there, as one number,
-  since "not heard" says nothing there.
+  since "not heard" says nothing there. It names no distance there either;
+  the app's count is of the circle in view, and does: `9 AIRCRAFT WITHIN 50 NM`.
+- A screen under 960 pixels wide has no room for the distance.
 
 So the flights' card can have more rows than the count: it lists them
 wherever they are. `NO LOCAL DATA HERE` shows only where nothing is drawn.

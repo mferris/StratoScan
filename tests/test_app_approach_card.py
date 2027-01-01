@@ -49,12 +49,24 @@ card = body(content, "struct ApproachCard: View")
 
 # ---- where it is ---------------------------------------------------------------------
 top = content[content.index("// Measured as one, so the open color key stops below"):content.index("value: g.size == .zero ? .zero : g.frame(in: .global))")]
-order = [top.index(x) for x in ("hud(", "followChip", "SantaChip(", "WatchChip(", "ApproachCard(")]
+cards = body(content, "private func cards(")
+order = [top.index(x) for x in ("hud(", "SantaChip(", "cards(panelW)")] + [10**6 + cards.index(x) for x in ("followChip\n", "WatchChip(", "ApproachCard(")]
 check(order == sorted(order), "the card is the last under the header: it moves no button, follow chip or alert banner")
-check(".padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)" in top[order[-1]:]
-      and ".keepsTagsOut()" in top[order[-1]:],
+check(".padding(.trailing, isPad && viewModel.selectedHex != nil ? panelW + 16 : 0)" in cards[cards.index("ApproachCard("):]
+      and ".keepsTagsOut()" in cards[cards.index("ApproachCard("):],
       "beside the iPad's details panel, not under it, and the tags keep clear of it")
 check(".frame(maxWidth: 380 * ui)" in card and ".padding(.horizontal, 16)" in card, "it is no wider than a card on an iPad, and inside a phone's edges")
+
+check("if !cardsLow { cards(panelW) }" in top and content.index("if cardsLow { cards(panelW) }") < content.index("if wantsInvite { invitePill"),
+      "dragged down, the cards are above the words at the bottom, and only there (#321)")
+check(".highPriorityGesture(DragGesture(minimumDistance: 20" in cards and "inWallMode ? .subviews : .all" in cards
+      and ".accessibilityAction(named: move.name)" in card, "a drag moves them, a tap still presses, and VoiceOver can too")
+check("up.prefix(most)" in card and "typeSize.isAccessibilitySize ? 1 : 2" in card, "two cards at most, one with large text, then how many more")
+check('Text("Turned away")' in card and 'Text("Not on the map now")' in card, "it says so when the aircraft turned away or is not on the map")
+
+look = body(content, "private func seen(")
+check(all(x in look for x in ("!viewModel.connecting", "!viewModel.isStale", "!viewModel.isDemo", "main != a.unit", "p.lastSeen")),
+      "it is judged only by a fresh answer, of the radar that sent it, never the demo's")
 
 # ---- what it is wired to -------------------------------------------------------------
 check("push.openHex = c.attributes.hex.lowercased()" in card, "a tap opens the aircraft, as a tapped alert does")
@@ -106,6 +118,14 @@ func ids(_ all: [ApproachCountdown], hidden: Set<String> = [], after s: Double =
 }
 let two = [c("late", 300), c("soon", 90)]
 check(ids(two) == ["soon", "late"], "the soonest is first")
+func seen(_ nm: Double, _ kt: Double?, _ left: Double, trk: Double? = 270, from: Double = 270) -> ApproachCountdown.Seen {
+    ApproachCountdown.seen(bearing: from, distanceNm: nm, track: trk, speedKt: kt, left: left)
+}
+check(seen(5, 100, 180) == .coming && seen(1.5, 100, 10) == .coming && seen(16, 480, 120) == .coming, "one on its way is coming")
+check(seen(14, 110, 10) == .turned && seen(9, 100, 60) == .turned, "one too far off to make it has turned away")
+check(seen(14, nil, 10) == .coming && seen(14, 0, 10) == .coming && seen(14, 110, 10, trk: nil) == .coming, "with no speed or track, nothing is said")
+check(seen(9.4, 180, 89, trk: 90) == .coming && seen(9.4, 180, 89, trk: 450) == .coming, "one only late, straight at it, is still coming")
+check(seen(9.4, 180, 89, trk: 0) == .turned && seen(5, 180, 89, trk: 270) == .coming, "one off to the side is not; one still near enough is not given up")
 check(ids(two, hidden: ["soon"]) == ["late"], "one closed here gives way to the next")
 check(ids(two, after: 90) == ["soon", "late"] && ids(two, after: 94.9) == ["soon", "late"], "it stays, overhead, for five seconds")
 check(ids(two, after: 95) == ["late"], "then the next")

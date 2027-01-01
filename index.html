@@ -9976,8 +9976,9 @@ function countAircraft(inRange, scale, beyondRing) {
   for (const o of others) if (!heard.has(o.hex)) (o.heard ? heard : missed).add(o.hex);
   return { heard: heard.size, missed: missed.size, on978 };
 }
+// A small stage has no room to say how far it counts: a second line is on the N.
 function countText({ heard, missed, on978 }, beyondRing) {
-  return `${beyondRing ? heard + missed : heard} AIRCRAFT` + (on978 ? ` · ${on978} ON 978` : '') + (missed && !beyondRing ? ` · ${missed} NOT HEARD` : '');
+  return `${beyondRing ? heard + missed : heard} AIRCRAFT${beyondRing || stage.clientWidth < 960 ? '' : ` WITHIN ${RANGE_NM} NM`}` + (on978 ? ` · ${on978} ON 978` : '') + (missed && !beyondRing ? ` · ${missed} NOT HEARD` : '');
 }
 
 let lastNetPillState = null;
@@ -13568,7 +13569,9 @@ const mapKeyEl = document.getElementById('mapKey');
 const mapKeyBtnEl = document.getElementById('mapKeyBtn');
 const mapKeyCardEl = document.getElementById('mapKeyCard');
 const mapKeyListEl = document.getElementById('mapKeyList');
-const MARK_NAMES = [['airliner_narrow', 'Airliner'], ['business_jet', 'Business jet'], ['single_piston', 'Propeller'], ['helicopter', 'Helicopter'], ['military_jet', 'Military jet']];
+// Every shape the map draws (#319), as in the app's key.
+const MARK_NAMES = [['airliner_narrow', 'Airliner'], ['airliner_wide', 'Wide-body'], ['business_jet', 'Business jet'], ['turboprop', 'Turboprop'], ['single_piston', 'Propeller'], ['twin_piston', 'Twin prop'],
+  ['helicopter', 'Helicopter'], ['military_jet', 'Military jet'], ['glider', 'Glider'], ['balloon', 'Balloon'], ['drone', 'Drone']];
 document.getElementById('mapKeyKinds').innerHTML = MARK_NAMES.concat([['arrow', 'Not known']]).map(([k, name]) => k === 'arrow'
   ? `<li><svg viewBox="-12 -10 24 20" aria-hidden="true"><path d="M0 -9L6 7L0 3L-6 7Z"/></svg>${name}</li>`
   : `<li><svg viewBox="0 0 64 64" aria-hidden="true"><path d="${AIRCRAFT_ART.outlines[k].path}"/></svg>${name}</li>`).join('');

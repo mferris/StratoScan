@@ -116,6 +116,7 @@ final class Endpoint: @unchecked Sendable {     // its state is behind `lock`
     private var onLocalNetwork = false
     private var pathKnown = false       // until the monitor's first report, assume it may be local
     private var foundAt = Date.distantPast
+    private var homeAt = Date.distantPast       // home last answered, on the network the phone is on
     private var inFlight: Task<String, Never>?
     private let monitor = NWPathMonitor()
 
@@ -136,11 +137,13 @@ final class Endpoint: @unchecked Sendable {     // its state is behind `lock`
     private var pairedHook: (@Sendable () -> Set<String>)?
     /// How often the finder may look while home keeps not answering.
     private static let findEvery: TimeInterval = 120
+    private static let homeLatelyFor: TimeInterval = 600
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             let local = path.status == .satisfied && (path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet))
-            self?.lock.withLock { self?.onLocalNetwork = local; self?.pathKnown = true; self?.foundAt = .distantPast }
+            self?.lock.withLock { self?.onLocalNetwork = local; self?.pathKnown = true; self?.foundAt = .distantPast
+                if !local { self?.homeAt = .distantPast } }
             self?.invalidate()
         }
         monitor.start(queue: DispatchQueue(label: "stratoscan.endpoint.path"))
@@ -178,11 +181,16 @@ final class Endpoint: @unchecked Sendable {     // its state is behind `lock`
         // the other, away from home the app waited out the home address (1.5 s)
         // and its look round the local network (up to 4 s) before it asked the
         // public address at all, which answers in about a third of a second.
-        // Home still wins whenever it answers within its 1.5 s.
-        async let homeAnswers = Self.answers(home, timeout: 1.5)
+        // Home still wins whenever it answers within its limit: 1.5 s, or 3
+        // when it answered in the last ten minutes. A busy radar can take
+        // longer than 1.5 s, and the app then said Away at home (#102,
+        // 2026-12-02).
+        let homeLately = lock.withLock { Date().timeIntervalSince(homeAt) < Self.homeLatelyFor }
+        async let homeAnswers = Self.answers(home, timeout: homeLately ? 3 : 1.5)
         async let awayAnswers = Self.answersIfAny(away, timeout: 8)
         if await homeAnswers {
             set(home, .home)
+            lock.withLock { homeAt = Date() }
             Task { await self.learnAway(from: home) }      // not in the way of the first look
             return home
         }
@@ -197,7 +205,11 @@ final class Endpoint: @unchecked Sendable {     // its state is behind `lock`
             return f
         }
         if let away, await awayAnswers {
-            set(away, .away)
+            let chosenAt = set(away, .away)
+            if lock.withLock({ onLocalNetwork || !pathKnown }) {
+                // Home may only have been slow: asked once more, unhurried (#102).
+                Task { if await Self.answers(home, timeout: 6) { self.homeAfterAll(home, since: chosenAt) } }
+            }
             // Through the public address now, and the finder behind it (#76):
             // if this is home and the router moved the radar, the next look-up
             // goes straight to its new address.
@@ -208,6 +220,7 @@ final class Endpoint: @unchecked Sendable {     // its state is behind `lock`
         }
         if let look, let found = await found(by: look, home: home) {
             set(found, .home)
+            lock.withLock { homeAt = Date() }
             Task { await self.learnAway(from: found) }
             return found
         }
@@ -228,8 +241,24 @@ final class Endpoint: @unchecked Sendable {     // its state is behind `lock`
         return await answers(base, timeout: timeout)
     }
 
-    private func set(_ base: String, _ w: Where) {
-        lock.withLock { chosen = base; chosenWhere = w; checkedAt = Date() }
+    @discardableResult
+    private func set(_ base: String, _ w: Where) -> Date {
+        let now = Date()
+        lock.withLock {
+            chosen = base; chosenWhere = w; checkedAt = now
+            // (home is also where a look-up with no answer at all stays)
+            if w == .away { homeAt = .distantPast }
+        }
+        return now
+    }
+
+    /// Home answered late: back to it, unless anything changed meanwhile (a
+    /// new look-up, another network, another address typed).
+    private func homeAfterAll(_ home: String, since: Date) {
+        lock.withLock {
+            guard checkedAt == since, chosenWhere == .away, APIConfig.baseURL == home else { return }
+            chosen = home; chosenWhere = .home; checkedAt = Date(); homeAt = Date()
+        }
     }
 
     private static func answers(_ base: String, timeout: TimeInterval) async -> Bool {

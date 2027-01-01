@@ -230,7 +230,7 @@ check("w.target.kind == .flight, w.fromRadar == nil, !list.readOnly" in page and
       and "if w.fromRadar != nil { Text(WatchAlertWords.addedNote) }" in page and sheet.count("alerts.addedOn(w)") == 2 and "alerts.addedOn(w)" in page,
       "it has no Edit and no \"Show on\", and says where it was added, spoken too")
 check("applicationState != .background { await alerts.look(unit: nil) }" in sheet and "if back { Task { await askRadar() } }" in sheet
-      and re.search(r"\n        \}\s*\n        \.task \{\n            while !Task\.isCancelled \{\n                await askRadar\(\)", view) and "WatchListReporter.lookEveryS" in sheet and "$0.id == id || ($0.fromRadar == nil && !before" in sheet,
+      and re.search(r"\n        \}\s*\n        \.task \{\n            await askRadar\(\)\n[^}]*while !Task\.isCancelled \{[^}]*await alerts\.lookWhileOpen\(\)", view) and "WatchListReporter.lookEveryS" in sheet and "$0.id == id || ($0.fromRadar == nil && !before" in sheet,
       "the radar's flights are asked for only while the list is on screen, and Undo never takes one of them")
 check(page.count(".disabled(list.readOnly)") == 4 and 'Button("Delete", role: .destructive) { remove(w) }' in page
       and 'Button("Stop alerts for this aircraft", role: .destructive) { remove(w) }' in page
@@ -376,7 +376,7 @@ BANNERS = [
 for b in BANNERS:
     check(b in words, "a banner can say " + b[:70])
 chip = block(view, "struct WatchChip")
-check("static let bannerS = 12" in chip and "var left = Self.bannerS" in chip and "if !Self.covered { left -= 1 }" in chip
+check("static let bannerS = 12" in chip and "var left = tracker.bannerTold?.left ?? Self.bannerS" in chip and "if tracker.bannerTold?.id != banner.id {" in chip and "if !Self.covered { left -= 1 }" in chip
       and "if !Task.isCancelled && !voiceOver && tracker.banner?.id == banner.id { tracker.dismissBanner() }" in chip,
       "a banner stays 12 seconds, and until dismissed while VoiceOver is running")
 covered = block(chip, "private static var covered: Bool")
@@ -406,8 +406,8 @@ check('"An aircraft was removed from your list because it can no longer be watch
 check(content.count(".modifier(WatchesHost(viewModel: viewModel, showing: $showWatches, added: $addedFlight))") == 1,
       "the main screen hangs the watches on with one modifier")
 check(content.count("WatchChip(viewModel: viewModel, showing: watchesOverDetails, wall: inWallMode,") == 1
-      and content.index("followChip\n") < content.index("WatchChip(viewModel:") < content.index("if wantsInvite"),
-      "the chip is one line of the stack under the top bar, after the follow chip")
+      and content.index("private func cards(") < content.index("followChip\n") < content.index("WatchChip(viewModel:") < content.index("ApproachCard(pal:"),
+      "the chip is one line of the cards over the map, after the follow chip")
 bar = content[content.index("HStack(spacing: ContentView.barSpacing)"):content.index(".font(.system(size: 17 * ui))")]
 check(bar.count("Button { overDetails { showWatches = true } }") == 1 and 'Image(systemName: "airplane")' in bar
       and '.accessibilityLabel("My flights and aircraft")' in bar

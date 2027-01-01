@@ -573,6 +573,18 @@ struct ApproachCountdown: Identifiable {
             .sorted { ($0.state.etaUnix, $0.id) < ($1.state.etaUnix, $1.id) }
     }
 
+    /// What the map says of a countdown's aircraft.
+    enum Seen { case coming, turned, unseen }
+    /// Turned away: farther off than it can fly in the time left (a third
+    /// more for a bend, and 3 nm for how near a pass counts), and on a track
+    /// that doesn't pass within 3 nm. Only late, or only in a turn, it is
+    /// still coming. `bearing` is from the place it was to pass over.
+    static func seen(bearing: Double, distanceNm: Double, track: Double?, speedKt: Double?, left: TimeInterval) -> Seen {
+        guard let track, let speedKt, speedKt > 0, distanceNm > speedKt / 3600 * max(0, left) * 4 / 3 + 3 else { return .coming }
+        let off = (track - bearing - 180) * .pi / 180            // 0: straight at it
+        return cos(off) > 0 && abs(distanceNm * sin(off)) <= 3 ? .coming : .turned
+    }
+
     /// The time left, for VoiceOver.
     static func spoken(_ seconds: TimeInterval) -> String {
         let s = Int(seconds.rounded(.up))

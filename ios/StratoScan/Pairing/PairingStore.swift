@@ -176,6 +176,16 @@ final class PairingStore: ObservableObject {
         return true
     }
 
+    /// Counts the pairings that gave the radar view its radar. The demo ends
+    /// then (#117, 2026-12-06): it went on over the radar just set up. One
+    /// that leaves the view's addresses alone leaves the demo on too.
+    @Published private(set) var viewGiven = 0
+
+    /// The setup found the radar, and the view reads it from now on.
+    func gaveView() { viewGiven += 1 }
+
+    private var demoStays: String { DemoFeed.isOn ? " The demo is still on: Settings turns it off." : "" }
+
     /// The owner's yes to a link opened from outside the app.
     func confirmPending() {
         guard let link = pendingLink else { return }
@@ -211,11 +221,14 @@ final class PairingStore: ObservableObject {
             ApproachReporter.shared.forgetStranger(link.unit)
             var said = "Paired. Alerts from this radar will come to this phone."
             if first { said += " " + WatchAlertWords.canShow }
+            let addressed = link.host != nil || link.publicURL != nil
             if Self.radarViewUnset {
                 if let h = link.host { APIConfig.baseURL = "http://\(h)" }
                 if let p = link.publicURL { APIConfig.awayURL = p }
-            } else if link.host != nil || link.publicURL != nil {
-                said += " The radar view's addresses are as they were; Settings › Radar view has them."
+                if addressed { viewGiven += 1 } else { said += demoStays }
+            } else {
+                if addressed { said += " The radar view's addresses are as they were; Settings › Radar view has them." }
+                said += demoStays
             }
             if withheld {
                 said += " It isn't told where this phone is. For alerts about where you are, turn that on under Settings › Paired radars, on this radar's page."
@@ -254,6 +267,8 @@ final class PairingStore: ObservableObject {
         if radars.first(where: { $0.unit == unit })?.shareLocation == false {
             message = (message ?? "") + " It doesn't get this phone's location; for alerts about where you are, turn that on under Settings › Paired radars › \(name)."
         }
+        // the radar view reads it once the setup has found it (RadarSetup.find)
+        if Self.radarViewUnset { viewGiven += 1 } else { message = (message ?? "") + demoStays }
         Task { await PushManager.shared.enable() }
     }
 

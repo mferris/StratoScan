@@ -146,7 +146,11 @@ check("TopBoxKey.self" in content and ".onPreferenceChange(TopBoxKey.self) { box
       "the header and the follow and watch chips are measured as one")
 top = content[content.index("Measured as one, so the open color key stops below"):]
 top = top[:top.index("Spacer()")]
-check("hud(" in top and "followChip" in top and "WatchChip(" in top, "the measured top holds the header, follow and watch chips")
+cards = content[content.index("private func cards("):content.index("private var cardsLow")]
+low = content[content.index("Spacer()\n                    // Measured as one"):]
+low = low[:low.index("FooterBoxKey.self")]
+check("hud(" in top and "if !cardsLow { cards(panelW) }" in top and "if cardsLow { cards(panelW) }" in low
+      and "followChip" in cards and "WatchChip(" in cards, "the measured top holds the header, follow and watch chips, or the measured bottom does")
 check("cardCap: ColorKey.cardCap(keyBottom: colorKeyBox.maxY, top: topBox)" in ck, "the open card is capped below them")
 check("HeightCap(cap: cardCap)" in key and "ScrollView { card }" in key and "ViewThatFits(in: .vertical)" in key,
       "past the cap the card scrolls; under it, it is as tall as its rows")
@@ -280,8 +284,8 @@ print("LIFT raised-clear", lift(k.offsetBy(dx: 0, dy: -80), 80, CGRect(x: 300, y
                                   "|Dashed line: the short way to its destination, an estimate"],
               "the rows' words: %s" % out.get("TEXT"))
         check(out.get("SPOKEN") == ["Color key. Ground or unknown. Under 10,000 ft. 10,000 to 25,000 ft. 25,000 ft and up. "
-                                    "Ring: the aircraft you are following. The shape is the kind of aircraft: airliner, business jet, "
-                                    "propeller, helicopter, military jet, or an arrow when it is not known."], "VoiceOver reads: %s" % out.get("SPOKEN"))
+                                    "Ring: the aircraft you are following. The shape is the kind of aircraft: airliner, wide-body, business jet, turboprop, "
+                                    "propeller, twin prop, helicopter, military jet, glider, balloon, drone, or an arrow when it is not known."], "VoiceOver reads: %s" % out.get("SPOKEN"))
         check(out.get("TAP") and float(out["TAP"][0]) >= 44, "at least 44 points to tap, either way")
         lifts = dict(l.split(" ", 1) for l in out.get("LIFT", []))
         check(lifts.get("over") == "76.0 76.0", "over the words, it goes just above them (6 pt), and stays there: %s" % lifts.get("over"))
