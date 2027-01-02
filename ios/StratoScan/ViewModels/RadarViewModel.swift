@@ -836,7 +836,17 @@ final class RadarViewModel: ObservableObject {
     /// The aircraft whose details are open, by hex.
     @Published var selectedHex: String? {
         // a Compass belongs to the details it was opened from
-        didSet { touched(); if selectedHex != nil { personMoved = true; dropWaitingArrow() }; if let c = compass, c.onRadar, c.hex != selectedHex { compass = nil } }
+        didSet { touched(); if selectedHex != nil { personMoved = true; dropWaitingArrow() }; if let c = compass, c.onRadar, c.hex != selectedHex { compass = nil }; askRoute() }
+    }
+    /// The details of one of the network's aircraft ask for its route
+    /// (#328): only the aircraft the radar sends were asked about, so one
+    /// beyond the ring had no From and To. One callsign at a time, as its
+    /// details open, so a wide view's thousands are never all asked. The
+    /// position stays on the phone, as in applyUpdate.
+    private func askRoute() {
+        guard let h = selectedHex, planes[h] == nil, let p = plane(h), p.airlineIcao != nil,
+              !p.fromFeed, p.feedRoute == nil else { return }
+        routeClient.queueLookup(callsign: p.cs, lat: p.lat, lon: p.lon)
     }
     /// The Compass open over an aircraft's details: which aircraft, and
     /// whether those are the radar screen's details (sheet or side panel) or
