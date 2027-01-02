@@ -1511,7 +1511,8 @@ struct ApproachCard: View {
 /// only what the map draws now: the network's half-filled marks while there
 /// are any, the follow ring while an aircraft is followed, a watched one's
 /// ring, an estimate, a watched flight's path and the airline badge only
-/// while one is drawn on the screen.
+/// while one is drawn on the screen. Turbulence is always named: with none
+/// drawn, one row says where it would be (#261).
 /// The altitude rows are Palette.altBands, colored by Palette.altColor, so
 /// the key and the map can't disagree, and it follows the theme at once.
 /// The words are in the theme's text color: the colors are on the marks
@@ -1570,6 +1571,9 @@ struct ColorKey: View {
                                "Severe turbulence or thunderstorms ahead"].enumerated() {
                 out.append(Row(id: "turbulence\(i)", words: words, swatch: .turbulence(i)))
             }
+        } else {
+            // none drawn: where it would be, for someone looking for it (#261)
+            out.append(Row(id: "turbulence", words: "Turbulence ahead: only on flights you track, in the US", swatch: .turbulence(1)))
         }
         return out
     }

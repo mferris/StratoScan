@@ -125,8 +125,10 @@ The app's key sits at the lower left of the map, folded to the same chip. It
 names the altitude bands (from `Palette.altBands`), the network's
 half-filled marks, the airline badge, the follow ring, and a watched one's
 ring, an estimate's dotted outline and a watched flight's dashed path only
-while one is drawn on the screen. It moves up above the words at the bottom
-of the screen wherever it would be over them.
+while one is drawn on the screen. With no band of turbulence drawn, one row
+says where to find it: `Turbulence ahead: only on flights you track, in the
+US`. The key moves up above the words at the bottom of the screen wherever it
+would be over them.
 
 ## The details
 

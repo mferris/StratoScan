@@ -210,6 +210,8 @@ print("ROWS none", ids(key([:])))
 print("ROWS all", ids(key(["network": true, "radar": true, "following": true, "watched": true, "estimate": true, "path": true, "badge": true])))
 for f in ["network", "following", "watched", "estimate", "path", "badge"] { print("ROWS \(f)", ids(key([f: true, "radar": true]))) }
 print("ROWS network-no-radar", ids(key(["network": true])))
+var rough = key([:]); rough.turbulence = true
+print("ROWS rough", ids(rough))
 print("TEXT", key(["network": true, "radar": true, "following": true, "watched": true, "estimate": true, "path": true, "badge": true])
       .rows.dropFirst(4).map(\.words).joined(separator: "|"))
 print("SPOKEN", key(["following": true]).spoken)
@@ -269,22 +271,24 @@ print("LIFT raised-clear", lift(k.offsetBy(dx: 0, dy: -80), 80, CGRect(x: 300, y
         check(len(out.get("CARD", [])) == 4, "every theme's card is checked")
         rows = dict(l.split(" ", 1) if " " in l else (l, "") for l in out.get("ROWS", []))
         band_ids = "ground,low,mid,high"
-        check(rows.get("none") == band_ids, "with nothing else drawn, only the altitude rows: %s" % rows.get("none"))
+        check(rows.get("none") == band_ids + ",turbulence", "with nothing else drawn, only the altitude rows and where turbulence would be: %s" % rows.get("none"))
         want = {"network": "heard,network", "following": "follow", "watched": "watched", "estimate": "estimate",
                 "path": "path", "badge": "badge", "network-no-radar": "network"}
         for f, extra in want.items():
-            check(rows.get(f) == band_ids + "," + extra, "%s drawn: its row and no other: %s" % (f, rows.get(f)))
-        check(rows.get("all") == band_ids + ",heard,network,badge,follow,watched,estimate,path", "all at once, in order: %s" % rows.get("all"))
+            check(rows.get(f) == band_ids + "," + extra + ",turbulence", "%s drawn: its row and no other mark's: %s" % (f, rows.get(f)))
+        check(rows.get("all") == band_ids + ",heard,network,badge,follow,watched,estimate,path,turbulence", "all at once, in order: %s" % rows.get("all"))
+        check(rows.get("rough") == band_ids + ",turbulence0,turbulence1,turbulence2", "with a band drawn, its three levels instead: %s" % rows.get("rough"))
         check(out.get("TEXT") == ["Filled, solid trail: heard by your radar"
                                   "|Half filled, dashed trail: from the public network, not heard by your radar"
                                   "|Badge: the airline's colors"
                                   "|Ring: the aircraft you are following"
                                   "|Ring: one of my flights or aircraft"
                                   "|Dotted outline: where it should be, not heard"
-                                  "|Dashed line: the short way to its destination, an estimate"],
+                                  "|Dashed line: the short way to its destination, an estimate"
+                                  "|Turbulence ahead: only on flights you track, in the US"],
               "the rows' words: %s" % out.get("TEXT"))
         check(out.get("SPOKEN") == ["Color key. Ground or unknown. Under 10,000 ft. 10,000 to 25,000 ft. 25,000 ft and up. "
-                                    "Ring: the aircraft you are following. The shape is the kind of aircraft: airliner, wide-body, business jet, turboprop, "
+                                    "Ring: the aircraft you are following. Turbulence ahead: only on flights you track, in the US. The shape is the kind of aircraft: airliner, wide-body, business jet, turboprop, "
                                     "propeller, twin prop, helicopter, military jet, glider, balloon, drone, or an arrow when it is not known."], "VoiceOver reads: %s" % out.get("SPOKEN"))
         check(out.get("TAP") and float(out["TAP"][0]) >= 44, "at least 44 points to tap, either way")
         lifts = dict(l.split(" ", 1) for l in out.get("LIFT", []))
