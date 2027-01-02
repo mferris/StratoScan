@@ -282,6 +282,7 @@ VIEW = r'''
     struct CompassOpen: Equatable { let hex: String; let onRadar: Bool }
     var compass: CompassOpen?
     func touched() {}
+    func askRoute() {}
     func countRing() {}
     func clearViewNetwork() {}
     func loadHome() async {}
